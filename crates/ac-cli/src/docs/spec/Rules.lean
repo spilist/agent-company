@@ -7,12 +7,16 @@ open Lean
 def acceptedOnly : List (Path × String) := [(["status"], "accepted")]
 
 def acceptedSources : Rule :=
-  ⟨"adr.accepted-sources", ["sources"], .texts 1, acceptedOnly⟩
+  ⟨"adr.accepted-sources", ["sources"], .texts 1, acceptedOnly,
+    "Link the discussion or evidence supporting this accepted decision."⟩
 
 def rules : List Rule := [
-  ⟨"adr.status", ["status"], .choice ["proposed", "accepted", "rejected", "superseded"], []⟩,
-  ⟨"adr.sources", ["sources"], .texts 0, []⟩,
-  ⟨"adr.date", ["decided_on"], .text, acceptedOnly⟩,
+  ⟨"adr.status", ["status"], .choice ["proposed", "accepted", "rejected", "superseded"], [],
+    "Choose the decision's actual review state."⟩,
+  ⟨"adr.sources", ["sources"], .texts 0, [],
+    "Write source references as YAML list items."⟩,
+  ⟨"adr.date", ["decided_on"], .text, acceptedOnly,
+    "Record the decision date as a quoted string."⟩,
   acceptedSources
 ]
 

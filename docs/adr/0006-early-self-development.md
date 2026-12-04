@@ -5,8 +5,7 @@ sources:
   - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
 ---
 
-Use ac to improve itself as soon as one real company workflow can run end to end.
-Early use should expose operating friction before a large orchestration framework embeds untested assumptions.
+Dogfood the simplest end-to-end company workflow to expose operating friction before expanding orchestration.
 
 ## Choice
 

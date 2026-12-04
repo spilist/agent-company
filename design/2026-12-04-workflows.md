@@ -3,7 +3,7 @@ These are implementation hypotheses beneath the [accepted decisions](../docs/dec
 
 ## Conversation lifecycle
 
-A message belongs to a stable parent, such as a goal, document section, session, or main role.
+A conversation attaches to a stable target, such as a goal, document section, session, or main role.
 Persist the original before acknowledging receipt, then attach processing coverage and the relevant decision revisions.
 An existing owner continues the conversation when possible; otherwise an eligible session claims it.
 
@@ -29,7 +29,7 @@ Provider forks are optional capabilities, not a requirement to copy all main-ses
 
 The main role points to one assigned session and generation.
 Manual reassignment delivers goals, decisions, pending questions, and unfinished responsibilities to the new owner.
-The stable parent retains conversations, and delivery failures preserve pending messages.
+The stable target retains conversations, and delivery failures preserve pending messages.
 A late response from the previous owner cannot complete the new owner's assignment.
 Controller failure requires service recovery separately from changing the main assignment.
 
@@ -71,7 +71,7 @@ Expose knowledge revision, execution cursor, and resource observation time rathe
 A mutation based on an old snapshot rechecks current state.
 Truncation reports omitted scope and continuation, and must not hide authority or material conflicts.
 
-The operator sees goals, shared commitments, parent boards, and progressive detail.
+The operator sees goals, shared commitments, conversation boards, and progressive disclosure.
 Agent views compress the same sources for the needed decision.
 The inbox and wiki are projections of existing records rather than duplicate stores.
 Read receipts do not grant authority or establish agreement.

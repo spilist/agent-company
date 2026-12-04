@@ -1,4 +1,4 @@
-[Core operating principles](docs/core-operating-principles.md) govern every change.
+Read the [core operating principles](docs/core-operating-principles.md) before starting work.
 
 - [Documentation](docs/metadoc.md): ownership and writing rules.
 - [Development](docs/development.md): setup, commands, and verification.

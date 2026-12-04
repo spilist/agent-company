@@ -1,16 +1,16 @@
 schema: ac.primitives/v0
-revision: 1
 status: authored-domain-design
 meaning: >-
   Domain vocabulary and intended contracts, not executable predicates or completed proofs.
-  Primitive IDs are stable; names and source layout may change.
+  Flat identities and explicit relations form a graph, not a containment tree.
+  relates_to names related concepts, not ownership, cardinality, or a runtime schema.
   Code and proof bindings are added only when their files exist.
 sources:
   - decisions.md
 primitives:
   node:
     meaning: Stable identity for a target that can receive a conversation.
-    owns: Identity and parent references, independently of title, path, URL, or view.
+    owns: Identity independently of title, path, URL, or view.
     relates_to: [thread]
     contract: Renaming or moving a target preserves its conversation identity.
   goal:
@@ -39,7 +39,7 @@ primitives:
     relates_to: [work, session, authority, effect, evidence]
     contract: Stale or cancelled ownership cannot authorize a new accepted completion.
   thread:
-    meaning: Original messages and continuing conversation attached to a stable parent.
+    meaning: Original messages and continuing conversation attached to a stable target.
     owns: Authorship, message order, original content, and processing coverage.
     relates_to: [node, session, resolution]
     contract: A summary does not replace original messages or conceal unread additions.
@@ -49,10 +49,10 @@ primitives:
     relates_to: [thread, decision, evidence]
     contract: Closing or summarizing a conversation does not by itself adopt a decision.
   document:
-    meaning: Revisioned Markdown knowledge with common typed frontmatter and source references.
+    meaning: Revisioned Markdown knowledge with source references.
     owns: Authored content and publication metadata.
     relates_to: [node, resolution, decision, evidence]
-    contract: Common metadata is validated without treating a status string as adoption authority.
+    contract: Metadata serves an identified consumer; a status string alone does not authorize adoption.
   decision:
     meaning: An adopted choice within a scope, with authority, rationale, and history.
     owns: Accepted revision, applicability, evidence, and supersession.
@@ -77,7 +77,7 @@ primitives:
     meaning: The replaceable commander role for cross-goal coordination and operator conversation.
     owns: The current assigned session and assignment generation.
     relates_to: [node, session, goal, authority]
-    contract: Manual replacement preserves the main parent and pending conversations.
+    contract: Manual replacement preserves the main conversation target and pending messages.
   host:
     meaning: An execution machine with observed capabilities and resources.
     owns: Availability observations, resource reservations, and local execution continuity.

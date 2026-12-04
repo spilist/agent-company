@@ -21,3 +21,9 @@ Run these from the repository root.
 
 Exit status distinguishes valid documents, invalid documents, and unavailable input.
 The [roadmap](roadmap.md) owns tools and product capabilities still to be integrated.
+
+## Writing work
+
+The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.
+Scale detail to the decision; link existing rationale instead of repeating it.
+These templates guide authors; the [admission adapter](adr/0004-issue-admission-and-structure.md) remains planned work.

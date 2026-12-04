@@ -6,13 +6,13 @@ sources:
 ---
 
 Humans and agents use the same identities, revisions, and evidence through views suited to each reader.
-The initial dashboard uses ordered parent boards and progressive detail to make goals and needed decisions understandable on desktop and mobile.
+The initial dashboard uses ordered boards and progressive disclosure to make goals and needed decisions understandable on desktop and mobile.
 
 ## Choice
 
-Place current goals and shared commitments above parent boards.
-Reveal overview, judgment, and evidence progressively while preserving reading position.
-The inbox, parent boards, and thread/wiki modes project the same records; new messages do not unexpectedly reorder the workspace.
+Place current goals and shared commitments above conversation boards.
+Use progressive disclosure from overview to judgment to evidence, preserving reading position and exposing material conflicts immediately.
+The inbox, boards, and thread/wiki modes project the same records; new messages do not unexpectedly reorder the workspace.
 
 Show who must decide, why it matters, and what work the answer unblocks.
 Keep read, answered, summarized, adopted, executed, and accepted states distinct.

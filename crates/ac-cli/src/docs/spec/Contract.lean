@@ -38,6 +38,7 @@ structure Rule where
   path : Path
   shape : Shape
   conditions : List (Path × String) := []
+  remedy : String
   deriving Repr, DecidableEq
 
 def Rule.active (rule : Rule) (doc : Json) : Bool :=
@@ -75,6 +76,7 @@ def Shape.requirement : Shape → String
   | .texts minimum => s!"must be a list of nonblank strings; minimum length: {minimum}."
 
 def Rule.message (rule : Rule) : String :=
-  s!"{String.intercalate "." rule.path} {rule.shape.requirement}"
+  s!"{String.intercalate "." rule.path} {rule.shape.requirement} {rule.remedy} " ++
+  "See docs/metadoc.md#metadata-and-links."
 
 end AcDocs

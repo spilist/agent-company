@@ -13,16 +13,16 @@ Shared admission rules and clear domain boundaries concentrate checks at the con
 Register and update formal issues through ac CLI and one shared GitHub adapter.
 A design issue needs its proposal, at least two other alternatives, and comparison evidence before registration.
 Apply the same condition when adding the label or editing the issue; review judges the alternatives' substance.
-Derive checks, actionable “must” diagnostics, and skill guidance from the shared rule.
+Keep core principles in working context and use templates to elicit intent, evidence, and acceptance before review.
+Derive checks and repair guidance from the shared rule; failures identify the problem, the required action, and relevant documentation.
 Implementation commits refer to the existing decision while its assumptions remain valid.
 
 Colocate behavior, specifications, and direct verification by domain.
 Select checks through ownership and declared dependencies, including generated outputs; unknown impact broadens verification.
 Repair ambiguous structure before accumulating selector exceptions.
 
-Use authored source size as a reason to reconsider design, without a uniform failure threshold.
-Mechanically generated output has no quality length cap; reproducibility and build/runtime cost still matter.
-Code maintained by hand remains authored source even when an LLM wrote it.
+Use authored source size as a design signal, not a uniform failure threshold; LLM-written code is still authored source.
+Judge generated output by reproducibility and build/runtime cost.
 
 Owned code uses names, structure, contracts, and necessary machine annotations instead of explanatory comments.
 Preserve legal notices and upstream attribution, and reuse proven tools, SDKs, libraries, and operating-system facilities.

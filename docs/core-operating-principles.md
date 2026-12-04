@@ -1,27 +1,29 @@
-Repair structure, judge by consumer outcomes, and keep the system simple.
+Judge by consumer outcomes, repair causes, and enable more useful work with less machinery.
 
 ## Failure
 
-- Repair every defect structurally, rather than naively fixing and retrying.
+- Repair causes structurally; a successful retry does not explain a failure.
 - For critical behavior, name forbidden states and verify the riskiest event ordering at the real code boundary.
 
-## Mental model
+## Judgment
 
-- A failure makes two claims: one about the product and one about its checker.
-- Decide which was wrong before changing either; bending behavior to satisfy a wrong checker hides the defect.
-- Judge by what the consumer received and verified; exit codes, state fields, merges, and green suites are proxies.
-- Keep unknown states unknown; name the failed read and make the cheapest discriminating observation when within reach.
+- A failure challenges both the product and its checker; decide which is wrong before changing either.
+- Judge what the consumer received and verified; activity and green checks are proxies.
+- Keep unknown states unknown; make the cheapest observation that can resolve the uncertainty.
 
 ## Workflow
 
-- Start with the simplest useful probe, command, or manual step; build a mechanism when the step recurs.
-- Make ownership visible in folders and public entry points; colocate specifications and direct verification with their owner.
-- Compose existing primitives first, extend their owning contract when necessary, and add a primitive only for a distinct responsibility.
-- Use the [primitives map](primitives.yaml) to find a contract and its verification boundary, not to decide where code belongs.
-- Admit work by observed user waiting time, not load averages or process counts.
+- **Do things that don't scale.** Start with a useful manual step; automate recurring work.
+- **Make it work, make it right, make it fast.** Deliver the simplest useful flow, establish correctness, then optimize measured bottlenecks.
+- Make ownership visible and keep contracts beside their implementation; compose existing [primitives](primitives.yaml) before adding concepts.
 - Reopen decisions when relevant evidence, constraints, or goals change; otherwise carry them forward within their stated scope.
-- When blocked, record who can act and what observable change warrants another look instead of repeating the same check.
+- When blocked, name who can act and what observable change warrants another look.
 
 ## Less but better
 
-Remove features, abstractions, checks, documents, parameters, branches, helpers, exceptions, and tests whose absence loses no required behavior or proof.
+Following [Tasteful software](https://wiki.g15e.com/pages/Tasteful%20software#h506d5fa9):
+
+- **[Capabilities over features](https://wiki.g15e.com/pages/Capabilities%20over%20features).** Prefer a few orthogonal, composable primitives that enable more useful work; for the same capability, prefer fewer features.
+- Given the same features, prefer less code.
+- Given the same amount of code, prefer a greater share of open source.
+- Given the same amount of code, prefer declarative over procedural code.

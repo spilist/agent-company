@@ -1,5 +1,5 @@
 ADR metadata rules are defined in [Rules.lean](spec/Rules.lean), interpreted by [Contract.lean](spec/Contract.lean), and compiled into Rust predicates by [Emit.lean](spec/Emit.lean).
-The same definitions render diagnostics and the readable contract through `make rules`; [development](../../../../docs/development.md) owns the commands.
+The same definitions render predicates, repair guidance, and the readable contract through `make rules`; [development](../../../../docs/development.md) owns the commands.
 
 ## Proof boundary
 

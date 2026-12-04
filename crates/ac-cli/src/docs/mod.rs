@@ -35,18 +35,18 @@ pub fn parse_frontmatter(markdown: &str) -> Result<Value, String> {
         .unwrap_or(markdown)
         .lines();
     if lines.next() != Some("---") {
-        return Err("An ADR must begin with YAML frontmatter delimited by ---.".into());
+        return Err("Start the ADR with --- followed by YAML metadata and a closing ---.".into());
     }
     let mut yaml = String::new();
     for line in lines {
         if line == "---" {
             return serde_saphyr::from_str(&yaml)
-                .map_err(|error| format!("Frontmatter must be valid YAML: {error}"));
+                .map_err(|error| format!("Correct the YAML frontmatter: {error}"));
         }
         yaml.push_str(line);
         yaml.push('\n');
     }
-    Err("YAML frontmatter must end with ---.".into())
+    Err("Add a closing --- after the YAML frontmatter and before the document body.".into())
 }
 
 pub fn check_paths(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
@@ -57,14 +57,17 @@ pub fn check_paths(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
     if files.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "no Markdown documents selected",
+            "no Markdown documents selected; provide an ADR .md file or a directory containing ADRs",
         ));
     }
     let mut reports = Vec::new();
     for path in files {
         let markdown = fs::read_to_string(&path)?;
         let errors = match parse_frontmatter(&markdown) {
-            Err(message) => vec![Violation::new("document.frontmatter", &message)],
+            Err(message) => vec![Violation::new(
+                "document.frontmatter",
+                &format!("{message} See docs/metadoc.md#metadata-and-links."),
+            )],
             Ok(doc) => generated::check(&doc),
         };
         reports.push(Report { path, errors });
