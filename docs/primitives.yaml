@@ -6,7 +6,7 @@ meaning: >-
   Primitive IDs are stable; names and source layout may change.
   Code and proof bindings are added only when their files exist.
 sources:
-  - adr/README.md
+  - decisions.md
 primitives:
   node:
     meaning: Stable identity for a target that can receive a conversation.
@@ -90,7 +90,7 @@ primitives:
     contract: Retrying uncertain work does not silently create a new copy of its external effect.
 bindings:
   - primitive: document
-    scope: Repository metadata predicates only; runtime publication is not implemented.
+    scope: ADR metadata predicates only; runtime publication is not implemented.
     definition: ../crates/ac-cli/src/docs/spec/Rules.lean
     semantics_and_proofs: ../crates/ac-cli/src/docs/spec/Contract.lean
     generated_code: ../crates/ac-cli/src/docs/generated.rs

@@ -6,7 +6,7 @@ fn command_reports_success_invalid_documents_and_unavailable_input_distinctly() 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["docs", "check", "--json"])
-        .arg(root.join("docs"))
+        .arg(root.join("docs/adr"))
         .output()
         .unwrap();
     assert!(output.status.success());

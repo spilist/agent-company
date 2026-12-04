@@ -3,7 +3,7 @@ mod generated;
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -35,18 +35,18 @@ pub fn parse_frontmatter(markdown: &str) -> Result<Value, String> {
         .unwrap_or(markdown)
         .lines();
     if lines.next() != Some("---") {
-        return Err("문서 시작에 ---로 구분한 YAML 프론트매터를 작성해야 한다.".into());
+        return Err("An ADR must begin with YAML frontmatter delimited by ---.".into());
     }
     let mut yaml = String::new();
     for line in lines {
         if line == "---" {
             return serde_saphyr::from_str(&yaml)
-                .map_err(|error| format!("유효한 YAML 프론트매터를 작성해야 한다: {error}"));
+                .map_err(|error| format!("Frontmatter must be valid YAML: {error}"));
         }
         yaml.push_str(line);
         yaml.push('\n');
     }
-    Err("YAML 프론트매터를 ---로 닫아야 한다.".into())
+    Err("YAML frontmatter must end with ---.".into())
 }
 
 pub fn check_paths(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
@@ -61,23 +61,11 @@ pub fn check_paths(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
         ));
     }
     let mut reports = Vec::new();
-    let mut identities = BTreeMap::<String, PathBuf>::new();
     for path in files {
         let markdown = fs::read_to_string(&path)?;
         let errors = match parse_frontmatter(&markdown) {
             Err(message) => vec![Violation::new("document.frontmatter", &message)],
-            Ok(doc) => {
-                let mut errors = generated::check(&doc);
-                if let Some(id) = doc.get("id").and_then(Value::as_str)
-                    && let Some(previous) = identities.insert(id.into(), path.clone())
-                {
-                    errors.push(Violation::new(
-                        "document.unique-id",
-                        &format!("문서 ID는 고유해야 한다: {id} ({})", previous.display()),
-                    ));
-                }
-                errors
-            }
+            Ok(doc) => generated::check(&doc),
         };
         reports.push(Report { path, errors });
     }
@@ -113,12 +101,6 @@ fn nonempty_text(value: &Value) -> bool {
 
 fn choice(value: &Value, allowed: &[&str]) -> bool {
     value.as_str().is_some_and(|text| allowed.contains(&text))
-}
-
-fn natural(value: &Value, minimum: u64, maximum: u64) -> bool {
-    value
-        .as_u64()
-        .is_some_and(|number| minimum <= number && number <= maximum)
 }
 
 fn texts(value: &Value, minimum: usize) -> bool {

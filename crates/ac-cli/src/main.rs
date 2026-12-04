@@ -33,7 +33,7 @@ fn run() -> Result<bool, String> {
         }
     }
     if paths.is_empty() {
-        paths.push(PathBuf::from("docs"));
+        paths.push(PathBuf::from("docs/adr"));
     }
     let reports = docs::check_paths(&paths).map_err(|error| error.to_string())?;
     let valid = reports.iter().all(|report| report.errors.is_empty());

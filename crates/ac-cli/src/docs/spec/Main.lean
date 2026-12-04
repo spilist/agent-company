@@ -2,25 +2,24 @@ import Emit
 
 open Lean AcDocs
 
-def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/docs/generated.rs", rustSource),
-  ("docs/document-rules.json", ir),
-  ("docs/document-format.md", formatDocument)]
+def generatedPath := "crates/ac-cli/src/docs/generated.rs"
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] =>
-    for (path, content) in artifacts do
-      IO.FS.writeFile path content
+    IO.FS.writeFile generatedPath rustSource
     return 0
   | ["check-generated"] =>
-    let mut failed := false
-    for (path, content) in artifacts do
-      let actual ← IO.FS.readFile path
-      if actual != content then
-        (← IO.getStderr).putStrLn s!"{path}: 명세에서 다시 생성해야 한다."
-        failed := true
-    return if failed then 1 else 0
+    let actual ← IO.FS.readFile generatedPath
+    if actual == rustSource then return 0
+    (← IO.getStderr).putStrLn s!"{generatedPath}: must be regenerated from its specification."
+    return 1
+  | ["rules"] =>
+    (← IO.getStdout).putStr formatDocument
+    return 0
+  | ["ir"] =>
+    (← IO.getStdout).putStr ir
+    return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd
     let parsed ← IO.ofExcept (Json.parse input)
@@ -29,5 +28,5 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | eval"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval"
     return 2

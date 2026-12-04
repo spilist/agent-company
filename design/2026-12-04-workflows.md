@@ -1,227 +1,110 @@
-# ac의 대화·실행·증거 계약 초안
+The initial workflow design explored how parallel conversations and execution could preserve source messages, ownership, authority, and evidence.
+These are implementation hypotheses beneath the [accepted decisions](../docs/decisions.md), not claims that the runtime already exists.
 
-이 문서는 [재설계 제안](2026-12-04-proposal.md)을 구현 가능성 관점에서 풀어 쓴 토론 자료다.
-현재 결정은 [ADR](../docs/adr/README.md)을 따르며, 아래의 세부 프로토콜은 구현 가설이다.
-저장소 문서의 현재 메타데이터 계약은 [생성된 형식 안내](../docs/document-format.md)에 있다.
-핵심 목적은 자유로운 병렬 작업이 원문 유실·충돌 덮어쓰기·권한 혼동으로 이어지지 않게 하는 것이다.
-company는 중대를 뜻하며, main은 중대장 역할을 맡는 세션을 가리킨다. 지휘관 의도는 목적·달성할 상태·제약으로 공유하고, 대원은 위임 범위 안에서 방법을 선택한다.
+## Conversation lifecycle
 
-## 작은 공통 어휘
+A message belongs to a stable parent, such as a goal, document section, session, or main role.
+Persist the original before acknowledging receipt, then attach processing coverage and the relevant decision revisions.
+An existing owner continues the conversation when possible; otherwise an eligible session claims it.
 
-| 개념 | 책임 | 합쳐서는 안 되는 것 |
+The owner receives intent, authority, sources, accepted decisions, and changes since the previous read.
+Replies stay in the original thread; questions requiring human judgment appear in the operator's view.
+A resolution identifies its covered messages, evidence, conclusion, and remaining uncertainty.
+Adoption rechecks authority, applicability, and base revisions before publishing knowledge and notifying affected work.
+
+Preserve a proposal when its assumptions conflict with newer state rather than overwriting the accepted decision.
+Messages arriving during resolution remain visibly unprocessed unless included in that resolution's coverage.
+Received, assigned, answered, summarized, and adopted are distinct states.
+
+## Conflicts and handoff
+
+If conversations A and B both read decision revision 4, A's adoption of revision 5 invalidates B's unchanged base.
+Preserve B's proposal and expose what changed so it can be reconsidered.
+Changes to different files may still conflict semantically; affected contract IDs help reveal this without claiming to detect every semantic conflict.
+
+A conversation owner is independent of the provider session lifetime.
+Handoff includes source references, accepted facts, rejected alternatives, current questions, read revisions, and unfinished external effects.
+A summary helps locate evidence but does not replace the original.
+Provider forks are optional capabilities, not a requirement to copy all main-session context.
+
+The main role points to one assigned session and generation.
+Manual reassignment delivers goals, decisions, pending questions, and unfinished responsibilities to the new owner.
+The stable parent retains conversations, and delivery failures preserve pending messages.
+A late response from the previous owner cannot complete the new owner's assignment.
+Controller failure requires service recovery separately from changing the main assignment.
+
+## Work execution
+
+Machine observations identify available executors, resources, accounts, and required capabilities.
+Eligible work follows the goal's priorities, dependencies, authority, and resource reservations.
+Atomic claims create an attempt and generation before execution in an isolated worktree and session.
+Submit artifacts and evidence against the same revision, then complete the required review, integration, delivery, and consumer acceptance.
+
+A model judges value and ambiguity; deterministic code handles readiness, ownership, authority, and reservations.
+No useful candidate can mean no model wake.
+Blocked and unobservable results record reasons and resumption conditions rather than appearing successful.
+
+Verification follows owned units and declared dependencies, including specification, generator, and consumer relationships.
+Ambiguous impact broadens checks; repeated selector exceptions indicate a structural problem.
+The [admission decision](../docs/adr/0004-issue-admission-and-structure.md) owns formal issue registration requirements.
+
+## Durability and effects
+
+Check attempt and generation when accepting results after lease expiry, cancellation, or reassignment.
+That check cannot undo an external write already performed.
+Track effect identity, intent, target, and observed outcome, reusing provider idempotency where available.
+Reconcile uncertain effects instead of cloning them into fresh work.
+
+File publication and ledger commit are separate durability boundaries.
+Connect content hash, intended revision, adoption, and pending notification so interruption can be recovered without inventing a completed operation.
+A notification failure does not erase adoption, and writing a file alone does not adopt policy.
+Direct edits can be validated and indexed separately from operational adoption.
+
+Watch events are change hints; rescan and revision checks address missed or duplicated events.
+Git push and filesystem synchronization do not serve as a multi-host ownership protocol.
+Detailed file layout and transaction boundaries remain to be tested with a small implementation.
+
+## Shared views
+
+Human and agent queries select the same objects, revision range, and evidence.
+Expose knowledge revision, execution cursor, and resource observation time rather than implying simultaneous updates across all sources.
+A mutation based on an old snapshot rechecks current state.
+Truncation reports omitted scope and continuation, and must not hide authority or material conflicts.
+
+The operator sees goals, shared commitments, parent boards, and progressive detail.
+Agent views compress the same sources for the needed decision.
+The inbox and wiki are projections of existing records rather than duplicate stores.
+Read receipts do not grant authority or establish agreement.
+
+## Host and terminal boundaries
+
+Connect provider sessions, terminal sessions, and attempts explicitly.
+Record machine instructions and operator messages with their source and order; terminal bytes are not all wiki messages.
+Log observations retain identity, offsets, and rotation information so reconnection can identify gaps.
+Execution continues on the host, and returning views recover through snapshots and cursors.
+A mobile worker is not the execution owner.
+
+The [roadmap](../docs/roadmap.md) owns file viewing, terminal integration, and mobile keyboard work.
+
+## Failure models
+
+| Failure | Formal concern | Real boundary |
 |---|---|---|
-| Node / Anchor | 대상의 안정적인 identity와 parent 관계 | 표시 이름, URL, 현재 필터 |
-| Thread / Message | 대화와 작성자의 실제 발언, 원문 인용·첨부 | 모델의 요약, 결정의 채택 |
-| Resolution / Decision | 정리된 답, 적용 범위, 근거, 결정권자, supersedes | 대화가 끝났다는 사실, 제품 완료 |
-| Goal / Work | 목적, 수용 기준, 우선순위, 차단 조건 | 실행 프로세스 |
-| Attempt / Claim | 실제 시도, 담당자, generation, 수명 | 논리적 작업 자체 |
-| Evidence / Acceptance | 검증 대상·revision·환경·관측·소비자 확인 | exit code나 merge 단독 |
-| Host / Account | 가용 기능·자원·계정 상태의 관측 | 무조건 사용 가능한 자원 |
+| Concurrent claim | One owner and generation ordering | Storage transaction and competing executors |
+| Late completion after cancellation | Cancellation remains effective | Result submission |
+| Adoption from old evidence | Read/write revision relationship | Decision API and persistence |
+| New message during resolution | Covered versus pending messages | Message and resolution race |
+| Interruption around persistence | Recoverable intermediate states | File write, commit, notification |
+| Repeated uncertain effect | Delivery and effect uncertainty | External mutation adapter |
+| Permanent waiting after recovery | Progress under explicit fairness assumptions | Wake, retry, rescan |
+| Acceptance from partial or stale checks | Evidence scope and revision | Review, CI, consumer observation |
 
-공통 ID와 참조는 사용하지만 모든 객체를 자유 형식 JSON 한 종류로 만들지는 않는다.
-권한·수명·불변식이 다른 객체는 타입과 명령을 구분한다.
-프리미티브의 의미·책임·관계는 YAML 같은 공통 형식의 원본 문서로 먼저 정의하고, 지도는 소유 코드와 형식 명세·검증을 찾는 안내로 작성한다.
+Use deliberately broken variants to confirm that forbidden states are detectable.
+Distinguish model scope, theorem assumptions, generator trust, and remaining runtime checks.
 
-## 설계 이슈에서 형식 명세로
+## Improvement loop
 
-정식 이슈는 ac 전용 CLI를 통해서만 등록한다.
-결정 8에 따라 정식 이슈의 원본과 PR은 GitHub에 두고, ac는 중대의 배정·실행·대화·위키를 소유한다. 이슈 등록·갱신은 ac의 규칙 검사를 거쳐 GitHub 어댑터로 전달한다.
-`design` 라벨의 이슈는 의도 원문, 채택안 외 최소 두 대안과 비교 근거 등 공통 규칙의 필수 항목을 충족해야 등록된다. 부족하면 등록을 거부한다.
-`design` 라벨을 추가하거나 필수 항목을 제거하는 수정도 같은 조건을 검사한다. 작성 중인 초안 파일은 정식 이슈와 구분한다.
-스킬이 참조하는 공통 규칙에서 검사와 진단 문구를 파생시키며, 거부 문구는 “설계 이슈에는 채택안 외의 대안을 최소 두 개 포함해야 한다”처럼 해야 할 행동과 부족한 항목을 안내한다.
-스킬은 탐색과 작성을 돕고, CLI가 호출하는 업무 코어가 등록 조건을 검사한다. 웹이나 외부 이슈 어댑터는 별도의 등록 경로를 만들지 않는다.
-설계 리뷰는 대안이 실질적인지와 의도·책임 경계·검증 범위에 맞는지를 판단한다.
-형식화하는 계약은 의도 원문과 프리미티브의 의미 정의를 참조하고, 실행 가능한 정의와 증명할 성질을 하나의 정본에 둔다.
-YAML의 자연어 의미는 의도 대조의 기준이며, 구조화한 타입·관계·조건은 공통 스키마를 통해 형식 정의와 연결한다.
-그 정의에서 사람이 읽는 계약 문서와 코드를 파생시키고, 증명·모델 검증 결과를 같은 명세 revision에 연결한다.
-검토자는 원문과 문서에 표현된 허용·거부 행동, 가정과 범위를 대조한다. 프롬프트를 다시 요약한 문장만으로 일치를 판정하지 않는다.
-이후 구현 커밋은 해당 설계 기록을 참조하고, 의도나 전제가 바뀌면 결정과 파생 산출물을 함께 갱신한다.
-
-## 댓글 한 개가 처리되는 경로
-
-1. 운영자가 parent에 메시지를 보낸다.
-2. 서버는 중복 요청을 식별하고, 원문이 내구성 있게 보존된 뒤 접수 결과를 반환한다.
-3. parent와 연관 결정의 revision을 포함해 담당할 대화의 작업을 만든다.
-4. 이미 담당자가 있으면 이어서 전달하고, 없으면 적합한 세션이 claim한다.
-5. 담당자는 의도·권한·현재 자료를 읽고 답변하거나 조사한다.
-6. 답변은 같은 대화에 남으며, 인간에게 물어야 하는 내용만 `내 차례`에 나타난다.
-7. 정리 시 원문 범위·근거·결론·남은 불확실성을 가진 resolution을 제출한다.
-8. 채택 전에 읽었던 결정 revision, 적용 범위, 결정 권한을 다시 검사한다.
-9. 최신 내용과 맞으면 위키의 새 revision을 발행하고, 관련 대화·작업에 변경 사실을 전달한다.
-10. 충돌이나 미응답 질문이 있으면 그것을 드러내고, 완료된 것처럼 닫지 않는다.
-
-사용자가 답변 중 새 메시지를 보낸 경우 기존 답변이 어디까지 읽고 작성됐는지 표시한다.
-전송됨·접수됨·담당 중·답변됨·정리됨·채택됨은 같은 상태가 아니다.
-큰 작업의 진행 안내는 활동량 나열보다 새로 확인된 사실과 다음 관측을 중심으로 한다.
-
-## 위키 프론트매터와 가드닝
-
-결정 5에서 공통 YAML 프론트매터를 합의했다. 가드닝은 2026-12-05에 명확히 한 [한 문장 규칙](2026-12-04-proposal.md#위키의-공통-메타데이터와-가드닝)을 따른다.
-아래 필드명은 공통 스키마의 초안이며, 문서별 임의 규칙을 늘리지 않고 하나의 버전 있는 계약으로 관리한다.
-
-| 필드 후보 | 의미와 규칙 |
-|---|---|
-| `schema` | 프론트매터 스키마 버전. 타입별 필수 값과 마이그레이션을 결정한다. |
-| `id` | 제목·파일 이동에도 유지되는 ac 문서 ID. 중복을 검출한다. |
-| `kind` | 개념, 절차, 결정, 길잡이 등 문서의 책임. 타입별 필드와 검증을 선택한다. |
-| `title`, `aliases` | 제목과 필요한 별칭. awiki가 해석하는 이름과 호환한다. |
-| `revision` | 발행 명령이 관리하는 문서 revision. 변경은 읽었던 base revision과 대조한다. |
-| `sources` | 원문 메시지 범위·문서 revision·검증 근거의 참조. 정리한 주장과 채택한 결정에는 추적 가능한 근거가 필요하다. |
-
-결정 문서는 적용 범위·결정 ID·채택 기록·대체 관계를 타입별 필드로 연결한다.
-채택 권한은 업무 명령이 검사하며, 파일에 `accepted`를 적는 것만으로 권한이나 채택 결과가 생기지 않는다.
-본문은 읽는 사람에게 필요한 설명을 담고, 프론트매터는 같은 사실의 별도 사본을 늘리지 않도록 식별·참조·기계 검증에 집중한다.
-현재 로컬 awiki의 전용 프론트매터 해석은 `title`과 `aliases` 중심이므로, ac 필드의 타입·필수 값·참조 검증은 공통 스키마 검사기가 맡는다.
-awiki의 링크는 파일 경로를 기준으로 해결하므로 이름·경로 변경 시 실제 링크도 갱신한다. ac의 안정적인 ID와 이전 참조의 연결은 별도로 보존한다.
-
-## 대화 사이의 충돌
-
-대화 A와 B가 같은 결정 D의 revision 4를 읽고 서로 다른 변경을 제안했다고 가정한다.
-A가 revision 5로 채택되면, B는 revision 4를 전제로 하는 변경을 그대로 채택할 수 없다.
-B의 원문과 제안은 보존하고, 무엇이 달라졌는지 전달해 다시 판단하게 한다.
-서로 다른 문서 파일을 수정했더라도 같은 정책·공개 계약을 바꾸는 경우에는 의미적 충돌이 생길 수 있다.
-이를 줄이기 위해 제안에 영향을 받는 결정·계약 ID를 포함한다.
-ID를 잘못 선언한 모든 의미 충돌을 자동 검출한다고 주장하지 않으며, 경계가 큰 변경에는 독립 리뷰를 둔다.
-동일 parent에서 함께 처리할 수 있는 대화는 관련성을 제안하되, 서로 다른 질문과 원문을 조용히 합치지 않는다.
-
-## 대화 담당자의 수명
-
-담당자는 provider session ID와 별개인 논리적 역할이다.
-세션이 끝나거나 context가 소진되면 같은 대화를 다른 세션이 이어받을 수 있다.
-인계에는 원문 참조, 채택된 사실, 기각 이유, 현재 질문, 읽은 revision, 진행 중인 외부 효과를 포함한다.
-요약은 원문을 대체하지 않으며, 인계받는 세션은 필요한 근거를 다시 읽을 수 있다.
-provider가 fork를 지원하면 활용할 수 있지만, 전체 main 대화 복제를 기본으로 하지 않는다.
-별도 세션이 가진 자체 메모리보다 ac의 채택된 기록이 우선한다.
-대화가 닫히면 담당 프로세스는 종료할 수 있고, 지식·기록·미해결 책임은 남는다.
-
-## 중대장(main) 담당의 표시와 수동 교체
-
-Rust 컨트롤러는 업무 상태와 전달 기록을 소유하고, main은 그 위에서 대화를 맡는 에이전트 역할이다.
-중대 상태에 현재 main 담당 세션과 담당 generation을 기록한다. 화면의 중대장 표식과 세션에 전달하는 역할 정보는 이 기록에서 나온다.
-명령 이름의 예시는 `ac main set --session <session-id>`다. 담당 변경은 기존 연결을 확인해 원자적으로 처리하며, 구체적인 문법은 구현 시 정한다.
-새 담당자에게 현재 역할·목표·채택된 결정·미처리 질문과 진행 중인 책임을 전달한다. 역할 지정은 기존 위임 범위 안에서 적용한다.
-main을 parent로 하는 대화는 세션 교체에도 같은 노드에 남으며, 전달 대상만 현재 main 담당 세션으로 바뀐다.
-댓글 접수는 내구성 있게 기록하고, 기존 세션 전달·깨우기 장치로 담당자에게 알린다. 세션 부재나 전달 실패 시 미처리 메시지는 보존한다.
-담당 교체 시 진행 중인 대화 처리는 기존 claim·generation 계약으로 인계한다. 이전 담당자의 늦은 응답을 새 담당자의 처리 완료로 인정하지 않는다.
-상태 조회에는 현재 main 세션·가용성·미처리 대화를 보여준다. 재개와 수동 교체는 제공하되 자동으로 새 담당자를 선출하지 않는다.
-컨트롤러가 중단된 경우에는 서비스를 먼저 수동으로 복구한다. main 표식만으로 컨트롤러 서비스가 복구되는 것은 아니다.
-
-## 작업을 가져오는 대원의 경로
-
-1. 머신 데몬이 가능한 실행기·OS·자원·계정 상태를 보고한다.
-2. wake를 받은 대원은 목표·준비된 작업·차단 조건·후보의 필요한 기능을 조회한다.
-3. 후보가 없으면 모델을 깨우지 않거나 현재 턴을 종료한다.
-4. 후보에 대한 atomic claim이 성공하면 attempt와 generation을 받는다.
-5. 작업 범위·수용 기준·권한·판단 자료·검증 진입점을 포함한 context를 구성한다.
-6. 격리된 worktree와 고유 session에서 실행한다.
-7. 산출물과 검증을 같은 revision으로 묶어 제출한다.
-8. 리뷰·통합·출하·소비자 수용을 업무의 요구에 맞게 완료한다.
-9. 실패·보류·관측 불가도 이유와 재개 조건을 남긴다.
-10. 결과와 마찰을 지식·평가 사례·개선 후보에 연결한다.
-
-할당은 매번 모델이 중대 전체를 다시 계획하는 일이 아니다.
-모델은 가치와 모호함을 판단하고, 준비 조건·중복·권한·자원 예약은 결정적인 프로그램이 처리한다.
-새 정보 없이 같은 질문·조회·실패를 반복하면 이를 진전으로 기록하지 않는다.
-중단은 실패 은폐가 아니며, 다음 행동을 정할 수 없는 상태와 소비자 결과를 구분한다.
-
-검증 선택은 변경된 소유 단위와 실제 의존성 그래프를 따라 결정한다. 명세·생성기·소비자의 관계도 선언된 의존성에 포함한다.
-공통 설정 변경이나 소유 관계가 불명확한 변경은 검증 범위를 넓힌다.
-검증 결과에는 선택한 범위와 그 근거를 연결해, 누락이나 불필요한 실행이 코드 구조의 어느 경계에서 생겼는지 확인할 수 있게 한다.
-이 선택을 위해 파일별 예외가 계속 늘어나면 코드·폴더·검증 소유 관계를 재검토한다.
-
-## 소유권과 외부 효과
-
-lease 만료나 취소 이후의 결과는 generation과 attempt를 확인해 거절한다.
-이 검사만으로 이미 외부에서 발생한 쓰기까지 되돌릴 수 있다고 가정하지 않는다.
-외부 효과에는 효과 ID, 실행 의도, 대상, 관측 결과를 연결한다.
-provider가 idempotency나 fencing을 지원하면 사용하고, 그렇지 않으면 효과가 발생했는지 대조한 뒤 복구한다.
-프로세스 종료나 네트워크 단절 후의 미확인 효과를 새 작업으로 복제하지 않는다.
-at-least-once 전달과 중복 억제를 명시하고, 전체 시스템의 exactly-once를 약속하지 않는다.
-
-## 파일과 실행 원장의 경계
-
-파일 저장과 실행 원장의 저장 사이에 crash가 날 수 있으므로, 양쪽을 한 트랜잭션처럼 표현하지 않는다.
-정리 문서 발행은 파일 내용 hash와 대상 revision을 포함한 내구성 있는 의도로 시작한다.
-원문 파일 저장·검증, 채택 revision 갱신, 화면/에이전트 통지의 단계가 명확해야 한다.
-통지 실패가 문서 채택을 없던 일로 만들거나, 문서만 써졌다고 정책이 채택된 것으로 보이면 안 된다.
-재시작은 미완료 발행을 찾아 근거에 따라 완료 또는 보류한다.
-직접 편집한 Markdown은 정책 채택과 별도로 검증·색인할 수 있어야 한다.
-이 프로토콜의 구체적인 파일 배치와 원자성 경계는 선택한 저장 방식으로 작은 구현을 만든 뒤 확정한다.
-
-완전한 파일 기반을 고르면 atomic rename만으로 충분하지 않다.
-동일 문서의 동시 편집, 디렉터리 동기화, crash 내구성, 여러 파일 변경, 호스트 간 전달을 해결해야 한다.
-다중 머신이 Git push나 파일 동기화를 잠금 프로토콜처럼 사용하게 만들지 않는다.
-
-## 같은 정보의 여러 뷰
-
-웹과 에이전트 조회는 같은 query, 객체 ID, 선택한 revision 범위를 사용한다.
-저장 시스템의 모든 자료가 같은 순간에 갱신된 것처럼 꾸미지 않는다.
-뷰에는 knowledge revision과 실행 기록 cursor, 자원 관측 시점이 포함될 수 있다.
-한 번의 판단에 필요한 원문·관련 결정·증거를 일관된 snapshot으로 얻는 API를 제공한다.
-오래된 snapshot에서 나온 변경 명령은 최신 상태를 다시 검사한다.
-
-에이전트용 뷰의 예시는 다음과 같으며, 명령 문법 자체는 미확정이다.
-
-```text
-ac view --project agent-company --needs me --depth decisions --since <cursor>
-ac thread show <thread-id> --with-parent --with-decisions
-ac work ready --host <host-id>
-ac decision propose <decision-id> --base <revision>
-```
-
-큰 결과를 자르면 생략 개수·범위와 이어서 읽는 방법을 함께 준다.
-권한·질문의 원문·중요한 충돌은 요약 예산 때문에 숨기지 않는다.
-어떤 상황에서 이 뷰를 읽어야 하는지도 실제 행동 진입점에 연결한다.
-같은 자료가 존재하는 것만으로 팀의 shared mental model이 만들어졌다고 보지 않는다.
-필요한 결정을 읽었는지와 새 결정이 관련 작업에 전달됐는지를 관측한다.
-
-## 상황판의 상호작용
-
-- 기본 화면: 목표와 함께 볼 약속, 정렬된 parent별 보드, 선택한 대화의 단계적 상세. 결정 9에 따라 자유 배치 캔버스는 후속 필요에 따라 추가한다.
-- 전체 대화함: 필요한 답변·최근 변화·처리 중·정리됨을 같은 원문에 대한 필터로 표시.
-- 위키: 현재 정리, 결정의 적용 범위, 이전 revision, 원 대화.
-- 세션: 머신과 session, 연결된 목표·작업·대화, 실제 터미널은 후속 통합.
-- 자원: 사용 가능 자원과 예약량, CI 대기, 관측 가능한 계정 상태와 관측 불가 이유.
-
-의미 확대는 보드의 공간 위치를 유지하면서 개요, 선택지와 영향, 원문과 증거를 단계적으로 보여준다.
-자동으로 움직이는 카드와 매번 순서가 달라지는 대화함을 피한다.
-답변이 필요한 사람, 답해야 하는 이유, 그 결정으로 풀리는 작업을 함께 표시한다.
-운영자가 새 글을 보지 않았다는 이유만으로 자율 작업이 전부 멈추지 않게 한다.
-읽음 확인은 합의나 권한 부여가 아니다.
-같은 대화의 데스크톱·모바일·에이전트 표현은 공통 identity를 사용한다.
-
-## 터미널과 모바일의 후속 계약
-
-실제 CLI 세션, tmux/pmux session, ac attempt의 연결을 명시한다.
-기계가 보낸 지시와 운영자가 제출한 발언은 같은 parent에 출처와 순서를 남긴다.
-개별 키 입력·화면 바이트 스트림은 터미널 전달의 데이터이며, 모두를 위키 문장으로 만들지는 않는다.
-로그 watch는 재접속할 때 누락 구간을 찾을 수 있는 파일 identity·offset·rotation 정보를 사용한다.
-WebSocket이 끊겨도 실행은 호스트에 남고, 화면 복귀 시 snapshot과 cursor로 재동기화한다.
-tailnet 연결이 없는 상태에서는 원격 호출의 성공을 표시하지 않는다.
-HTML 키보드의 적용 범위, 한글 조합·붙여넣기·하드웨어 키보드·접근성은 동료 구현과 함께 별도로 검토한다.
-서비스워커는 캐시·복귀·알림을 돕고, 모바일 브라우저 안에 실행 소유권을 두지 않는다.
-
-## 먼저 모델링할 실패
-
-| 실패 | TLA+/Lean에서 다룰 부분 | 실제 구현에서 확인할 경계 |
-|---|---|---|
-| 같은 작업의 동시 claim | 한 소유자, generation 단조성 | 실제 저장 트랜잭션과 둘 이상의 실행자 |
-| 취소 후 늦은 완료 | 취소 상태의 보존 | 결과 제출 API |
-| 오래된 답변으로 결정 채택 | read revision과 write revision의 관계 | 대화/결정 API와 저장 |
-| 닫는 순간 새 댓글 도착 | 정리한 메시지 범위와 미처리 범위 | 제출·정리의 경쟁 |
-| 기록 전후 종료 | 복구 가능한 중간 상태 | 파일 저장·DB commit·통지 경계 |
-| 동일 효과의 재실행 | 중복 전달과 효과의 불확실성 | GitHub·프로세스 어댑터 |
-| 회복 후 영구 대기 | fairness를 명시한 진행 조건 | wake·retry·재스캔 |
-| 잘린/옛 검증으로 완료 | 증거 범위와 revision 일치 | 실제 리뷰·CI·소비자 확인 |
-
-각 모델에 의도적으로 깨진 variant를 두어 금지한 상태가 실제 반례로 나타나는지 확인한다.
-모델 checker의 범위, Lean 정리의 가정, 코드 생성의 신뢰 범위, 런타임에서 남는 검증을 구분한다.
-
-## 자기 개선의 경계
-
-실행 결과와 마찰에서 후보를 만들고, 하나의 목표와 baseline을 가진 실험으로 비교한다.
-좋은 개발 도구·프롬프트·스킬·모델·스케줄 정책을 모두 실험 대상으로 둘 수 있다.
-실험이 자기 평가의 정답·핵심원칙·권한을 조용히 바꾸지는 못한다.
-관측 자료는 사건·목표·시간을 기준으로 나눠 학습과 평가 사이의 중복을 줄인다.
-승격에는 소비자 결과와 비용의 개선 근거를 남기고, 효과가 없으면 제거한다.
-실험마다 새 프레임워크나 영구 스킬을 남길 필요는 없다.
+Collect successful results and friction, then compare a bounded experiment against a baseline and a consumer outcome.
+Separate incidents, goals, and time periods across learning and evaluation data.
+An experiment cannot silently weaken its own evaluation criteria, authority boundaries, or core principles.
+Retain improvements with evidence of value and cost; remove ineffective machinery.

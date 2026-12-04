@@ -1,0 +1,6 @@
+[lint.rules]
+broken-code-reference = "error"
+broken-document-link = "error"
+first-block-paragraph = "error"
+orphan = "error"
+link-only-line = "error"

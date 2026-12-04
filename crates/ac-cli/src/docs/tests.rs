@@ -37,7 +37,7 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
         json!(" \t\r\n"),
         json!("\u{000b}"),
         json!("\u{000c}"),
-        json!("한글"),
+        json!("café"),
         json!([]),
         json!([""]),
         json!(["source.md"]),
@@ -47,18 +47,7 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
         json!("proposed"),
         json!("decision"),
     ];
-    let paths = [
-        "/schema",
-        "/id",
-        "/kind",
-        "/title",
-        "/revision",
-        "/sources",
-        "/decision",
-        "/decision/status",
-        "/decision/decided_on",
-        "/decision/supersedes",
-    ];
+    let paths = ["/status", "/decided_on", "/sources"];
     for path in paths {
         for value in &values {
             let mut doc = original.clone();
@@ -74,14 +63,11 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
             .remove(key);
         corpus.push(doc);
     }
-    for kind in ["guide", "decision"] {
-        for status in ["proposed", "accepted", "rejected", "superseded"] {
-            let mut doc = original.clone();
-            doc["kind"] = json!(kind);
-            doc["decision"]["status"] = json!(status);
-            doc["sources"] = json!([]);
-            corpus.push(doc);
-        }
+    for status in ["proposed", "accepted", "rejected", "superseded"] {
+        let mut doc = original.clone();
+        doc["status"] = json!(status);
+        doc["sources"] = json!([]);
+        corpus.push(doc);
     }
     for entry in fs::read_dir(root().join("docs/adr")).unwrap() {
         corpus
@@ -132,8 +118,9 @@ fn accepted_decision_requires_sources_but_proposal_can_be_unadopted() {
         .into_iter()
         .map(|error| error.rule)
         .collect();
-    assert_eq!(failures, ["decision.accepted-sources"]);
-    doc["decision"]["status"] = json!("proposed");
+    assert_eq!(failures, ["adr.accepted-sources"]);
+    doc["status"] = json!("proposed");
+    doc.as_object_mut().unwrap().remove("decided_on");
     assert!(generated::check(&doc).is_empty());
 }
 
@@ -144,24 +131,24 @@ fn markdown_and_yaml_boundary_preserves_values_and_rejects_ambiguous_input() {
     let windows = format!("\u{feff}{}", original.replace('\n', "\r\n"));
     assert_eq!(parse_frontmatter(&windows).unwrap(), expected);
     assert!(parse_frontmatter("# no frontmatter").is_err());
-    assert!(parse_frontmatter("---\nid: unfinished").is_err());
-    assert!(parse_frontmatter("---\nid: first\nid: second\n---\n").is_err());
-    assert!(parse_frontmatter("---\nid: [broken\n---\n").is_err());
+    assert!(parse_frontmatter("---\nstatus: unfinished").is_err());
+    assert!(parse_frontmatter("---\nstatus: first\nstatus: second\n---\n").is_err());
+    assert!(parse_frontmatter("---\nstatus: [broken\n---\n").is_err());
     assert_eq!(
-        parse_frontmatter("---\nid: example\n---\nbody\n---\n").unwrap(),
-        json!({"id": "example"})
+        parse_frontmatter("---\nstatus: proposed\n---\nbody\n---\n").unwrap(),
+        json!({"status": "proposed"})
     );
 }
 
 #[test]
-fn selected_documents_have_unique_ids_and_selection_cannot_be_empty() {
+fn input_selection_rejects_empty_sets_and_deduplicates_paths() {
     let directory = tempfile::tempdir().unwrap();
     assert!(check_paths(&[directory.path().to_owned()]).is_err());
     fs::write(directory.path().join("one.md"), adr()).unwrap();
     fs::write(directory.path().join("two.md"), adr()).unwrap();
     let reports = check_paths(&[directory.path().to_owned()]).unwrap();
-    assert!(reports[0].errors.is_empty());
-    assert_eq!(reports[1].errors[0].rule, "document.unique-id");
+    assert_eq!(reports.len(), 2);
+    assert!(reports.iter().all(|report| report.errors.is_empty()));
     let one = directory.path().join("one.md");
     assert_eq!(check_paths(&[one.clone(), one]).unwrap().len(), 1);
 }

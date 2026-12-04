@@ -1,53 +1,37 @@
 ---
-schema: ac.document/v1
-id: adr-0006
-kind: decision
-title: Early self-development
-revision: 1
+status: accepted
+decided_on: "2026-12-05"
 sources:
-  - ../../design/2026-12-04-proposal.md#설계-대화의-합의-기록
-decision:
-  status: accepted
-  decided_on: "2026-12-05"
-  discussion_decisions: [3]
-  supersedes: []
+  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
 ---
 
-# Early self-development
+Use ac to improve itself as soon as one real company workflow can run end to end.
+Early use should expose operating friction before a large orchestration framework embeds untested assumptions.
 
-## Context
+## Choice
 
-ac is a program that must improve through its own use from an early stage.
-A large orchestration framework built before real use would postpone feedback on its central assumptions.
+Begin with reproducible development tools, structural checks, and a specification-to-execution contract.
+Connect one machine, one member, and a small web interface through goal intake, work, evidence, acceptance, and wiki resolution.
+Complete a real ac improvement through that flow, then use it for subsequent development.
+The [roadmap](../roadmap.md) owns later expansion.
 
-## Decision
+Rust owns the CLI, daemon, server, and operating behavior; SvelteKit owns the web interface.
+Reuse suitable external tools regardless of their implementation language.
+Introduce formal methods with the first real contract rather than adding them after implementation.
 
-Begin with reproducible development tools, structural checks, and one actual specification-to-execution contract.
-Then connect one machine, one member, and a small web interface through goal and comment intake, work, verification evidence, acceptance, and wiki resolution.
-Complete one real improvement to ac through that flow and use ac for subsequent development.
-Add multiple members, hosts, CI resource coordination, and richer terminal interaction after the initial flow works.
+Separate the running system from development candidates and retain an independent recovery path.
+Migration requires explicit ownership transfer, old-trigger shutdown, unfinished-effect reconciliation, and recovery evidence.
 
-Rust owns ac's CLI, daemon, server, and operating behavior; SvelteKit owns the web interface.
-External tools can use other languages when reusing them is the better choice.
-Development tools and formal methods are part of the first working foundation.
-The follow-up implementation starts with a Lean-defined document-rule IL, generated Rust validation, and a CLI that checks this repository's own ADRs.
-TLA+ enters where concurrent state transitions require it, rather than as a ritual for a pure document predicate.
+## Alternatives
 
-Running ac and a candidate development build have distinct state and processes.
-Retain a way to read state and restart the prior version without depending on a healthy candidate.
-Migration from another operating system requires explicit transfer of ownership, trigger shutdown, handling of unfinished effects, and recovery evidence.
-
-## Alternatives considered
-
-| Alternative | Why it was not selected |
+| Alternative | Reason not selected |
 |---|---|
-| Build all distributed orchestration and terminal features first | Delays direct feedback and expands unvalidated assumptions. |
-| Deliver only a skill collection | Does not own durable state, admission, execution, or the shared operating view. |
-| Defer formal methods until the implementation is complete | Misses the intended opportunity for specifications to shape the first real contracts. |
+| Build distributed orchestration and terminals first | Delays direct feedback and expands unvalidated assumptions. |
+| Deliver only skills | Does not own durable state, admission, execution, or shared views. |
+| Defer formal methods | Misses their opportunity to shape the initial contracts. |
 
-## Consequences and verification
+## Consequences
 
-The first CLI contributes to ac development but does not by itself establish the entire self-development loop.
-Each stage needs a consumer-visible result and evidence at its real boundaries.
-The [roadmap](../development-roadmap.md) records current implementation and remaining stages.
-Revisit the sequence when a demonstrated dependency prevents the next small usable result.
+A bootstrap CLI contributes to development without establishing the complete company loop.
+Qualify each expansion with a consumer-visible result and evidence at its real boundaries.
+Revisit the sequence when a demonstrated dependency prevents the next usable result.

@@ -9,7 +9,6 @@ abbrev Path := List String
 inductive Shape where
   | text
   | choice (values : List String)
-  | natural (minimum maximum : Nat)
   | texts (minimum : Nat)
   deriving Repr, DecidableEq
 
@@ -28,10 +27,6 @@ def Shape.holds (shape : Shape) (value : Json) : Bool :=
   | .choice values =>
     match value.getStr? with
     | .ok valueText => values.contains valueText
-    | .error _ => false
-  | .natural minimum maximum =>
-    match value.getNat? with
-    | .ok n => minimum ≤ n && n ≤ maximum
     | .error _ => false
   | .texts minimum =>
     match value.getArr? with
@@ -73,12 +68,13 @@ theorem strengthening (extra rules : List Rule) (doc : Json) :
   exact (accepts_iff (extra ++ rules) doc).1 accepted rule (List.mem_append.mpr (Or.inr member))
 
 def Shape.requirement : Shape → String
-  | .text => "공백이 아닌 문자열을 기록해야 한다."
-  | .choice values => s!"다음 값 중 하나를 기록해야 한다: {String.intercalate ", " values}."
-  | .natural minimum maximum => s!"{minimum} 이상 {maximum} 이하의 정수를 기록해야 한다."
-  | .texts minimum => s!"공백이 아닌 문자열로 된 목록을 기록해야 한다. 최소 항목 수: {minimum}."
+  | .text => "must contain nonblank text."
+  | .choice values => s!"must be one of: {String.intercalate ", " values}."
+  | .texts 0 => "must be a list of nonblank strings."
+  | .texts 1 => "must be a nonempty list of nonblank strings."
+  | .texts minimum => s!"must be a list of nonblank strings; minimum length: {minimum}."
 
 def Rule.message (rule : Rule) : String :=
-  s!"{String.intercalate "." rule.path}에는 {rule.shape.requirement}"
+  s!"{String.intercalate "." rule.path} {rule.shape.requirement}"
 
 end AcDocs
