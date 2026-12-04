@@ -1,0 +1,12 @@
+name = "ac_doc_contract"
+version = "0.1.0"
+defaultTargets = ["docspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcDocs"
+roots = ["Contract", "Rules", "Emit"]
+
+[[lean_exe]]
+name = "docspec"
+root = "Main"

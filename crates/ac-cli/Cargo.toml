@@ -1,0 +1,25 @@
+[package]
+name = "ac-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ac"
+path = "src/main.rs"
+
+[[test]]
+name = "docs-command"
+path = "src/docs/command_test.rs"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.154"
+serde-saphyr = { version = "=2.2.0", default-features = false, features = ["deserialize"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.26"

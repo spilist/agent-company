@@ -1,0 +1,98 @@
+schema: ac.primitives/v0
+revision: 1
+status: authored-domain-design
+meaning: >-
+  Domain vocabulary and intended contracts, not executable predicates or completed proofs.
+  Primitive IDs are stable; names and source layout may change.
+  Code and proof bindings are added only when their files exist.
+sources:
+  - adr/README.md
+primitives:
+  node:
+    meaning: Stable identity for a target that can receive a conversation.
+    owns: Identity and parent references, independently of title, path, URL, or view.
+    relates_to: [thread]
+    contract: Renaming or moving a target preserves its conversation identity.
+  goal:
+    meaning: Commander's intent for an outcome with purpose, constraints, and acceptance criteria.
+    owns: Desired outcome, priorities, and the meaning of completion.
+    relates_to: [work, authority, acceptance]
+    contract: Activity and artifact production alone do not establish goal completion.
+  issue:
+    meaning: A formally registered mission, design proposal, or defect in the external issue system.
+    owns: The external reference and admitted definition of requested work.
+    relates_to: [goal, work, decision]
+    contract: Registration and updates pass through the shared ac admission rules.
+  authority:
+    meaning: Existing authorization for an actor to act or decide within a stated scope.
+    owns: The actor, permitted scope, and provenance of the delegation.
+    relates_to: [goal, decision, attempt]
+    contract: Role assignment and possession of context do not expand delegated authority.
+  work:
+    meaning: A useful unit of contribution toward a goal, independent of any execution attempt.
+    owns: Scope, dependencies, readiness, and required evidence.
+    relates_to: [goal, issue, attempt, acceptance]
+    contract: Waiting records its cause and resumption condition; it is not reported as successful execution.
+  attempt:
+    meaning: One execution of work under a current ownership claim.
+    owns: Claim, generation, execution lifetime, and result submission.
+    relates_to: [work, session, authority, effect, evidence]
+    contract: Stale or cancelled ownership cannot authorize a new accepted completion.
+  thread:
+    meaning: Original messages and continuing conversation attached to a stable parent.
+    owns: Authorship, message order, original content, and processing coverage.
+    relates_to: [node, session, resolution]
+    contract: A summary does not replace original messages or conceal unread additions.
+  resolution:
+    meaning: A revisioned synthesis of a stated conversation range and its evidence.
+    owns: The current answer, source coverage, and remaining uncertainty.
+    relates_to: [thread, decision, evidence]
+    contract: Closing or summarizing a conversation does not by itself adopt a decision.
+  document:
+    meaning: Revisioned Markdown knowledge with common typed frontmatter and source references.
+    owns: Authored content and publication metadata.
+    relates_to: [node, resolution, decision, evidence]
+    contract: Common metadata is validated without treating a status string as adoption authority.
+  decision:
+    meaning: An adopted choice within a scope, with authority, rationale, and history.
+    owns: Accepted revision, applicability, evidence, and supersession.
+    relates_to: [authority, resolution, evidence]
+    contract: Adoption checks current authority and relevant base revisions while preserving earlier choices.
+  evidence:
+    meaning: An observation with an identified subject, revision, environment, scope, and outcome.
+    owns: What was checked, how it was observed, and what remains unknown.
+    relates_to: [attempt, decision, acceptance]
+    contract: Unavailable, failed, partial, and successful observations remain distinguishable.
+  acceptance:
+    meaning: A consumer's evidenced assessment against the goal's acceptance criteria.
+    owns: The consumer result and its relation to the intended outcome.
+    relates_to: [goal, work, evidence]
+    contract: Merge, process exit, or claimed completion alone is insufficient.
+  session:
+    meaning: An agent execution context connected to a real provider session on a host.
+    owns: Provider identity, availability, and delivery receipts.
+    relates_to: [host, attempt, thread]
+    contract: Session termination does not erase work, conversations, or unfinished effects.
+  main:
+    meaning: The replaceable commander role for cross-goal coordination and operator conversation.
+    owns: The current assigned session and assignment generation.
+    relates_to: [node, session, goal, authority]
+    contract: Manual replacement preserves the main parent and pending conversations.
+  host:
+    meaning: An execution machine with observed capabilities and resources.
+    owns: Availability observations, resource reservations, and local execution continuity.
+    relates_to: [session, attempt]
+    contract: Agent and CI reservations share the same resource budget; unknown capacity is not free capacity.
+  effect:
+    meaning: A requested external mutation whose actual outcome may be uncertain.
+    owns: Intent, target, effect identity, observed result, and reconciliation responsibility.
+    relates_to: [attempt, authority, evidence]
+    contract: Retrying uncertain work does not silently create a new copy of its external effect.
+bindings:
+  - primitive: document
+    scope: Repository metadata predicates only; runtime publication is not implemented.
+    definition: ../crates/ac-cli/src/docs/spec/Rules.lean
+    semantics_and_proofs: ../crates/ac-cli/src/docs/spec/Contract.lean
+    generated_code: ../crates/ac-cli/src/docs/generated.rs
+    adapter: ../crates/ac-cli/src/docs/mod.rs
+    verification: ../crates/ac-cli/src/docs/tests.rs

@@ -1,0 +1,182 @@
+<div id="ac-workspace-concept" lang="ko" aria-label="agent-company 상황판 설계 예시">
+  <style>
+    #ac-workspace-concept{container-type:inline-size;color-scheme:light dark;--ac-bg:light-dark(#f7f8f6,#171b1a);--ac-surface:light-dark(#ffffff,#202624);--ac-text:light-dark(#192a24,#edf2ee);--ac-dim:light-dark(#56675f,#afbeb5);--ac-line:light-dark(#d7e0d9,#415047);--ac-soft:light-dark(#edf1ec,#2b352e);--ac-strong:light-dark(#224f3c,#c6e6d4);--ac-on-strong:light-dark(#ffffff,#152b20);--ac-attention:light-dark(#875414,#efc58e);--ac-attention-bg:light-dark(#fbf2e3,#393023);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ac-text)}
+    #ac-workspace-concept *{box-sizing:border-box}
+    #ac-workspace-concept [hidden]{display:none!important}
+    #ac-workspace-concept .ac-app{background:var(--ac-bg);border:1px solid var(--ac-line);border-radius:12px;overflow:hidden}
+    #ac-workspace-concept .ac-header{padding:16px 20px 12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--ac-line);background:var(--ac-surface)}
+    #ac-workspace-concept .ac-brand{font-weight:650;letter-spacing:-.025em;font-size:19px}
+    #ac-workspace-concept .ac-label{font-size:12px;color:var(--ac-dim)}
+    #ac-workspace-concept .ac-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    #ac-workspace-concept button{font:inherit;color:var(--ac-text);background:var(--ac-surface);border:1px solid var(--ac-line);border-radius:6px;padding:7px 10px;text-align:left}
+    #ac-workspace-concept button:hover{background:var(--ac-soft)}
+    #ac-workspace-concept button:focus-visible{outline:2px solid var(--ac-strong);outline-offset:3px}
+    #ac-workspace-concept button[aria-pressed="true"]{background:var(--ac-strong);border-color:var(--ac-strong);color:var(--ac-on-strong)}
+    #ac-workspace-concept .ac-nav{display:flex;gap:3px;flex-wrap:wrap;padding:8px 16px;background:var(--ac-surface);border-bottom:1px solid var(--ac-line)}
+    #ac-workspace-concept .ac-nav button{border-color:transparent;background:transparent}
+    #ac-workspace-concept .ac-nav button[aria-pressed="true"]{background:var(--ac-soft);color:var(--ac-text);border-color:var(--ac-line)}
+    #ac-workspace-concept .ac-main{padding:18px 20px 20px}
+    #ac-workspace-concept .ac-goal{display:flex;justify-content:space-between;gap:16px;align-items:start;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--ac-line)}
+    #ac-workspace-concept .ac-goal h2{font-size:21px;letter-spacing:-.035em;margin:3px 0 5px;font-weight:600}
+    #ac-workspace-concept .ac-goal p{margin:0;max-width:64ch}
+    #ac-workspace-concept .ac-promise{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+    #ac-workspace-concept .ac-badge{display:inline-block;font-size:12px;border-radius:4px;padding:2px 6px;background:var(--ac-soft);color:var(--ac-text)}
+    #ac-workspace-concept .ac-badge.attention{background:var(--ac-attention-bg);color:var(--ac-attention)}
+    #ac-workspace-concept .ac-tools{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
+    #ac-workspace-concept .ac-tools label{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    #ac-workspace-concept select{font:inherit;color:var(--ac-text);background:var(--ac-surface);border:1px solid var(--ac-line);border-radius:6px;padding:7px}
+    #ac-workspace-concept .ac-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+    #ac-workspace-concept .ac-boards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+    #ac-workspace-concept .ac-board h3{font-size:14px;margin:0 0 3px;font-weight:650}
+    #ac-workspace-concept .ac-board-path{color:var(--ac-dim);font-size:12px;margin-bottom:12px;overflow-wrap:anywhere}
+    #ac-workspace-concept .ac-note{display:block;width:100%;padding:12px;margin-bottom:10px;border-color:var(--ac-line);background:var(--ac-surface);border-radius:8px;box-shadow:0 2px 3px light-dark(#192a2408,#00000020)}
+    #ac-workspace-concept .ac-note[aria-pressed="true"]{color:var(--ac-text);background:var(--ac-surface);border-color:var(--ac-strong);box-shadow:inset 3px 0 0 var(--ac-strong)}
+    #ac-workspace-concept .ac-note-title{display:block;font-weight:600;margin:7px 0}
+    #ac-workspace-concept .ac-note-summary{display:block;color:var(--ac-dim);font-size:13px;margin-bottom:10px}
+    #ac-workspace-concept .ac-note-meta{display:block;color:var(--ac-dim);font-size:12px}
+    #ac-workspace-concept .ac-note-evidence{display:block;margin-top:8px;padding-top:8px;border-top:1px solid var(--ac-line);font-size:12px;color:var(--ac-dim)}
+    #ac-workspace-concept .ac-detail{min-width:0;border:1px solid var(--ac-line);border-radius:8px;background:var(--ac-surface);align-self:start}
+    #ac-workspace-concept .ac-detail-head{padding:15px;border-bottom:1px solid var(--ac-line)}
+    #ac-workspace-concept .ac-detail-head h3{font-size:17px;margin:5px 0 7px;font-weight:600}
+    #ac-workspace-concept .ac-detail-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:10px 12px 0}
+    #ac-workspace-concept .ac-detail-tabs button{font-size:13px;padding:5px 9px}
+    #ac-workspace-concept .ac-detail-body{padding:15px}
+    #ac-workspace-concept .ac-message{margin:0 0 17px}
+    #ac-workspace-concept .ac-message:last-child{margin-bottom:0}
+    #ac-workspace-concept .ac-message-author{color:var(--ac-dim);font-size:12px;margin-bottom:6px}
+    #ac-workspace-concept .ac-message p{margin:0;overflow-wrap:anywhere}
+    #ac-workspace-concept .ac-message blockquote{margin:0;padding-left:10px;border-left:2px solid var(--ac-line)}
+    #ac-workspace-concept .ac-wiki h4{font-size:14px;margin:0 0 6px;font-weight:650}
+    #ac-workspace-concept .ac-wiki p{margin:0 0 14px}
+    #ac-workspace-concept .ac-wiki ul{margin:0 0 14px;padding-left:18px}
+    #ac-workspace-concept .ac-stamp{border-top:1px solid var(--ac-line);padding-top:10px;color:var(--ac-dim);font-size:12px;overflow-wrap:anywhere}
+    #ac-workspace-concept .ac-thread-list{display:flex;flex-direction:column;gap:8px}
+    #ac-workspace-concept .ac-thread-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px;background:var(--ac-surface);border:1px solid var(--ac-line);border-radius:7px;width:100%}
+    #ac-workspace-concept .ac-thread-row[aria-pressed="true"]{color:var(--ac-text);background:var(--ac-soft);border-color:var(--ac-strong)}
+    #ac-workspace-concept .ac-thread-row strong{font-weight:600}
+    #ac-workspace-concept .ac-thread-row small{display:block;color:var(--ac-dim);font-size:12px;margin-top:4px}
+    #ac-workspace-concept .ac-terminal-plan{border:1px solid var(--ac-line);background:var(--ac-surface);border-radius:8px;padding:16px}
+    #ac-workspace-concept .ac-terminal-plan h3{margin:0 0 10px;font-size:16px;font-weight:600}
+    #ac-workspace-concept .ac-terminal-plan p{margin:0 0 10px}
+    #ac-workspace-concept pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;margin:0;background:var(--ac-surface);padding:14px;border:1px solid var(--ac-line);border-radius:8px}
+    #ac-workspace-concept .ac-footer{padding:10px 20px;color:var(--ac-dim);background:var(--ac-surface);font-size:12px;border-top:1px solid var(--ac-line);display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap}
+    #ac-workspace-concept[data-density="comfortable"] .ac-note{padding:17px;margin-bottom:14px}
+    @container (min-width:920px){#ac-workspace-concept .ac-layout{grid-template-columns:minmax(0,1fr) 310px}}
+    @container (max-width:620px){#ac-workspace-concept .ac-boards{grid-template-columns:1fr}#ac-workspace-concept .ac-board{padding-bottom:8px}#ac-workspace-concept .ac-main{padding:14px}#ac-workspace-concept .ac-header{padding:14px}#ac-workspace-concept .ac-goal h2{font-size:19px}}
+    @media (pointer:coarse){#ac-workspace-concept button,#ac-workspace-concept select{min-height:44px}}
+  </style>
+  <div class="ac-app">
+    <header class="ac-header">
+      <div><div class="ac-brand">agent-company</div><div class="ac-label">함께 보고 판단하는 작업 공간</div></div>
+      <div class="ac-actions" aria-label="같은 자료를 보는 방식">
+        <button type="button" class="cursor-interaction" data-audience="human" aria-pressed="true">사람 뷰</button>
+        <button type="button" class="cursor-interaction" data-audience="agent" aria-pressed="false">에이전트 뷰</button>
+      </div>
+    </header>
+    <nav class="ac-nav" aria-label="작업 공간">
+      <button type="button" class="cursor-interaction" data-view="board" aria-pressed="true">상황판</button>
+      <button type="button" class="cursor-interaction" data-view="threads" aria-pressed="false">모든 대화</button>
+      <button type="button" class="cursor-interaction" data-view="wiki" aria-pressed="false">위키</button>
+      <button type="button" class="cursor-interaction" data-view="sessions" aria-pressed="false">세션</button>
+    </nav>
+    <main class="ac-main">
+      <section class="ac-goal" aria-label="목표와 함께 볼 약속">
+        <div>
+          <div class="ac-label">현재 목표 · 설계 예시</div>
+          <h2>ac로 ac를 발전시킨다</h2>
+          <p>좋은 제품을 만드는 능력을 키우고, 함께 판단하는 비용을 낮춘다.</p>
+          <div class="ac-promise"><span class="ac-badge attention">먼저 정할 것</span><span>지식의 정본과 실행 상태의 소유권</span></div>
+        </div>
+      </section>
+      <div class="ac-tools">
+        <div class="ac-label" id="ac-view-caption">parent별로 모은 대화</div>
+        <label id="ac-depth-label">정보 깊이 <select id="ac-depth"><option value="overview">개요</option><option value="decision" selected>판단</option><option value="evidence">근거</option></select></label>
+      </div>
+      <div id="ac-human" class="ac-layout">
+        <section id="ac-primary" aria-label="공유된 대화"></section>
+        <aside id="ac-detail" class="ac-detail" aria-label="선택한 대화"></aside>
+      </div>
+      <section id="ac-agent" aria-label="같은 snapshot의 에이전트 뷰" hidden><pre id="ac-agent-data"></pre></section>
+    </main>
+    <footer class="ac-footer"><span>설계 예시 · 운영 데이터 연결 없음</span><span>같은 객체 · 다른 뷰 · 미확정 결정</span></footer>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('ac-workspace-concept');
+      const groups = [
+        {id:'promises',title:'함께 볼 약속',path:'결정함 #내차례'},
+        {id:'conversation',title:'댓글과 위키',path:'설계 #소통'},
+        {id:'bootstrap',title:'ac 자가개발',path:'목표 #첫-실제-사용'}
+      ];
+      const threads = [
+        {id:'storage',group:'promises',title:'지식과 실행 기록을 어디에 둘까?',status:'내 차례',owner:'설계 담당',summary:'지식·대화는 Markdown, 실행의 claim·중복 억제는 작은 SQLite 원장.',question:'실행 원장에 한해 SQLite를 허용할지 결정해야 한다.',quote:'그리고 웬만하면 파일 시스템이 제공하는 추상화를 그대로 쓰고 싶음. db 대신 md파일을 쓰는 거. 어차피 rg 쓰면 빠름.',reply:'원문은 파일로 읽고 검색할 수 있게 둡니다. 실행 소유권과 중복 억제는 별도의 내구성 있는 계약으로 분리하는 안을 제안합니다.',wiki:'Markdown이 지식·대화·결정의 정본이다. 실행 원장은 SQLite에 두는 안을 검토한다. 어느 쪽에도 두 개의 독립적인 writer를 두지 않는다.',impact:'저장 중 종료·동시 댓글·다중 머신 claim의 구현 방식이 정해집니다.',evidence:['운영자 요구 · 파일 중심의 추상화','기존 goal · SQLite와 한 서버의 업무 소유권'],links:['comments','conflicts']},
+        {id:'proof',group:'promises',title:'Lean에서 Rust로 가는 첫 계약',status:'검토 중',owner:'명세 담당',summary:'기존 생성 도구를 실제 작은 상태 전이로 비교한다.',question:'첫 생성 대상과 도구의 신뢰 범위를 좁혀 정한다.',quote:'문서 -> 코드 -> TLA+, Lean4 변환이 아니라 Lean4/TLA+ -> 코드가 될 수 있게 한다.',reply:'Lean→Rust 생성 도구를 비교하고, 오래된 revision의 답변을 채택하지 않는 작은 전이부터 연결하는 안입니다.',wiki:'행동·불변식을 Lean에 먼저 정의하고 Rust 생성 경로를 시험한다. TLA+로 메시지 중복과 재시작 환경을 별도로 모델링한다.',impact:'초기 도구체인과 첫 ac 구현의 출발점이 됩니다.',evidence:['Lean→Rust · lean-rs / Peregrine 등 후보','Aeneas · Rust에서 Lean으로 추출하는 별도 경로'],links:['conflicts']},
+        {id:'comments',group:'conversation',title:'새 댓글에는 누가 답할까?',status:'제안',owner:'대화 담당',summary:'주제별 한시적 세션이 답하고, main은 필요한 변화만 받는다.',question:'대화별 담당과 main의 역할 경계를 정한다.',quote:'댓글에 대해 네가 (메인 세션이) 꼭 답해야 할까?',reply:'원문·parent·관련 결정의 revision을 받은 담당 세션이 답하고, 전역 충돌과 권한 판단만 main으로 모으는 안입니다.',wiki:'대화의 책임은 세션 수명과 분리한다. 담당자가 바뀌어도 원문과 판단 자료는 남는다. main을 모든 답변의 필수 경유지로 두지 않는다.',impact:'main의 context와 운영자의 반복 설명 부담을 줄일 수 있습니다.',evidence:['OpenClaw · thread에 연결된 세션','Hermes · 격리 context와 결과 전달'],links:['storage','conflicts']},
+        {id:'conflicts',group:'conversation',title:'서로 다른 대화가 같은 결정을 고치면',status:'제안',owner:'계약 담당',summary:'읽은 결정 revision을 확인하고, 충돌한 제안을 남긴다.',question:'요약 생성과 결정 채택의 경계를 정한다.',quote:'대신 이렇게 하면 여러 댓글 사이에 어떻게 싱크할 건지가 문제고 fork 끼리 컨플릭 날수도 있는데...',reply:'대화는 병렬로 진행하되, 제안이 읽었던 결정 버전과 현재 버전을 채택 시 비교합니다. 달라졌다면 원문을 보존하고 다시 조정합니다.',wiki:'제안은 참조한 결정 revision과 적용 범위를 포함한다. 이전 결정을 덮어쓰지 않고 새 revision과 supersedes 관계를 남긴다.',impact:'세션이 늘어도 서로 다른 약속이 동시에 확정되는 것을 막습니다.',evidence:['read revision → commit 검증','원문·제안·채택의 상태 분리'],links:['storage','proof']},
+        {id:'selfhost',group:'bootstrap',title:'첫 ac가 맡을 실제 개선',status:'제안',owner:'구축 담당',summary:'댓글→작업→검증→수용 한 흐름부터 ac에 올린다.',question:'최소 자가개발 범위를 정한다.',quote:'ac는 단순 스킬 모음집이 아니라 지속 발전해야 하는 프로그램이다.',reply:'개발 도구를 갖춘 직후, 이 상황판과 한 대원으로 ac 자신의 실제 개선을 처리합니다. 그 결과가 다음 작업의 기준이 됩니다.',wiki:'첫 제품 흐름에는 목표 하나, 대화, 담당자, 검증 증거와 소비자 확인을 포함한다. 실행 중 버전과 개발 후보는 분리한다.',impact:'실제 불편이 다음 설계와 도구 개선의 입력이 됩니다.',evidence:['초기부터 ac로 ac 개발','개발 환경·좋은 도구가 최우선'],links:['proof','ci']},
+        {id:'ci',group:'bootstrap',title:'CI와 대원이 머신을 함께 쓸 때',status:'검토 중',owner:'실행 담당',summary:'공유 자원 예산으로 대기와 과도한 동시 실행을 줄인다.',question:'어떤 병목을 먼저 줄일지 실제 측정한다.',quote:'성능도 매우 매우 중요. 속도, 메모리, CPU, 디스크.',reply:'CI와 대원이 각각 머신 전체를 예약하지 않도록 조율하고, 목표의 대기 시간과 비용을 함께 관측하는 안입니다.',wiki:'자원 사용률만 높이기보다 병목과 결과 수용 능력에 맞춰 WIP를 조절한다. 같은 revision의 필요한 검증을 중복 실행하지 않는다.',impact:'답변 지연과 빌드 대기를 함께 줄이는 기준이 됩니다.',evidence:['SWC · 변경 범위별 검증과 Clippy 캐시','병목이론 · 전체 흐름의 제약에 집중'],links:['selfhost']}
+      ];
+      const settings = {density:'compact',showRefs:true};
+      const state = {audience:'human',view:'board',depth:'decision',selected:'storage',detail:'thread'};
+      const escape = (s) => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const primary = root.querySelector('#ac-primary');
+      const detail = root.querySelector('#ac-detail');
+      const groupOf = t => groups.find(g=>g.id===t.group);
+      const selectedThread = () => threads.find(t=>t.id===state.selected) || threads[0];
+      function note(t){
+        return `<button type="button" class="ac-note cursor-interaction" data-thread="${t.id}" aria-pressed="${state.selected===t.id}"><span class="ac-badge ${t.status==='내 차례'?'attention':''}">${t.status}</span><span class="ac-note-title">${escape(t.title)}</span>${state.depth!=='overview'?`<span class="ac-note-summary">${escape(t.summary)}</span>`:''}<span class="ac-note-meta">${escape(t.owner)} · 미확정</span>${state.depth==='evidence'?`<span class="ac-note-evidence">${escape(t.evidence.join(' · '))}</span>`:''}</button>`;
+      }
+      function renderPrimary(){
+        if(state.view==='board') primary.innerHTML=`<div class="ac-boards">${groups.map(g=>`<section class="ac-board"><h3>${g.title}</h3><div class="ac-board-path">${g.path}</div>${threads.filter(t=>t.group===g.id).map(note).join('')}</section>`).join('')}</div>`;
+        else if(state.view==='sessions') primary.innerHTML='<div class="ac-terminal-plan"><h3>세션과 대화의 연결</h3><p>머신 → 고유 session → ac 작업 → parent 대화</p><p>실행은 머신에 남고, 화면이 다시 열리면 이어서 관측합니다.</p><span class="ac-badge">터미널·모바일 키보드: 동료 코드 수령 후 통합</span><p class="ac-label" style="margin-top:12px">현재 연결된 머신·계정 정보 없음</p></div>';
+        else primary.innerHTML=`<div class="ac-thread-list">${threads.map(t=>`<button type="button" class="ac-thread-row cursor-interaction" data-thread="${t.id}" aria-pressed="${state.selected===t.id}"><span><strong>${escape(t.title)}</strong><small>${escape(groupOf(t).path)} · ${escape(t.owner)}</small>${state.depth!=='overview'?`<small>${escape(state.view==='wiki'?t.wiki:t.question)}</small>`:''}</span><span class="ac-badge ${t.status==='내 차례'?'attention':''}">${state.view==='wiki'?'위키 초안':t.status}</span></button>`).join('')}</div>`;
+      }
+      function renderDetail(){
+        const t=selectedThread();
+        const mode=state.view==='wiki'?'wiki':state.detail;
+        const body=mode==='thread'?`<article class="ac-message"><div class="ac-message-author">운영자 · 원문</div><blockquote><p>${escape(t.quote)}</p></blockquote></article><article class="ac-message"><div class="ac-message-author">설계 담당 · 제안</div><p>${escape(t.reply)}</p></article><div class="ac-stamp">판단할 것 · ${escape(t.question)}</div>`:mode==='wiki'?`<article class="ac-wiki"><span class="ac-badge">초안 · 채택 전</span><h4 style="margin-top:12px">현재 정리</h4><p>${escape(t.wiki)}</p><h4>결정의 영향</h4><p>${escape(t.impact)}</p><div class="ac-stamp">원 대화 ${t.id} · 원문과 제안에 연결됨<br>채택된 revision 없음</div></article>`:`<article class="ac-wiki"><h4>판단 자료</h4><ul>${t.evidence.map(e=>`<li>${escape(e)}</li>`).join('')}</ul><h4>관련 대화</h4><div class="ac-actions">${t.links.map(id=>`<button type="button" class="cursor-interaction" data-thread="${id}">${escape(threads.find(x=>x.id===id).title)}</button>`).join('')}</div><div class="ac-stamp" style="margin-top:14px">같은 결정을 바꾸는 제안은 채택 revision을 비교</div></article>`;
+        detail.innerHTML=`<div class="ac-detail-head"><div class="ac-label">${escape(groupOf(t).path)}</div><h3>${escape(t.title)}</h3><span class="ac-badge ${t.status==='내 차례'?'attention':''}">${t.status}</span></div><div class="ac-detail-tabs" aria-label="대화와 정리 전환">${[['thread','대화'],['wiki','위키 초안'],['evidence','근거']].map(([key,label])=>`<button type="button" class="cursor-interaction" data-detail="${key}" aria-pressed="${mode===key}">${label}</button>`).join('')}</div><div class="ac-detail-body">${body}</div>`;
+        detail.hidden=state.view==='sessions';
+      }
+      function render(){
+        root.dataset.density=settings.density;
+        root.querySelectorAll('[data-audience]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.audience===state.audience)));
+        root.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===state.view)));
+        root.querySelector('#ac-depth').value=state.depth;
+        root.querySelector('#ac-view-caption').textContent=state.audience==='agent'?'같은 판단 자료를 필요한 범위만':({board:'parent별로 모은 대화',threads:'모든 대화를 한 곳에서',wiki:'대화에서 정리된 현재 지식',sessions:'실행 자리와 대화의 관계'})[state.view];
+        root.querySelector('#ac-human').hidden=state.audience==='agent';
+        root.querySelector('#ac-agent').hidden=state.audience==='human';
+        root.querySelector('#ac-depth-label').hidden=state.view==='sessions';
+        renderPrimary();renderDetail();
+        const picked=selectedThread();
+        root.querySelector('#ac-agent-data').textContent=JSON.stringify({snapshot:'design-example-2026-12-04',live:false,goal:'ac로 ac를 발전시킨다',view:state.view,depth:state.depth,selected:{id:picked.id,parent:groupOf(picked).path,status:picked.status,needs: picked.question,proposal:picked.summary,accepted_revision:null,...(state.depth==='evidence'?{original_message:picked.quote,evidence:picked.evidence}:{})},related_ids:settings.showRefs?picked.links:[],all_thread_ids:settings.showRefs?threads.map(t=>t.id):[],source_of_truth:'같은 thread 객체를 사람 뷰와 에이전트 뷰가 읽음'},null,2);
+      }
+      function remember(){
+        if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:{screen:state.view,informationDepth:state.depth,selectedTopic:state.selected},privateContent:{audience:state.audience,detail:state.detail}}).catch(()=>{});
+      }
+      function restore(saved){
+        const m=saved?.modelContent,p=saved?.privateContent;
+        if(['board','threads','wiki','sessions'].includes(m?.screen))state.view=m.screen;
+        if(['overview','decision','evidence'].includes(m?.informationDepth))state.depth=m.informationDepth;
+        if(threads.some(t=>t.id===m?.selectedTopic))state.selected=m.selectedTopic;
+        if(['human','agent'].includes(p?.audience))state.audience=p.audience;
+        if(['thread','wiki','evidence'].includes(p?.detail))state.detail=p.detail;
+      }
+      root.addEventListener('click',e=>{
+        const b=e.target.closest('button');if(!b||!root.contains(b))return;
+        const key=['audience','view','thread','detail'].find(k=>b.dataset[k]);
+        const focusValue=key?b.dataset[key]:null;
+        if(b.dataset.audience)state.audience=b.dataset.audience;
+        if(b.dataset.view)state.view=b.dataset.view;
+        if(b.dataset.thread)state.selected=b.dataset.thread;
+        if(b.dataset.detail){state.detail=b.dataset.detail;if(state.view==='wiki'&&state.detail!=='wiki')state.view='threads';}
+        render();remember();
+        if(key&&focusValue)root.querySelector(`[data-${key}="${focusValue}"]`)?.focus({preventScroll:true});
+      });
+      root.querySelector('#ac-depth').addEventListener('change',e=>{state.depth=e.target.value;render();remember();});
+      window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState){restore(e.detail.globals.widgetState);render();}});
+      restore(window.openai?.widgetState);render();
+      if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:render});tweak.addSelect(settings,'density',{label:'보드 밀도',options:[{label:'간결하게',value:'compact'},{label:'여유 있게',value:'comfortable'}]});tweak.addToggle(settings,'showRefs',{label:'에이전트 뷰에 관련 ID 표시'});}
+    })();
+  </script>
+</div>

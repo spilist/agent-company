@@ -1,0 +1,40 @@
+use serde_json::Value;
+use std::{fs, path::Path, process::Command};
+
+#[test]
+fn command_reports_success_invalid_documents_and_unavailable_input_distinctly() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["docs", "check", "--json"])
+        .arg(root.join("docs"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!reports.is_empty());
+    assert!(
+        reports
+            .iter()
+            .all(|report| report["errors"] == serde_json::json!([]))
+    );
+
+    let directory = tempfile::tempdir().unwrap();
+    let invalid = directory.path().join("invalid.md");
+    fs::write(&invalid, "# Missing frontmatter\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["docs", "check", "--json"])
+        .arg(&invalid)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reports[0]["errors"][0]["rule"], "document.frontmatter");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["docs", "check"])
+        .arg(directory.path().join("missing.md"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!output.stderr.is_empty());
+}
