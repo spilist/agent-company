@@ -1,5 +1,5 @@
 The delegated workspace implementation has formal, migration, synthetic HTTP/browser and actual installed-consumer observations.
-The actual conclusion remains subject to its separate independent adoption reviews.
+Its actual conclusion was adopted under the original grant after two independent reviews, with technical acceptance kept separate from human acceptance.
 The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) owns behavior and the [intent-restoration proposal](<Intent Restoration.md>) owns the required real improvement.
 
 ## Executed boundary observations
@@ -52,7 +52,8 @@ The candidate update preserved all existing schema-4 rows.
 Task `ws-14535896-9f64-4977-b790-5b1245653a02-task` reached technical acceptance by its explicitly named consumer `main-codex`, under the original grant.
 The assessment cites the independent implementation judgments, exact core CI revision, migration/restore observation, document adoption/invalidation and the reproduced mobile repair.
 It does not establish human acceptance, automatic wake or source-code activity having started under the new grant.
-Its immutable knowledge proposal binds the four-message prefix and accepted task/report basis; independent adoption review and final publication are recorded separately below.
+Its immutable knowledge proposal binds the four-message prefix and accepted task/report basis.
+Two new independent contexts reviewed that exact conclusion before adoption, as recorded below.
 The [operating coverage map](<../Operating Coverage.md>) continues to track automatic wake, main handoff, remote lifecycle and old-trigger retirement separately.
 
 ## Actual-store migration and restoration
@@ -63,3 +64,21 @@ All archived source and wiki bytes remained unchanged, no grant was inferred, an
 A separate restore of the same backup ran under the previous installed binary with every original table row unchanged.
 The retained backup is `agent-company-qualification/20261205T101112Z/schema3-store`; the machine evidence records its absolute path and previous release.
 This qualifies the actual stored input and old-binary restoration; the live cutover and subsequent delegated observation are recorded above.
+
+## Independent conclusion adoption
+
+The retained proposal `intent-restoration-knowledge-proposal` has exact content SHA-256 `09de9cceab54e619b91aaf87960bdd45a043812cbb351e7d0997f030961d2b0d`.
+Both independent contexts verified its full basis: context revision 1, task revision 2, generation 1, mission revision 1, report `ws-intent-restoration-live-report`, and four messages through `intent-restoration-mobile-resolution`.
+Both independently recomputed the ordered-prefix digest `7184ee8379281fae6d529162432cd74eaecb688e8b8e4c716962cba5389dd3c3`.
+Fresh-Eye Satisfaction: parent-delegated.
+
+| Independent context | Lens and original verdict | Findings and parent disposition | Unread or unqualified scope |
+|---|---|---|---|
+| `01a245bd-d9fa-7462-8c4c-33afad33c4f6`, `/root/consumer_knowledge_intent` | Original intent and useful consumer outcome; **pass**, complete and available for the bounded adoption | KI-01: correct the still-narrowed coverage map before closing remediation. **Act Before Ship**, resolved by `cf638f1` updating the map, roadmap and development scope while retaining unmigrated boundaries. Original pass and finding remain intact. | Complete original archives, full design/specification originals, exhaustive implementation/formal audit, raw restore contents, screenshots, fresh browser execution and remote CI/PR state |
+| `01a245be-06bf-7c00-968a-9d6e4261c9ee`, `/root/consumer_knowledge_evidence` | Evidence, original authority, preservation and recovery; **pass**, complete and available for the bounded adoption | No findings. Independently checked the preserved original source hash, live grant/task/proposal, post-grant actor records, exact document file, coverage mismatch and all nine protected tables across retained old/migrated/restored stores. | Exhaustive predicates and archives, independent restore/browser execution, remote CI retrieval, power-loss recovery and the explicitly deferred operating responsibilities |
+
+The authenticated operations session recorded those external results with their exact digest and basis; neither context was represented as a registered live CLI worker or human.
+It recorded the coverage-map disposition separately, then adopted `intent-restoration-knowledge-adoption` using the original grant.
+The stored Markdown, authenticated download and proposal digest match exactly, and the adopted task conclusion is current for its full prefix.
+The delivered reviews do not certify the separate mobile-fix PR/CI boundary or imply human acceptance.
+Operational evidence, original structured results, requests and receipts are retained under `intent-restoration-20261205/delegated-flow` in the persistent store.
