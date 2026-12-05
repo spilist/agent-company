@@ -38,7 +38,7 @@
   {/if}
 </article>
 <style>
-  code { overflow-wrap: anywhere; }
+  .panel { overflow-wrap: anywhere; }
   details { margin-top: 24px; border-top: 1px solid #dce2d8; padding-top: 16px; }
   summary { cursor: pointer; }
   form { margin-top: 20px; }

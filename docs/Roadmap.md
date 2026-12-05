@@ -1,7 +1,7 @@
 Build a usable company through small consumer-visible results, starting with development tools and one real formal contract.
 The sequence follows the [accepted decisions](Decisions.md); runnable commands belong to [development](Development.md).
 The [operating coverage map](<Operating Coverage.md>) tracks narrowed behavior and unmigrated responsibilities against original intent.
-Complete the [intent-restoration flow](<design/Intent Restoration.md>) before unrelated workspace expansion.
+The [intent-restoration flow](<design/Intent Restoration.md>) is qualified for delegated decisions and conversation-based knowledge; its [record](<design/Delegated Workspace Qualification.md>) preserves the observed limits.
 
 ## Development foundation
 
@@ -25,9 +25,9 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 
 Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
 The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now connects preserved requests to missions, tasks, sorties, reports and consumer assessments through CLI operations, with a [shared snapshot view](../web/Journal.md).
-The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and authenticated commander review.
+The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and source-backed delegated technical assessment.
 Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
-The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions, interrupted-publication recovery and visible invalidation after requirements or file changes.
+The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions from general conversations, complete message coverage, original-grant recovery and visible invalidation after new input, requirements or file changes.
 Next, connect the terminal adapter to that inbox for autonomous pickup and qualify its uncertain-delivery boundary; add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.

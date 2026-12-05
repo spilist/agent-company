@@ -36,3 +36,10 @@ An isolated build confirmed that a saved old proposal object migrates to `review
 The reviewer also checked the passing real-controller scenario and the displayed evidence and finding bindings.
 No remaining defect was identified within those repairs; unrelated implementation, full verification and installed consumer closure were outside this follow-up.
 The original block verdict remains unchanged.
+
+## Actual consumer closure
+
+The source-review obligation for actual delegated work is resolved by the [installed qualification](<../Delegated Workspace Qualification.md#actual-delegated-consumer-observation>).
+After one source-backed grant, the actual registered Codex session performed installed verification, repaired a real mobile defect, delivered its report and recorded the named technical assessment without a further commander or administrative workspace mutation.
+A document-only adoption and later-input invalidation were observed; the task conclusion then received two new independent context reviews and was adopted under the original grant.
+The originally delivered source verdicts and their then-unqualified scope remain historical evidence, separate from these later observations and from the follow-up mobile-fix merge boundary.

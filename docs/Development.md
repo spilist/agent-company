@@ -52,7 +52,7 @@ Choose a dedicated persistent `STORE` directory outside the source repository, s
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
-The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and commander assessment; run `make workspace-view` to build its SvelteKit assets.
+The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `make workspace-view` to build its SvelteKit assets.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
 
