@@ -2,7 +2,10 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import TaskBoard from '../TaskBoard.svelte';
-  import type { Submission, Workspace } from '../workspace.ts';
+  import { can, threadTitle, type Submission, type Workspace } from '../workspace.ts';
+  import Discussion from '../Discussion.svelte';
+  import NewDiscussion from '../NewDiscussion.svelte';
+  import Delegation from '../Delegation.svelte';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -16,6 +19,7 @@
   let body = $state('');
   let requirements = $state('');
   let session = $state('');
+  let consumer = $state('commander');
   let pending = $state<Submission | null>(null);
   let selected = $state('');
   let showNew = $state(false);
@@ -25,6 +29,7 @@
   const tasks = $derived(data?.journal.tasks ?? []);
   const reviewCount = $derived(tasks.filter(t => t.state.phase === 'reported').length);
   const selectedTask = $derived(tasks.find(t => t.id === selected));
+  const selectedThread = $derived(data?.threads.find(t => t.id === selected));
 
   async function refresh() {
     if (!token) return;
@@ -41,7 +46,7 @@
       connectionError = '';
       updated = new Date().toLocaleTimeString();
       if (!session && data!.sessions.length) session = data!.sessions[0].id;
-      if (!selected && data!.journal.tasks.length) selected = data!.journal.tasks[0].id;
+      if (!selected && data!.threads.length) selected = data!.threads[0].id;
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false;
@@ -83,6 +88,7 @@
         selected = result.result.object;
         title = ''; body = ''; requirements = ''; showNew = false;
       }
+      if (pending.command.operation === 'discuss') selected = result.result.thread;
       localStorage.removeItem(`ac.workspace.pending.${pending.key}`);
       pending = savedSubmission();
       await refresh();
@@ -113,7 +119,7 @@
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     try {
       const draft = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
-      title = draft.title ?? ''; body = draft.body ?? ''; requirements = draft.requirements ?? ''; session = draft.session ?? '';
+      title = draft.title ?? ''; body = draft.body ?? ''; requirements = draft.requirements ?? ''; session = draft.session ?? ''; consumer = draft.consumer ?? 'commander';
       pending = savedSubmission();
     } catch { error = 'A saved draft could not be read.'; }
     loaded = true;
@@ -126,7 +132,7 @@
   });
 
   $effect(() => {
-    if (loaded) localStorage.setItem(storageKey, JSON.stringify({ title, body, requirements, session }));
+    if (loaded) localStorage.setItem(storageKey, JSON.stringify({ title, body, requirements, session, consumer }));
   });
 </script>
 
@@ -140,12 +146,12 @@
   <main>
     <div class="heading">
       <div><p class="eyebrow">SHARED WORKSPACE</p><h1>Intent into outcomes.</h1><p class="subhead">Requests, work and the evidence you need to decide.</p></div>
-      {#if data}<button class="primary" onclick={() => showNew = !showNew}>{showNew ? 'Close request form' : 'New request'}</button>{/if}
+      {#if data && can(data, 'create')}<button class="primary" onclick={() => showNew = !showNew}>{showNew ? 'Close request form' : 'New request'}</button>{/if}
     </div>
     {#if !data}
       <section class="connect panel">
-        <h2>Connect as commander</h2>
-        <p>Use the access key from this workspace’s local controller.</p>
+        <h2>Connect to the workspace</h2>
+        <p>Use your commander or registered session credential.</p>
         <form onsubmit={event => { event.preventDefault(); void connect(); }}>
           <label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label>
           <button class="primary" type="submit" disabled={!loaded}>Connect</button>
@@ -153,38 +159,43 @@
       </section>
     {:else}
       <div class="overview" aria-label="Workspace summary">
-        <div><strong>{reviewCount}</strong><span>need your review</span></div>
+        <div><strong>{reviewCount}</strong><span>await consumer assessment</span></div>
         <div><strong>{tasks.filter(t => ['ready', 'running', 'waiting'].includes(t.state.phase)).length}</strong><span>in progress or queued</span></div>
         <div><strong>{data.sessions.length}</strong><span>registered sessions</span></div>
         <p>Sessions pick up assigned requests through their inbox. A registration does not indicate that a session is online.</p>
       </div>
-      {#if showNew || !tasks.length}
+      <p class="muted">Connected as {data.sessions.find(s => s.id === data?.actor)?.label ?? data.actor}</p>
+      {#if can(data, 'create') && (showNew || !tasks.length)}
         <section class="panel request">
           <h2>What should happen?</h2>
-          <form onsubmit={event => { event.preventDefault(); void send({ operation: 'open', title, body, requirements, session }); }}>
+          <form onsubmit={event => { event.preventDefault(); void send({ operation: 'open', title, body, requirements, session: session || null, consumer }); }}>
             <label>Title<input bind:value={title} maxlength="200" required placeholder="A short name for the outcome" /></label>
             <label>Your request<textarea bind:value={body} rows="4" required placeholder="Your original words will be preserved." maxlength="65536"></textarea></label>
             <label>Acceptance criteria<textarea bind:value={requirements} rows="3" required placeholder="What will you observe when this is done?" maxlength="65536"></textarea></label>
-            <div class="form-bottom"><label>Assigned session<select bind:value={session} required><option value="" disabled>Select a session</option>{#each data.sessions as member}<option value={member.id}>{member.label} · {member.engine}</option>{/each}</select></label>
-            <button class="primary" disabled={busy || !!pending || !connected || !data.sessions.length}>Submit request</button></div>
+            <div class="form-bottom"><label>Assigned session<select bind:value={session}><option value="">Unassigned</option>{#each data.sessions as member}<option value={member.id}>{member.label} · {member.engine}</option>{/each}</select></label>
+            <label>Named consumer<select bind:value={consumer}><option value="commander">Commander</option>{#each data.sessions as member}<option value={member.id}>{member.label}</option>{/each}</select></label>
+            <button class="primary" disabled={busy || !!pending || !connected}>Submit request</button></div>
             {#if !data.sessions.length}<p>Register an existing Codex or Claude session with the local controller to receive work.</p>{/if}
           </form>
         </section>
       {/if}
-      {#if tasks.length}
+      {#if can(data, 'create')}<NewDiscussion {data} {send} disabled={busy || !!pending || !connected} />{/if}
+      {#if data.threads.length}
         <div class="work">
           <nav class="requests panel" aria-label="Requests">
-            <h2>Requests <span>{tasks.length}</span></h2>
-            {#each tasks as task (task.id)}
-              <button class:chosen={task.id === selected} onclick={() => selected = task.id} aria-current={task.id === selected ? 'true' : undefined}>
-                <span class="task-title">{task.revisions.at(-1)!.title}</span>
-                <span class:review={task.state.phase === 'reported'}>{task.state.phase === 'reported' ? 'Needs your review' : task.state.phase === 'ready' ? 'Waiting for session' : task.state.phase === 'accepted' ? 'Complete' : task.state.phase}</span>
+            <h2>Conversations <span>{data.threads.length}</span></h2>
+            {#each data.threads as thread (thread.id)}
+              {@const task = tasks.find(t => t.id === thread.id)}
+              <button class:chosen={thread.id === selected} onclick={() => selected = thread.id} aria-current={thread.id === selected ? 'true' : undefined}>
+                <span class="task-title">{threadTitle(data, thread)}</span>
+                <span class:review={task?.state.phase === 'reported'}>{task ? task.state.phase === 'reported' ? 'Needs consumer assessment' : task.state.phase === 'ready' ? 'Ready for pickup' : task.state.phase === 'accepted' ? 'Complete' : task.state.phase : thread.target.kind} · {thread.session ? 'Assigned' : 'Unassigned'}</span>
               </button>
             {/each}
           </nav>
-          {#if selectedTask}{#key selectedTask.id}<TaskBoard {download} {data} task={selectedTask} {send} disabled={busy || !!pending || !connected} />{/key}{/if}
+          {#if selectedTask}{#key selectedTask.id}<TaskBoard {download} {data} task={selectedTask} {send} disabled={busy || !!pending || !connected} />{/key}{:else if selectedThread}{#key selectedThread.id}<Discussion {download} {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} />{/key}{/if}
         </div>
       {/if}
+      <Delegation {data} {send} disabled={busy || !!pending || !connected} />
     {/if}
     {#if error || connectionError}<div class="notice error" role="alert">{error || connectionError}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}</div>{/if}
     {#if pending}<div class="notice" role="status">A submission has no confirmed receipt. Your original input is saved.<button disabled={busy} onclick={() => void retry()}>Retry saved submission</button></div>{/if}

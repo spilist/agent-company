@@ -58,7 +58,7 @@ def main (args : List String) : IO UInt32 := do
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?
     let results ← IO.ofExcept (cases.mapM fun item => do
-      return toJson (AcWorkspace.reviewReady (← item.getObjValAs? Nat "required") (← item.getObjValAs? Nat "eligible")))
+      return toJson (AcWorkspace.reviewReady (← item.getObjValAs? Nat "required") (← item.getObjValAs? Nat "eligible") (← item.getObjValAs? Bool "blockers")))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["workspace-eval"] =>

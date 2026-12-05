@@ -1,4 +1,4 @@
-The live SvelteKit workspace lets the commander submit requests, read session reports, discuss work and assess outcomes through the Rust controller.
+The live SvelteKit workspace connects the commander and delegated sessions to requests, target conversations, independent evidence, technical assessments and adopted knowledge.
 Its [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) owns persistence, authority, session pickup and recovery semantics.
 
 ## Run locally
@@ -12,14 +12,33 @@ ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.
 ```
 
 Open `http://127.0.0.1:4817/agent-company/` and enter the value printed by `ac workspace key "$STORE"`.
-Register an existing session before submitting the first request, using the contract's register example.
+Register an existing session with the commander credential before routing work to it; an unassigned request can be created first.
 The browser keeps the capability for its tab; Disconnect clears it while retaining drafts.
-Treat the capability as commander access, and do not paste it into an agent request, issue, source file or URL.
+Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
-Choose a title, preserve the request in your own words, state what you will verify, and select the receiving session.
+Choose a title, preserve the request in your own words, state the acceptance criteria, and select a named consumer and optional receiver.
 The request remains waiting until that session takes it through the CLI.
-A delivered report makes the review action available; acceptance requires an explicit observation from the commander.
-Comments remain separate from requirement revisions, so casual discussion does not silently change an active task's acceptance basis.
+A delivered report makes assessment available to its named consumer when that actor has assessment authority.
+Technical assessment remains distinct from human acceptance.
+Comments remain separate from requirement revisions, but new input immediately makes a previously adopted conclusion outdated.
+Use **Start a conversation** for a document, mission, session or main role without creating a task.
+Use **Delegated authority** to issue source-backed grants or inspect their scope and revocation.
+
+## Use a delegated CLI
+
+Ordinary commands use the same authenticated server as the browser:
+
+```sh
+ac workspace apply "$ENDPOINT" "$CREDENTIAL_FILE" request.json
+ac workspace show "$ENDPOINT" "$CREDENTIAL_FILE"
+ac workspace inbox "$ENDPOINT" "$CREDENTIAL_FILE" main-codex 30
+```
+
+The endpoint includes `/agent-company`; request JSON contains `key` and `command`, without an actor field.
+The server derives the actor from the credential.
+Use the current thread basis returned by the snapshot when proposing knowledge, and the journal task basis for pickup or reporting.
+`workspace admin-apply` and `journal apply` are explicit stopped-controller administration; they cannot substitute for a delegated flow.
+The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
 ## Run behind Tailscale
 
@@ -49,8 +68,11 @@ A successful replay returns its original receipt, so the subsequent shared snaps
 
 For a binary upgrade, stop the service, back up the persistent directory and retain the current release.
 Start the new binary with its matching assets and verify the original records before admitting new work.
-Schema 2 migration is additive; rollback to a schema-1 binary requires restoring the pre-upgrade store, which would discard later work and must not be done casually.
-To rotate browser access, stop the service, move `commander.key` to a private backup and restart; the controller creates a fresh key and old browser credentials cease to work.
+Schema 4 preserves original records while exposing general conversations and delegated authority.
+Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
+Rollback requires restoring a consistent previous store and reconciling later work.
+To rotate commander access, stop the service, move `commander.key` to a private backup and restart; the controller creates a fresh key.
+Session credentials live in `credentials/SESSION.key`; preserve or rotate the intended session file explicitly and bootstrap its replacement with `ac workspace key STORE SESSION`.
 Use `journalctl --user -u agent-company-workspace.service` for service diagnostics.
 
 ## Implementation
@@ -66,14 +88,16 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 ## Publish a conclusion
 
-After accepting a result, choose **Draft conclusion** or review a proposal submitted by the assigned session.
+Choose **Draft conclusion** for a conversation; task conclusions require the accepted result first.
+Record why independent critique is or is not selected and identify unresolved input in the conclusion.
 Save the proposal, inspect its rendered content and **Exact Markdown & provenance**, then choose **Publish conclusion**.
-Publication is a separate commander decision; accepting a report does not publish knowledge automatically.
+Publication requires an active scoped grant and the exact current message prefix; accepting a report does not publish knowledge automatically.
+Required independent reviews and parent finding dispositions must be recorded before adoption.
 **Download Markdown** returns the verified file, which is also directly readable under `STORE/wiki`.
 The [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) owns paths, provenance, content checks and recovery.
 
 A lost response retains the identical browser submission for retry.
-A pending publication also appears with **Recover publication**, so another authenticated browser can reconcile it after restart.
-If another conclusion was adopted or work was reopened, the old proposal cannot publish; begin a new proposal from the current accepted result.
-Use **Change requirements or assignment** to reopen the task when new evidence warrants reconsidering its conclusion.
+A pending publication also appears with **Recover publication**, so another browser authenticated as the original publisher can reconcile it after restart.
+If input, reviewed evidence, context, authority or previous adoption changed, the old proposal cannot publish; begin a new proposal from the current conversation basis.
+Use **Change requirements or assignment** when task criteria change; a new message already invalidates the old conclusion without inventing a task revision.
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.

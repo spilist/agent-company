@@ -1,5 +1,5 @@
 // Generated from journal/spec/Workspace.lean.
-pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n\nOnly the commander changes grants. Registered participants can contribute without adopting decisions. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, authority and review checks during recovery. External review provenance is recorded, not cryptographically attested.\n";
+pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| dispose | publish, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n\nOnly the commander changes grants. Registered participants can contribute without adopting decisions. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, authority and review checks during recovery. External review provenance is recorded, not cryptographically attested.\n";
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -20,6 +20,7 @@ pub enum Action {
     Acknowledge,
     Propose,
     Review,
+    Dispose,
     Publish,
 }
 
@@ -72,6 +73,7 @@ pub fn allowed(action: Action, facts: Facts) -> bool {
         Action::Acknowledge => facts.participant,
         Action::Propose => facts.participant && facts.basis && facts.covered && facts.previous,
         Action::Review => facts.participant && facts.proposal,
+        Action::Dispose => facts.publish && facts.proposal,
         Action::Publish => facts.publish && facts.basis && facts.covered && facts.proposal && facts.previous && facts.reviewed,
     }
 }
@@ -168,8 +170,8 @@ pub fn review_eligible(subject: bool, independent: bool, complete: bool, availab
     }
 }
 
-pub fn review_ready(required: usize, eligible: usize) -> bool {
-    required <= 2 && eligible >= required
+pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {
+    required <= 2 && eligible >= required && !blockers
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -277,6 +279,11 @@ pub enum Command {
         proposal: String,
         review: super::wiki::Review,
     },
+    Dispose {
+        thread: String,
+        review: String,
+        dispositions: Vec<super::wiki::Disposition>,
+    },
     Publish {
         thread: String,
         proposal: String,
@@ -304,6 +311,7 @@ impl Command {
             Self::Acknowledge { .. } => Action::Acknowledge,
             Self::Propose { .. } => Action::Propose,
             Self::Review { .. } => Action::Review,
+            Self::Dispose { .. } => Action::Dispose,
             Self::Publish { .. } => Action::Publish,
         }
     }
@@ -326,6 +334,7 @@ impl Command {
             Self::Acknowledge { thread, .. } => Some(thread),
             Self::Propose { thread, .. } => Some(thread),
             Self::Review { thread, .. } => Some(thread),
+            Self::Dispose { thread, .. } => Some(thread),
             Self::Publish { thread, .. } => Some(thread),
         }
     }

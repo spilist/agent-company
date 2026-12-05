@@ -1,98 +1,92 @@
-Wiki publication connects an accepted workspace result to a reviewed Markdown revision and a durable adoption record.
-[Design issue #22](https://github.com/spilist/agent-company/issues/22) compares immutable revision files, replacement of mutable files, and database-only knowledge against the [state ownership decision](<../../../../../docs/adr/State Ownership.md>).
+Wiki publication adopts immutable Markdown conclusions from preserved conversations with explicit authority, review evidence and recovery.
+The [workspace contract](<../Workspace Contract.md>) owns identity and delegation; the [state ownership decision](<../../../../../docs/adr/State Ownership.md>) explains the SQLite/Markdown boundary.
 
-## Proposal and publication
+## Proposal basis and message coverage
 
-The assigned session or commander can propose a conclusion only for the current accepted task and delivered report.
-The proposal freezes its task basis, report, previous adopted publication, title, exact content and digest.
-Metadata in the Markdown identifies the source task, report, requirements, generation, author and consumer assessment.
-The caller supplies the readable title and Markdown body; the controller supplies provenance metadata.
-The original request and subsequent conversation remain in the [workspace record](<../Workspace Contract.md>).
-Comments do not change requirements or adopt policy; reconsidering the result requires an explicit task revision.
+A registered participant or commander may propose a conclusion for the observed conversation basis.
+Task conclusions additionally require the current accepted task and delivered report; a document or mission discussion requires no invented task.
+The proposal freezes exact content, digest, author/context, target-context revision, complete message coverage, relevant task or mission revisions and previous adoption.
+Metadata identifies that basis and any task assessment, while the original request remains in the workspace source record.
 
-```json
-{
-  "key": "conclusion-1",
-  "actor": "worker",
-  "command": {
-    "operation": "propose",
-    "task": "ws-request-1-task",
-    "expected": {"mission_revision": 1, "revision": 1, "generation": 1},
-    "report": "ws-report-1",
-    "previous": null,
-    "title": "Request recovery",
-    "markdown": "Preserve original requests before interpreting them.\n\nReconsider this conclusion if the storage boundary changes."
-  }
-}
-```
+Coverage includes the last message ID, count and SHA-256 digest of the entire ordered prefix, including source digests and conversation identity.
+The caller copies the basis it considered from the thread projection; the server never advances it to newer input on the caller's behalf.
+Considering every message does not mean accepting every suggestion: the conclusion must explain unresolved matters and rejected suggestions.
+A new message invalidates proposal adoption and displayed conclusion currentness even when task requirements are unchanged.
+Receipt acknowledgement does not establish incorporation.
 
-Use the observed current basis, report and previous publication ID from `ac workspace show STORE`; `null` means no prior adoption.
-Apply the JSON with `ac workspace apply STORE REQUEST.json` as usual.
-Only the commander can publish a proposal after reviewing its exact content:
+Submit `propose` with `thread`, `basis`, readable `title`, `markdown` and `critique` through `ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json`.
+A critique selection has `required` (zero, one or two), a reason, and an explicit exception explanation for one perspective.
+Zero is a routine conclusion with critique not selected, not a passing independent review.
+One requires an explanation of why a second perspective cannot supply independent evidence.
+Two distinct independent contexts and lenses are the default for consequential judgment.
+A changed content or basis creates a new immutable proposal and needs new reviews.
 
-```json
-{
-  "key": "publication-1",
-  "actor": "commander",
-  "command": {
-    "operation": "publish",
-    "task": "ws-request-1-task",
-    "expected": {"mission_revision": 1, "revision": 1, "generation": 1},
-    "proposal": "conclusion-1"
-  }
-}
-```
+## Delivered review and parent disposition
 
-A proposal can enter publication once.
-New intended content, a changed basis or a resolved conflict needs a new proposal and request key.
-Published files use `STORE/wiki/task-TASK/publication-PROPOSAL/Readable title.md`; IDs are validated request keys and titles cannot contain path separators or control characters.
-Every revision has a distinct path and an existing file is never replaced.
+`review` names the thread, proposal, exact digest and full basis, independent context, lens, source evidence, original verdict (`pass`, `block`, `defer`), completeness, availability, unread scope and identified findings.
+The authenticated recorder may preserve an external native-agent result; its provenance is explicit and does not pretend that the reviewer is a registered live CLI session.
+The adapter checks subject equality, structural completeness and context independence from the proposal's provider context.
+It does not cryptographically attest a model's identity, actual reading or judgment.
+Duplicate recordings from the same context are rejected; eligible reviews count only distinct contexts and normalized lenses.
+Incomplete, unavailable or deferred observation cannot satisfy required critique.
 
-## Durability and recovery
+The authorized adopter records `dispose` with the review ID and finding dispositions.
+Each disposition names a delivered finding, one of the critique skill's four decisions, rationale and resolution evidence.
+Dispositions are append-only records, separate from the original delivered review; later resolution cannot replace its verdict or erase earlier disposition history.
+Missing dispositions and unresolved Act Before Ship or Bundle Anyway findings block adoption even when enough other reviewers pass.
+A passing vote cannot outvote an unresolved finding.
+Over-Worry and Valid but Defer require an explicit reason; the author remains responsible for a concrete deferral owner or next observation.
 
-Preparation validates authority and basis, then commits the publication intent and immutable request receipt in SQLite before writing a file.
-One pending publication per task prevents concurrent preparation from bypassing reconciliation.
-A second immediate transaction checks the current mission, task, report and prior adoption, then observes the file.
-`ac workspace rules` renders the recovery table generated from the [Lean publication definition](../../journal/spec/Publication.lean).
+The browser displays original verdicts, unread scope, parent dispositions, disposition history and technical assessment separately.
+Independent review is not consumer acceptance or authority to publish.
 
-A missing file is written completely to a private temporary file, synced, and linked atomically to the final path without replacement.
-The file and ancestor directories are synced before adoption; SQLite then commits the pointer and published state.
-A process interruption after file creation leaves a pending intent and possibly an exact file, allowing the identical publication request to finish without rewriting it.
-An uncertain storage or commit error returns HTTP 503 and retains the browser submission.
-A new browser can reconstruct the same publication request from the pending record through **Recover publication**.
+## Preparation and recovery
 
-Different file bytes, a symlink or a non-directory ancestor cause conflict and preserve the existing path.
-A changed mission, task, report or previous adoption resolves the publication as superseded without adopting its file.
-These resolved outcomes return HTTP 409 with an explanation; retrying the same request cannot reopen them.
-A successful replay returns the original preparation receipt; inspect the current projection to distinguish present validity from historical success.
+`publish` identifies `thread`, `proposal` and its exact `digest`.
+The committing transaction checks publication authority, current object basis, complete prefix, ready critique, matching content and previous adoption.
+Preparation persists the original publisher and authority, immutable basis and receipt before filesystem work.
+One pending publication per conversation prevents a new attempt from bypassing reconciliation.
+A proposal can enter publication once; resolved conflict or new intended content requires a new proposal and key.
 
-The store belongs to a trusted local controller on a filesystem supporting atomic same-filesystem hard links and directory syncing.
-The adapter detects existing symlinks but does not sandbox a hostile process running as the same OS user or prevent a concurrent external editor from changing bytes after an observation.
-Adoption records the observed reviewed bytes, not a permanent filesystem lock.
-Back up the SQLite database, original source archives and wiki files together with writers stopped; never restore only one side of a publication boundary.
-The schema-3 migration preserves earlier records and older binaries reject further writes.
+The second immediate transaction repeats those checks using the original grant before file creation and adoption.
+A replacement grant cannot silently authorize replay after the original grant is revoked.
+The [Lean publication definition](../../journal/spec/Publication.lean) generates the Rust and TLA+ decision tables; `ac workspace rules` renders them.
+A missing file is written to a private temporary file, synced and linked atomically without replacement; the file and ancestor directories are synced before committing adoption.
+New paths use `STORE/wiki/thread-THREAD/publication-PROPOSAL/Readable title.md`; legacy paths remain unchanged.
 
-## Reading and reconsideration
+An interruption after file creation leaves a pending attempt and potentially an exact file.
+Retrying the same request as the original publisher can finish without rewriting the file; the browser exposes **Recover publication** only to that actor.
+An uncertain storage or commit outcome returns HTTP 503 and retains the saved submission.
+Changed basis, prefix, review readiness, prior adoption or original authority resolves a pending attempt as `superseded` without adopting its file.
+Different file bytes, a symlink or non-directory ancestor resolve as `conflict`, preserving the path.
+Resolved rejection returns HTTP 409; retry cannot reopen it.
+A completed historical receipt remains replayable after later revocation, while the current projection separately reports present validity.
 
-The projection reports publication state, adopted head, current basis and file observation separately.
-Only an adopted head with matching bytes and the current accepted task is marked current.
-A requirement change makes earlier conclusions historical; missing, changed or unreadable files remain visible as unverified.
-An external edit is never silently adopted, and a previously successful publish retry does not certify that today's file still matches.
-The API offers an authenticated verified Markdown download for a published revision; the browser labels historical revisions separately.
+## Reading and storage limits
 
-Markdown is parsed by pulldown-cmark and sanitized by ammonia before display.
-Raw scripts, active attributes, images, relative destinations and non-HTTP links are removed from the rendered view; exact source remains available as escaped text or a Markdown download.
-This deliberately omits relative assets and general machine-file navigation, which belong to the [file-browser roadmap](../../../../../docs/Roadmap.md#machine-files).
+Current knowledge requires an adopted head, matching file bytes, current task/target basis, complete current prefix and satisfied review obligations.
+The browser shows uncovered messages after the adopted prefix and distinguishes unknown legacy coverage.
+Files remain historical when knowledge becomes outdated; changed, missing or unreadable files remain unverified.
+The authenticated download checks stored bytes but does not claim that a historical revision is current.
+
+Markdown uses pulldown-cmark and ammonia for rendering.
+Scripts, active attributes, images, relative destinations and non-HTTP links are removed from the rendered view; exact source remains available as escaped text or a verified Markdown download.
+General filesystem browsing and relative assets remain separate roadmap work.
+
+The store trusts its OS owner and requires atomic same-filesystem hard links and directory syncing.
+It detects existing symlinks but does not isolate a hostile same-user process or prevent edits after observation.
+Back up SQLite, original source archives and wiki files consistently with writers stopped; restore the complete boundary together.
+The workspace contract owns schema-3 preservation and pending-attempt reconciliation.
 
 ## Verification boundary
 
-[Workspace Lean rules](../../journal/spec/Workspace.lean) require commander authority, current accepted work, a matching proposal and the previous adoption for publication.
-The publication definition proves that adoption requires the current basis and exact file, conflicting files are not written, and matching files can recover without a second write.
-Both Rust recovery decisions and the TLA+ decision operator are generated from that definition; differential tests cover every generated decision and all 6,656 workspace authority cases.
+Lean proves that adoption requires current, covered, authorized, reviewed evidence and an exact file; conflicting files are not overwritten and an exact file can recover without another write.
+The [bounded publication model](../../journal/spec/Publication.tla) includes two competing publishers, one revision change, one appended message, authority revocation, unknown legacy coverage, file changes and one replacement proposal per publisher.
+It distinguishes historical adoption evidence from current view state and explored 702,720 distinct states for the recorded specification.
+It does not prove fairness, credential binding, prefix construction, review truth, filesystem behavior, power-loss recovery or cryptography.
 
-The [bounded TLA+ model](../../journal/spec/Publication.tla) explores two competing publishers, requirement changes, external edits, interrupted preparation and adoption.
-It checks one successor per prior adoption, adoption evidence and absence of overwrites across 2,996 distinct states.
-It does not prove filesystem or SQLite implementations, power-loss behavior, cryptographic properties, the sanitizer or the generator itself.
-[Process tests](../command_test.rs) inject a real SQLite adoption failure after file creation, restart through another CLI invocation, race publishers, preserve conflicting files and reject stale recovery.
-[Browser tests](../../../../../web/tests/workspace.spec.ts) exercise draft persistence, explicit review, lost publication responses, verified downloads, external edits, another browser recovering a pending publication, and stale review after reopened work.
-These tests use isolated synthetic requests and assessments, not production commander decisions.
+Deliberate removal of coverage and authority guards produces adoption counterexamples.
+Removing review checks must affect preparation as well as recovery, because preparation otherwise fixes the immutable reviewed subject.
+A separate Rust fact-assembly mutation is required to qualify the real HTTP boundary rather than generated agreement alone.
+[Process](../command_test.rs), [delegation](../delegation_test.rs), [migration](../migration_test.rs) and [browser](../../../../../web/tests/workspace.spec.ts) observations cross the adapters, including revocation plus replacement grant, new input after file creation, changed review bases and retained original review bytes.
+These fixtures are synthetic observations; a live consumer flow is separate shipment evidence.

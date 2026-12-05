@@ -27,10 +27,11 @@ class Fixture {
     this.origin = `http://127.0.0.1:${address.port}`;
     await new Promise<void>((done, reject) => socket.close(error => error ? reject(error) : done()));
     for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
-      await this.apply('controller', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
+      await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
     }
     this.token = execFileSync(binary, ['workspace', 'key', this.store], { encoding: 'utf8' }).trim();
     await this.restart();
+    for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart() {
     this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -52,10 +53,12 @@ class Fixture {
   async close() { await this.stop(); await rm(this.directory, { recursive: true, force: true }); }
   async apply(actor: string, command: Record<string, unknown>) {
     const path = join(this.directory, `command-${++this.serial}.json`);
-    await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, actor, command }));
-    return JSON.parse(execFileSync(binary, ['workspace', 'apply', this.store, path], { encoding: 'utf8' }));
+    await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, ...(this.server ? {} : { actor }), command }));
+    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
+    const args = this.server ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
+    return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
-  show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', this.store], { encoding: 'utf8' })); }
+  show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
   async connect(page: Page) {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
@@ -71,6 +74,7 @@ class Fixture {
     await expect(page.getByRole('article', { name: 'Selected request' }).getByRole('heading', { name: title, exact: true })).toBeVisible();
   }
   async report() {
+    await this.apply('commander', { operation: 'grant', session: 'fixture-codex', scope: { kind: 'company' }, capabilities: ['work'], source: this.show().comments[0].source, reason: 'Fixture execution authority' });
     const task = this.show().journal.tasks[0];
     let expected = { mission_revision: 1, revision: task.state.revision, generation: task.state.generation };
     const receipt = await this.apply('fixture-codex', { operation: 'take', task: task.id, expected });
@@ -99,19 +103,19 @@ test('browser intake, real CLI pickup, restart, live report and commander assess
     await page.reload();
     await expect(page.getByLabel('Add a comment', { exact: true })).toHaveValue('Draft preserved while the server restarts.');
     await page.getByRole('button', { name: 'Post comment', exact: true }).click();
-    await expect(page.getByText('Draft preserved while the server restarts.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Conversation', exact: true }).getByText('Draft preserved while the server restarts.', { exact: true })).toBeVisible();
     observer = await browser.newContext();
     const second = await observer.newPage();
     await second.addInitScript(token => sessionStorage.setItem('ac.workspace.access', token), fixture.token);
     await second.goto(`${fixture.origin}/agent-company/`);
-    await expect(second.getByText('Draft preserved while the server restarts.', { exact: true })).toBeVisible();
+    await expect(second.getByRole('region', { name: 'Conversation', exact: true }).getByText('Draft preserved while the server restarts.', { exact: true })).toBeVisible();
     await fixture.report();
     await expect(page.getByRole('button', { name: 'Review this report' })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: 'Review this report' }).click();
     await page.getByLabel('What did you verify?').fill('I read the original and the report after restarting the service.');
     await page.getByRole('button', { name: 'Accept result', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Accepted by commander' })).toBeVisible();
-    await expect(second.getByRole('heading', { name: 'Accepted by commander' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Commander acceptance · commander' })).toBeVisible();
+    await expect(second.getByRole('heading', { name: 'Commander acceptance · commander' })).toBeVisible({ timeout: 15000 });
     await page.getByText('Original request & provenance', { exact: true }).click();
     await expect(page.getByRole('article').locator('.original .prose')).toHaveText('  Preserve <script>window.injected = true</script>\nAnd my whitespace.  ');
     expect(await page.evaluate(() => 'injected' in window)).toBe(false);
@@ -147,7 +151,7 @@ test('a lost HTTP receipt recovers after reload, while stale browser review cann
     await page.getByRole('button', { name: 'Review this report' }).click();
     await page.getByLabel('What did you verify?').fill('Draft review against the old requirements.');
     const task = fixture.show().journal.tasks[0];
-    await fixture.apply('commander', { operation: 'revise', task: task.id, expected: { mission_revision: 1, revision: task.state.revision, generation: task.state.generation }, title: 'Changed requirements', requirements: 'Another result is now required.', reason: 'The commander clarified intent.' });
+    await fixture.apply('commander', { operation: 'revise', task: task.id, expected: { mission_revision: 1, revision: task.state.revision, generation: task.state.generation }, title: 'Changed requirements', requirements: 'Another result is now required.', consumer: 'commander', reason: 'The commander clarified intent.' });
     await expect(page.getByText(/The task or report changed/)).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: 'Accept result', exact: true })).toBeDisabled();
     await page.reload();
@@ -167,12 +171,12 @@ test('HTTP authority, origin and static path boundaries reject unauthorized chan
     expect((await request.get(`${endpoint}/state`, { headers: { authorization } })).status()).toBe(200);
     const data = { key: 'external', command: { operation: 'register', session: 'evil', engine: 'codex', provider_session: 'x', label: 'x' } };
     expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: 'https://foreign.test' }, data })).status()).toBe(403);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization }, data })).status()).toBe(403);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data })).status()).toBe(409);
+    expect((await request.post(`${endpoint}/commands`, { headers: { authorization }, data })).status()).toBe(200);
+    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data })).status()).toBe(200);
     expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data: { ...data, actor: 'controller' } })).status()).toBe(422);
     expect((await request.get(`${fixture.origin}/agent-company/commander.key`)).status()).toBe(404);
     expect((await request.get(`${fixture.origin}/agent-company/../../journal.sqlite3`)).status()).toBe(404);
-    expect(fixture.show().sessions).toHaveLength(2);
+    expect(fixture.show().sessions).toHaveLength(3);
     const key = await readFile(join(fixture.store, 'commander.key'), 'utf8');
     expect(key).toHaveLength(64);
   } finally { await fixture.close(); }
@@ -192,6 +196,7 @@ test('reviewed Markdown survives a lost response and becomes unverified after an
     await page.getByLabel('Wiki title', { exact: true }).fill('Recovery decision');
     const markdown = 'The original request survives restart.\n\n## Reconsider when\n\nThe storage boundary changes.\n\n<script>window.wikiInjected = true</script>\n<img src="https://example.test/track" onerror="window.wikiInjected=true">\n\n[unsafe](javascript:alert(1))';
     await page.getByLabel('Conclusion in Markdown').fill(markdown);
+    await page.getByLabel('Why this review scope?').fill('Routine fixture summary; boundary behavior has separate code reviews.');
     await page.reload();
     await expect(page.getByLabel('Conclusion in Markdown')).toHaveValue(markdown);
     await page.getByRole('button', { name: 'Save proposal' }).click();
@@ -238,10 +243,10 @@ test('a new browser recovers a durable pending publication and refuses a stale c
     let task = fixture.show().journal.tasks[0];
     const expected = { mission_revision: 1, revision: task.state.revision, generation: task.state.generation };
     await fixture.apply('commander', { operation: 'assess', task: task.id, expected, report: task.latest_report, verdict: 'accept', summary: 'The original was preserved.', evidence: [{ reference: 'fixture', observation: 'Read exact source.' }] });
-    const proposal = await fixture.apply('fixture-codex', { operation: 'propose', task: task.id, expected, report: task.latest_report, previous: null, title: 'Pending recovery', markdown: 'Read the original before interpreting it.' });
+    const proposal = await fixture.apply('fixture-codex', { operation: 'propose', thread: task.id, basis: fixture.show().threads[0].basis, critique: { required: 0, reason: 'Routine fixture conclusion', exception: null }, title: 'Pending recovery', markdown: 'Read the original before interpreting it.' });
     const database = new DatabaseSync(join(fixture.store, 'journal.sqlite3'));
     database.exec("CREATE TRIGGER interrupt_browser_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT, 'fixture storage failure'); END;");
-    const pending = { key: 'interrupted-publication', command: { operation: 'publish', task: task.id, expected, proposal: proposal.result.proposal } };
+    const pending = { key: 'interrupted-publication', command: { operation: 'publish', thread: task.id, proposal: proposal.result.proposal, digest: proposal.result.digest } };
     const response = await page.request.post(`${fixture.origin}/agent-company/api/commands`, { headers: { Authorization: `Bearer ${fixture.token}`, Origin: fixture.origin }, data: pending });
     expect(response.status()).toBe(503);
     expect(fixture.show().wiki.publications[0].state).toBe('pending');
@@ -254,13 +259,67 @@ test('a new browser recovers a durable pending publication and refuses a stale c
     await recovery.getByRole('button', { name: 'Connect', exact: true }).click();
     await recovery.getByRole('button', { name: 'Recover publication' }).click();
     await expect(recovery.getByText('Current · verified', { exact: true })).toBeVisible();
-    const head = fixture.show().wiki.publications[0];
-    await fixture.apply('fixture-codex', { operation: 'propose', task: task.id, expected, report: task.latest_report, previous: head.id, title: 'A second conclusion', markdown: 'A changed interpretation.' });
+    await fixture.apply('fixture-codex', { operation: 'propose', thread: task.id, basis: fixture.show().threads[0].basis, critique: { required: 0, reason: 'Routine fixture conclusion', exception: null }, title: 'A second conclusion', markdown: 'A changed interpretation.' });
     await recovery.getByRole('button', { name: 'Review conclusion', exact: true }).click();
-    await fixture.apply('commander', { operation: 'revise', task: task.id, expected, title: 'Reopened work', requirements: 'New operating condition', reason: 'New evidence changes the question.' });
+    await fixture.apply('commander', { operation: 'revise', task: task.id, expected, title: 'Reopened work', requirements: 'New operating condition', consumer: 'commander', reason: 'New evidence changes the question.' });
     await expect(recovery.getByRole('button', { name: 'Publish conclusion', exact: true })).toBeDisabled();
-    await expect(recovery.getByText('Historical · work reopened', { exact: true })).toBeVisible();
+    await expect(recovery.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
     task = fixture.show().journal.tasks[0];
     expect(task.state.phase).toBe('ready');
   } finally { await fresh?.close(); await fixture.close(); }
+});
+
+test('a delegated document discussion publishes without a task and new input visibly invalidates its coverage', async ({ page, browser }, info) => {
+  const fixture = new Fixture();
+  let worker: BrowserContext | undefined;
+  try {
+    await fixture.start(); await fixture.connect(page);
+    await page.getByText('Start a conversation', { exact: true }).click();
+    await page.getByLabel('Stable document identifier', { exact: true }).fill('operating-contract');
+    await page.getByLabel('Document reference', { exact: true }).fill('docs/Development.md');
+    await page.getByLabel('Observed version', { exact: true }).fill('fixture-reviewed-revision');
+    await page.getByLabel('Quoted anchor', { exact: true }).fill('Keep the original instruction authoritative.');
+    await page.getByLabel('Original message', { exact: true }).fill('  Let the fixture worker publish a conclusion from this document discussion.\nPreserve the original.  ');
+    await page.reload();
+    await page.getByText('Start a conversation', { exact: true }).click();
+    await expect(page.getByLabel('Original message', { exact: true })).toHaveValue('  Let the fixture worker publish a conclusion from this document discussion.\nPreserve the original.  ');
+    await page.getByRole('button', { name: 'Open conversation', exact: true }).click();
+    await expect(page.getByRole('article', { name: 'Selected conversation' }).getByRole('heading', { name: 'operating-contract', exact: true })).toBeVisible();
+    expect(fixture.show().journal.tasks).toHaveLength(0);
+    await page.getByText('Delegated authority · 0 active grants', { exact: true }).click();
+    const authority = page.getByRole('group').filter({ has: page.getByRole('heading', { name: 'Issue a delegation', exact: true }) });
+    await authority.getByRole('combobox', { name: 'Session', exact: true }).selectOption('fixture-codex');
+    await authority.getByRole('combobox', { name: 'Scope', exact: true }).selectOption('document:operating-contract');
+    await authority.getByLabel('Adopt knowledge', { exact: true }).check();
+    await authority.getByRole('combobox', { name: 'Preserved original instruction', exact: true }).selectOption(JSON.stringify(fixture.show().comments[0].source));
+    await authority.getByLabel('How does that instruction authorize this scope?', { exact: true }).fill('It explicitly allows the fixture worker to publish this discussion.');
+    await authority.getByRole('button', { name: 'Issue grant', exact: true }).click();
+    await expect.poll(() => fixture.show().grants.length).toBe(1);
+    worker = await browser.newContext();
+    const actor = await worker.newPage();
+    const credential = await readFile(join(fixture.store, 'credentials/fixture-codex.key'), 'utf8');
+    await actor.addInitScript(token => sessionStorage.setItem('ac.workspace.access', token), credential);
+    await actor.goto(`${fixture.origin}/agent-company/`);
+    await actor.getByRole('button', { name: 'Draft conclusion', exact: true }).click();
+    await actor.getByLabel('Wiki title', { exact: true }).fill('Original authority matters');
+    await actor.getByLabel('Conclusion in Markdown', { exact: true }).fill('The preserved document conversation establishes the scoped publication decision. No task completion is claimed.');
+    await actor.getByLabel('Why this review scope?', { exact: true }).fill('Routine fixture conclusion; independent application review is separate.');
+    await actor.getByRole('button', { name: 'Save proposal', exact: true }).click();
+    await actor.getByRole('button', { name: 'Review conclusion', exact: true }).click();
+    await actor.getByRole('button', { name: 'Publish conclusion', exact: true }).click();
+    await expect(actor.getByText('Current · verified', { exact: true })).toBeVisible();
+    expect(fixture.show().wiki.publications[0].publisher).toBe('fixture-codex');
+    expect(fixture.show().wiki.publications[0].basis?.task).toBeNull();
+    expect(fixture.show().journal.tasks).toHaveLength(0);
+    await page.getByLabel('Add a comment', { exact: true }).fill('A new operating condition remains unresolved.');
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click();
+    await expect(actor.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
+    await expect(actor.getByText('Not covered by the current conclusion', { exact: true })).toBeVisible();
+    await expect(actor.getByRole('region', { name: 'Conversation', exact: true }).getByText('A new operating condition remains unresolved.', { exact: true })).toBeVisible();
+    for (const width of [1440, 390]) {
+      await actor.setViewportSize({ width, height: 1000 });
+      expect(await actor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await actor.screenshot({ path: info.outputPath(`delegated-document-${width}.png`), fullPage: true });
+    }
+  } finally { await worker?.close(); await fixture.close(); }
 });

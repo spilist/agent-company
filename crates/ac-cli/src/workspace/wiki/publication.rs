@@ -4,11 +4,7 @@ use super::{
     head,
     types::{Proposal, Publication},
 };
-use crate::{
-    journal::{self, types::Task},
-    storage,
-    workspace::store::ReceiptUncertain,
-};
+use crate::{journal, storage, workspace::store::ReceiptUncertain};
 use rusqlite::{Connection, params};
 use std::path::Path;
 
@@ -35,15 +31,35 @@ fn recover(root: &Path, key: &str) -> Result<Option<String>> {
         return Ok(Some(problem.unwrap_or(state)));
     }
     let publication: Publication = serde_json::from_str(&encoded)?;
-    let task: Task = journal::store::load(
-        &tx,
-        "SELECT document FROM tasks WHERE id=?1",
-        &publication.task,
-    )?;
-    let valid = current(&tx, &task, publication.expected, &publication.report)?;
-    let previous = head(&tx, &publication.task)? == publication.previous;
+    let valid = current(&tx, &publication.thread, publication.basis.as_ref())?;
+    let previous = publication
+        .basis
+        .as_ref()
+        .is_some_and(|b| head(&tx, &publication.thread).is_ok_and(|h| h == b.previous));
+    let covered = super::covered(&tx, &publication.thread, publication.basis.as_ref())?;
+    let authorized = match &publication.authority {
+        Some(authority) => crate::workspace::authority::valid(
+            &tx,
+            authority,
+            &publication.publisher,
+            &crate::workspace::threads::target(&tx, &publication.thread)?.key(),
+            crate::workspace::types::Capability::Publish,
+        )?,
+        None => false,
+    };
+    let proposal = super::load(&tx, &publication.proposal)?;
+    let reviewed = proposal.basis == publication.basis
+        && proposal.digest == publication.digest
+        && super::reviews::ready(&tx, &proposal)?;
     let mut observation = files::observe(root, &publication.path, &publication.digest)?;
-    let mut decision = generated::decide(valid, previous, observation.state);
+    let mut decision = generated::decide(
+        valid,
+        previous,
+        covered,
+        authorized,
+        reviewed,
+        observation.state,
+    );
     if decision == Decision::Write {
         let proposal: Proposal = journal::store::load(
             &tx,
@@ -57,12 +73,19 @@ fn recover(root: &Path, key: &str) -> Result<Option<String>> {
         }
         files::create(root, &publication.path, &proposal.content)?;
         observation = files::observe(root, &publication.path, &publication.digest)?;
-        decision = generated::decide(valid, previous, observation.state);
+        decision = generated::decide(
+            valid,
+            previous,
+            covered,
+            authorized,
+            reviewed,
+            observation.state,
+        );
     }
     let problem = match decision {
         Decision::Adopt => {
             files::sync(root, &publication.path)?;
-            tx.execute("INSERT INTO workspace_wiki_heads(task,publication) VALUES (?1,?2) ON CONFLICT(task) DO UPDATE SET publication=excluded.publication",params![publication.task,key])?;
+            tx.execute("INSERT INTO workspace_wiki_heads(thread,publication) VALUES (?1,?2) ON CONFLICT(thread) DO UPDATE SET publication=excluded.publication",params![publication.thread,key])?;
             resolve(&tx,key,"published",None)?;
             None
         }
@@ -72,7 +95,7 @@ fn recover(root: &Path, key: &str) -> Result<Option<String>> {
             Some(problem.into())
         }
         Decision::Superseded => {
-            let problem = "The task, report or previous wiki revision changed before adoption. This publication is historical; review current work and prepare a new proposal.";
+            let problem = "The conversation, task, review, previous adoption or original authority is no longer eligible. This publication is historical; review current work and prepare a new proposal.";
             resolve(&tx,key,"superseded",Some(problem))?;
             Some(problem.into())
         }

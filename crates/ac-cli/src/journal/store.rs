@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 use std::{fs, path::Path, time::Duration};
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
+    let _writer = storage::writer_lock(root)?;
     validate_key(&request.key)?;
     operations::text(&request.actor, "Actor")?;
     storage::create_directory(root)?;
@@ -28,6 +29,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("schema.sql"),
             include_str!("../workspace/schema.sql"),
             include_str!("../workspace/wiki/schema.sql"),
+            include_str!("../workspace/delegation.sql"),
         ],
     )
 }
@@ -286,7 +288,7 @@ pub fn show(root: &Path, task: Option<&str>) -> Result<Journal> {
     db.busy_timeout(Duration::from_secs(5))?;
     let transaction = db.transaction()?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(1..=3).contains(&version) {
+    if !(1..=4).contains(&version) {
         return Err(format!("Unsupported journal schema version {version}").into());
     }
     show_in(&transaction, root, task)

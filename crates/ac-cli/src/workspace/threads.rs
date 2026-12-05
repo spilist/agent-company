@@ -1,0 +1,162 @@
+use super::{Result, types::*, wiki};
+use crate::{
+    journal::{
+        self,
+        types::{Mission, Task},
+    },
+    storage,
+};
+use rusqlite::{Connection, params};
+
+pub fn target(db: &Connection, id: &str) -> Result<Target> {
+    journal::store::load(db, "SELECT target FROM workspace_threads WHERE id=?1", id)
+}
+pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
+    use super::operations::nonblank;
+    match value {
+        Target::Task { id } => {
+            let _: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)?;
+        }
+        Target::Mission { id } => {
+            let _: Mission =
+                journal::store::load(db, "SELECT document FROM missions WHERE id=?1", id)?;
+        }
+        Target::Session { id } => {
+            super::store::load_session(db, id)?;
+        }
+        Target::Main => (),
+        Target::Document {
+            id,
+            reference,
+            version,
+            anchor,
+        } => {
+            journal::store::validate_key(id)?;
+            nonblank(reference, "Document reference")?;
+            nonblank(version, "Observed document version")?;
+            if let Some(anchor) = anchor {
+                nonblank(anchor, "Document anchor")?;
+            }
+        }
+    }
+    Ok(())
+}
+pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
+    let entries: Vec<(String, String)> = db
+        .prepare("SELECT id,digest FROM workspace_comments WHERE thread=?1 ORDER BY sequence")?
+        .query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(wiki::Coverage {
+        last_message: entries.last().map(|(id, _)| id.clone()),
+        count: entries.len() as u64,
+        digest: storage::digest(serde_json::to_string(&(thread, &entries))?.as_bytes()),
+    })
+}
+pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
+    let context_revision: i64 = db.query_row(
+        "SELECT revision FROM workspace_threads WHERE id=?1",
+        [thread],
+        |r| r.get(0),
+    )?;
+    let mut basis = wiki::Basis {
+        context_revision: u64::try_from(context_revision)?,
+        coverage: coverage(db, thread)?,
+        previous: wiki::head(db, thread)?,
+        task: None,
+        mission_revision: None,
+    };
+    match target(db, thread)? {
+        Target::Task { id } => {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            let mission: Mission = journal::store::load(
+                db,
+                "SELECT document FROM missions WHERE id=?1",
+                &task.mission,
+            )?;
+            basis.task = Some(wiki::TaskBasis {
+                expected: task.basis(mission.current().revision),
+                report: task.latest_report,
+            });
+        }
+        Target::Mission { id } => {
+            let mission: Mission =
+                journal::store::load(db, "SELECT document FROM missions WHERE id=?1", &id)?;
+            basis.mission_revision = Some(mission.current().revision);
+        }
+        _ => (),
+    }
+    Ok(basis)
+}
+pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
+    let rows = db
+        .prepare("SELECT id,target,revision,generation,session FROM workspace_threads ORDER BY id")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, Option<String>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .filter(|r| session.is_none_or(|s| r.4.as_deref() == Some(s)))
+        .map(|(id, target, revision, generation, session)| {
+            let basis = basis(db, &id)?;
+            Ok(Thread {
+                id,
+                target: serde_json::from_str(&target)?,
+                revision: u64::try_from(revision)?,
+                generation: u64::try_from(generation)?,
+                session,
+                coverage: basis.coverage.clone(),
+                basis,
+            })
+        })
+        .collect()
+}
+pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()> {
+    if let Some(id) = session {
+        super::store::load_session(db, id)?;
+    }
+    db.execute(
+        "UPDATE workspace_threads SET session=?2,generation=generation+1 WHERE id=?1",
+        params![thread, session],
+    )?;
+    Ok(())
+}
+pub fn context(
+    db: &Connection,
+    request: &Request,
+    thread: &str,
+    revision: u64,
+    target: &Target,
+    reason: &str,
+    at: &str,
+) -> Result<serde_json::Value> {
+    super::operations::nonblank(reason, "Context change reason")?;
+    validate_target(db, target)?;
+    let previous = self::target(db, thread)?;
+    if previous.key() != target.key() {
+        return Err("A context change must preserve the stable target".into());
+    }
+    let changed = db.execute(
+        "UPDATE workspace_threads SET target=?3,revision=revision+1 WHERE id=?1 AND revision=?2",
+        params![
+            thread,
+            i64::try_from(revision)?,
+            serde_json::to_string(target)?
+        ],
+    )?;
+    if changed != 1 {
+        return Err("Context revision changed; read it before revising".into());
+    }
+    let record = serde_json::json!({"previous":previous,"target":target,"actor":request.actor,"reason":reason,"recorded_at":at});
+    db.execute(
+        "INSERT INTO workspace_contexts(thread,revision,document) VALUES (?1,?2,?3)",
+        params![thread, i64::try_from(revision + 1)?, record.to_string()],
+    )?;
+    Ok(record)
+}

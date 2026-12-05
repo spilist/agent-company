@@ -1,103 +1,132 @@
 mod files;
 mod generated;
 mod publication;
+mod reviews;
 mod types;
 mod view;
 
 use super::{
-    Result,
+    Result, authority,
     generated::Facts,
     operations::nonblank,
-    types::{Command, Request},
+    threads,
+    types::{Capability, Command, Request, Target},
 };
 use crate::{
-    journal::{
-        self, Expected,
-        generated::Phase,
-        types::{Mission, Task},
-    },
+    journal::{self, generated::Phase, types::Task},
     storage,
 };
 pub use generated::RULES;
 pub use publication::finish;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-pub use types::Wiki;
+pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
 pub use view::{download, project};
 
-pub fn head(db: &Connection, task: &str) -> Result<Option<String>> {
+pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT publication FROM workspace_wiki_heads WHERE task=?1",
-            [task],
+            "SELECT publication FROM workspace_wiki_heads WHERE thread=?1",
+            [thread],
             |row| row.get(0),
         )
         .optional()?)
 }
-
-pub fn current(db: &Connection, task: &Task, expected: Expected, report: &str) -> Result<bool> {
-    let mission: Mission = journal::store::load(
-        db,
-        "SELECT document FROM missions WHERE id=?1",
-        &task.mission,
-    )?;
-    Ok(task.state.phase == Phase::Accepted
-        && task.basis(mission.current().revision) == expected
-        && task.requirements().mission_revision == expected.mission_revision
-        && task.latest_report.as_deref() == Some(report))
-}
-
-pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
-    let (id, expected, report, previous, proposal) = match &request.command {
-        Command::Propose {
-            task,
-            expected,
-            report,
-            previous,
-            ..
-        } => (task, *expected, report.clone(), previous.clone(), true),
-        Command::Publish {
-            task,
-            expected,
-            proposal,
-        } => {
-            let p: Proposal = journal::store::load(
-                db,
-                "SELECT document FROM workspace_proposals WHERE id=?1",
-                proposal,
-            )?;
-            let matches = p.task == *task && p.expected == *expected;
-            (task, *expected, p.report, p.previous, matches)
-        }
-        _ => return Ok(()),
+/// Previous adoption and message coverage have independent guards.
+pub fn current(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
+    let Some(basis) = basis else {
+        return Ok(false);
     };
-    let task: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)?;
-    let mission: Mission = journal::store::load(
+    let observed = threads::basis(db, thread)?;
+    let accepted = match threads::target(db, thread)? {
+        Target::Task { id } => {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            task.state.phase == Phase::Accepted
+                && basis.task.as_ref().is_some_and(|b| {
+                    b.report.is_some()
+                        && task.requirements().mission_revision == b.expected.mission_revision
+                })
+        }
+        _ => basis.task.is_none(),
+    };
+    Ok(accepted
+        && observed.context_revision == basis.context_revision
+        && observed.task == basis.task
+        && observed.mission_revision == basis.mission_revision)
+}
+pub fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
+    Ok(match basis {
+        Some(b) => threads::coverage(db, thread)? == b.coverage,
+        None => false,
+    })
+}
+fn load(db: &Connection, id: &str) -> Result<Proposal> {
+    journal::store::load(
         db,
-        "SELECT document FROM missions WHERE id=?1",
-        &task.mission,
-    )?;
-    facts.current = task.basis(mission.current().revision) == expected
-        && task.requirements().mission_revision == expected.mission_revision
-        && task.latest_report.as_deref() == Some(&report);
-    facts.accepted = task.state.phase == Phase::Accepted;
-    facts.previous = head(db, id)? == previous;
-    facts.proposal = proposal;
+        "SELECT document FROM workspace_proposals WHERE id=?1",
+        id,
+    )
+}
+pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
+    match &request.command {
+        Command::Propose { thread, basis, .. } => {
+            facts.basis = current(db, thread, Some(basis))?;
+            facts.covered = covered(db, thread, Some(basis))?;
+            facts.previous = head(db, thread)? == basis.previous;
+        }
+        Command::Review {
+            thread,
+            proposal,
+            review,
+        } => {
+            let p = load(db, proposal)?;
+            facts.proposal = p.thread == *thread
+                && p.digest == review.digest
+                && p.basis.as_ref() == Some(&review.basis);
+        }
+        Command::Dispose { thread, review, .. } => {
+            let record: types::RecordedReview = journal::store::load(
+                db,
+                "SELECT document FROM workspace_reviews WHERE id=?1",
+                review,
+            )?;
+            let p = load(db, &record.proposal)?;
+            facts.proposal = p.thread == *thread;
+        }
+        Command::Publish {
+            thread,
+            proposal,
+            digest,
+        } => {
+            let p = load(db, proposal)?;
+            facts.proposal = p.thread == *thread
+                && p.digest == *digest
+                && storage::digest(p.content.as_bytes()) == p.digest;
+            facts.basis = current(db, thread, p.basis.as_ref())?;
+            facts.covered = covered(db, thread, p.basis.as_ref())?;
+            facts.previous = p
+                .basis
+                .as_ref()
+                .is_some_and(|b| head(db, thread).is_ok_and(|h| h == b.previous));
+            facts.reviewed = reviews::ready(db, &p)?;
+        }
+        _ => (),
+    }
     Ok(())
 }
-
 pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Propose {
-            task,
-            expected,
-            report,
-            previous,
+            thread,
+            basis,
             title,
             markdown,
+            critique,
         } => {
             nonblank(markdown, "Markdown conclusion")?;
+            reviews::selection(critique)?;
             if title.trim() != title
                 || title.is_empty()
                 || title.len() > 160
@@ -107,25 +136,29 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             {
                 return Err("Wiki title must contain 1 to 160 bytes without surrounding whitespace, control characters or path separators".into());
             }
-            let source: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
-            let acceptance = source
-                .assessments
-                .last()
-                .ok_or("An explicit assessment is required")?;
-            let metadata = json!({"task":task,"report":report,"proposal":request.key,"requirements_revision":expected.revision,
-                "mission_revision":expected.mission_revision,"generation":expected.generation,"accepted_by":acceptance.consumer,
-                "assessment":acceptance.id,"author":request.actor});
+            let author_context = if request.actor == "commander" {
+                "commander".into()
+            } else {
+                super::store::load_session(db, &request.actor)?.provider_session
+            };
+            let assessment = if let Target::Task { id } = threads::target(db, thread)? {
+                let task: Task =
+                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                serde_json::to_value(task.assessments.last())?
+            } else {
+                Value::Null
+            };
+            let metadata = json!({"thread":thread,"basis":basis,"proposal":request.key,"author":request.actor,"assessment":assessment});
             let content = format!(
                 "---\n{}\n---\n\n{markdown}",
                 serde_json::to_string_pretty(&metadata)?
             );
             let proposal = Proposal {
                 id: request.key.clone(),
-                task: task.clone(),
-                expected: *expected,
-                report: report.clone(),
-                previous: previous.clone(),
+                thread: thread.clone(),
+                basis: Some(basis.clone()),
+                critique: Some(critique.clone()),
+                author_context,
                 actor: request.actor.clone(),
                 title: title.clone(),
                 digest: storage::digest(content.as_bytes()),
@@ -133,37 +166,48 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 recorded_at: at.into(),
             };
             db.execute(
-                "INSERT INTO workspace_proposals(id,task,document) VALUES (?1,?2,?3)",
-                params![proposal.id, task, serde_json::to_string(&proposal)?],
+                "INSERT INTO workspace_proposals(id,thread,document) VALUES (?1,?2,?3)",
+                params![proposal.id, thread, serde_json::to_string(&proposal)?],
             )?;
             Ok(json!({"proposal":proposal.id,"digest":proposal.digest}))
         }
-        Command::Publish { task, proposal, .. } => {
-            let p: Proposal = journal::store::load(
+        Command::Review {
+            proposal, review, ..
+        } => reviews::record(db, request, &load(db, proposal)?, review, at),
+        Command::Dispose {
+            review,
+            dispositions,
+            ..
+        } => reviews::dispose(db, request, review, dispositions, at),
+        Command::Publish {
+            thread, proposal, ..
+        } => {
+            let p = load(db, proposal)?;
+            let authority = authority::find(
                 db,
-                "SELECT document FROM workspace_proposals WHERE id=?1",
-                proposal,
-            )?;
+                &request.actor,
+                Some(&threads::target(db, thread)?.key()),
+                Capability::Publish,
+            )?
+            .ok_or("No publication authority")?;
             let publication = Publication {
                 id: request.key.clone(),
-                task: task.clone(),
+                thread: thread.clone(),
                 proposal: p.id.clone(),
-                expected: p.expected,
-                report: p.report,
-                previous: p.previous,
+                basis: p.basis,
+                authority: Some(authority),
                 title: p.title.clone(),
-                path: format!("wiki/task-{task}/publication-{}/{}.md", p.id, p.title),
+                path: format!("wiki/thread-{thread}/publication-{}/{}.md", p.id, p.title),
                 digest: p.digest,
                 publisher: request.actor.clone(),
                 prepared_at: at.into(),
             };
-            db.execute("INSERT INTO workspace_publications(id,task,proposal,state,document) VALUES (?1,?2,?3,'pending',?4)",
-                params![request.key,task,proposal,serde_json::to_string(&publication)?])?;
+            db.execute("INSERT INTO workspace_publications(id,thread,proposal,state,document) VALUES (?1,?2,?3,'pending',?4)",params![request.key,thread,proposal,serde_json::to_string(&publication)?])?;
             Ok(
                 json!({"publication":publication.id,"path":publication.path,"digest":publication.digest}),
             )
         }
-        _ => Err("A wiki proposal or publication is required".into()),
+        _ => Err("A wiki operation is required".into()),
     }
 }
 
@@ -171,19 +215,19 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 mod tests {
     use super::generated::{self, File};
     use serde_json::json;
-
     #[test]
     fn generated_publication_decisions_match_lean() {
         let mut cases = vec![];
         let mut results = vec![];
-        for current in [false, true] {
-            for previous in [false, true] {
-                for file in [File::Missing, File::Matching, File::Different] {
-                    cases.push(
-                        json!({"current":current,"previous":previous,"file":format!("{file:?}")}),
-                    );
-                    results.push(format!("{:?}", generated::decide(current, previous, file)));
-                }
+        for bits in 0..32 {
+            let [current, previous, covered, authorized, reviewed] =
+                std::array::from_fn(|i| bits & (1 << i) != 0);
+            for file in [File::Missing, File::Matching, File::Different] {
+                cases.push(json!({"current":current,"previous":previous,"covered":covered,"authorized":authorized,"reviewed":reviewed,"file":format!("{file:?}")}));
+                results.push(format!(
+                    "{:?}",
+                    generated::decide(current, previous, covered, authorized, reviewed, file)
+                ));
             }
         }
         assert_eq!(

@@ -1,7 +1,7 @@
 use super::{
-    Result,
+    Result, authority,
     generated::{self, Facts},
-    store,
+    store, threads,
     types::*,
     wiki,
 };
@@ -10,43 +10,74 @@ use crate::{
     journal::{self, Command as JournalCommand, Request as JournalRequest, Source, types::Task},
     storage,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
+    let capability = match request.command {
+        Command::Open { .. } | Command::Discuss { .. } => Capability::Create,
+        Command::Take { .. } | Command::Report { .. } | Command::Wait { .. } => Capability::Work,
+        Command::Context { .. }
+        | Command::Assign { .. }
+        | Command::Revise { .. }
+        | Command::Cancel { .. } => Capability::Manage,
+        Command::Assess { .. } => Capability::Assess,
+        Command::Publish { .. } | Command::Dispose { .. } => Capability::Publish,
+        _ => return Ok((request.actor == "commander").then_some(Authority::Commander)),
+    };
+    authority::find(
+        db,
+        &request.actor,
+        target_key(db, request)?.as_deref(),
+        capability,
+    )
+}
+fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
+    match &request.command {
+        Command::Discuss { target, .. } => Ok(Some(target.key())),
+        _ => request
+            .command
+            .thread()
+            .map(|id| Ok(threads::target(db, id)?.key()))
+            .transpose(),
+    }
+}
 pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
-    let assigned: Option<String> = match request.command.task() {
-        Some(task) => db
-            .query_row(
-                "SELECT session FROM workspace_threads WHERE task = ?1",
-                [task],
-                |row| row.get(0),
-            )
-            .optional()?,
-        None => None,
-    };
+    let target = target_key(db, request)?;
     let session = store::load_session(db, &request.actor).is_ok();
     let commander = request.actor == "commander";
-    let owns = assigned.as_deref() == Some(&request.actor);
+    let assigned: Option<String> = if let Some(thread) = request.command.thread() {
+        db.query_row(
+            "SELECT session FROM workspace_threads WHERE id=?1",
+            [thread],
+            |row| row.get(0),
+        )?
+    } else {
+        None
+    };
+    let has = |capability| -> Result<bool> {
+        Ok(authority::find(db, &request.actor, target.as_deref(), capability)?.is_some())
+    };
     let mut facts = Facts {
-        controller: request.actor == "controller",
+        authenticated: commander || session,
         commander,
         session,
-        assigned: owns,
-        participant: commander || owns,
+        participant: commander || session,
+        create: has(Capability::Create)?,
+        work: has(Capability::Work)?,
+        manage: has(Capability::Manage)?,
+        assess: has(Capability::Assess)?,
+        publish: has(Capability::Publish)?,
+        routed: assigned.as_deref().is_none_or(|id| id == request.actor),
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), facts) {
-        return Err(
-            "The actor does not have authority for this workspace operation or assignment".into(),
-        );
-    }
-    if request.command.task().is_some() && assigned.is_none() {
-        return Err("No workspace thread for this task".into());
+        return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
     }
     let key = format!("ws-{}", request.key);
     let run = |suffix: &str, command: JournalCommand| -> Result<Value> {
@@ -61,7 +92,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         )?)?)
     };
     match &request.command {
-        Command::Propose { .. } | Command::Publish { .. } => wiki::execute(db, request, at),
+        Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
+        Command::Propose { .. }
+        | Command::Review { .. }
+        | Command::Dispose { .. }
+        | Command::Publish { .. } => wiki::execute(db, request, at),
         Command::Register {
             session,
             engine,
@@ -86,12 +121,29 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             body,
             requirements,
             session,
+            consumer,
         } => {
-            store::load_session(db, session)?;
+            if let Some(session) = session {
+                store::load_session(db, session)?;
+            }
+            validate_consumer(db, consumer)?;
             nonblank(title, "Title")?;
             nonblank(requirements, "Requirements")?;
             let task = format!("{key}-task");
-            let source = append_comment(db, request, &task, body, at)?;
+            let message = append_comment(db, request, &task, body, at)?;
+            // A delegated author's message is not relabeled as a user message.
+            let source =
+                match decision_authority(db, request)?.ok_or("Missing creation authority")? {
+                    Authority::Commander => message,
+                    Authority::Grant { id } => {
+                        journal::store::load::<Grant>(
+                            db,
+                            "SELECT document FROM workspace_grants WHERE id=?1",
+                            &id,
+                        )?
+                        .source
+                    }
+                };
             run(
                 "-mission",
                 JournalCommand::Mission {
@@ -107,41 +159,66 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     mission_revision: 1,
                     title: title.clone(),
                     requirements: requirements.clone(),
-                    consumer: "commander".into(),
-                    authority: "The commander requested this work and retains consumer assessment."
-                        .into(),
+                    consumer: consumer.clone(),
+                    authority: authority_text(db, request)?,
                     reference: None,
                 },
             )?;
-            db.execute(
-                "INSERT INTO workspace_threads(task,session) VALUES (?1,?2)",
-                params![task, session],
-            )?;
+            threads::route(db, &task, session.as_deref())?;
             Ok(result)
         }
-        Command::Comment { task, body } => {
-            append_comment(db, request, task, body, at)?;
-            Ok(json!({"task":task,"comment":request.key}))
+        Command::Discuss {
+            target,
+            body,
+            session,
+        } => {
+            threads::validate_target(db, target)?;
+            if let Some(session) = session {
+                store::load_session(db, session)?;
+            }
+            let thread = format!("{key}-thread");
+            db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,?2,?3,1,1,?4)",params![thread,target.key(),serde_json::to_string(target)?,session])?;
+            append_comment(db, request, &thread, body, at)?;
+            Ok(json!({"thread":thread}))
         }
-        Command::Acknowledge { task, comment } => {
+        Command::Context {
+            thread,
+            revision,
+            target,
+            reason,
+        } => threads::context(db, request, thread, *revision, target, reason, at),
+        Command::Comment { thread, body } => {
+            append_comment(db, request, thread, body, at)?;
+            Ok(json!({"thread":thread,"comment":request.key}))
+        }
+        Command::Acknowledge { thread, comment } => {
+            if !session {
+                return Err("Only registered participants record delivery acknowledgements".into());
+            }
             let exists: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND task=?2)",
-                params![comment, task],
+                "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2)",
+                params![comment, thread],
                 |row| row.get(0),
             )?;
             if !exists {
-                return Err("Acknowledgement must identify a comment in this task".into());
+                return Err("Acknowledgement must identify a message in this conversation".into());
             }
             db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at) VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",params![request.actor,comment,at])?;
-            Ok(json!({"task":task,"comment":comment,"acknowledged_by":request.actor}))
+            Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
-        Command::Take { task, expected } => run(
-            "",
-            JournalCommand::Claim {
-                task: task.clone(),
-                expected: *expected,
-            },
-        ),
+        Command::Take { task, expected } => {
+            let result = run(
+                "",
+                JournalCommand::Claim {
+                    task: task.clone(),
+                    expected: *expected,
+                },
+            )?;
+            if assigned.is_none() {
+                threads::route(db, task, Some(&request.actor))?;
+            }
+            Ok(result)
+        }
         Command::Report {
             task,
             expected,
@@ -211,55 +288,75 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             expected,
             title,
             requirements,
+            consumer,
             reason,
-        } => run("", revision(task, *expected, title, requirements, reason)),
+        } => {
+            validate_consumer(db, consumer)?;
+            run(
+                "",
+                JournalCommand::Revise {
+                    task: task.clone(),
+                    expected: *expected,
+                    title: title.clone(),
+                    requirements: requirements.clone(),
+                    consumer: consumer.clone(),
+                    authority: authority_text(db, request)?,
+                    reason: reason.clone(),
+                },
+            )
+        }
         Command::Assign {
-            task,
+            thread,
+            generation,
             expected,
             session,
             reason,
         } => {
-            store::load_session(db, session)?;
-            let current: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
-            let revision = current.requirements();
-            let result = run(
-                "",
-                self::revision(
-                    task,
-                    *expected,
-                    &revision.title,
-                    &revision.requirements,
-                    reason,
-                ),
+            nonblank(reason, "Assignment rationale")?;
+            let current: i64 = db.query_row(
+                "SELECT generation FROM workspace_threads WHERE id=?1",
+                [thread],
+                |row| row.get(0),
             )?;
-            db.execute(
-                "UPDATE workspace_threads SET session=?2 WHERE task=?1",
-                params![task, session],
-            )?;
-            Ok(result)
+            if u64::try_from(current)? != *generation {
+                return Err("Assignment generation changed; read it again".into());
+            }
+            if let Target::Task { id } = threads::target(db, thread)? {
+                let task: Task =
+                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                let revision = task.requirements();
+                run(
+                    "",
+                    JournalCommand::Revise {
+                        task: id,
+                        expected: expected.ok_or("Task assignment requires its journal basis")?,
+                        title: revision.title.clone(),
+                        requirements: revision.requirements.clone(),
+                        consumer: revision.consumer.clone(),
+                        authority: authority_text(db, request)?,
+                        reason: reason.clone(),
+                    },
+                )?;
+            } else if expected.is_some() {
+                return Err("A non-task conversation has no task basis".into());
+            }
+            threads::route(db, thread, session.as_deref())?;
+            Ok(json!({"thread":thread,"session":session,"generation":generation+1}))
         }
     }
 }
-
-fn revision(
-    task: &str,
-    expected: journal::Expected,
-    title: &str,
-    requirements: &str,
-    reason: &str,
-) -> JournalCommand {
-    JournalCommand::Revise {
-        task: task.into(),
-        expected,
-        title: title.into(),
-        requirements: requirements.into(),
-        consumer: "commander".into(),
-        authority: "The commander retains consumer assessment for the current requirements.".into(),
-        reason: reason.into(),
+fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
+    if consumer != "commander" {
+        store::load_session(db, consumer)?;
     }
+    Ok(())
 }
-
+fn authority_text(db: &Connection, request: &Request) -> Result<String> {
+    Ok(format!(
+        "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
+        serde_json::to_string(&decision_authority(db, request)?)?
+    ))
+}
 pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
     if value.trim().is_empty() || value.len() > 65536 {
         return Err(format!("{field} must contain 1 to 65536 bytes of nonblank text").into());
@@ -270,7 +367,7 @@ pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
 fn append_comment(
     db: &Connection,
     request: &Request,
-    task: &str,
+    thread: &str,
     body: &str,
     at: &str,
 ) -> Result<Source> {
@@ -287,12 +384,12 @@ fn append_comment(
         .into(),
         origin: "ac.workspace".into(),
         content: vec![json!({"type":"text","text":body})],
-        record: json!({"provider":"ac.workspace","actor":request.actor,"parent":task,"body":body}),
+        record: json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body}),
     };
     let encoded = serde_json::to_string(&event)?;
     let digest = storage::digest(encoded.as_bytes());
-    db.execute("INSERT INTO workspace_comments(id,task,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![request.key,task,request.actor,body,at,encoded,digest])?;
+    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![request.key,thread,request.actor,body,at,encoded,digest])?;
     Ok(Source {
         session: "ac.workspace".into(),
         event: request.key.clone(),

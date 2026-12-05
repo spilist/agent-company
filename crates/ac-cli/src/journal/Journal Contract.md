@@ -144,7 +144,8 @@ The database keeps current mission and task aggregates alongside append-only suc
 Source snapshots and the conversation database retain the full original context; mission revisions also preserve the selected source event and neighboring events for reading.
 Back up the persistent directory, including both databases and `sources`, with writers stopped.
 The first schema targets a small local workspace; aggregates and `show` load their histories in memory.
-The [workspace adapter](<../workspace/Workspace Contract.md>) now adds authenticated browser intake and a durable session inbox on the same transaction boundary.
+The [workspace adapter](<../workspace/Workspace Contract.md>) adds authenticated browser/CLI intake, delegated authority and a durable session inbox on the same transaction boundary.
+Direct journal mutation is trusted filesystem-owner administration and holds the same writer lock as the controller; it refuses while that controller runs.
 The journal itself has no automatic failover or external-effect executor.
 
 ## Verification boundary

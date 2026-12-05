@@ -3,7 +3,7 @@ namespace AcWorkspace
 
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
-  | report | wait | assess | revise | cancel | acknowledge | propose | review | publish
+  | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
   deriving Repr, DecidableEq, BEq
 
 inductive Guard where
@@ -16,7 +16,7 @@ inductive Capability where
   deriving Repr, DecidableEq, BEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
-  .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .publish]
+  .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish]
 def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed]
 def capabilities : List Capability := [.create, .work, .manage, .assess, .publish]
@@ -27,6 +27,7 @@ def required : Action → List Guard
   | .context | .assign | .revise | .cancel => [.manage]
   | .comment | .acknowledge => [.participant]
   | .review => [.participant, .proposal]
+  | .dispose => [.publish, .proposal]
   | .assess => [.assess]
   | .propose => [.participant, .basis, .covered, .previous]
   | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed]
@@ -41,7 +42,8 @@ def granted (actor scope capability revoked : Bool) : Bool :=
 def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
   subject && independent && complete && available && disposed && !blockers
 
-def reviewReady (required eligible : Nat) : Bool := required ≤ 2 && eligible ≥ required
+def reviewReady (required eligible : Nat) (blockers : Bool) : Bool :=
+  required ≤ 2 && eligible ≥ required && !blockers
 
 theorem successful_checks_required (action : Action) (facts : Guard → Bool)
     (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :
@@ -87,9 +89,12 @@ theorem unknown_review_never_eligible (subject independent disposed blockers : B
 theorem changed_subject_never_eligible (independent complete available disposed blockers : Bool) :
     reviewEligible false independent complete available disposed blockers = false := by simp [reviewEligible]
 
-theorem required_review_count (required eligible : Nat) (h : reviewReady required eligible = true) :
+theorem required_review_count (required eligible : Nat) (blockers : Bool) (h : reviewReady required eligible blockers = true) :
     eligible ≥ required := by
-  exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).2
+  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
+
+theorem unresolved_review_blocks (required eligible : Nat) : reviewReady required eligible true = false := by
+  simp [reviewReady]
 
 theorem delegated_publication_witness :
     allowed .publish (fun g => g != .commander) = true := by decide
@@ -100,14 +105,14 @@ theorem delegated_assessment_witness :
 theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts .publish = false) :
     allowed .publish facts = false := by simp [allowed, required, noGrant]
 
-theorem routine_summary_without_independent_review : reviewReady 0 0 = true := by decide
+theorem routine_summary_without_independent_review : reviewReady 0 0 false = true := by decide
 
 def Action.name : Action → String
   | .register => "Register" | .grant => "Grant" | .revoke => "Revoke" | .open => "Open"
   | .discuss => "Discuss" | .context => "Context" | .comment => "Comment" | .assign => "Assign"
   | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
-  | .propose => "Propose" | .review => "Review" | .publish => "Publish"
+  | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .session => "session"
@@ -136,6 +141,7 @@ def Action.fields : Action → List (String × String)
   | .acknowledge => [("thread", "String"), ("comment", "String")]
   | .propose => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("markdown", "String"), ("critique", "super::wiki::Critique")]
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
+  | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]
   | .publish => [("thread", "String"), ("proposal", "String"), ("digest", "String")]
 
 def rustCommands : String :=
@@ -178,6 +184,6 @@ def rustSource : String :=
   "#[rustfmt::skip]\npub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {\n    match (subject, independent, complete, available, disposed, blockers) {\n" ++
   String.join ([false,true].flatMap fun s => [false,true].flatMap fun i => [false,true].flatMap fun c => [false,true].flatMap fun a => [false,true].flatMap fun d => [false,true].map fun b =>
     s!"        ({s}, {i}, {c}, {a}, {d}, {b}) => {reviewEligible s i c a d b},\n") ++ "    }\n}\n\n" ++
-  "pub fn review_ready(required: usize, eligible: usize) -> bool {\n    required <= 2 && eligible >= required\n}\n\n" ++ rustCommands
+  "pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {\n    required <= 2 && eligible >= required && !blockers\n}\n\n" ++ rustCommands
 
 end AcWorkspace

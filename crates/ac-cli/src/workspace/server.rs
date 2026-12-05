@@ -1,13 +1,13 @@
 use super::{
     Result, store,
-    types::{Command, Request},
+    types::{ClientRequest, Request},
 };
 use crate::storage;
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, HeaderValue, Request as HttpRequest, StatusCode, Uri},
+    extract::{DefaultBodyLimit, Extension, Query, State},
+    http::{HeaderValue, Request as HttpRequest, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -15,8 +15,6 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    fs,
-    io::Write,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -26,42 +24,15 @@ use tower_http::services::ServeDir;
 struct App {
     root: PathBuf,
     origin: String,
-    key_digest: String,
 }
 
+#[derive(Clone)]
+struct Actor(String);
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WebRequest {
-    key: String,
-    command: Command,
+struct Selection {
+    session: Option<String>,
 }
-
 type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
-
-pub fn key(root: &Path) -> Result<String> {
-    storage::create_directory(root)?;
-    let path = root.join("commander.key");
-    if !path.exists() {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|e| format!("Cannot generate access key: {e}"))?;
-        let value: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
-        file.write_all(value.as_bytes())?;
-        file.as_file().sync_all()?;
-        match file.persist_noclobber(&path) {
-            Ok(_) => fs::File::open(root)?.sync_all()?,
-            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(e.into()),
-        }
-    }
-    let value = fs::read_to_string(path)?;
-    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(
-            "Invalid commander key file; restore or rotate it with the server stopped".into(),
-        );
-    }
-    Ok(value)
-}
 
 pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<()> {
     let address: SocketAddr = address.parse()?;
@@ -83,11 +54,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());
     }
+    let _writer = storage::writer_lock(root)?;
     store::initialize(root)?;
+    super::credentials::key(root, None)?;
     let state = Arc::new(App {
         root: root.canonicalize()?,
         origin: origin.into(),
-        key_digest: storage::digest(key(root)?.as_bytes()),
     });
     let api = Router::new()
         .route("/state", get(snapshot))
@@ -120,7 +92,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
 
 async fn authenticate(
     State(app): State<Arc<App>>,
-    request: HttpRequest<Body>,
+    mut request: HttpRequest<Body>,
     next: Next,
 ) -> Response {
     let bearer = request
@@ -128,26 +100,26 @@ async fn authenticate(
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
-    if !bearer.is_some_and(|token| storage::digest(token.as_bytes()) == app.key_digest) {
+    let Some(actor) = bearer.and_then(|token| super::credentials::authenticate(&app.root, token))
+    else {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({"error":"Enter the commander access key to connect."})),
+            Json(json!({"error":"Enter a valid workspace access credential to connect."})),
         )
             .into_response();
-    }
+    };
     let origin = request
         .headers()
         .get("origin")
         .and_then(|v| v.to_str().ok());
-    if (request.method() != "GET" && origin != Some(app.origin.as_str()))
-        || origin.is_some_and(|v| v != app.origin)
-    {
+    if request.headers().contains_key("origin") && origin != Some(app.origin.as_str()) {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({"error":"The browser origin must match the configured workspace origin."})),
         )
             .into_response();
     }
+    request.extensions_mut().insert(Actor(actor));
     next.run(request).await
 }
 
@@ -169,23 +141,33 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
     response
 }
 
-async fn snapshot(State(app): State<Arc<App>>) -> ApiResult {
-    blocking(move || serde_json::to_value(store::show(&app.root, None)?).map_err(Into::into)).await
+async fn snapshot(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Query(selection): Query<Selection>,
+) -> ApiResult {
+    blocking(move || {
+        let mut view = store::show(&app.root, selection.session.as_deref())?;
+        view.actor = Some(actor.0);
+        Ok(serde_json::to_value(view)?)
+    })
+    .await
 }
 
 async fn command(
     State(app): State<Arc<App>>,
-    _: HeaderMap,
-    Json(input): Json<WebRequest>,
+    Extension(actor): Extension<Actor>,
+    Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {
         store::apply(
             &app.root,
             &Request {
                 key: input.key,
-                actor: "commander".into(),
+                actor: actor.0,
                 command: input.command,
             },
+            "authenticated_workspace",
         )
     })
     .await

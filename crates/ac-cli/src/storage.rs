@@ -26,6 +26,19 @@ pub fn database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
+/// Every journal/workspace writer holds this descriptor until all recovery ends.
+pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> {
+    create_directory(root)?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("controller.lock"))?;
+    file.try_lock()
+        .map_err(|_| "Store is owned by an active controller or administrative writer")?;
+    Ok(file)
+}
+
 pub fn transaction<'a>(
     connection: &'a mut rusqlite::Connection,
     domain: &str,

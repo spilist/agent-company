@@ -1,130 +1,113 @@
-The workspace connects authenticated browser requests to assigned interactive sessions and explicit consumer review in the same journal database.
-[Design issue #20](https://github.com/spilist/agent-company/issues/20) compares this boundary with independent CLI calls and terminal-first orchestration.
-The [Lean definition](../journal/spec/Workspace.lean) generates command shapes, action selection and authority predicates; the [journal contract](<../journal/Journal Contract.md>) owns task transitions and acceptance.
+The workspace connects preserved conversations, delegated decisions and named consumer assessment through one authenticated controller.
+The [Lean definition](../journal/spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../journal/Journal Contract.md>) owns task transitions and the [wiki contract](<wiki/Wiki Contract.md>) owns adoption.
+The [intent-restoration proposal](<../../../../docs/design/Intent Restoration.md>) and [specification review](<../../../../docs/design/reviews/Delegated Workspace Specification.md>) explain this repair's scope.
 
-## Shared record
+## Identity and writer ownership
 
-`ac workspace show STORE` and the browser API return the same consistent snapshot.
-`ac workspace inbox STORE SESSION [WAIT_SECONDS]` filters it to that session's assignments; a wait of up to 60 seconds returns when ready work or an unacknowledged commander comment exists.
-Reading an inbox does not claim work, acknowledge a comment, start a model, or establish that its terminal is online.
-Run `ac workspace rules` for the authority table and `ac workspace --help` for the CLI surface.
+Ordinary browser and CLI mutations use the same HTTP boundary.
+`ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json` accepts a request key and command; the server derives the actor from the credential and rejects actor fields.
+`ENDPOINT` ends in `/agent-company` and uses HTTPS or loopback HTTP, without embedded credentials, query or fragment.
+The CLI disables redirects, distinguishes service unavailability, rejection and uncertain response, and never falls back to direct database mutation.
+Retry the identical key and typed payload after an uncertain response; changed input with an existing key is rejected.
+A completed receipt records a historical effect, not authorization for a new effect.
 
-Native intake preserves the exact body as an immutable conversation event with a SHA-256 digest and a task parent.
-The interpreted acceptance criteria remain separate from that source.
-One SQLite transaction creates the source event, mission, task, assignment and receipt.
-Comments, acknowledgements, assignments and journal transitions also commit with their request receipts.
-A failed receipt insertion rolls back the entire change; a lost receipt is recovered by retrying the same key and typed payload.
-A reused key with changed input is rejected.
+The commander credential remains in `commander.key`.
+`ac workspace key STORE [SESSION]` explicitly bootstraps a private credential for the commander or an already registered session.
+Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.
+Credentials do not appear in request documents, receipts, URLs or server logs.
+The trusted filesystem owner can defeat application isolation; this boundary authenticates delegated clients, not hostile processes owned by the same OS user.
 
-Schema 3 adds wiki proposals and publication records to the schema-2 workspace tables to `journal.sqlite3`; existing journal objects and receipts are preserved.
-Older schema-1 and schema-2 binaries must not write after migration.
-Back up the store with writers stopped before upgrading and retain the matching binary and static assets.
-The server or first workspace write initializes the schema; `show` and `inbox` then use read-only database connections.
+Every journal/workspace database or publication writer acquires the same exclusive `controller.lock` before initialization or migration.
+The controller holds it for its lifetime; `workspace admin-apply` and `journal apply` retain it through their complete mutation and recovery.
+Both controller startup and administrative mutation refuse while another writer holds the lock.
+`admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
+`admin-show STORE` remains a read-only local observation.
 
-The browser keeps drafts and unconfirmed submissions in local storage, including each submission's immutable request key.
-A retry sends the saved payload, even after reload.
-The access key stays in session storage and is not included in URLs or browser drafts.
-A suspended or disconnected page refreshes on return; the last observation remains visibly disconnected while a refresh fails.
-Polling every three seconds while visible supplies a small-workspace live view, without assuming a mobile worker runs indefinitely.
+The server binds to loopback and serves built assets only under `/agent-company`.
+All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
+Authenticated non-browser clients may omit Origin; the server grants no CORS access and uses no ambient authentication cookie.
+Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
+The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 
-## Sessions and authority
+## Delegation and consumer authority
 
-The local CLI trusts the filesystem owner, as the journal already does.
-Register an existing interactive Codex or Claude Code session with an explicit provider identity:
-
-```json
-{
-  "key": "register-worker",
-  "actor": "controller",
-  "command": {
-    "operation": "register",
-    "session": "worker",
-    "engine": "codex",
-    "provider_session": "ACTUAL_PROVIDER_SESSION_ID",
-    "label": "Operations officer"
-  }
-}
-```
-
-Apply every request file with `ac workspace apply STORE REQUEST.json`.
-The session record is an immutable controller assertion, not a provider login check or heartbeat.
-A replacement provider session receives a new registry identity, then an explicit reassignment.
+Only the commander registers provider sessions, issues grants and revokes them.
+Registration records a real Codex or Claude provider identity; it does not establish liveness or decision authority.
 `commander` and `controller` are reserved identities.
+A replacement provider receives a new registry identity and explicit routing.
 
-The browser server binds only to loopback and serves a fixed `/agent-company` base path.
-A 256-bit random local capability authenticates the browser as commander; `ac workspace key STORE` prints it for the operator.
-It is stored in a private file under the private store directory.
-Possession of this capability authorizes commander operations; this is one-commander access, not individual-user identity or multi-user delegation.
-The JSON endpoint does not accept a caller-supplied actor, and a commander cannot register sessions or submit a worker report through it.
-A worker can take work, report, wait, comment and acknowledge only on its current assignment; it cannot assess its own report as commander.
-Direct local journal commands retain their trusted-controller boundary and must not be exposed as browser operations.
+A grant names its issuer, registered session, company or stable-target scope, capabilities, original source and rationale.
+The source resolves to an exact preserved user event; the application checks its identity and digest but does not prove the semantic scope of the human instruction.
+The grant cannot authorize acts beyond that original meaning.
+Target scope uses the stable key exposed by the conversation, such as `task:TASK` or `document:LOGICAL_ID`.
+Capabilities are `create`, `work`, `manage`, `assess` and `publish`; use `ac workspace rules` for generated operation requirements.
+Assignment alone grants none of them.
 
-All API reads require the capability; writes additionally require the exact configured browser origin and JSON content.
-The server supplies no CORS permission, returns no-store responses, serves only the built asset directory and limits request bodies.
-Svelte escapes original content, and evidence links activate only HTTP or HTTPS destinations.
-The [web operations guide](../../../../web/Workspace.md) owns startup, tailnet exposure, key rotation and recovery.
+An execution grant permits atomic pickup of eligible unassigned work or work routed to the actor.
+Journal generation and sortie checks still fence competing or stale owners.
+Management authority permits revision, cancellation, context changes and routing within scope.
+Assessment requires both an assessment grant and the current task's named consumer.
+The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
+A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
+Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.
 
-## Request to assessment
+Registered participants can contribute messages, proposals and independent-review records without authority to adopt decisions.
+Only publication authority permits parent finding dispositions and knowledge adoption.
+Prepared publications persist the original grant; recovery rechecks that same grant, so a replacement grant does not authorize the old pending effect.
+Revocation prevents future effects without rewriting completed history.
 
-Browser intake supplies a title, exact body, acceptance criteria and registered session:
+## Conversations and work
 
-```json
-{
-  "key": "request-1",
-  "actor": "commander",
-  "command": {
-    "operation": "open",
-    "title": "Recover original intent",
-    "body": "Keep my exact request readable after restart.",
-    "requirements": "Compare the recovered request with the original after restarting the server.",
-    "session": "worker"
-  }
-}
-```
+A conversation has a stable ID, typed target, context revision, route generation and optional registered receiver.
+Targets are tasks, missions, documents, sessions or the stable main role; there is one conversation per stable target key.
+Document context contains a logical ID, reference, observed version and optional quoted anchor.
+A context update preserves the target key, checks the observed revision and retains the prior context in an append-only record.
+There is no automatic filesystem watcher.
+Main-role input may remain visibly unassigned until its delivery adapter exists.
 
-This creates mission `ws-request-1-mission` and task `ws-request-1-task` with commander as consumer.
-Local actor `commander` must represent an actual human action; use isolated, explicitly synthetic stores for automated browser qualification.
-Workers read their inbox and take a task against its observed basis:
+`open` preserves the exact body and creates a mission, task, conversation and receipt atomically.
+It accepts a nullable route and explicit named consumer.
+For delegated creation the body remains an assistant message; the mission's original user source comes from the creation grant, without relabeling the author's text.
+`discuss` opens a non-task target conversation; it can yield knowledge without task creation or completion.
+`comment` and `acknowledge` identify `thread`; an acknowledgement records receipt only.
+Messages and source digests are immutable and ordered.
 
-```json
-{
-  "key": "pickup-1",
-  "actor": "worker",
-  "command": {
-    "operation": "take",
-    "task": "ws-request-1-task",
-    "expected": {"mission_revision": 1, "revision": 1, "generation": 0}
-  }
-}
-```
-
-The result identifies sortie `ws-pickup-1` and the new generation.
-Use that basis and sortie in `report` or `wait` with the same payload fields documented by the journal.
-The workspace prefixes journal receipt identities with `ws-`; take the returned identity from the receipt rather than reconstructing it.
-`comment` takes `task` and `body`; `acknowledge` takes `task` and `comment` and records only that session's explicit acknowledgement.
-Acknowledgement does not imply adoption, execution or acceptance.
-
-The commander inspects the delivered report and records an assessment with its report ID, basis, verdict, observations and evidence.
-The browser freezes the report and basis when a review starts; a later report or requirement change disables that draft until the reader starts another review.
-`revise` changes title and requirements with a reason and expected basis while retaining commander as consumer.
-`assign` takes the expected basis, new session and reason; it reopens the task with a new revision and releases any previous sortie in the same transaction as reassignment.
-Old workers and old review drafts cannot mutate the new revision.
-`cancel` releases the active sortie with an explicit reason.
+`take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
+`revise` names the new consumer as well as requirements and rationale.
+`assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
+Other conversation routes change without inventing a task revision.
 All prior requirements, reports and assessments remain readable.
 
-## Verification and scope
+`show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
+It includes existing journal tasks even if no workspace route was recorded.
+`inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]` filters assignments and waits up to 60 seconds for ready work or unacknowledged input from another actor.
+Reading it does not claim work, wake a model or establish that a provider is online.
+The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
 
-Lean proves that successful operations check all required authority facts, assessment requires commander, and pickup requires a registered assigned session.
-Generated-command parsing, authentication, database facts and identity assertions remain outside that proof.
-The generated authority predicate is compared with Lean for every action and every combination of its nine facts.
-The existing journal proofs and bounded TLA+ model continue to govern revisions, generations and acceptance.
+## Migration
 
-[CLI process tests](command_test.rs) exercise independent claim races, wrong actors, reassignment, stale reports and reviews, lost receipts and rollback of every intake object when receipt insertion fails.
-[Browser tests](../../../../web/tests/workspace.spec.ts) exercise the actual HTTP server and CLI, two browser connections, server restart, lost HTTP responses, draft recovery, stale review, escaped source text, mobile layout, API authority and base-path isolation.
-Their provider session identities and human actions are synthetic fixtures; they do not prove autonomous model delivery.
+Schema 4 preserves schema-3 original message/source bytes, digests, journal documents, receipts and proposal/publication documents.
+Existing task IDs become conversation identities; journal-only tasks become visibly unassigned.
+No grant, review, human acceptance or message cutoff is inferred from older records.
+Legacy proposal and publication coverage remains explicitly unknown.
+Migration resolves legacy pending attempts to terminal `superseded` with an unknown-coverage explanation, preserving their original document, receipt and file bytes so a new evidenced proposal can proceed.
+Historical heads remain visible but cannot be represented as current evidenced knowledge.
 
-The receiver boundary is a durable CLI inbox for an already-running interactive agent.
-Automatic terminal wakeup, keyboard injection, busy-composer arbitration, SSH delivery, session liveness, main handoff and trigger migration remain separate adapter work.
-The workspace never marks queued work as delivered or starts a replacement headless model.
-[Wiki publication](<wiki/Wiki Contract.md>) connects accepted results to reviewed Markdown files with an explicit recovery boundary.
-File browsing and terminal rendering remain in the [roadmap](../../../../docs/Roadmap.md).
+Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
+Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
+The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
+The [migration test](migration_test.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
+
+## Verification boundary
+
+Lean proves required identity, capability, scope, review and adoption conditions, including positive delegated assessment/publication witnesses.
+It does not establish that runtime facts describe the correct credential, grant, source, message prefix or subject.
+Differential tests compare generated authority across each fact and pair, exhaustively compare grant/review Boolean predicates and publication decisions, and check review-count boundaries.
+The journal model governs task transitions; the publication model and its limits belong to the wiki contract.
+
+[HTTP/CLI process tests](command_test.rs) cover identity spoofing, scoped and revoked grants, competing pickup, stale bases, rollback, receipt replay, interrupted publication, writer acquisition in both orders, and stopped-server behavior.
+[Delegation observations](delegation_test.rs) positively reach technical assessment and adoption after initial grants and adopt a document without a task.
+They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
+[Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
+Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
+The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.

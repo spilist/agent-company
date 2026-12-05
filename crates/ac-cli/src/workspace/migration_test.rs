@@ -1,0 +1,160 @@
+use super::Workspace;
+use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+fn fixture(root: &Path, input: &Value) {
+    fs::create_dir_all(root).unwrap();
+    let db = Connection::open(root.join("journal.sqlite3")).unwrap();
+    for sql in [
+        include_str!("../journal/schema.sql"),
+        include_str!("schema.sql"),
+        include_str!("wiki/schema.sql"),
+    ] {
+        db.execute_batch(sql).unwrap();
+    }
+    for (table, content) in input["tables"].as_object().unwrap() {
+        let columns = content["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let sql = format!(
+            "INSERT INTO {table}({}) VALUES ({})",
+            columns.join(","),
+            vec!["?"; columns.len()].join(",")
+        );
+        for row in content["rows"].as_array().unwrap() {
+            let values = row.as_array().unwrap().iter().map(|v| match v {
+                Value::String(s) => SqlValue::Text(s.clone()),
+                Value::Number(n) => SqlValue::Integer(n.as_i64().unwrap()),
+                Value::Null => SqlValue::Null,
+                _ => panic!("Unexpected fixture cell"),
+            });
+            db.execute(&sql, params_from_iter(values)).unwrap();
+        }
+    }
+    for (path, content) in input["files"].as_object().unwrap() {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content.as_str().unwrap()).unwrap();
+    }
+}
+fn rows(db: &Connection, table: &str) -> Value {
+    let mut statement = db
+        .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+        .unwrap();
+    let count = statement.column_count();
+    json!(
+        statement
+            .query_map([], |row| Ok((0..count)
+                .map(|i| match row.get::<_, SqlValue>(i).unwrap() {
+                    SqlValue::Null => Value::Null,
+                    SqlValue::Integer(i) => json!(i),
+                    SqlValue::Text(s) => json!(s),
+                    _ => panic!("Unexpected stored cell"),
+                })
+                .collect::<Vec<_>>()))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    )
+}
+#[test]
+fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_legacy_attempts() {
+    let input: Value = serde_json::from_str(include_str!("fixtures/schema3.json")).unwrap();
+    let mut original = Workspace::empty();
+    fixture(&original.store, &input);
+    let backup = original.directory.path().join("schema3-backup.sqlite3");
+    let db = Connection::open(original.store.join("journal.sqlite3")).unwrap();
+    db.execute("VACUUM INTO ?1", [backup.to_str().unwrap()])
+        .unwrap();
+    drop(db);
+    let mut restored = Workspace::empty();
+    fs::create_dir_all(&restored.store).unwrap();
+    fs::copy(&backup, restored.store.join("journal.sqlite3")).unwrap();
+    for (path, content) in input["files"].as_object().unwrap() {
+        let path = restored.store.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content.as_str().unwrap()).unwrap();
+    }
+    for w in [&mut original, &mut restored] {
+        w.start();
+        let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            4
+        );
+        for table in [
+            "missions",
+            "tasks",
+            "journal",
+            "workspace_sessions",
+            "workspace_comments",
+            "workspace_acknowledgements",
+            "workspace_requests",
+            "workspace_proposals",
+            "workspace_wiki_heads",
+        ] {
+            assert_eq!(
+                rows(&db, table),
+                input["tables"][table]["rows"],
+                "{table} must retain the exact original field bytes"
+            );
+        }
+        let old = input["tables"]["workspace_publications"]["rows"]
+            .as_array()
+            .unwrap();
+        let migrated = rows(&db, "workspace_publications");
+        assert_eq!(migrated[0], old[0]);
+        assert_eq!(migrated[1][5], old[1][5]); // immutable prepared document
+        assert_eq!(migrated[1][4], "superseded");
+        let view = w.show();
+        assert_eq!(view["grants"], json!([]));
+        assert_eq!(view["journal"]["tasks"].as_array().unwrap().len(), 2);
+        let unrouted = view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "legacy-unrouted")
+            .unwrap();
+        assert_eq!(unrouted["session"], Value::Null);
+        assert!(
+            view["wiki"]["proposals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["basis"].is_null() && p["current"] == false)
+        );
+        assert!(
+            view["wiki"]["publications"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["basis"].is_null() && p["current"] == false)
+        );
+        let thread = view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "ws-original-task")
+            .unwrap();
+        let proposal=w.apply("evidenced-proposal","commander",json!({"operation":"propose","thread":"ws-original-task","basis":thread["basis"],"title":"Current evidenced conclusion","markdown":"The complete original prefix is now explicitly considered.","critique":{"required":0,"reason":"Routine migration qualification fixture.","exception":null}}));
+        w.apply("evidenced-adoption","commander",json!({"operation":"publish","thread":"ws-original-task","proposal":"evidenced-proposal","digest":proposal["result"]["digest"]}));
+        assert!(
+            w.show()["wiki"]["publications"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == "evidenced-adoption" && p["current"] == true)
+        );
+        for (path, content) in input["files"].as_object().unwrap() {
+            assert_eq!(
+                fs::read(w.store.join(path)).unwrap(),
+                content.as_str().unwrap().as_bytes()
+            );
+        }
+    }
+}
