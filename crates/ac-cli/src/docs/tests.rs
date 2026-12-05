@@ -17,7 +17,7 @@ fn reference() -> Command {
 }
 
 fn adr() -> String {
-    fs::read_to_string(root().join("docs/adr/0001-state-ownership.md")).unwrap()
+    fs::read_to_string(root().join("docs/adr/State Ownership.md")).unwrap()
 }
 
 #[test]

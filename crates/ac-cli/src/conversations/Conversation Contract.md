@@ -1,5 +1,5 @@
 Conversation import preserves explicit Codex log snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
-[Development](../../../../docs/development.md) owns the commands; [state ownership](../../../../docs/adr/0001-state-ownership.md) distinguishes original conversations from authored knowledge.
+[Development](../../../../docs/Development.md) owns the commands; [state ownership](<../../../../docs/adr/State Ownership.md>) distinguishes original conversations from authored knowledge.
 
 ## Contract and proof boundary
 

@@ -13,7 +13,7 @@ LEAN_VERSION := $(shell sed 's/.*:v//' lean-toolchain)
 .PHONY: bootstrap doctor structural formal generate rules format-docs verify
 
 bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init
-	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/development.md#setup.' >&2; exit 1; }
+	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"

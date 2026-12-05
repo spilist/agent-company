@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 The military-company metaphor follows mission command: members choose methods within commander's intent (purpose, desired outcome, and constraints).
@@ -33,7 +33,7 @@ Keep original messages, resolutions, adopted decisions, and consumer acceptance 
 Preserve every operator message verbatim, including brief acknowledgments, with its source and conversational context; interpretation does not rewrite the original.
 Owners may publish knowledge and adopt delegated decisions within existing authority, checking relevant base revisions.
 Escalate unresolved conflicts and decisions outside that authority; reopening preserves earlier messages and choices.
-[Gardening](../metadoc.md#gardening) improves information where retrieval was difficult.
+[Gardening](../Gardening.md) improves information where retrieval was difficult.
 
 Contribution includes investigation, verification, and justified decisions that resolve uncertainty.
 Continue valuable work; otherwise record the reason and observable resumption condition and wait.

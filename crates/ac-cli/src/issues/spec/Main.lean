@@ -4,7 +4,7 @@ open Lean AcIssues
 
 def main (args : List String) : IO UInt32 := do
   let outputs := [("crates/ac-cli/src/issues/generated.rs", rustSource),
-    (".github/ISSUE_TEMPLATE/design.md", designTemplate)]
+    (".github/ISSUE_TEMPLATE/Design.md", designTemplate)]
   match args with
   | ["generate"] =>
     for (path, value) in outputs do IO.FS.writeFile path value

@@ -1,5 +1,5 @@
 Build a usable company through small consumer-visible results, starting with development tools and one real formal contract.
-The sequence follows the [accepted decisions](decisions.md); runnable commands belong to [development](development.md).
+The sequence follows the [accepted decisions](Decisions.md); runnable commands belong to [development](Development.md).
 
 ## Development foundation
 
@@ -11,7 +11,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 | Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
 | Web | Connect Oxc, tsrs, Svelte checks, and rev-dep when the first SvelteKit package exists. |
 | Formal methods | Extend the rule IL for demonstrated needs; use TLA+ for concurrent adoption and ownership. |
-| Issue admission | Extend the [local admission adapter](../crates/ac-cli/src/issues/contract.md) with credential boundaries and reconciliation of external edits. |
+| Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
 
 Here, tsrs is the Rust implementation of the TypeScript compiler, not the Rust-to-TypeScript type exporter.
@@ -20,7 +20,7 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 
 ## Smallest company
 
-Use the [conversation importer and context reader](../crates/ac-cli/src/conversations/contract.md) to trace implementation work back to preserved intent.
+Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
 Next, connect one preserved request to one work item, one result, and consumer acceptance through CLI domain operations; add MCP only for a demonstrated consumer need.
 Connect one machine, one member, and a small web workspace through goal and comment intake, work, evidence, acceptance, and wiki publication.
 Complete a real ac improvement through that flow before expanding orchestration.
@@ -28,7 +28,7 @@ Then verify competing owners, main handoff, interruption and restart, and confli
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
-The [runtime research](../design/2026-12-04-research.md#live-session-delivery) records inspected paths; the [isolated CLI qualification](../design/2026-12-05-live-cli-qualification.md) establishes local autonomous responses from both engines and records the remote authentication limit.
+The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
 Qualify comment and scheduled-event delivery against already-running Codex and Claude Code CLIs, with autonomous turn start in the same session and terminal.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.

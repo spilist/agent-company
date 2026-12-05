@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 Authored intent and domain meaning lead to an executable formal definition.
@@ -13,13 +13,15 @@ Derive behavior and readable contracts from that definition so separately mainta
 Use the [primitive meanings](../primitives.yaml) as vocabulary and review criteria; natural-language YAML does not itself provide formal semantics.
 Lean defines executable behavior and its properties; TLA+ models relevant concurrency and environmental assumptions against real transaction boundaries.
 Use a small intermediate language when it reduces the total implementation and verification burden.
+As verified implementation coverage grows, remove gates that only repeat established guarantees.
+Retain verification of assumptions, generated correspondence, and external boundaries that the proof does not cover.
 
 Review derived behavior against intent using allowed cases, rejected cases, and assumptions.
 Rejecting every operation is not a valid substitute for allowing the intended progress.
 Connect proofs, generated code, and readable contracts to the same source revision.
 
-Begin with an actual contract consumed by ac: [ADR metadata validation](../../crates/ac-cli/src/docs/contract.md).
-Compare existing tools and own only the missing capability; broader extraction candidates remain in the [research record](../../design/2026-12-04-research.md#formal-methods).
+Begin with an actual contract consumed by ac: [ADR metadata validation](<../../crates/ac-cli/src/docs/Document Contract.md>).
+Compare existing tools and own only the missing capability; broader extraction candidates remain in the [research record](<../design/Initial Design Research.md#formal-methods>).
 Use repository paths and Git history instead of duplicated identity and revision fields.
 Keep decision metadata consumed by the checker, and render its readable rules on demand so changes do not require a second document edit.
 

@@ -1,5 +1,5 @@
 Research for the initial design used public documentation, selected source files, local reference repositories, and the operator's supplied material.
-These observations informed the [discussion](2026-12-04-proposal.md); they do not establish that candidate tools were installed, benchmarked, or production-qualified.
+These observations informed the [discussion](<Initial Design Discussion.md>); they do not establish that candidate tools were installed, benchmarked, or production-qualified.
 
 ## Local references
 
@@ -59,7 +59,7 @@ Human-team findings are design hypotheses for agents, not evidence of identical 
 Proof terms alone do not supply executable behavior; executable definitions and their properties must remain connected.
 Generated documents must expose conditions, outcomes, invariants, and assumptions for comparison with intent.
 Integer representations, foreign functions, generators, runtimes, and real I/O remain explicit trust boundaries.
-The operator subsequently selected a small ADR rule IL as the first concrete experiment, recorded in the [implementation contract](../crates/ac-cli/src/docs/contract.md).
+The operator subsequently selected a small ADR rule IL as the first concrete experiment, recorded in the [implementation contract](<../../crates/ac-cli/src/docs/Document Contract.md>).
 
 ## Sessions and shared memory
 
@@ -77,7 +77,7 @@ The operator clarified that dots meant OpenAI dots and requested no further inve
 
 Reviewed the earlier orchestration implementation at [607132fa](https://github.com/spilist/agent-company-old/tree/607132fa5799c5bef8434339959b82e7b7dc0527), particularly its shared CLI/MCP action, prompt reception, session reader, and boundary tests.
 The useful contracts are durable pending input, identity-based replay, explicit uncertainty after a lost response, and unchanged source prefixes before advancing coverage.
-Its request queue also normalizes whitespace and merges some edits; the [conversation archive](../crates/ac-cli/src/conversations/contract.md) preserves original records and distinct message identities instead.
+Its request queue also normalizes whitespace and merges some edits; the [conversation archive](<../../crates/ac-cli/src/conversations/Conversation Contract.md>) preserves original records and distinct message identities instead.
 The new implementation derives its intake predicates from Lean and uses SQLite transactions; no earlier implementation code was copied.
 
 The operator's actual Codex 0.173.0 logs include a prompt edit with different message IDs and an explicit `session_meta.history_base` boundary.
@@ -88,7 +88,7 @@ Searching only for repeated message IDs or legacy rollback records missed this i
 
 ## Live session delivery
 
-The original operator request named tmux sessions, agent CLIs, per-host schedules, and SSH/tmux input; the [discussion record](2026-12-04-proposal.md#clarifications) preserves that scope.
+The original operator request named tmux sessions, agent CLIs, per-host schedules, and SSH/tmux input; the [discussion record](<Initial Design Discussion.md#clarifications>) preserves that scope.
 The earlier conversation-import review did not establish coverage of the orchestration runtime as a whole.
 The following source paths were inspected at [64f0327b](https://github.com/spilist/agent-company-old/tree/64f0327b4dbcc310401c0c4131da6d2081ec7c1f).
 
@@ -103,7 +103,7 @@ The following source paths were inspected at [64f0327b](https://github.com/spili
 This is a source-path review, not a complete mechanism inventory or a verification of installed services and remote hosts.
 No production session was injected, restarted, or migrated during this review.
 The operator reports prior SSH/tmux delivery verification.
-The subsequent [isolated CLI qualification](2026-12-05-live-cli-qualification.md) records same-session local responses from both engines, input hazards, and SSH delivery blocked by expired remote authentication.
+The subsequent [isolated CLI qualification](<Live CLI Delivery Qualification.md>) records same-session local responses from both engines, input hazards, and SSH delivery blocked by expired remote authentication.
 The new ac adapter still requires end-to-end trigger and recovery evidence.
 
 ## Builds and resources

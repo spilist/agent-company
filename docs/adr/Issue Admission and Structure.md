@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 GitHub owns formal issues and PRs; ac owns assignments, execution, conversations, and knowledge.
@@ -39,5 +39,5 @@ Preserve legal notices and upstream attribution, and reuse proven tools, SDKs, l
 
 Design credentials, supported write paths, and reconciliation before claiming CLI-only enforcement over external edits.
 An administrator's GitHub change must not silently become an admitted ac decision.
-The [local ADR checker](../../crates/ac-cli/src/docs/contract.md) does not enforce external issue admission.
+The [local ADR checker](<../../crates/ac-cli/src/docs/Document Contract.md>) does not enforce external issue admission.
 Revisit adapter choices when observed API cost, capability gaps, or maintenance burden warrants it.

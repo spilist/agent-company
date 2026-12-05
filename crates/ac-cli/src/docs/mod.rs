@@ -66,7 +66,7 @@ pub fn check_paths(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
         let errors = match parse_frontmatter(&markdown) {
             Err(message) => vec![Violation::new(
                 "document.frontmatter",
-                &format!("{message} See docs/metadoc.md#metadata-and-links."),
+                &format!("{message} See docs/Documentation.md#metadata-and-links."),
             )],
             Ok(doc) => generated::check(&doc),
         };

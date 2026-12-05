@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 Humans and agents use the same identities, revisions, and evidence through views suited to each reader.
@@ -20,7 +20,7 @@ Expose omissions in partial results and distinguish observed resource usage from
 
 Use SvelteKit behind a tailnet URL with a repository base path covering assets, APIs, callbacks, and worker scope.
 The daemon owns execution and log continuity; mobile workers are not assumed to run permanently.
-The [roadmap](../roadmap.md) owns file browsing and terminal work.
+The [roadmap](../Roadmap.md) owns file browsing and terminal work.
 
 ## Alternatives
 

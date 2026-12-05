@@ -1,5 +1,5 @@
 Issue admission checks a Markdown draft before creating or updating a GitHub issue, and preserves write intent and receipts outside the source repository.
-[Development](../../../../docs/development.md) owns the commands; the [admission decision](../../../../docs/adr/0004-issue-admission-and-structure.md) owns the policy.
+[Development](../../../../docs/Development.md) owns the commands; the [admission decision](<../../../../docs/adr/Issue Admission and Structure.md>) owns the policy.
 
 ## Admission and proof
 
