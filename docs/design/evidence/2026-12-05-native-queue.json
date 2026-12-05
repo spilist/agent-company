@@ -1,0 +1,58 @@
+{
+  "observed_at": "2026-12-05",
+  "source_revision": "9f2b87495bf979f6c1953cf00c98143981664914",
+  "codex": {
+    "version": "0.174.0",
+    "provider_session": "01a24636-6554-7042-85be-58d405730fba",
+    "initial_prompt": "Reply exactly AC_NATIVE_CODEX_READY. Do not call tools.",
+    "queue_prompt": "Reply exactly AC_NATIVE_CODEX_QUEUED. This is an external delivery probe; do not call tools.",
+    "queue_result": {
+      "exit": 0,
+      "stdout": "Queued message 01a24636-d358-7623-ba01-329e8ee5fc8f for thread 01a24636-6554-7042-85be-58d405730fba.\n",
+      "stderr": ""
+    },
+    "response": "AC_NATIVE_CODEX_QUEUED.",
+    "native_read": {
+      "id": "01a24636-6554-7042-85be-58d405730fba",
+      "status": {
+        "type": "idle"
+      }
+    },
+    "observed_boundary": "Existing interactive session completed a later native queue input. This is not the ac adapter or a receipt qualification."
+  },
+  "claude": {
+    "provider_session": "db2e181b-8101-4721-a9a3-e5e98cccce7b",
+    "notification": {
+      "content": "Reply exactly AC_NATIVE_CLAUDE_CHANNEL. This is an external delivery probe; do not call tools.",
+      "meta": {
+        "event_id": "ac-probe-001"
+      }
+    },
+    "response": "AC_NATIVE_CLAUDE_CHANNEL",
+    "observed_boundary": "The locally configured development channel started a response in the existing interactive session. Production adapter, deduplication and receipt remain unqualified."
+  },
+  "model_probes": [
+    {
+      "probe": "normal",
+      "exit": 0,
+      "invariant": [],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-lwqst58c/normal/output.log"
+    },
+    {
+      "probe": "duplicate-begin",
+      "exit": 12,
+      "invariant": [
+        "Error: Invariant NoDuplicateNativeAcceptance is violated."
+      ],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-lwqst58c/duplicate-begin/output.log"
+    },
+    {
+      "probe": "stale-receipt",
+      "exit": 12,
+      "invariant": [
+        "Error: Invariant NoStaleAcknowledgement is violated."
+      ],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-lwqst58c/stale-receipt/output.log"
+    }
+  ]
+}
