@@ -179,15 +179,24 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
   } finally { await f.close(); }
 });
 
-test('pending delivery and a shared question expose their full scope in the overview', async ({ page }) => {
+test('a shared question exposes every affected identity and context from the overview', async ({ page }) => {
   test.setTimeout(45000);
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'shared-rule', reference: `docs/${'long-reference-'.repeat(30)}.md`, version: 'fixture-v1', anchor: null }, body: 'One shared deployment rule', session: 'fixture-codex' });
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: 'fixture-v1', anchor: null })), supersedes: null });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: `fixture-v${i}`, anchor: `Retained context for responsibility ${i}.` })), supersedes: null });
     await expect(page.getByText('One shared choice affects 100 related responsibilities.')).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(page.getByText('Shared choice · 100 affected · inspect ↗')).toBeVisible();
+    await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
+    await page.getByText('Affected responsibilities · 100', { exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Open synthetic-responsibility-\d+ board/ })).toHaveCount(100);
+    await expect(page.getByText('Observed version: fixture-v99', { exact: true })).toBeVisible();
+    await expect(page.getByText('Retained context for responsibility 99.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Open synthetic-responsibility-99 board ↗', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'synthetic-responsibility-99 whiteboard', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Needs me/ }).click();
     await expect(page.getByText('Showing 1 of 2 conversations · 1 hidden by this view.', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Show everything', exact: true }).click();
@@ -199,5 +208,48 @@ test('pending delivery and a shared question expose their full scope in the over
     expect(attempt).toBeTruthy();
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally { await f.close(); }
+});
+
+test('a successful receipt preserves a newer draft typed while the response is in flight', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); const thread = await f.say(page);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    let arrived!: () => void;
+    const waiting = new Promise<void>(resolve => arrived = resolve);
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
+    });
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await waiting;
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
+    release();
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+    expect(f.show().comments.filter(c => c.thread === thread).map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+  } finally { await f.close(); }
+});
+
+test('Needs me includes the named human consumer and excludes an unrelated technical assessment', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); await f.say(page); await f.enroll();
+    for (const [consumer, title] of [['commander', 'Human review result'], ['fixture-claude', 'Technical review result']]) {
+      const receipt = await f.apply('fixture-codex', { operation: 'open', title, body: `Deliver ${title}`, requirements: 'Inspect the actual result.', session: 'fixture-codex', consumer });
+      const task = receipt.result.object;
+      const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
+      await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the named consumer.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
+    }
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Needs me 1$/ })).toBeVisible();
+    await page.getByRole('button', { name: /^Needs me 1$/ }).click();
+    await expect(page.getByRole('button', { name: 'Open conversation: Deliver Human review result', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open conversation: Deliver Technical review result', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Your assessment', { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });

@@ -79,7 +79,8 @@ This is the current operational review protocol; it does not claim GitHub branch
 Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
 The gate rejects new findings on Nose's default surface; use `.tools/bin/nose query crates/ac-cli/src all` to inspect additional hints, including shallow similarities between test scenarios.
 Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
-One [exact test-family exception](../nose.ignore.json) retains independent Boolean-case construction for different formal contracts; its evidence has zero shared whole source lines and sharing would couple unrelated fact sets.
+The [exact exceptions](../nose.ignore.json) retain independent Boolean-case construction for different formal contracts, enum arms serving distinct authority/execution responsibilities, and decoders for different SQLite column layouts.
+Each has zero shared whole source lines; its retained rationale explains why sharing would couple different behavior rather than remove duplication.
 When retaining a finding is justified, include that reason in the PR and review the baseline change alongside the code.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.

@@ -24,13 +24,7 @@ fn publish(w: &Workspace, thread: &str, proposal: &str) -> Value {
     json!({"operation":"publish","thread":thread,"proposal":proposal,"digest":w.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
 }
 fn review(w: &Workspace, thread: &str, proposal: &str, context: &str, lens: &str) -> Value {
-    let view = w.show();
-    let p = view["wiki"]["proposals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["id"] == proposal)
-        .unwrap();
+    let p = w.stored_proposal(proposal);
     json!({"operation":"review","thread":thread,"proposal":proposal,"review":{"digest":p["digest"],"basis":p["basis"],"context":context,"lens":lens,"evidence":[{"reference":"fixture independent review","observation":"Read the exact proposal and basis."}],"verdict":"pass","complete":true,"available":true,"unread":"External integrations are excluded.","findings":[]}})
 }
 

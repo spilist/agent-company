@@ -65,7 +65,7 @@ export function parentTitle(data: Workspace, target: Target): string {
   if (target.kind === 'session') return actorName(data, target.id);
   return target.id;
 }
-export function boards(data: Workspace): Board[] {
+export function boards(data: Workspace, selectedTarget?: Target): Board[] {
   const items = new Map<string, Board>([['main', { key: 'main', target: { kind: 'main' }, title: 'Main', threads: [] }]]);
   for (const thread of data.threads) {
     const key = targetKey(thread.target);
@@ -77,20 +77,29 @@ export function boards(data: Workspace): Board[] {
     const key = targetKey(target);
     if (!items.has(key)) items.set(key, { key, target, title: parentTitle(data, target), threads: [] });
   }
+  if (selectedTarget && !items.has(targetKey(selectedTarget))) items.set(targetKey(selectedTarget), { key: targetKey(selectedTarget), target: selectedTarget, title: parentTitle(data, selectedTarget), threads: [] });
   return [...items.values()];
 }
+export function needsAttention(data: Workspace, thread: Thread): boolean {
+  const target = thread.target;
+  const task = target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id) : undefined;
+  return data.questions.some(q => q.thread === thread.id && q.current && !q.answer && !q.superseded_by && q.respondent === data.actor)
+    || (data.actor === 'commander' && latestFrame(data, thread)?.attention === 'commander')
+    || (task?.state.phase === 'reported' && task.revisions.at(-1)?.consumer === data.actor);
+}
 export function attention(data: Workspace, thread: Thread): string {
+  const target = thread.target;
+  const task = target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id) : undefined;
   const questions = data.questions.filter(q => q.thread === thread.id && !q.answer && !q.superseded_by);
   if (questions.some(q => q.current && q.respondent === data.actor)) return 'Your decision';
+  if (task?.state.phase === 'reported' && task.revisions.at(-1)?.consumer === data.actor) return 'Your assessment';
   if (questions.some(q => !q.current)) return 'Question needs updating';
   const f = latestFrame(data, thread);
   if (f && !sameBasis(f.basis, thread.basis)) return 'New input to consider';
   const publication = data.wiki.publications.find(p => p.thread === thread.id && p.head);
   if (publication && !publication.current) return 'Knowledge needs review';
   if (!thread.session) return 'Needs an owner';
-  if (f?.attention === 'commander') return 'Your attention';
+  if (f?.attention === 'commander') return data.actor === 'commander' ? 'Your attention' : 'Commander attention';
   if (f?.attention === 'main') return 'Main to resolve';
-  const target = thread.target;
-  const task = target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id) : undefined;
   return task ? phaseName[task.state.phase] : data.delivery.pending.some(p => p.thread === thread.id) ? 'Awaiting a response' : 'Conversation';
 }

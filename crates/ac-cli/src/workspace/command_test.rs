@@ -120,6 +120,15 @@ impl Workspace {
                 .unwrap(),
         )
     }
+    fn stored_proposal(&self, id: &str) -> Value {
+        self.show()["wiki"]["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap()
+            .clone()
+    }
     fn basis(&self) -> Value {
         let v = self.show();
         let t = &v["journal"]["tasks"][0];

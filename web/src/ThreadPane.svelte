@@ -3,8 +3,9 @@
   import Conversation from './Conversation.svelte';
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
-  import { actorName, latestFrame, parentTitle, phaseName, safeLink, sameBasis, threadTitle, type Submit, type Thread, type Workspace } from './workspace.ts';
-  let { data, thread, send, disabled, download, loadImage, close, open }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void } = $props();
+  import TargetLinks from './TargetLinks.svelte';
+  import { actorName, latestFrame, parentTitle, phaseName, safeLink, sameBasis, threadTitle, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  let { data, thread, send, disabled, download, loadImage, close, open, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
@@ -21,8 +22,8 @@
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge'],['evidence','Work & evidence']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="pane-body">
     {#if mode === 'conversation'}
-      {#if frame}<div class="interpretation" class:stale={!sameBasis(frame.basis, thread.basis)}><p class="eyebrow">{sameBasis(frame.basis, thread.basis) ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p></div>{/if}
-      <Conversation {data} {thread} {send} {disabled} {loadImage} />
+      {#if frame}<div class="interpretation" class:stale={!sameBasis(frame.basis, thread.basis)}><p class="eyebrow">{sameBasis(frame.basis, thread.basis) ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
+      <Conversation {data} {thread} {send} {disabled} {loadImage} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
     {:else}
       {#if thread.target.kind === 'document'}<section><h3>Document context</h3><p>{#if safeLink(thread.target.reference)}<a href={safeLink(thread.target.reference)} target="_blank" rel="noreferrer">{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if}</p><p class="muted">Observed version: {thread.target.version}</p>{#if thread.target.anchor}<blockquote class="prose">{thread.target.anchor}</blockquote>{/if}</section>{/if}

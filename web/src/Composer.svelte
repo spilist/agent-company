@@ -22,8 +22,11 @@
     finally { uploading = false; }
   }
   async function post() {
+    const submittedBody = body;
+    const submittedImages = JSON.stringify(images);
+    const draftKey = key;
     const command = thread ? { operation: 'comment', thread, body, images: images.length ? images.map(i => i.id) : undefined } : { operation: 'discuss', target, body, session: null, images: images.length ? images.map(i => i.id) : undefined };
-    if (await send(command)) { body = ''; images = []; localStorage.removeItem(key); }
+    if (await send(command) && body === submittedBody && JSON.stringify(images) === submittedImages) { body = ''; images = []; localStorage.removeItem(draftKey); }
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>

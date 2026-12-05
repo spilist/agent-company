@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, attention, latestFrame, sameBasis, threadTitle, type Board, type Depth, type Workspace } from './workspace.ts';
+  import { actorName, attention, needsAttention, latestFrame, sameBasis, threadTitle, type Board, type Depth, type Workspace } from './workspace.ts';
   let { data, board, depth, selected, open, compose }: { data: Workspace; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
@@ -34,10 +34,12 @@
       {@const frame = latestFrame(data, thread)}
       {@const current = frame && sameBasis(frame.basis, thread.basis)}
       {@const status = attention(data, thread)}
-      <article class="note" class:chosen={selected === thread.id} class:needs-attention={status.startsWith('Your')} data-thread={thread.id} data-kind={board.target.kind} style:left={`${positions[thread.id]?.x ?? (index % 2) * 246}px`} style:top={`${positions[thread.id]?.y ?? Math.floor(index / 2) * 234}px`}>
+      {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
+      <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${positions[thread.id]?.x ?? (index % 2) * 246}px`} style:top={`${positions[thread.id]?.y ?? Math.floor(index / 2) * 234}px`}>
         <div class="note-top"><span class="status">{status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: (positions[thread.id]?.x ?? (index % 2) * 246) === 0 ? 246 : 0, y: positions[thread.id]?.y ?? Math.floor(index / 2) * 234 }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{threadTitle(data, thread)}</h3>
+          {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
             <p class="summary">{frame ? frame.summary : data.comments.filter(c => c.thread === thread.id).at(-1)?.body || 'Work is linked here. Continue the conversation in this space.'}</p>
             {#if frame}<p class="next"><span>{current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
@@ -68,6 +70,7 @@
   .note-content:hover { background: transparent; }
   h3 { margin: 7px 0 8px; font-size: 15px; line-height: 1.4; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .summary { margin: 0; font-size: 11px; line-height: 1.6; color: #66664e; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .affected { margin: 0 0 5px; font-size: 9px; color: #85652d; }
   .next { margin: 10px 0 0; font-size: 10px; color: #696c52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: 8px; letter-spacing: .04em; font-weight: 700; }
   .note-foot { display: flex; width: 100%; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 8px; font-size: 9px; color: #7a7b62; }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty-board { width: 100%; min-height: 210px; border: 1px dashed #cbd3c3; background: #fffdf566; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; color: #7c8475; font-size: 12px; }.empty-board strong { color: #53634e; font-weight: 500; }.empty-mark { font: 40px Georgia, serif; height: 28px; color: #a8b09a; }.empty-action { margin-top: 10px; font-size: 10px; color: #4c6c4c; }

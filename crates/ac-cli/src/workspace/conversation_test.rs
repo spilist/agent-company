@@ -34,6 +34,18 @@ fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
 
+fn create_work(w: &Workspace, main: &str) -> (String, String) {
+    let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = w.apply("work", "worker-a", work(w, main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (mission, task)
+}
+
 #[test]
 fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_remain_independent() {
     let w = Workspace::new();
@@ -44,14 +56,7 @@ fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_re
     w.apply("frame-a", "worker-a", frame(&w, &main));
     w.apply("frame-b", "worker-a", frame(&w, &other));
     let sibling = thread(&w, &other)["basis"].clone();
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let task = w.apply("work", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let (mission, task) = create_work(&w, &main);
     assert_eq!(thread(&w, &task)["route_role"], "main");
     let stale = frame(&w, &main);
     w.apply("correction","commander",json!({"operation":"comment","thread":main,"body":"Only installation, not the whole onboarding journey."}));
@@ -86,14 +91,7 @@ fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_route
     let w = Workspace::new();
     let main = start(&w);
     let fixed=w.apply("fixed","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"This explicitly addresses A, not the main role.","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let task = w.apply("work", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let (_, task) = create_work(&w, &main);
     let picked=w.apply("take-a","worker-a",json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
     let old = thread(&w, &task)["basis"]["task"]["expected"].clone();
     let replacement = w.apply("bind-b", "worker-b", binding(1, "worker-b"));
@@ -208,13 +206,7 @@ fn a_successor_reconciles_both_fileless_and_written_publications_using_original_
             json!({"kind":"commission","id":"commission","generation":1})
         );
         w.apply("proposal-b", successor, propose(&w));
-        let view = w.show();
-        let p = view["wiki"]["proposals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["id"] == "proposal-b")
-            .unwrap();
+        let p = w.stored_proposal("proposal-b");
         w.apply("publish-b",successor,json!({"operation":"publish","thread":main,"proposal":"proposal-b","digest":p["digest"]}));
         assert_eq!(w.show()["wiki"]["publications"][1]["state"], "published");
     }

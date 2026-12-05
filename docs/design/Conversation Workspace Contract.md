@@ -12,6 +12,7 @@ Existing task thread IDs and all old records remain unchanged.
 Agent-authored frames supply readable titles, summaries, the next condition and explicit attention ownership against an exact thread basis.
 A later message makes a frame visibly stale; a summary never conceals new input or changes the original message.
 Board arrangement, zoom, selection and draft text are local view state; they cannot confer authority, reparent source messages or mark work complete.
+Acknowledging a submitted message clears only its unchanged draft; text or attachments added while awaiting that receipt survive the response and reload.
 Goals and work remain the existing journal objects; agent commands link their interpretation back to the original thread and considered basis.
 An ordinary discussion does not manufacture a task.
 
@@ -82,7 +83,9 @@ The runtime must prove its input assembly at the authenticated HTTP boundary wit
 
 Frames can identify owner, main or commander attention and explain the next condition; they are recorded interpretations with visible currency, not implicit grants.
 One shared question can reference multiple affected responsibilities without copying its answer into independent decisions.
+The overview exposes its affected count and opens an inspectable list of each identity, observed context and board; interpretation links use the same navigation.
 Independent choices remain separate, and filters report omitted work.
+Attention membership comes from the current respondent and named consumer, independently of display wording, so a reported result awaiting the human remains in the human's attention view.
 The main operating instructions enforce attention-aware admission: resolve routine matters locally, escalate cross-owner conflicts, and preserve visible waiting when reserved choices exceed the available attention.
 This implementation does not claim a proven autonomous priority optimizer or a measured 100x gain.
 

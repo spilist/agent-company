@@ -4,7 +4,7 @@
   import Whiteboard from '../Whiteboard.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import Composer from '../Composer.svelte';
-  import { actorName, attention, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type Submission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, needsAttention, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type Submission, type Target, type Workspace } from '../workspace.ts';
 
   interface SavedSubmission { input: Submission; actor: string; draft: string | null }
   let data = $state<Workspace | null>(null);
@@ -30,10 +30,10 @@
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
-  const allBoards = $derived(data ? boards(data) : []);
-  const attentionCount = $derived(data?.threads.filter(t => attention(data!, t).startsWith('Your')).length ?? 0);
+  const allBoards = $derived(data ? boards(data, target) : []);
+  const attentionCount = $derived(data?.threads.filter(t => needsAttention(data!, t)).length ?? 0);
   const visible = $derived(allBoards.map(board => ({ ...board, threads: board.threads.filter(t => {
-    if (mine && !attention(data!, t).startsWith('Your')) return false;
+    if (mine && !needsAttention(data!, t)) return false;
     const query = search.trim().toLowerCase();
     return !query || `${board.title} ${threadTitle(data!, t)} ${data!.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`.toLowerCase().includes(query);
   }) })).filter(b => b.threads.length || (!search && !mine && (b.key === 'main' || b.key === targetKey(target)))));
@@ -118,7 +118,8 @@
   function compose(board: Board) { selected = ''; target = board.target; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus()); }
   function open(id: string) { selected = id; const thread = data?.threads.find(t => t.id === id); if (thread) target = thread.target; }
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function focusGoal(id: string) { target = { kind: 'mission', id }; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+  function visit(destination: Target) { target = destination; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+  function focusGoal(id: string) { visit({ kind: 'mission', id }); }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
@@ -147,7 +148,7 @@
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
       <div class="canvas-note"><span>Shared intent. Visible responsibility.</span><span>Drag a note's handle to arrange your working view.</span></div>
     </main>
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
     <div class="composer-dock">{#key context}<Composer {context} title={contextTitle} target={selectedThread?.target ?? target} thread={selectedThread?.id ?? null} {send} disabled={busy || !!pending || !connected} {upload} newConversation={() => { if (selectedThread) target = selectedThread.target; selected = ''; }} />{/key}</div>
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}{#if mainObservation}<p class="muted">Last observed {mainObservation.availability} at {new Date(mainObservation.observed_at).toLocaleString()}. This observation does not prove current availability.</p>{/if}<details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
   {/if}
