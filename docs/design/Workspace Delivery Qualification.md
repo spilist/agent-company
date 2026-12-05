@@ -1,5 +1,5 @@
 This record qualifies the local Codex connector against the [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>).
-It separates synthetic protocol fixtures, an actual interactive receiver, preserved-store restoration and the pending installed observation.
+It separates synthetic protocol fixtures, an actual interactive receiver, preserved-store restoration and installed observations.
 The [retained evidence index](evidence/2026-12-05-workspace-delivery.json) identifies exact attempts, provider items, immutable transcript snapshot, terminal processes and private artifacts.
 
 ## Observed source behavior
@@ -32,7 +32,7 @@ A direct native queue call during that question remained queued without answerin
 These observations do not establish all future provider versions or approval types.
 
 The browser scenario observes pending, uncertain, queued, received, stale and retry-authorized states through the actual controller at 1440px and 390px.
-Screenshots show the exact batch, route, provider identity and recovery evidence without horizontal overflow.
+Screenshots show the batch identity, route, provider identity and recovery evidence without horizontal overflow.
 
 ## Preservation and restoration
 
@@ -43,9 +43,35 @@ The unchanged backup was restored and opened successfully using the previous ins
 Runtime binaries, evidence archives and running native-session sockets are not part of those 60 persistent-data files.
 This is a database/file preservation observation, not a power-loss test or reconciliation of work written after cutover.
 
-## Remaining shipment evidence
+## Installed result
 
-The source implementation still requires independent shipment review, CI for the candidate revision, a stopped-writer backup at cutover, installed service/readback and two receipts through the installed release.
-The registered actual receiver is available for that observation; the production controller has not yet been upgraded at this record's initial revision.
+The [independent implementation reviews](<reviews/Workspace Delivery Implementation.md>) pass source readiness, with one evidence-wording correction recorded separately from their original verdicts.
+CI passed the reviewed source `ebe3a772fa1d7947c232644ccc1a18750da0701b` in [run 47525650013](https://github.com/spilist/agent-company/actions/runs/47525650013).
+That source is installed through a versioned release, with the workspace service and `agent-company-delivery@delivery-codex.service` active.
+The [installed evidence](evidence/2026-12-05-workspace-delivery-installed.json) records the stopped-writer backup, unchanged prior rows/files, release identity, service configuration, exact deliveries and retained provider transcript.
+
+The first installation package accidentally copied `web/dist` instead of `web/dist/workspace`.
+The server rejected its missing `index.html` before migration; the observed schema was still 4.
+The corrected package uses the workspace export and the staging check now requires its `index.html` before activation.
+The failed package remains retained, and all prior rows and files matched the backup after the successful schema-5 start.
+
+Two subsequent production-store inputs reached the same actual provider and client processes used in the earlier isolated observation.
+The first was posted by the delegated `main-codex` operator through ac; the second was posted through the installed browser over the real tailnet HTTPS route.
+Each has exactly one native notification, a separate content-read result and a later authenticated receipt; both produced substantive terminal responses.
+The 1440px and 390px browser checks observed both receipts, no pending input for that receiver, no horizontal overflow or page errors, valid TLS and HTTP 401 for unauthenticated state reads.
+No task was fabricated for this document conversation.
+
+The first installed input additionally requested a workspace reply, which the receiver drafted but did not send because its messaging instructions required explicit authorization.
+That extra posting step was not part of the delivery contract; the follow-up withdrew it and requested a terminal explanation only.
+No approval was supplied, no permission changed and no draft was posted.
+This preserves the distinction between autonomous reading/receipt and authority to perform subsequent actions; it does not qualify unrestricted autonomous messaging.
+
+Registration and the private session credential were bootstrapped through the existing local administrative boundary.
+The two actual inputs used `main-codex`; the receipts used `delivery-codex` without a business-execution grant.
+The connector supervises polling only: provider/client lifecycle remains manually owned, and an unavailable provider leaves input pending.
+The initial exploratory Codex and Claude probe processes were stopped after evidence retention; the enrolled interactive receiver remains available.
+
+## Remaining scope
+
 Claude production delivery, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
 No legacy trigger or main assignment is replaced.
