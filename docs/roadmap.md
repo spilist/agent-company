@@ -28,7 +28,7 @@ Then verify competing owners, main handoff, interruption and restart, and confli
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
-The [runtime research](../design/2026-12-04-research.md#live-session-delivery) records inspected paths and the remaining observation limits.
+The [runtime research](../design/2026-12-04-research.md#live-session-delivery) records inspected paths; the [isolated CLI qualification](../design/2026-12-05-live-cli-qualification.md) establishes local autonomous responses from both engines and records the remote authentication limit.
 Qualify comment and scheduled-event delivery against already-running Codex and Claude Code CLIs, with autonomous turn start in the same session and terminal.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
