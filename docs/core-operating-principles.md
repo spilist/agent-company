@@ -21,9 +21,7 @@ Judge by consumer outcomes, repair causes, and enable more useful work with less
 
 ## Less but better
 
-Following [Tasteful software](https://wiki.g15e.com/pages/Tasteful%20software#h506d5fa9):
-
-- **[Capabilities over features](https://wiki.g15e.com/pages/Capabilities%20over%20features).** Prefer a few orthogonal, composable primitives that enable more useful work; for the same capability, prefer fewer features.
+- **Capabilities over features.** Prefer a few orthogonal, composable primitives that enable more useful work; for the same capability, prefer fewer features.
 - Given the same features, prefer less code.
 - Given the same amount of code, prefer a greater share of open source.
 - Given the same amount of code, prefer declarative over procedural code.
