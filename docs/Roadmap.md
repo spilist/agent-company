@@ -10,7 +10,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 | Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
 | Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
 | Web | The static Svelte structure view has type, accessibility and browser checks; evaluate Oxc, tsrs and rev-dep as the web package grows. |
-| Formal methods | Extend the rule IL for demonstrated needs; use TLA+ for concurrent adoption and ownership. |
+| Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced. |
 | Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
 
@@ -21,10 +21,11 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 ## Smallest company
 
 Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
-Next, connect one preserved request to a mission, task, sortie, report and consumer acceptance through CLI domain operations using the [company vocabulary](<Company Vocabulary.yaml>); add MCP only for a demonstrated consumer need.
+The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now connects preserved requests to missions, tasks, sorties, reports and consumer assessments through CLI operations, with a [shared snapshot view](../web/Journal.md).
+Next, extend that local trusted-controller boundary with recorded delegation, a live workspace and durable comment intake; add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect one garrison, one member and a small live workspace through mission and comment intake, work, evidence, acceptance and wiki publication.
-Complete a real ac improvement through that flow before expanding orchestration.
-Then verify competing owners, main handoff, interruption and restart, and conflicting decision revisions.
+Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
+The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.

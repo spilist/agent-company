@@ -1,5 +1,9 @@
 #![cfg(unix)]
 
+#[path = "../testing/process.rs"]
+mod process_support;
+use process_support::json as success;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -82,15 +86,6 @@ print(json.dumps(result))
     fn calls(&self) -> String {
         fs::read_to_string(self.root.path().join("calls")).unwrap_or_default()
     }
-}
-
-fn success(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 #[test]

@@ -12,11 +12,13 @@ COMPANY_SPEC_DIR := crates/ac-cli/src/company/spec
 COMPANYSPEC := $(COMPANY_SPEC_DIR)/.lake/build/bin/companyspec
 RUST_VERSION := $(shell sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 LEAN_VERSION := $(shell sed 's/.*:v//' lean-toolchain)
+JOURNAL_SPEC_DIR := crates/ac-cli/src/journal/spec
+JOURNALSPEC := $(JOURNAL_SPEC_DIR)/.lake/build/bin/journalspec
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify
+.PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify model-check journal-view
 
-bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init
+bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
@@ -28,6 +30,7 @@ install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
 
 doctor:
+	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
 	@test "$$(awiki --version)" = '$(AWIKI_VERSION)' || { echo 'awiki must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@test "$$(nose --version)" = 'nose $(NOSE_VERSION)' || { echo 'nose must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@test "$$(cargo-shear --version)" = 'Version: $(SHEAR_VERSION)' || { echo 'cargo-shear must match tools.mk; run make bootstrap.' >&2; exit 1; }
@@ -49,6 +52,13 @@ company-view:
 	mv web/build/company.json.new web/build/company.json
 	$(NPM) --prefix web run build
 
+journal-view:
+	@test -n "$(STORE)" || { echo 'Set STORE to the persistent journal directory.' >&2; exit 1; }
+	@mkdir -p web/build
+	cargo run --locked --quiet -- journal show "$(STORE)" $(if $(TASK),"$(TASK)",) > web/build/journal.json.new
+	mv web/build/journal.json.new web/build/journal.json
+	$(NPM) --prefix web run journal
+
 web-verify: company-view
 	$(NPM) --prefix web run check
 	$(NPM) --prefix web test
@@ -62,12 +72,14 @@ formal:
 	cd $(CONVERSATION_SPEC_DIR) && lake build
 	cd $(ISSUE_SPEC_DIR) && lake build
 	cd $(COMPANY_SPEC_DIR) && lake build
+	cd $(JOURNAL_SPEC_DIR) && lake build
 
 generate: formal
 	$(DOCSPEC) generate
 	$(CONVERSATIONSPEC) generate
 	$(ISSUESPEC) generate
 	$(COMPANYSPEC) generate
+	$(JOURNALSPEC) generate
 
 rules: formal
 	$(DOCSPEC) rules
@@ -75,11 +87,16 @@ rules: formal
 format-docs:
 	awiki format -root . -recursive
 
+model-check: .tools/lib/tla2tools.jar
+	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-journal $(JOURNAL_SPEC_DIR)/Journal.tla
+
 verify: doctor formal
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated
 	$(ISSUESPEC) check-generated
 	$(COMPANYSPEC) check-generated
+	$(JOURNALSPEC) check-generated
+	$(MAKE) model-check
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo test --locked

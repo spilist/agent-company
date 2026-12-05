@@ -1,0 +1,228 @@
+use super::{
+    Result,
+    generated::{self, Action, Facts},
+    types::*,
+};
+
+pub fn text(value: &str, field: &str) -> Result<()> {
+    if value.trim().is_empty() {
+        return Err(format!("{field} must contain nonblank text").into());
+    }
+    Ok(())
+}
+
+pub fn evidence(items: &[Evidence]) -> bool {
+    !items.is_empty()
+        && items
+            .iter()
+            .all(|item| !item.reference.trim().is_empty() && !item.observation.trim().is_empty())
+}
+
+pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -> Result<()> {
+    let (action, expected) = match &request.command {
+        Command::Claim { expected, .. } => (Action::Claim, expected),
+        Command::Report { expected, .. } => (Action::Report, expected),
+        Command::Wait { expected, .. } => (Action::Wait, expected),
+        Command::Assess {
+            expected, verdict, ..
+        } => (
+            if *verdict == Verdict::Accept {
+                Action::Accept
+            } else {
+                Action::Reject
+            },
+            expected,
+        ),
+        Command::Cancel { expected, .. } => (Action::Cancel, expected),
+        Command::Revise { expected, .. } => (Action::Revise, expected),
+        _ => return Err("A task mutation is required".into()),
+    };
+    let sortie = match &request.command {
+        Command::Report { sortie, .. } | Command::Wait { sortie, .. } => Some(sortie.as_str()),
+        _ => None,
+    };
+    let report = match &request.command {
+        Command::Assess { report, .. } => task.reports.iter().find(|r| &r.id == report),
+        _ => None,
+    };
+    let has_evidence = match &request.command {
+        Command::Report {
+            evidence: items, ..
+        }
+        | Command::Assess {
+            evidence: items, ..
+        } => evidence(items),
+        _ => false,
+    };
+    let facts = Facts {
+        mission: expected.mission_revision == mission.current().revision
+            && task.requirements().mission_revision == mission.current().revision,
+        owner: task.sorties.iter().any(|s| {
+            Some(s.id.as_str()) == task.current_sortie.as_deref()
+                && Some(s.id.as_str()) == sortie
+                && s.owner == request.actor
+                && same_basis(s.basis, *expected)
+        }),
+        consumer: task.requirements().consumer == request.actor,
+        report: report.is_some_and(|r| {
+            Some(&r.id) == task.latest_report.as_ref()
+                && Some(&r.sortie) == task.current_sortie.as_ref()
+                && r.outcome == Outcome::Delivered
+                && same_basis(r.basis, *expected)
+        }),
+        evidence: has_evidence,
+    };
+    let transition = generated::transition(
+        task.state,
+        action,
+        expected.revision,
+        expected.generation,
+        facts,
+    )?;
+    match &request.command {
+        Command::Claim { .. } => {
+            task.current_sortie = Some(request.key.clone());
+            task.sorties.push(Sortie {
+                id: request.key.clone(),
+                owner: request.actor.clone(),
+                basis: Expected {
+                    generation: transition.state.generation,
+                    ..*expected
+                },
+                recorded_at: at.into(),
+            });
+        }
+        Command::Report {
+            sortie,
+            summary,
+            evidence,
+            ..
+        } => {
+            text(summary, "Report summary")?;
+            task.reports.push(Report {
+                id: request.key.clone(),
+                sortie: sortie.clone(),
+                basis: *expected,
+                actor: request.actor.clone(),
+                outcome: Outcome::Delivered,
+                summary: summary.clone(),
+                resume_when: None,
+                evidence: evidence.clone(),
+                recorded_at: at.into(),
+            });
+            task.latest_report = Some(request.key.clone());
+        }
+        Command::Wait {
+            sortie,
+            reason,
+            resume_when,
+            uncertain,
+            ..
+        } => {
+            text(reason, "Waiting reason")?;
+            text(resume_when, "Observable resumption condition")?;
+            task.reports.push(Report {
+                id: request.key.clone(),
+                sortie: sortie.clone(),
+                basis: *expected,
+                actor: request.actor.clone(),
+                outcome: if *uncertain {
+                    Outcome::Uncertain
+                } else {
+                    Outcome::Waiting
+                },
+                summary: reason.clone(),
+                resume_when: Some(resume_when.clone()),
+                evidence: vec![],
+                recorded_at: at.into(),
+            });
+            task.latest_report = Some(request.key.clone());
+        }
+        Command::Assess {
+            report,
+            verdict,
+            summary,
+            evidence,
+            ..
+        } => {
+            text(summary, "Consumer assessment")?;
+            task.assessments.push(Assessment {
+                id: request.key.clone(),
+                report: report.clone(),
+                basis: *expected,
+                consumer: request.actor.clone(),
+                verdict: *verdict,
+                summary: summary.clone(),
+                evidence: evidence.clone(),
+                recorded_at: at.into(),
+            });
+        }
+        Command::Cancel { reason, .. } => text(reason, "Cancellation reason")?,
+        Command::Revise {
+            title,
+            requirements,
+            consumer,
+            authority,
+            reason,
+            ..
+        } => {
+            for (value, field) in [
+                (title, "Title"),
+                (requirements, "Requirements"),
+                (consumer, "Consumer"),
+                (authority, "Authority"),
+                (reason, "Revision reason"),
+            ] {
+                text(value, field)?;
+            }
+            task.revisions.push(TaskRevision {
+                revision: transition.state.revision,
+                mission_revision: expected.mission_revision,
+                title: title.clone(),
+                requirements: requirements.clone(),
+                consumer: consumer.clone(),
+                authority: authority.clone(),
+                reason: reason.clone(),
+                actor: request.actor.clone(),
+                recorded_at: at.into(),
+            });
+        }
+        _ => unreachable!(),
+    }
+    task.state = transition.state;
+    if transition.clear_owner {
+        task.current_sortie = None;
+        task.latest_report = None;
+    }
+    Ok(())
+}
+
+pub fn adopt_mission_revision(task: &mut Task, revision: u64, actor: &str, at: &str) -> Result<()> {
+    let next = generated::transition(
+        task.state,
+        Action::Revise,
+        task.state.revision,
+        task.state.generation,
+        Facts {
+            mission: true,
+            ..Facts::default()
+        },
+    )?;
+    let mut requirements = task.requirements().clone();
+    requirements.revision = next.state.revision;
+    requirements.mission_revision = revision;
+    requirements.reason = "Mission intent changed; reassess work against the new intent.".into();
+    requirements.actor = actor.into();
+    requirements.recorded_at = at.into();
+    task.revisions.push(requirements);
+    task.state = next.state;
+    task.current_sortie = None;
+    task.latest_report = None;
+    Ok(())
+}
+
+fn same_basis(left: Expected, right: Expected) -> bool {
+    left.mission_revision == right.mission_revision
+        && left.revision == right.revision
+        && left.generation == right.generation
+}
