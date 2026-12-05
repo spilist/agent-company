@@ -20,7 +20,7 @@ Write in the persistent **Message** composer, with optional pasted or selected i
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 Select a board's plus button for a new conversation, or open a post-it to continue that thread.
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
-The agent interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
+A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 **Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
@@ -70,6 +70,7 @@ A source-backed main commission can enroll a finite set of registered real sessi
 Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
 The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
 The [conversation contract](<../docs/design/Conversation Workspace Contract.md>) defines those commands and the bounded lifecycle envelope.
+The [installed qualification](<../docs/design/Conversation Workspace Qualification.md>) distinguishes the current preview from the unqualified autonomous continuation.
 
 An uncertain send never retries automatically.
 Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.

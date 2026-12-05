@@ -42,3 +42,36 @@ The installed preparation must retain and restore all authoritative persistent f
 The state reviewer independently confirmed no foreign-key violations and successful SQLite integrity checks in the initial before/candidate/restored copies.
 It also compared the archived deliberate-failure subject to the reachable commit and confirmed exact tracked bytes: bypassing current owner, original generation or revocation made the corresponding authenticated HTTP case fail, while the unmodified control passed.
 These observations do not remove the two qualification requirements above.
+
+## Installed follow-up and preview boundary
+
+Both original reviewer contexts completed bounded read-only follow-ups on exact source `976757f97080f43d0d5a2f84e516bbc5482928b6`.
+The intent reviewer closed I1–I3 including the corrected negative control; the state reviewer closed S1–S3 after complete-store restore, exact-revision CI and the corrected remount observation.
+The state reviewer independently matched installed release hashes and confirmed cutover reconciliation while preserving its initial failed audit.
+Their original block/defer verdicts above remain historical evidence.
+Both installed verdicts are **block promotion as a qualified autonomous conversation company**; the source and preview boundary are distinct from that outcome.
+
+The intent follow-up inspected retained desktop/mobile images, intake/stop records, the actual stopped snapshot and relevant source, but excluded full provider transcripts, current process state and a fresh live HTTPS browse.
+The state follow-up inspected source, installed release, cutover and stop/provider evidence, but excluded detailed visual assessment, exhaustive transcripts, human acceptance and matched performance measurements.
+Neither resumed a receiver, changed state or delegated further.
+
+**P1 — Act Before Ship:** the installed snapshot has actual binding and receipt but no pilot task, claim, interpretation, reply, handoff or result.
+The parent retains the failed/incomplete window, keeps the PR draft and labels the installed result a preview.
+The [qualification](<../Conversation Workspace Qualification.md>) owns the missing observations; they remain a blocker for autonomous-company promotion.
+
+**P2 — Act Before Ship:** independent post-stop inspection found three accepted historical tasks, each without comments or receiver, displayed as “Needs an owner.”
+The previous browser displayed their terminal outcome; the new attention projection introduced the drift.
+Revision `df7ab91310e7116209c79454fab8e03c054636ac` preserves accepted/cancelled outcomes independently of routing, with the footer retaining the missing receiver.
+A real-controller negative control fails on the earlier UI; all 15 browser cases pass after the repair, and the installed HTTPS observation checks all three unchanged historical records.
+This parent repair does not count as an enrolled receiver's continuing-case success.
+
+**P3 — Act Before Ship:** the frozen protocol requires sixteen receiver model turns, while the guard counted native `task_started` events.
+The state reviewer found 24 receiver model-call increments and only three native turns; the sixteenth call preceded the observed token stop by 48.456 seconds.
+The parent accepts the checker finding, preserves both units and records that the frozen envelope was not established.
+STOP remains effective, both connectors are disabled and the commission is revoked; a future experiment must correct and verify the counter before starting.
+This does not require another turn in the stopped window.
+
+The intent reviewer completed the bounded P2 follow-up on `df7ab91310e7116209c79454fab8e03c054636ac` with **pass for source and limited-preview repair**.
+It independently projected the actual stopped snapshot, inspected the installed screenshot and negative/positive browser evidence, and found no new blocking risk in the delta.
+Broader behavior, live process state and autonomous qualification remained excluded.
+The parent marks P2 closed while preserving both installed autonomy blocks.
