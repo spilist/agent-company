@@ -44,4 +44,7 @@ That old block remains the verdict on its original subject.
 
 The state reviewer confirmed the quiescence repair and direct evaluation of late submission results.
 The retained negative models cover retry and receipt routing; the added late-result preservation cases are covered by Lean and evaluation, not by the bounded model's submitted-only action.
-Final bounded follow-up of the sanitized replacement is pending.
+Both reviewers delivered **pass** for the bounded follow-up on `c761f24fcd3ce7d44747b879db69b5434b587891`.
+The state reviewer, context window `01a24641-b836-76b1-a8fc-9077ac230337`, confirmed generated freshness, the repaired predicates, a separate 30-state exploration, and the delayed-claimant counterexample when quiescence is ignored.
+The intent reviewer confirmed that only four Claude probe text excerpts remain, their identities and references survive, and the old unpublished commit is outside the replacement's ancestry.
+The parent received and read both results; their pass applies to this repair boundary, not runtime qualification or human acceptance.

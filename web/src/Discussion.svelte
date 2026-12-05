@@ -1,6 +1,7 @@
 <script lang="ts">
   import Conversation from './Conversation.svelte';
   import WikiPanel from './WikiPanel.svelte';
+  import Delivery from './Delivery.svelte';
   import { can, safeLink, threadTitle, type Workspace, type Thread, type Submit } from './workspace.ts';
   let { data, thread, send, download, disabled }: { data: Workspace; thread: Thread; send: Submit; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
   let version = $state('');
@@ -21,6 +22,7 @@
   {#if thread.target.kind === 'main' && !thread.session}<p class="muted">The main role has no assigned receiver. Messages remain preserved here.</p>{/if}
   <WikiPanel {data} {thread} title={threadTitle(data, thread)} {send} {download} {disabled} />
   <Conversation {data} {thread} {send} {disabled} />
+  <Delivery {data} {thread} />
   {#if can(data, 'manage', thread)}
     <details><summary>Update conversation context or route</summary>
       {#if thread.target.kind === 'document'}

@@ -29,25 +29,33 @@ bindings:
   generated_code: ../crates/ac-cli/src/company/generated.rs
   contract: ../crates/ac-cli/src/company/Company Contract.md
 - concept: work
-  scope: Local trusted-controller journal for missions, tasks, sorties, reports and consumer assessments; no authenticated delegation, remote execution or live comment delivery.
+  scope: Local journal transitions for missions, tasks, sorties, reports and consumer assessments; the workspace binding owns authenticated delegation and delivery.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Contract.lean
   generated_code: ../crates/ac-cli/src/journal/generated.rs
   storage: ../crates/ac-cli/src/journal/store.rs
   verification: ../crates/ac-cli/src/journal/command_test.rs
   contract: ../crates/ac-cli/src/journal/Journal Contract.md
 - concept: thread
-  scope: Native task conversations, registered sessions and explicit inbox pickup; general targets and autonomous wake remain unimplemented.
+  scope: Typed task, document, mission, session and main conversations with source-backed delegation, routing and explicit inbox pickup; the session binding owns native delivery.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Workspace.lean
   generated_code: ../crates/ac-cli/src/workspace/generated.rs
   storage: ../crates/ac-cli/src/workspace/store.rs
   verification: ../crates/ac-cli/src/workspace/command_test.rs
   contract: ../crates/ac-cli/src/workspace/Workspace Contract.md
 - concept: document
-  scope: Reviewed task-result Markdown publication and recovery; delegated adoption and message coverage remain gaps tracked by Operating Coverage.md.
+  scope: Reviewed Markdown conclusions from task and general conversations, complete message coverage, delegated adoption, independent-review evidence and original-authority recovery.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Publication.lean
   generated_code: ../crates/ac-cli/src/workspace/wiki/generated.rs
   storage: ../crates/ac-cli/src/workspace/wiki/publication.rs
   contract: ../crates/ac-cli/src/workspace/wiki/Wiki Contract.md
+- concept: session
+  scope: Local Codex native queue delivery with controller-owned uncertainty, routing fences and authenticated batch receipt; live qualification and installation evidence are tracked separately from Claude, SSH and main lifecycle.
+  semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Delivery.lean
+  generated_code: ../crates/ac-cli/src/workspace/delivery/generated.rs
+  storage: ../crates/ac-cli/src/workspace/delivery/store.rs
+  adapter: ../crates/ac-cli/src/workspace/delivery/native.rs
+  verification: ../crates/ac-cli/src/workspace/delivery/command_test.rs
+  contract: ../crates/ac-cli/src/workspace/delivery/Delivery Contract.md
 title: The company
 concepts:
   node:

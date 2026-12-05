@@ -1,8 +1,10 @@
 use super::{Result, operations, types::*};
 use crate::storage;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path};
+
+pub(crate) const SCHEMA_VERSION: u32 = 5;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -30,6 +32,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/schema.sql"),
             include_str!("../workspace/wiki/schema.sql"),
             include_str!("../workspace/delegation.sql"),
+            include_str!("../workspace/delivery/schema.sql"),
         ],
     )
 }
@@ -281,14 +284,10 @@ pub(crate) fn validate_key(key: &str) -> Result<()> {
 }
 
 pub fn show(root: &Path, task: Option<&str>) -> Result<Journal> {
-    let mut db = Connection::open_with_flags(
-        root.join("journal.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
-    db.busy_timeout(Duration::from_secs(5))?;
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let transaction = db.transaction()?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(1..=4).contains(&version) {
+    if !(1..=SCHEMA_VERSION).contains(&version) {
         return Err(format!("Unsupported journal schema version {version}").into());
     }
     show_in(&transaction, root, task)

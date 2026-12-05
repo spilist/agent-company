@@ -32,6 +32,60 @@ pub struct Facts {
 }
 
 #[rustfmt::skip]
+pub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {
+    match (phase, current, received, conflict) {
+        (Phase::Pending, false, false, false) => false,
+        (Phase::Pending, false, false, true) => false,
+        (Phase::Pending, false, true, false) => false,
+        (Phase::Pending, false, true, true) => false,
+        (Phase::Pending, true, false, false) => false,
+        (Phase::Pending, true, false, true) => true,
+        (Phase::Pending, true, true, false) => false,
+        (Phase::Pending, true, true, true) => true,
+        (Phase::Uncertain, false, false, false) => false,
+        (Phase::Uncertain, false, false, true) => false,
+        (Phase::Uncertain, false, true, false) => false,
+        (Phase::Uncertain, false, true, true) => false,
+        (Phase::Uncertain, true, false, false) => true,
+        (Phase::Uncertain, true, false, true) => true,
+        (Phase::Uncertain, true, true, false) => false,
+        (Phase::Uncertain, true, true, true) => true,
+        (Phase::Submitted, false, false, false) => false,
+        (Phase::Submitted, false, false, true) => false,
+        (Phase::Submitted, false, true, false) => false,
+        (Phase::Submitted, false, true, true) => false,
+        (Phase::Submitted, true, false, false) => true,
+        (Phase::Submitted, true, false, true) => true,
+        (Phase::Submitted, true, true, false) => false,
+        (Phase::Submitted, true, true, true) => true,
+        (Phase::Received, false, false, false) => false,
+        (Phase::Received, false, false, true) => false,
+        (Phase::Received, false, true, false) => false,
+        (Phase::Received, false, true, true) => false,
+        (Phase::Received, true, false, false) => false,
+        (Phase::Received, true, false, true) => true,
+        (Phase::Received, true, true, false) => false,
+        (Phase::Received, true, true, true) => true,
+        (Phase::Stale, false, false, false) => false,
+        (Phase::Stale, false, false, true) => false,
+        (Phase::Stale, false, true, false) => false,
+        (Phase::Stale, false, true, true) => false,
+        (Phase::Stale, true, false, false) => false,
+        (Phase::Stale, true, false, true) => true,
+        (Phase::Stale, true, true, false) => false,
+        (Phase::Stale, true, true, true) => true,
+        (Phase::Retryable, false, false, false) => false,
+        (Phase::Retryable, false, false, true) => false,
+        (Phase::Retryable, false, true, false) => false,
+        (Phase::Retryable, false, true, true) => false,
+        (Phase::Retryable, true, false, false) => false,
+        (Phase::Retryable, true, false, true) => true,
+        (Phase::Retryable, true, true, false) => false,
+        (Phase::Retryable, true, true, true) => true,
+    }
+}
+
+#[rustfmt::skip]
 pub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {
     match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {
         (Phase::Pending, Action::Begin, true, true, false, false, false) => Some(Phase::Uncertain),

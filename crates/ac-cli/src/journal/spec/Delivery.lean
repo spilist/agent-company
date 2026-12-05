@@ -18,6 +18,16 @@ def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale,
 def actions : List Action := [.begin, .submit, .receive, .invalidate, .retry]
 def guards : List Guard := [.identity, .routed, .resolver, .notSubmitted, .quiescent]
 
+def blocks (phase : Phase) (current received conflict : Bool) : Bool :=
+  current && (conflict || (!received && (phase == .uncertain || phase == .submitted)))
+
+theorem uncertain_input_blocks_another_batch : blocks .uncertain true false false = true := by rfl
+theorem submitted_input_blocks_another_batch : blocks .submitted true false false = true := by rfl
+theorem separate_receipts_allow_new_input (phase : Phase) : blocks phase true true false = false := by
+  simp [blocks]
+theorem a_recovery_conflict_blocks_new_input (phase : Phase) (received : Bool) :
+    blocks phase true received true = true := by simp [blocks]
+
 def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Phase :=
   match phase, action with
   | .pending, .begin => if facts .identity && facts .routed then some .uncertain else none
@@ -100,6 +110,9 @@ def rustSource : String :=
   rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
   "#[derive(Default)]\npub struct Facts {\n" ++
   String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
+  "#[rustfmt::skip]\npub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {\n    match (phase, current, received, conflict) {\n" ++
+  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].map fun x =>
+    s!"        (Phase::{p.name}, {c}, {r}, {x}) => {blocks p c r x},\n") ++ "    }\n}\n\n" ++
   "#[rustfmt::skip]\npub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {\n" ++
   "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {\n" ++
   String.join (combinations.filterMap fun (p,a,i,r,o,e,q) =>

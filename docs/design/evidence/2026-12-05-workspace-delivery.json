@@ -1,0 +1,209 @@
+{
+  "scope": "Isolated controller with actual interactive Codex, not a fixture responder or installed-production receipt.",
+  "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+  "terminal_before": "%0 2421477 codex\n%1 2421480 codex\n",
+  "terminal_after": "%0 2421477 codex\n%1 2421480 codex\n",
+  "attempts": [
+    {
+      "created_at": "2026-12-05T13:30:45.871Z",
+      "current": true,
+      "digest": "4f4ce39d85aed5647fef1293cf955d9f660d1b58829a9f91386863397c49689d",
+      "generation": 1,
+      "id": "delivery-797c2952f6c5aa21e6728875b815e9db",
+      "messages": [
+        {
+          "digest": "f1f8ad92c711fbb152f9cfafd500c3576cad85f1c7154f95db0ff8282c6c5b9b",
+          "id": "first-input"
+        }
+      ],
+      "messages_received": true,
+      "native_id": "01a24666-6719-7e03-ba62-ef9fbda70e82",
+      "phase": "received",
+      "problem": null,
+      "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+      "received_at": "2026-12-05T13:30:56.624Z",
+      "recovery": null,
+      "session": "delivery-codex",
+      "submitted_at": "2026-12-05T13:30:45.937Z",
+      "thread": "ws-first-input-thread"
+    },
+    {
+      "created_at": "2026-12-05T13:30:57.287Z",
+      "current": true,
+      "digest": "29b405453a68ae6b5f606a691cc3bbd70ae3b44dcd5571f3824450bba78054e6",
+      "generation": 1,
+      "id": "delivery-37c018469b995aeda252894910d229cf",
+      "messages": [
+        {
+          "digest": "0ce222f4b280f03dcea22e4805812ba3819d973e230c606e4f72fe9099d0f87f",
+          "id": "second-input"
+        }
+      ],
+      "messages_received": true,
+      "native_id": "01a24666-93f0-7262-9ebd-1fbfd59723da",
+      "phase": "received",
+      "problem": null,
+      "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+      "received_at": "2026-12-05T13:31:12.216Z",
+      "recovery": null,
+      "session": "delivery-codex",
+      "submitted_at": "2026-12-05T13:30:57.401Z",
+      "thread": "ws-first-input-thread"
+    }
+  ],
+  "notification_count": {
+    "delivery-797c2952f6c5aa21e6728875b815e9db": 1,
+    "delivery-37c018469b995aeda252894910d229cf": 1
+  },
+  "timeline": [
+    {
+      "at": "2026-12-05T13:29:40.362Z",
+      "provider_item": "msg_0003a2236bf19623016b1411c41db487d0b2cd53b694b34140",
+      "kind": "response",
+      "text": "AC_DELIVERY_RECEIVER_READY"
+    },
+    {
+      "at": "2026-12-05T13:30:50.126Z",
+      "provider_item": "ctc_0003a2236bf19623016b141207dda887d08fe75963b2e1925f",
+      "kind": "receiver_tool_call",
+      "input": "const r = await tools.exec_command({cmd:\"'/home/hwidong/codes/agent-company/target/debug/ac' 'workspace' 'delivery' 'read' 'http://127.0.0.1:60495/agent-company' '/home/hwidong/.cache/tmp/ac-delivery-live-6e913gns/store/credentials/delivery-codex.key' 'delivery-797c2952f6c5aa21e6728875b815e9db'\",max_output_tokens:6000});text(r);\n"
+    },
+    {
+      "at": "2026-12-05T13:30:56.557Z",
+      "provider_item": "ctc_0003a2236bf19623016b14120e343087d08276c5e5bf21f320",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/codes/agent-company/target/debug/ac' 'workspace' 'delivery' 'received' 'http://127.0.0.1:60495/agent-company' '/home/hwidong/.cache/tmp/ac-delivery-live-6e913gns/store/credentials/delivery-codex.key' 'delivery-797c2952f6c5aa21e6728875b815e9db' '4f4ce39d85aed5647fef1293cf955d9f660d1b58829a9f91386863397c49689d'\",max_output_tokens:3000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:31:03.618Z",
+      "provider_item": "msg_0003a2236bf19623016b141215c68087d0a3c6598a8c67029a",
+      "kind": "response",
+      "text": "Receipt recorded for the first delivery.\n\nProvider queue acceptance means the notification entered the provider\u2019s native queue. Authenticated receipt means the intended session explicitly asserts it read the selected messages after receiving the tool result, with current routing checked. Fetching alone changes nothing; receipt does not establish comprehension, work completion, or knowledge adoption. See [Delivery Contract](</home/hwidong/codes/agent-company/crates/ac-cli/src/workspace/delivery/Delivery Contract.md>)."
+    },
+    {
+      "at": "2026-12-05T13:31:07.853Z",
+      "provider_item": "ctc_0003a2236bf19623016b14121a081487d0aeadb1a4dadb2b8a",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/codes/agent-company/target/debug/ac' 'workspace' 'delivery' 'read' 'http://127.0.0.1:60495/agent-company' '/home/hwidong/.cache/tmp/ac-delivery-live-6e913gns/store/credentials/delivery-codex.key' 'delivery-37c018469b995aeda252894910d229cf'\",max_output_tokens:6000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:31:12.135Z",
+      "provider_item": "ctc_0003a2236bf19623016b14121d668487d087298096a17c6802",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/codes/agent-company/target/debug/ac' 'workspace' 'delivery' 'received' 'http://127.0.0.1:60495/agent-company' '/home/hwidong/.cache/tmp/ac-delivery-live-6e913gns/store/credentials/delivery-codex.key' 'delivery-37c018469b995aeda252894910d229cf' '29b405453a68ae6b5f606a691cc3bbd70ae3b44dcd5571f3824450bba78054e6'\",max_output_tokens:3000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:31:18.415Z",
+      "provider_item": "msg_0003a2236bf19623016b141224585087d09af618b47d36213c",
+      "kind": "response",
+      "text": "Receipt recorded for the second delivery.\n\nThe [Delivery Contract](</home/hwidong/codes/agent-company/crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) requires two distinct facts before deliberate retry:\n\n- **Non-submission:** the prior attempt did not submit the notification.\n- **Quiescence:** the old sender and any in-flight native effect are permanently unable to submit.\n\nEach requires separate evidence with a reference and observation. Current manage authority is also required; a timeout alone is insufficient."
+    }
+  ],
+  "transcript": "/home/hwidong/.codex/sessions/2026/12/05/rollout-2026-12-05T22-29-37-01a24665-5a9a-7ca0-afc1-2728c41e1a33.jsonl",
+  "retained_snapshot": "/home/hwidong/.local/share/agent-company/evidence/workspace-delivery-20261205/runtime/receiver-before-install.jsonl",
+  "snapshot_sha256": "0e6864d3b6fe4e07a74adce95b8aa4588b5a8c49f322ee5ba091db98a423712e",
+  "question_probe": {
+    "provider_session": "01a24636-6554-7042-85be-58d405730fba",
+    "connector_result": {
+      "actor": "question-probe",
+      "boundary": "authenticated_workspace",
+      "key": "delivery-a639e560916ebee0d5104d9781498f41",
+      "recorded_at": "2026-12-05T13:13:49.141Z",
+      "result": {
+        "delivery": null,
+        "send": false
+      }
+    },
+    "delivery_projection": {
+      "attempts": [],
+      "connectors": [
+        {
+          "availability": "question",
+          "detail": "The provider is waiting for an approval or answer; input remains pending",
+          "observed_at": "2026-12-05T13:13:49.141Z",
+          "provider_session": "01a24636-6554-7042-85be-58d405730fba",
+          "session": "question-probe"
+        }
+      ],
+      "pending": [
+        {
+          "blocked_by": null,
+          "count": 1,
+          "session": "question-probe",
+          "thread": "ws-request-thread"
+        }
+      ]
+    },
+    "question_unchanged": true,
+    "probe_root": "/home/hwidong/.cache/tmp/ac-question-adapter-7u665z7u"
+  },
+  "migration": {
+    "root": "/home/hwidong/.cache/tmp/ac-delivery-migration-hte6akc8",
+    "old_binary": "/home/hwidong/.local/share/agent-company/runtime/releases/d97de3df37225f57a866cc56e049666c1b437388/ac",
+    "new_binary": "/home/hwidong/codes/agent-company/target/debug/ac",
+    "schema_versions": [
+      4,
+      5,
+      4
+    ],
+    "preserved_tables": {
+      "journal": 28,
+      "missions": 5,
+      "tasks": 5,
+      "workspace_acknowledgements": 0,
+      "workspace_comments": 7,
+      "workspace_contexts": 1,
+      "workspace_dispositions": 1,
+      "workspace_grants": 2,
+      "workspace_proposals": 3,
+      "workspace_publications": 3,
+      "workspace_requests": 25,
+      "workspace_reviews": 2,
+      "workspace_sessions": 1,
+      "workspace_threads": 6,
+      "workspace_wiki_heads": 2
+    },
+    "preserved_files": 60,
+    "new_tables": [
+      "workspace_connectors",
+      "workspace_deliveries",
+      "workspace_delivery_requests"
+    ],
+    "old_release_restore": true,
+    "candidate_actor": "commander",
+    "restored_actor": "commander"
+  },
+  "fact_mutations": {
+    "root": "/home/hwidong/.cache/tmp/ac-delivery-facts-_zzi7xf4",
+    "source_sha256": "ec21a88e38a446297e235fa02e86ee36a68cf90476ca9f25e34533f3a9533cb5",
+    "control_exit": 0,
+    "control_log": "/home/hwidong/.cache/tmp/ac-delivery-facts-_zzi7xf4/control.log",
+    "mutants": [
+      {
+        "mutation": "uncertainty",
+        "before": "fn unresolved(attempt: &Attempt) -> bool {",
+        "after": "fn unresolved(attempt: &Attempt) -> bool {\n    if attempt.phase == Phase::Uncertain {return false;}",
+        "exit_code": 101,
+        "test": "delivery::native::delivery_provider_acceptance_with_lost_response_does_not_repeat_after_restart",
+        "log": "/home/hwidong/.cache/tmp/ac-delivery-facts-_zzi7xf4/uncertainty.log"
+      },
+      {
+        "mutation": "routing",
+        "before": "routed: attempt.current,",
+        "after": "routed: true,",
+        "exit_code": 101,
+        "test": "delivery::delivery_routing_and_provider_identity_are_checked_at_receipt_and_claim",
+        "log": "/home/hwidong/.cache/tmp/ac-delivery-facts-_zzi7xf4/routing.log"
+      },
+      {
+        "mutation": "quiescence",
+        "before": "quiescent: evidence(quiescence)?,",
+        "after": "quiescent: true,",
+        "exit_code": 101,
+        "test": "delivery::delivery_retry_requires_manage_authority_and_two_distinct_recovery_assertions",
+        "log": "/home/hwidong/.cache/tmp/ac-delivery-facts-_zzi7xf4/quiescence.log"
+      }
+    ]
+  },
+  "private_evidence": "/home/hwidong/.local/share/agent-company/evidence/workspace-delivery-20261205/runtime"
+}

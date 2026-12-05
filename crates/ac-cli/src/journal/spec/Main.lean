@@ -40,6 +40,16 @@ def main (args : List String) : IO UInt32 := do
         | some p => toJson p.name.toLower)
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["delivery-blocks-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let pn ← item.getObjValAs? String "phase"
+      let some phase := AcDelivery.phases.find? (fun p => p.name.toLower == pn) | throw "unknown phase"
+      return toJson (AcDelivery.blocks phase (← item.getObjValAs? Bool "current")
+        (← item.getObjValAs? Bool "received") (← item.getObjValAs? Bool "conflict")))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["publication-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

@@ -1,6 +1,7 @@
 <script lang="ts">
   import WikiPanel from './WikiPanel.svelte';
   import Conversation from './Conversation.svelte';
+  import Delivery from './Delivery.svelte';
   import { onMount } from 'svelte';
   import type { Task, Basis, Report } from './journal.ts';
   import { basis, can, phaseName, safeLink, type Workspace, type Submit } from './workspace.ts';
@@ -74,6 +75,7 @@
   <WikiPanel {data} {thread} title={current.title} eligible={task.state.phase === 'accepted'} {send} {download} {disabled} />
 
   <Conversation {data} {thread} {send} {disabled} />
+  <Delivery {data} {thread} />
 
   <details class="history"><summary>Work & assessment history</summary>
     {#each task.sorties as sortie}<p class="muted">Pickup · {sortie.owner} · revision {sortie.basis.revision} · {sortie.recorded_at}</p>{/each}

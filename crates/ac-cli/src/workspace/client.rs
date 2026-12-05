@@ -8,6 +8,16 @@ pub fn call(
     route: &str,
     request: Option<&ClientRequest>,
 ) -> Result<Value> {
+    let body = request.map(serde_json::to_value).transpose()?;
+    json_call(endpoint, credential, route, body.as_ref())
+}
+
+pub fn json_call(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    request: Option<&Value>,
+) -> Result<Value> {
     let uri: axum::http::Uri = endpoint.parse()?;
     if endpoint.contains(['@', '#', '?'])
         || uri.authority().is_none()
