@@ -1,9 +1,11 @@
 import Emit
+import Workspace
 import Lean
 open AcJournal Lean
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
+  ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/journal/spec/JournalRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -18,6 +20,16 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
+  | ["workspace-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let name ← item.getObjValAs? String "action"
+      let some action := AcWorkspace.actions.find? (fun a => a.name == name) | throw "unknown action"
+      let facts ← AcWorkspace.guards.mapM fun g => do return (g, ← item.getObjValAs? Bool g.name)
+      return toJson (AcWorkspace.allowed action (fun g => (facts.lookup g).getD false)))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

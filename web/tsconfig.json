@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2025",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "strict": true,
     "allowJs": true,
     "checkJs": true,
@@ -12,7 +12,8 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": [
-      "node"
+      "node",
+      "$app/types"
     ]
   },
   "include": [
@@ -20,6 +21,8 @@
     "src/**/*.svelte",
     "build.mjs",
     "tests/**/*.ts",
-    "playwright.config.ts"
-  ]
+    "playwright.config.ts",
+    "vite.config.ts"
+  ],
+  "extends": "$app/tsconfig"
 }

@@ -1,5 +1,7 @@
 #[path = "../testing/process.rs"]
 mod process_support;
+#[path = "../testing/requests.rs"]
+mod requests;
 use process_support::json as success;
 
 use serde_json::{Value, json};
@@ -50,13 +52,7 @@ impl Fixture {
     }
 
     fn request(&self, key: &str, actor: &str, command: Value) -> PathBuf {
-        let path = self.directory.path().join(format!("{key}.json"));
-        fs::write(
-            &path,
-            json!({"key":key,"actor":actor,"command":command}).to_string(),
-        )
-        .unwrap();
-        path
+        requests::write(self.directory.path(), key, actor, command)
     }
 
     fn process(&self, path: &Path) -> Command {

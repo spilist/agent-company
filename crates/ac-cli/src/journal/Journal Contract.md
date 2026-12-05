@@ -38,7 +38,8 @@ ac journal apply "$STORE" mission.json
 ```
 
 A mission stores interpretation separately from the exact user event and up to two preceding and following preserved events from that same immutable snapshot.
-The snapshot must exist, match its SHA-256 digest and contain the referenced user event.
+An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event.
+Workspace sources instead identify a native user event and digest stored atomically in the same database; this does not fabricate a provider log.
 Adoption does not select or change the provider's conversation head; an intentionally adopted historical request remains identifiable as that version.
 
 Admit a task with requirements and an explicitly named consumer and authority:
@@ -143,7 +144,8 @@ The database keeps current mission and task aggregates alongside append-only suc
 Source snapshots and the conversation database retain the full original context; mission revisions also preserve the selected source event and neighboring events for reading.
 Back up the persistent directory, including both databases and `sources`, with writers stopped.
 The first schema targets a small local workspace; aggregates and `show` load their histories in memory.
-There is no automatic failover, external-effect executor, background session delivery or browser mutation endpoint in this slice.
+The [workspace adapter](<../workspace/Workspace Contract.md>) now adds authenticated browser intake and a durable session inbox on the same transaction boundary.
+The journal itself has no automatic failover or external-effect executor.
 
 ## Verification boundary
 

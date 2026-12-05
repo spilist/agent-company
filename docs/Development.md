@@ -1,5 +1,5 @@
-The Rust CLI checks document contracts, preserves conversations, admits GitHub issues, and records operational work using Lean-defined rules.
-The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), [issue](<../crates/ac-cli/src/issues/Issue Contract.md>), and [journal](<../crates/ac-cli/src/journal/Journal Contract.md>) contracts own their proof and execution boundaries.
+The Rust CLI checks document contracts, preserves conversations, admits GitHub issues, serves a live workspace, and records operational work using Lean-defined rules.
+The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), [issue](<../crates/ac-cli/src/issues/Issue Contract.md>), [journal](<../crates/ac-cli/src/journal/Journal Contract.md>), and [workspace](<../crates/ac-cli/src/workspace/Workspace Contract.md>) contracts own their proof and execution boundaries.
 
 ## Setup
 
@@ -37,7 +37,7 @@ Install the Node version in `.node-version` with a version manager; an isolated 
 
 ## Commands
 
-Use `ac docs --help`, `ac conversations --help`, `ac issues --help`, and `ac journal --help` for arguments, effects, exit status, and recovery instructions.
+Use `ac docs --help`, `ac conversations --help`, `ac issues --help`, `ac journal --help`, and `ac workspace --help` for arguments, effects, exit status, and recovery instructions.
 For example:
 
 ```sh
@@ -50,6 +50,8 @@ ac issues template design > /tmp/decision-draft.md
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
+
+The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and commander assessment; run `make workspace-view` to build its SvelteKit assets.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
 

@@ -22,3 +22,5 @@ The audit section exposes committed commands and receipts without replacing the 
 [Journal.svelte](src/Journal.svelte) renders the [CLI projection shape](src/journal.ts).
 The [browser qualification](tests/journal.spec.ts) creates actual records through the CLI and exercises acceptance, revised requirements, waiting, source preservation and escaped text at mobile and desktop sizes.
 Both this page and the [structure view](Structure.md) share the standalone Svelte renderer.
+
+The [live workspace](Workspace.md) adds browser intake, session assignment, comments and consumer assessments over the same journal transitions.
