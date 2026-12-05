@@ -3,4 +3,13 @@ pub mod conversations;
 pub mod docs;
 mod frontmatter;
 pub mod issues;
+pub mod journal;
 mod storage;
+
+#[cfg(test)]
+#[path = "testing/lean.rs"]
+mod test_lean;
+
+#[cfg(test)]
+#[path = "testing/process.rs"]
+mod test_process;

@@ -48,3 +48,12 @@ endef
 
 .tools/bin/elan-init: tools.mk
 	$(call install_archive,https://github.com/leanprover/elan/releases/download/v$(ELAN_VERSION)/elan-$(TOOL_TARGET).tar.gz,$(ELAN_$(TOOL_TARGET)),elan-init)
+
+TLC_VERSION := 1.7.4
+TLC_SHA256 := 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+
+.tools/lib/tla2tools.jar: tools.mk
+	@mkdir -p .tools/lib
+	curl --fail --location --retry 2 --silent --show-error 'https://github.com/tlaplus/tlaplus/releases/download/v$(TLC_VERSION)/tla2tools.jar' --output '$@.new'
+	@printf '%s  %s\n' '$(TLC_SHA256)' '$@.new' | shasum -a 256 --check
+	mv '$@.new' '$@'

@@ -4,14 +4,13 @@ use super::{
     generated,
     lineage::Selection,
 };
-use crate::storage::create_directory;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use crate::storage::{create_directory, database, transaction};
+use rusqlite::{OptionalExtension, params};
 use std::{
     collections::HashSet,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
@@ -52,20 +51,12 @@ fn ingest(
         preserve(&archive, snapshot)?;
     }
     File::open(root)?.sync_all()?;
-    let mut connection = Connection::open(root.join("conversations.sqlite3"))?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;")?;
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    match version {
-        0 => {
-            transaction.execute_batch(include_str!("schema.sql"))?;
-            transaction.execute_batch(include_str!("selection.sql"))?;
-        }
-        1 => transaction.execute_batch(include_str!("selection.sql"))?,
-        2 => (),
-        _ => return Err(format!("unsupported conversation schema version {version}").into()),
-    }
+    let mut connection = database(&root.join("conversations.sqlite3"))?;
+    let transaction = transaction(
+        &mut connection,
+        "conversation",
+        &[include_str!("schema.sql"), include_str!("selection.sql")],
+    )?;
     let action = if let Some((selected, expected)) = selection {
         let current: Option<String> = transaction
             .query_row(

@@ -18,3 +18,28 @@ pub fn digest(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
+
+pub fn database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    let connection = rusqlite::Connection::open(path)?;
+    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;")?;
+    Ok(connection)
+}
+
+pub fn transaction<'a>(
+    connection: &'a mut rusqlite::Connection,
+    domain: &str,
+    migrations: &[&str],
+) -> Result<rusqlite::Transaction<'a>, Box<dyn std::error::Error>> {
+    let transaction =
+        connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let version = usize::try_from(version)?;
+    if version > migrations.len() {
+        return Err(format!("Unsupported {domain} schema version {version}").into());
+    }
+    for migration in &migrations[version..] {
+        transaction.execute_batch(migration)?;
+    }
+    Ok(transaction)
+}

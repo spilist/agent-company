@@ -1,0 +1,12 @@
+name = "ac_journal_contract"
+version = "0.1.0"
+defaultTargets = ["journalspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcJournal"
+roots = ["Contract", "Emit"]
+
+[[lean_exe]]
+name = "journalspec"
+root = "Main"

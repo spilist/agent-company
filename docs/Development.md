@@ -1,9 +1,9 @@
-The Rust CLI checks document contracts, preserves conversations, and admits GitHub issues using Lean-defined rules.
-The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), and [issue](<../crates/ac-cli/src/issues/Issue Contract.md>) contracts own their proof and execution boundaries.
+The Rust CLI checks document contracts, preserves conversations, admits GitHub issues, and records operational work using Lean-defined rules.
+The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), [issue](<../crates/ac-cli/src/issues/Issue Contract.md>), and [journal](<../crates/ac-cli/src/journal/Journal Contract.md>) contracts own their proof and execution boundaries.
 
 ## Setup
 
-Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, and shasum available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum and Java 11 or newer available:
 
 ```sh
 make bootstrap
@@ -37,7 +37,7 @@ Install the Node version in `.node-version` with a version manager; an isolated 
 
 ## Commands
 
-Use `ac docs --help`, `ac conversations --help`, and `ac issues --help` for arguments, effects, exit status, and recovery instructions.
+Use `ac docs --help`, `ac conversations --help`, `ac issues --help`, and `ac journal --help` for arguments, effects, exit status, and recovery instructions.
 For example:
 
 ```sh
@@ -51,11 +51,13 @@ Choose a dedicated persistent `STORE` directory outside the source repository, s
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
+The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
+
 The [structure view](../web/Structure.md) renders the company vocabulary as standalone HTML; `ac company --help` describes its read-only projection.
 
 The root `Makefile` composes repository verification.
 Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
-`make verify` checks proof builds, generated freshness, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+`make verify` checks proof builds, generated freshness, the bounded TLA+ journal model, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
 ## Writing work

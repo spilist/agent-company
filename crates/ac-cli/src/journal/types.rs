@@ -1,0 +1,267 @@
+use super::generated::{Phase, State};
+use crate::conversations::Event;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub key: String,
+    pub actor: String,
+    pub command: Command,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    Mission {
+        title: String,
+        intent: String,
+        source: Source,
+    },
+    ReviseMission {
+        mission: String,
+        expected_revision: u64,
+        title: String,
+        intent: String,
+        source: Source,
+    },
+    Task {
+        mission: String,
+        mission_revision: u64,
+        title: String,
+        requirements: String,
+        consumer: String,
+        authority: String,
+        reference: Option<String>,
+    },
+    Revise {
+        task: String,
+        expected: Expected,
+        title: String,
+        requirements: String,
+        consumer: String,
+        authority: String,
+        reason: String,
+    },
+    Claim {
+        task: String,
+        expected: Expected,
+    },
+    Report {
+        task: String,
+        expected: Expected,
+        sortie: String,
+        summary: String,
+        evidence: Vec<Evidence>,
+    },
+    Wait {
+        task: String,
+        expected: Expected,
+        sortie: String,
+        reason: String,
+        resume_when: String,
+        uncertain: bool,
+    },
+    Assess {
+        task: String,
+        expected: Expected,
+        report: String,
+        verdict: Verdict,
+        summary: String,
+        evidence: Vec<Evidence>,
+    },
+    Cancel {
+        task: String,
+        expected: Expected,
+        reason: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub session: String,
+    pub event: String,
+    pub snapshot: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expected {
+    pub mission_revision: u64,
+    pub revision: u64,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Evidence {
+    pub reference: String,
+    pub observation: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Accept,
+    Reject,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Mission {
+    pub id: String,
+    pub revisions: Vec<MissionRevision>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MissionRevision {
+    pub revision: u64,
+    pub title: String,
+    pub intent: String,
+    pub source: Source,
+    pub original: Event,
+    pub before: Vec<Event>,
+    pub after: Vec<Event>,
+    pub actor: String,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Task {
+    pub id: String,
+    pub mission: String,
+    pub state: State,
+    pub current_sortie: Option<String>,
+    pub latest_report: Option<String>,
+    pub reference: Option<String>,
+    pub revisions: Vec<TaskRevision>,
+    pub sorties: Vec<Sortie>,
+    pub reports: Vec<Report>,
+    pub assessments: Vec<Assessment>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct TaskRevision {
+    pub revision: u64,
+    pub mission_revision: u64,
+    pub title: String,
+    pub requirements: String,
+    pub consumer: String,
+    pub authority: String,
+    pub reason: String,
+    pub actor: String,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Sortie {
+    pub id: String,
+    pub owner: String,
+    pub basis: Expected,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Report {
+    pub id: String,
+    pub sortie: String,
+    pub basis: Expected,
+    pub actor: String,
+    pub outcome: Outcome,
+    pub summary: String,
+    pub resume_when: Option<String>,
+    pub evidence: Vec<Evidence>,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Delivered,
+    Waiting,
+    Uncertain,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Assessment {
+    pub id: String,
+    pub report: String,
+    pub basis: Expected,
+    pub consumer: String,
+    pub verdict: Verdict,
+    pub summary: String,
+    pub evidence: Vec<Evidence>,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Receipt {
+    pub key: String,
+    pub object: String,
+    pub mission_revision: u64,
+    pub state: Option<State>,
+    pub recorded_at: String,
+}
+
+#[derive(Serialize)]
+pub struct Journal {
+    pub schema: &'static str,
+    pub store: String,
+    pub observed_at: String,
+    pub missions: Vec<Mission>,
+    pub tasks: Vec<Task>,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Entry {
+    pub sequence: i64,
+    pub request: Request,
+    pub receipt: Receipt,
+}
+
+impl Task {
+    pub fn requirements(&self) -> &TaskRevision {
+        self.revisions.last().expect("task has an initial revision")
+    }
+
+    pub fn basis(&self, mission_revision: u64) -> Expected {
+        Expected {
+            mission_revision,
+            revision: self.state.revision,
+            generation: self.state.generation,
+        }
+    }
+
+    pub fn new(
+        id: String,
+        mission: String,
+        revision: TaskRevision,
+        reference: Option<String>,
+    ) -> Self {
+        Self {
+            id,
+            mission,
+            state: State {
+                phase: Phase::Ready,
+                revision: 1,
+                generation: 0,
+            },
+            current_sortie: None,
+            latest_report: None,
+            reference,
+            revisions: vec![revision],
+            sorties: vec![],
+            reports: vec![],
+            assessments: vec![],
+        }
+    }
+}
+
+impl Mission {
+    pub fn current(&self) -> &MissionRevision {
+        self.revisions
+            .last()
+            .expect("mission has an initial revision")
+    }
+}

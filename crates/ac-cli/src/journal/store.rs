@@ -1,0 +1,332 @@
+use super::{Result, operations, types::*};
+use crate::storage;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use serde::de::DeserializeOwned;
+use std::{fs, path::Path, time::Duration};
+
+pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
+    validate_key(&request.key)?;
+    operations::text(&request.actor, "Actor")?;
+    storage::create_directory(root)?;
+    let mut connection = storage::database(&root.join("journal.sqlite3"))?;
+    let transaction =
+        storage::transaction(&mut connection, "journal", &[include_str!("schema.sql")])?;
+    let encoded = serde_json::to_string(request)?;
+    let previous: Option<(String, String)> = transaction
+        .query_row(
+            "SELECT request, receipt FROM journal WHERE key = ?1",
+            [&request.key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((original, receipt)) = previous {
+        if original != encoded {
+            return Err("The request key already identifies different input; recover the original or use a new key for new work.".into());
+        }
+        return Ok(serde_json::from_str(&receipt)?);
+    }
+    let at: String =
+        transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+            row.get(0)
+        })?;
+    let receipt = execute(&transaction, root, request, &at)?;
+    transaction.execute(
+        "INSERT INTO journal (key, object, request, receipt) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            request.key,
+            receipt.object,
+            encoded,
+            serde_json::to_string(&receipt)?
+        ],
+    )?;
+    transaction.commit().map_err(|e| format!("Journal commit outcome is unknown ({e}); retry the identical request key and input to recover."))?;
+    fs::File::open(root)?.sync_all().map_err(|e| {
+        format!(
+            "Journal committed; directory sync failed ({e}). Inspect the store before continuing."
+        )
+    })?;
+    Ok(receipt)
+}
+
+fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Receipt> {
+    match &request.command {
+        Command::Mission {
+            title,
+            intent,
+            source,
+        } => {
+            let revision = mission_revision(root, request, title, intent, source, 1, at)?;
+            let mission = Mission {
+                id: request.key.clone(),
+                revisions: vec![revision],
+            };
+            db.execute(
+                "INSERT INTO missions (id, document) VALUES (?1, ?2)",
+                params![mission.id, serde_json::to_string(&mission)?],
+            )?;
+            Ok(receipt(request, &mission.id, 1, None, at))
+        }
+        Command::ReviseMission {
+            mission: id,
+            expected_revision,
+            title,
+            intent,
+            source,
+        } => {
+            let mut mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
+            if mission.current().revision != *expected_revision {
+                return Err(
+                    "Expected mission revision must match; read the mission before revising it."
+                        .into(),
+                );
+            }
+            let revision = expected_revision
+                .checked_add(1)
+                .ok_or("Mission revision exhausted")?;
+            mission.revisions.push(mission_revision(
+                root, request, title, intent, source, revision, at,
+            )?);
+            for mut task in query::<Task>(
+                db,
+                "SELECT document FROM tasks WHERE mission = ?1 ORDER BY id",
+                [id],
+            )? {
+                operations::adopt_mission_revision(&mut task, revision, &request.actor, at)?;
+                save_task(db, &task)?;
+            }
+            db.execute(
+                "UPDATE missions SET document = ?2 WHERE id = ?1",
+                params![id, serde_json::to_string(&mission)?],
+            )?;
+            Ok(receipt(request, id, revision, None, at))
+        }
+        Command::Task {
+            mission: id,
+            mission_revision,
+            title,
+            requirements,
+            consumer,
+            authority,
+            reference,
+        } => {
+            let mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
+            if *mission_revision != mission.current().revision {
+                return Err("Expected mission revision must match before creating a task.".into());
+            }
+            for (value, field) in [
+                (title, "Title"),
+                (requirements, "Requirements"),
+                (consumer, "Consumer"),
+                (authority, "Authority"),
+            ] {
+                operations::text(value, field)?;
+            }
+            if let Some(reference) = reference {
+                operations::text(reference, "Reference")?;
+            }
+            let task = Task::new(
+                request.key.clone(),
+                id.clone(),
+                TaskRevision {
+                    revision: 1,
+                    mission_revision: *mission_revision,
+                    title: title.clone(),
+                    requirements: requirements.clone(),
+                    consumer: consumer.clone(),
+                    authority: authority.clone(),
+                    reason: "Task admitted against the preserved mission intent.".into(),
+                    actor: request.actor.clone(),
+                    recorded_at: at.into(),
+                },
+                reference.clone(),
+            );
+            db.execute(
+                "INSERT INTO tasks (id, mission, document) VALUES (?1, ?2, ?3)",
+                params![task.id, task.mission, serde_json::to_string(&task)?],
+            )?;
+            Ok(receipt(
+                request,
+                &task.id,
+                *mission_revision,
+                Some(task.state),
+                at,
+            ))
+        }
+        command => {
+            let id = match command {
+                Command::Revise { task, .. }
+                | Command::Claim { task, .. }
+                | Command::Report { task, .. }
+                | Command::Wait { task, .. }
+                | Command::Assess { task, .. }
+                | Command::Cancel { task, .. } => task,
+                _ => unreachable!(),
+            };
+            let mut task: Task = load(db, "SELECT document FROM tasks WHERE id = ?1", id)?;
+            let mission: Mission = load(
+                db,
+                "SELECT document FROM missions WHERE id = ?1",
+                &task.mission,
+            )?;
+            operations::change(&mut task, &mission, request, at)?;
+            save_task(db, &task)?;
+            Ok(receipt(
+                request,
+                id,
+                mission.current().revision,
+                Some(task.state),
+                at,
+            ))
+        }
+    }
+}
+
+fn receipt(
+    request: &Request,
+    object: &str,
+    mission_revision: u64,
+    state: Option<super::generated::State>,
+    at: &str,
+) -> Receipt {
+    Receipt {
+        key: request.key.clone(),
+        object: object.into(),
+        mission_revision,
+        state,
+        recorded_at: at.into(),
+    }
+}
+
+fn save_task(db: &Connection, task: &Task) -> Result<()> {
+    db.execute(
+        "UPDATE tasks SET document = ?2 WHERE id = ?1",
+        params![task.id, serde_json::to_string(task)?],
+    )?;
+    Ok(())
+}
+
+fn load<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) -> Result<T> {
+    let value: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
+    Ok(serde_json::from_str(
+        &value.ok_or_else(|| format!("No journal object {id}"))?,
+    )?)
+}
+
+fn query<T: DeserializeOwned>(
+    db: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<T>> {
+    db.prepare(sql)?
+        .query_map(parameters, |row| row.get::<_, String>(0))?
+        .map(|row| Ok(serde_json::from_str(&row?)?))
+        .collect()
+}
+
+fn mission_revision(
+    root: &Path,
+    request: &Request,
+    title: &str,
+    intent: &str,
+    source: &Source,
+    revision: u64,
+    at: &str,
+) -> Result<MissionRevision> {
+    operations::text(title, "Title")?;
+    operations::text(intent, "Mission intent")?;
+    let (original, before, after) = super::intent::preserved(root, source)?;
+    Ok(MissionRevision {
+        revision,
+        title: title.into(),
+        intent: intent.into(),
+        source: source.clone(),
+        original,
+        before,
+        after,
+        actor: request.actor.clone(),
+        recorded_at: at.into(),
+    })
+}
+
+fn validate_key(key: &str) -> Result<()> {
+    if key.is_empty()
+        || key.len() > 128
+        || !key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return Err("Request key must contain 1 to 128 ASCII letters, digits, dots, underscores or hyphens; reuse it for recovery.".into());
+    }
+    Ok(())
+}
+
+pub fn show(root: &Path, task: Option<&str>) -> Result<Journal> {
+    let mut db = Connection::open_with_flags(
+        root.join("journal.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    let transaction = db.transaction()?;
+    let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != 1 {
+        return Err(format!("Unsupported journal schema version {version}").into());
+    }
+    let tasks: Vec<Task> = if let Some(id) = task {
+        vec![load(
+            &transaction,
+            "SELECT document FROM tasks WHERE id = ?1",
+            id,
+        )?]
+    } else {
+        query(&transaction, "SELECT document FROM tasks ORDER BY id", [])?
+    };
+    let missions: Vec<Mission> = if task.is_some() {
+        vec![load(
+            &transaction,
+            "SELECT document FROM missions WHERE id = ?1",
+            &tasks[0].mission,
+        )?]
+    } else {
+        query(
+            &transaction,
+            "SELECT document FROM missions ORDER BY id",
+            [],
+        )?
+    };
+    let mut statement =
+        transaction.prepare("SELECT sequence, request, receipt FROM journal ORDER BY sequence")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut entries = Vec::new();
+    for row in rows {
+        let (sequence, request, receipt) = row?;
+        let receipt: Receipt = serde_json::from_str(&receipt)?;
+        if task.is_none()
+            || tasks.iter().any(|t| t.id == receipt.object)
+            || missions.iter().any(|m| m.id == receipt.object)
+        {
+            entries.push(Entry {
+                sequence,
+                request: serde_json::from_str(&request)?,
+                receipt,
+            });
+        }
+    }
+    let observed_at =
+        transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+            row.get(0)
+        })?;
+    Ok(Journal {
+        schema: "ac.journal.v1",
+        store: root.canonicalize()?.display().to_string(),
+        observed_at,
+        missions,
+        tasks,
+        entries,
+    })
+}

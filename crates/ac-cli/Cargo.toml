@@ -21,6 +21,10 @@ path = "src/issues/command_test.rs"
 name = "conversations-command"
 path = "src/conversations/command_test.rs"
 
+[[test]]
+name = "journal-command"
+path = "src/journal/command_test.rs"
+
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }

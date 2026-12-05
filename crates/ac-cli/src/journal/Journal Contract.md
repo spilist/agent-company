@@ -1,0 +1,164 @@
+The operations journal connects preserved intent to missions, tasks, sorties, reports and explicit consumer assessments in a local SQLite store.
+Its [Lean definition](spec/Contract.lean) derives the task transition code, readable rules and the transition table consumed by the concurrency model.
+The [company vocabulary](<../../../../docs/Company Vocabulary.yaml>) owns the domain meanings; [design issue #18](https://github.com/spilist/agent-company/issues/18) compares this first slice with GitHub-only coordination and UI-first work.
+
+## Use
+
+Run `ac journal --help` for the command surface and recovery instructions, and `ac journal rules` for the derived state table and guards.
+Choose the same persistent directory used by the [conversation archive](<../conversations/Conversation Contract.md>), outside the source checkout.
+
+Every write uses a JSON file containing `key`, `actor` and `command`.
+The [request types](types.rs) own accepted fields; unknown fields and unknown operations are errors.
+Keys identify both the intended operation and any object it creates.
+Keep each request file for recovery; a changed intended operation gets a new key.
+
+Import the original conversation first, then use an actual event ID and snapshot digest from its receipts and history:
+
+```sh
+ac conversations import-codex "$STORE" /path/to/provider-log.jsonl
+ac conversations history "$STORE" SESSION EVENT
+ac journal apply "$STORE" mission.json
+```
+
+```json
+{
+  "key": "mission-1",
+  "actor": "operations-officer",
+  "command": {
+    "operation": "mission",
+    "title": "Recover original intent",
+    "intent": "A reader can recover the exact request and its context after restart.",
+    "source": {
+      "session": "SESSION",
+      "event": "EVENT",
+      "snapshot": "SHA256_FROM_IMPORT_RECEIPT"
+    }
+  }
+}
+```
+
+A mission stores interpretation separately from the exact user event and up to two preceding and following preserved events from that same immutable snapshot.
+The snapshot must exist, match its SHA-256 digest and contain the referenced user event.
+Adoption does not select or change the provider's conversation head; an intentionally adopted historical request remains identifiable as that version.
+
+Admit a task with requirements and an explicitly named consumer and authority:
+
+```json
+{
+  "key": "task-1",
+  "actor": "operations-officer",
+  "command": {
+    "operation": "task",
+    "mission": "mission-1",
+    "mission_revision": 1,
+    "title": "Deliver the context reader",
+    "requirements": "Read the original request and context after restarting the CLI.",
+    "consumer": "reader",
+    "authority": "The commander delegated this technical acceptance to reader.",
+    "reference": "https://github.com/example/project/issues/1"
+  }
+}
+```
+
+Read current state before claiming work:
+
+```sh
+ac journal show "$STORE" task-1
+ac journal apply "$STORE" claim.json
+```
+
+```json
+{
+  "key": "sortie-1",
+  "actor": "worker",
+  "command": {
+    "operation": "claim",
+    "task": "task-1",
+    "expected": {"mission_revision": 1, "revision": 1, "generation": 0}
+  }
+}
+```
+
+The claim receipt contains generation 1; subsequent writes use that value and the sortie ID `sortie-1`.
+Submit a report with observations and references that the consumer can inspect:
+
+```json
+{
+  "key": "report-1",
+  "actor": "worker",
+  "command": {
+    "operation": "report",
+    "task": "task-1",
+    "expected": {"mission_revision": 1, "revision": 1, "generation": 1},
+    "sortie": "sortie-1",
+    "summary": "The reader is available for assessment.",
+    "evidence": [{"reference": "file:///path/to/observed.json", "observation": "The original event and snapshot were recovered."}]
+  }
+}
+```
+
+The named consumer records its own assessment of the delivered result:
+
+```json
+{
+  "key": "assessment-1",
+  "actor": "reader",
+  "command": {
+    "operation": "assess",
+    "task": "task-1",
+    "expected": {"mission_revision": 1, "revision": 1, "generation": 1},
+    "report": "report-1",
+    "verdict": "accept",
+    "summary": "I restarted the CLI and recovered the exact request and context.",
+    "evidence": [{"reference": "file:///path/to/consumer-observation.json", "observation": "The consumer compared the recovered text with the preserved source."}]
+  }
+}
+```
+
+`verdict: reject` preserves the assessment and releases the sortie for another claim.
+A `wait` command names the task, expected basis and sortie, with `reason`, `resume_when` and an `uncertain` boolean.
+It preserves a waiting or uncertain report; a later delivered report must supply evidence before assessment.
+`cancel` takes the task, expected basis and a reason.
+`revise` takes the task, expected basis, title, requirements, consumer, authority and reason; it creates a new requirement revision and releases the current sortie.
+`revise_mission` takes the mission ID, expected mission revision, title, intent and a preserved source; it atomically reopens every associated task with a new revision.
+Prior requirements, sorties, reports and assessments remain readable.
+
+## Persistence and authority
+
+The [store adapter](store.rs) serializes mutations with SQLite `BEGIN IMMEDIATE` and commits the changed records and request receipt together, using full synchronization and a five-second contention timeout.
+[SQLite's transaction semantics](https://www.sqlite.org/lang_transaction.html) supply the single-writer boundary.
+A retry with the same key and typed payload returns the original receipt, even after later work has changed current state.
+Use `show` to observe current state; a replayed accepted receipt does not imply the task is still accepted.
+A reused key with different input is rejected.
+Failed validation and failed receipt insertion roll back the entire mutation.
+After an uncertain commit or lost output, retry the identical request; the journal performs no external write that could be duplicated.
+
+The local caller is a trusted controller operating under filesystem permissions.
+The actor and authority fields are auditable assertions, not authenticated credentials or a delegation service.
+The consumer identity must match the current task revision, but the CLI cannot prove that its caller is that identity or that evidence is truthful.
+Do not expose this write interface to untrusted callers without an authentication and delegation boundary.
+An agent's technical assessment is distinct from commander approval; assigning the agent as consumer must state the actual delegated scope.
+
+The database keeps current mission and task aggregates alongside append-only successful command records.
+Source snapshots and the conversation database retain the full original context; mission revisions also preserve the selected source event and neighboring events for reading.
+Back up the persistent directory, including both databases and `sources`, with writers stopped.
+The first schema targets a small local workspace; aggregates and `show` load their histories in memory.
+There is no automatic failover, external-effect executor, background session delivery or browser mutation endpoint in this slice.
+
+## Verification boundary
+
+| Layer | Guarantee and qualification |
+|---|---|
+| [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress. |
+| [Generated correspondence](tests.rs) | Rust and Lean agree over all phases, actions, guard combinations and matching or mismatching task tokens; fixed-width overflow is rejected. |
+| [TLA+](spec/Journal.tla) | Two actors retain stale observations while operations commit atomically; the bounded model checks one grant per current generation and acceptance against current mission, task and report basis. |
+| [CLI and SQLite](command_test.rs) | Independent processes exercise competing claims, identity and revision facts, latest-report checks, waiting and cancellation, history preservation, lost output, interrupted writers and rollback when receipt insertion fails. |
+| [Browser](../../../../web/tests/journal.spec.ts) | Real CLI records reach the offline Svelte view; changed requirements remove current completion while preserving history, and original text is escaped and readable on mobile and desktop. |
+
+The [generated TLA+ rule table](spec/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations.
+Receipt replay is a stuttering step in that model; SQL atomicity and identity deduplication are qualified at the actual process boundary.
+The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bounded model checking, not a proof of SQLite, the generator, the operating system or arbitrary distributed execution.
+A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.
+
+Use `make generate` after changing the formal definition and `make verify` for its consumers, proofs, concurrency model and adapter boundaries.
+The [shared view](../../../../web/Journal.md) renders a consistent observed snapshot from `ac journal show`; it does not infer acceptance from a merge, a report or passing checks.

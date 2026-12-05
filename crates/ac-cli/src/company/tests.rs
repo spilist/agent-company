@@ -1,9 +1,5 @@
 use super::*;
 use serde_json::json;
-use std::{
-    io::Write,
-    process::{Command, Stdio},
-};
 
 fn source() -> String {
     fs::read_to_string(
@@ -30,25 +26,9 @@ fn projection_matches_lean_for_every_endpoint_and_selected_subset() {
             }
         }
     }
-    let exe =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/company/spec/.lake/build/bin/companyspec");
-    let mut child = Command::new(exe)
-        .arg("eval")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(serde_json::to_string(&cases).unwrap().as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
     assert_eq!(
         actual,
-        serde_json::from_slice::<Vec<bool>>(&output.stdout).unwrap()
+        crate::test_lean::evaluate::<_, Vec<bool>>("company", &cases)
     );
 }
 

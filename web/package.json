@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "journal": "node journal.mjs",
     "check": "svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "playwright test"
   },

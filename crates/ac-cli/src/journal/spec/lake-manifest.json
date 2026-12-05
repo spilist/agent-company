@@ -1,0 +1,6 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages": [],
+ "name": "ac_journal_contract",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

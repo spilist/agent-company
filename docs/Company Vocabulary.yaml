@@ -1,6 +1,6 @@
 schema: ac.company/v1
 status: authored-domain-design
-meaning: A company acting within shared commander intent. This catalogue defines the operating model, not a live roster or an implemented workflow. Concepts have flat identities; views select related concepts without creating ownership or authority.
+meaning: A company acting within shared commander intent. This catalogue defines the operating model; implementation bindings identify qualified behavior. Concepts have flat identities; views select related concepts without creating ownership or authority.
 sources:
 - Decisions.md
 bindings:
@@ -28,6 +28,13 @@ bindings:
   semantics_and_proofs: ../crates/ac-cli/src/company/spec/Contract.lean
   generated_code: ../crates/ac-cli/src/company/generated.rs
   contract: ../crates/ac-cli/src/company/Company Contract.md
+- concept: work
+  scope: Local trusted-controller journal for missions, tasks, sorties, reports and consumer assessments; no authenticated delegation, remote execution or live comment delivery.
+  semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Contract.lean
+  generated_code: ../crates/ac-cli/src/journal/generated.rs
+  storage: ../crates/ac-cli/src/journal/store.rs
+  verification: ../crates/ac-cli/src/journal/command_test.rs
+  contract: ../crates/ac-cli/src/journal/Journal Contract.md
 title: The company
 concepts:
   node:

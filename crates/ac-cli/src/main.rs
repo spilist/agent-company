@@ -1,4 +1,4 @@
-use ac_cli::{company, conversations, docs, issues};
+use ac_cli::{company, conversations, docs, issues, journal};
 use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -13,9 +13,14 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let usage = "usage: ac company|docs|conversations|issues COMMAND ...\n\n  company         Describe the company vocabulary and structure.\n  docs            Check document metadata and typed relations.\n  conversations   Preserve Codex messages and select edited conversation history.\n  issues          Check drafts and record recoverable GitHub writes.\n\nUse ac COMMAND --help for inputs, effects and recovery instructions.\nExit status: 0 success, 1 rejected checks, 2 unavailable input or an operation error.";
+    let usage = "usage: ac company|docs|conversations|issues|journal COMMAND ...\n\n  journal         Trace missions, sorties, evidence and consumer acceptance.\n  company         Describe the company vocabulary and structure.\n  docs            Check document metadata and typed relations.\n  conversations   Preserve Codex messages and select edited conversation history.\n  issues          Check drafts and record recoverable GitHub writes.\n\nUse ac COMMAND --help for inputs, effects and recovery instructions.\nExit status: 0 success, 1 rejected checks, 2 unavailable input or an operation error.";
     if args.first().is_some_and(|arg| arg == "company") {
         return company::run(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "journal") {
+        return journal::run(&args[1..])
+            .map(|()| true)
+            .map_err(|error| error.to_string());
     }
     if args == ["--version"] {
         println!("ac {}", env!("CARGO_PKG_VERSION"));
