@@ -12,7 +12,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] =>
     let actual ← IO.FS.readFile generatedPath
     if actual == rustSource then return 0
-    (← IO.getStderr).putStrLn s!"{generatedPath}: must match its specification. Run make generate and review the diff. See docs/development.md#commands."
+    (← IO.getStderr).putStrLn s!"{generatedPath}: must match its specification. Run make generate and review the diff. See docs/Development.md#commands."
     return 1
   | ["rules"] =>
     (← IO.getStdout).putStr formatDocument

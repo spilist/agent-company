@@ -1,15 +1,12 @@
-Judge by consumer outcomes, repair causes, and enable more useful work with less machinery.
+Judge by consumer outcomes, repair causes, and achieve more useful outcomes with less effort.
 
-## Failure
+## Evidence and correction
 
-- Repair causes structurally; a successful retry does not explain a failure.
-- For critical behavior, name forbidden states and verify the riskiest event ordering at the real code boundary.
-
-## Judgment
-
-- A failure challenges both the product and its checker; decide which is wrong before changing either.
 - Judge what the consumer received and verified; activity and green checks are proxies.
 - Keep unknown states unknown; make the cheapest observation that can resolve the uncertainty.
+- A failure challenges both the product and its checker; decide which is wrong before changing either.
+- Repair causes structurally; a successful retry does not explain a failure.
+- For critical behavior, name forbidden states and verify the riskiest event ordering at the real code boundary.
 
 ## Workflow
 
@@ -25,3 +22,4 @@ Judge by consumer outcomes, repair causes, and enable more useful work with less
 - Given the same features, prefer less code.
 - Given the same amount of code, prefer a greater share of open source.
 - Given the same amount of code, prefer declarative over procedural code.
+- Derive behavior, contract documentation, and proofs from [one formal definition](<adr/Specification Origin.md>); use verified implementation guarantees to retire redundant gates, retaining checks for uncovered assumptions and boundaries.

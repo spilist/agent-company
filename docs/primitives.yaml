@@ -6,7 +6,7 @@ meaning: >-
   relates_to names related concepts, not ownership, cardinality, or a runtime schema.
   Code and proof bindings are added only when their files exist.
 sources:
-  - decisions.md
+  - Decisions.md
 primitives:
   node:
     meaning: Stable identity for a target that can receive a conversation.
@@ -93,7 +93,7 @@ bindings:
     scope: Local draft admission, GitHub create/update, and uncertain-write reconciliation only.
     semantics_and_proofs: ../crates/ac-cli/src/issues/spec/Contract.lean
     generated_code: ../crates/ac-cli/src/issues/generated.rs
-    contract: ../crates/ac-cli/src/issues/contract.md
+    contract: ../crates/ac-cli/src/issues/Issue Contract.md
   - primitive: thread
     scope: Codex snapshot import, immutable reception, contextual reading, and Markdown projection only.
     semantics_and_proofs: ../crates/ac-cli/src/conversations/spec/Contract.lean

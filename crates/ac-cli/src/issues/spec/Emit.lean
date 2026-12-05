@@ -9,7 +9,7 @@ def comparisonColumns : List String := ["Option", "Capability and tradeoffs", "E
 def rustSource : String :=
   "use super::Facts;\n\npub const COMPARISON_COLUMNS: &[&str] = &[" ++ String.intercalate ", " (comparisonColumns.map fun s => (toJson s).compress) ++ "];\n\n#[allow(clippy::nonminimal_bool)]\n#[rustfmt::skip]\npub fn check(facts: &Facts) -> Vec<&'static str> {\n    let mut errors = Vec::new();\n" ++
   String.join (rules.map fun rule =>
-    s!"    if !({rule.rust}) \{ errors.push({(toJson (rule.remedy ++ " See docs/adr/0004-issue-admission-and-structure.md.")).compress}); }\n") ++
+    s!"    if !({rule.rust}) \{ errors.push({(toJson (rule.remedy ++ " See docs/adr/Issue Admission and Structure.md.")).compress}); }\n") ++
   "    errors\n}\n"
 
 def designTemplate : String :=

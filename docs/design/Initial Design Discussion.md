@@ -1,5 +1,5 @@
 The design discussion established ac as a software factory and operating system for an agent company acting within shared commander's intent.
-This is an English summary, not a verbatim transcript; [accepted decisions](../docs/decisions.md) govern current architecture and the [roadmap](../docs/roadmap.md) owns planned work.
+This is an English summary, not a verbatim transcript; [accepted decisions](../Decisions.md) govern current architecture and the [roadmap](../Roadmap.md) owns planned work.
 
 ## Decisions
 
@@ -8,16 +8,16 @@ Later corrections below refine those choices rather than starting a separate spe
 
 | Discussion | Agreed direction | Owning record |
 |---|---|---|
-| 1 | Markdown for knowledge; SQLite for the durable execution ledger and rebuildable indexes. | [State ownership](../docs/adr/0001-state-ownership.md) |
-| 2 | Begin with a real executable formal contract and derive code and readable behavior from it. | [Specification origin](../docs/adr/0002-specification-origin.md) |
-| 3 | Use one machine, one member, and a small web workspace for an actual ac improvement. | [Early self-development](../docs/adr/0006-early-self-development.md) |
-| 4 | Goal-based pull, temporary conversation ownership, and a replaceable main role. | [Company autonomy](../docs/adr/0003-company-and-conversations.md) |
-| 5 | Adopt within delegated authority, preserve sources and revisions, and use common wiki metadata. | [Conversations](../docs/adr/0003-company-and-conversations.md) |
-| 6 | Review source structure and alternatives at design admission rather than imposing uniform length or commit-message gates. | [Admission and structure](../docs/adr/0004-issue-admission-and-structure.md) |
-| 7 | One controller with manual recovery, plus explicit main assignment and automatic comment delivery. | [State ownership](../docs/adr/0001-state-ownership.md) |
-| 8 | GitHub owns formal issues and PRs; ac owns company operations and reuses established infrastructure. | [Issue admission](../docs/adr/0004-issue-admission-and-structure.md) |
-| 9 | Ordered parent boards and progressive detail before a free-placement canvas. | [Shared views](../docs/adr/0005-shared-views.md) |
-| 10 | Judge contribution to the goal, including investigation and justified waiting, instead of requiring a change from every session. | [Company autonomy](../docs/adr/0003-company-and-conversations.md) |
+| 1 | Markdown for knowledge; SQLite for the durable execution ledger and rebuildable indexes. | [State ownership](<../adr/State Ownership.md>) |
+| 2 | Begin with a real executable formal contract and derive code and readable behavior from it. | [Specification origin](<../adr/Specification Origin.md>) |
+| 3 | Use one machine, one member, and a small web workspace for an actual ac improvement. | [Early self-development](<../adr/Early Self-Development.md>) |
+| 4 | Goal-based pull, temporary conversation ownership, and a replaceable main role. | [Company autonomy](<../adr/Company and Conversations.md>) |
+| 5 | Adopt within delegated authority, preserve sources and revisions, and use common wiki metadata. | [Conversations](<../adr/Company and Conversations.md>) |
+| 6 | Review source structure and alternatives at design admission rather than imposing uniform length or commit-message gates. | [Admission and structure](<../adr/Issue Admission and Structure.md>) |
+| 7 | One controller with manual recovery, plus explicit main assignment and automatic comment delivery. | [State ownership](<../adr/State Ownership.md>) |
+| 8 | GitHub owns formal issues and PRs; ac owns company operations and reuses established infrastructure. | [Issue admission](<../adr/Issue Admission and Structure.md>) |
+| 9 | Ordered parent boards and progressive detail before a free-placement canvas. | [Shared views](<../adr/Shared Views.md>) |
+| 10 | Judge contribution to the goal, including investigation and justified waiting, instead of requiring a change from every session. | [Company autonomy](<../adr/Company and Conversations.md>) |
 
 ## Clarifications
 
@@ -41,7 +41,7 @@ Main has a stable conversation target and a manually assigned session; display a
 The original request explicitly described named tmux sessions, coding-agent CLIs, per-host scheduled work, and SSH/tmux input.
 The operator clarified that main must support both Codex and Claude Code and that automatic input must reach an already-running CLI session, including starting a new turn without operator action.
 This is retained product scope, not an additional requirement introduced by the later clarification.
-The owning [conversation decision](../docs/adr/0003-company-and-conversations.md) includes these execution and delivery requirements.
+The owning [conversation decision](<../adr/Company and Conversations.md>) includes these execution and delivery requirements.
 
 Repository documentation must be self-contained and independent of any particular connected product.
 The operator selected the ADR checker as the first Lean/IL/Rust bootstrap and required metadata on ADRs themselves.
@@ -52,10 +52,10 @@ Machine file browsing includes direct file viewing through browser capabilities,
 It is planned work, not a README feature inventory.
 
 The operator required English throughout the repository, filename-based document names, no H1, and a summary as the first paragraph.
-[Documentation rules](../docs/metadoc.md) and executable checks carry these requirements forward.
+[Documentation rules](../Documentation.md) and executable checks carry these requirements forward.
 
 Later review favored flat primitive identities with explicit relations and local hierarchies only where useful.
-The operator adopted capabilities over features, orthogonality, composability, and the comparisons in [Less but better](../docs/core-operating-principles.md#less-but-better).
+The operator adopted capabilities over features, orthogonality, composability, and the comparisons in [Less but better](<../Core Operating Principles.md#less-but-better>).
 Principles and templates guide initial work; executable gates give repair actions without duplicating checked rules in prose.
 Original operator messages, including brief acknowledgments, must remain verbatim and connected to their conversational context.
 The operator later selected SQLite as the conversation authority, with provider logs preserved as source snapshots and Markdown generated for reading.
@@ -75,5 +75,5 @@ Terminal rendering and the mobile coding keyboard will reuse an external impleme
 They do not block the initial company loop.
 Agent CLIs and terminal sessions remain adapters, with availability and capabilities observed on each host.
 
-The [workflow hypotheses](2026-12-04-workflows.md) describe candidate runtime boundaries, and the [research record](2026-12-04-research.md) records their basis and limits.
-The [workspace concept](ac-workspace-concept.html) is a historical interactive mockup using sample data, not a running company view.
+The [workflow hypotheses](<Company Workflow Hypotheses.md>) describe candidate runtime boundaries, and the [research record](<Initial Design Research.md>) records their basis and limits.
+The [workspace concept](<Workspace Concept.html>) is a historical interactive mockup using sample data, not a running company view.

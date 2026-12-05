@@ -90,9 +90,9 @@ pub fn run(args: &[String]) -> Result<bool> {
         ["--help"] | ["-h"] => println!("{USAGE}"),
         ["template", kind @ ("work" | "design")] => {
             let template = if *kind == "design" {
-                include_str!("../../../../.github/ISSUE_TEMPLATE/design.md")
+                include_str!("../../../../.github/ISSUE_TEMPLATE/Design.md")
             } else {
-                include_str!("../../../../.github/ISSUE_TEMPLATE/work.md")
+                include_str!("../../../../.github/ISSUE_TEMPLATE/Work.md")
             };
             let body = template
                 .strip_prefix("---\n")

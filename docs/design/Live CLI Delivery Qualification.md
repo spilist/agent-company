@@ -42,7 +42,7 @@ These observations require engine-specific treatment of active turns; they do no
 
 ## Earlier runtime comparison
 
-The [runtime source review](2026-12-04-research.md#live-session-delivery) identifies the earlier delivery owners.
+The [runtime source review](<Initial Design Research.md#live-session-delivery>) identifies the earlier delivery owners.
 Its `side_wake.py` path recognizes a Codex-style prompt and selected question strings before sending literal text and Enter.
 Applied to the captured occupied Codex composer, those predicates recognize a prompt and no question, although the draft is nonempty.
 That prompt expression does not recognize the captured Claude `❯` composer; the separate Claude hook path uses `prompt.submit`.
@@ -57,5 +57,5 @@ Treat a question, an occupied draft, and an active turn as distinct states; do n
 Reconcile a possible submission against provider evidence before retrying it, including after SSH disconnection or main reassignment.
 
 Successful SSH model responses remain unqualified until an authorized remote CLI has working authentication.
-Remote Codex delivery, disconnection during submission, interactive-question races, main reassignment, and trigger/service migration remain in the [roadmap](../docs/roadmap.md#smallest-company).
+Remote Codex delivery, disconnection during submission, interactive-question races, main reassignment, and trigger/service migration remain in the [roadmap](../Roadmap.md#smallest-company).
 The next implementation should connect one real trigger to one receiver and its verified result before expanding the mechanism inventory.

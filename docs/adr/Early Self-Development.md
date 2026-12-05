@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 Dogfood the simplest end-to-end company workflow to expose operating friction before expanding orchestration.
@@ -12,7 +12,7 @@ Dogfood the simplest end-to-end company workflow to expose operating friction be
 Begin with reproducible development tools, structural checks, and a specification-to-execution contract.
 Connect one machine, one member, and a small web interface through goal intake, work, evidence, acceptance, and wiki resolution.
 Complete a real ac improvement through that flow, then use it for subsequent development.
-The [roadmap](../roadmap.md) owns later expansion.
+The [roadmap](../Roadmap.md) owns later expansion.
 
 Rust owns the CLI, daemon, server, and operating behavior; SvelteKit owns the web interface.
 Reuse suitable external tools regardless of their implementation language.

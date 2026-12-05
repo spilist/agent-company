@@ -26,7 +26,7 @@ ELAN_x86_64-apple-darwin := bc2d0b6e303237480fe03080469f758748775a3f84d84c979e6e
 ELAN_aarch64-apple-darwin := 168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6
 
 define install_archive
-	@test -n "$(2)" || { echo "No qualified archive for $(TOOL_TARGET). See docs/development.md#setup." >&2; exit 1; }
+	@test -n "$(2)" || { echo "No qualified archive for $(TOOL_TARGET). See docs/Development.md#setup." >&2; exit 1; }
 	@mkdir -p .tools/bin
 	curl --fail --location --retry 2 --silent --show-error '$(1)' --output '$@.archive'
 	@printf '%s  %s\n' '$(2)' '$@.archive' | shasum -a 256 --check

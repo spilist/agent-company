@@ -1,5 +1,5 @@
 The initial workflow design explored how parallel conversations and execution could preserve source messages, ownership, authority, and evidence.
-These are implementation hypotheses beneath the [accepted decisions](../docs/decisions.md), not claims that the runtime already exists.
+These are implementation hypotheses beneath the [accepted decisions](../Decisions.md), not claims that the runtime already exists.
 
 ## Conversation lifecycle
 
@@ -46,7 +46,7 @@ Blocked and unobservable results record reasons and resumption conditions rather
 
 Verification follows owned units and declared dependencies, including specification, generator, and consumer relationships.
 Ambiguous impact broadens checks; repeated selector exceptions indicate a structural problem.
-The [admission decision](../docs/adr/0004-issue-admission-and-structure.md) owns formal issue registration requirements.
+The [admission decision](<../adr/Issue Admission and Structure.md>) owns formal issue registration requirements.
 
 ## Durability and effects
 
@@ -84,7 +84,7 @@ Log observations retain identity, offsets, and rotation information so reconnect
 Execution continues on the host, and returning views recover through snapshots and cursors.
 A mobile worker is not the execution owner.
 
-The [roadmap](../docs/roadmap.md) owns file viewing, terminal integration, and mobile keyboard work.
+The [roadmap](../Roadmap.md) owns file viewing, terminal integration, and mobile keyboard work.
 
 ## Failure models
 

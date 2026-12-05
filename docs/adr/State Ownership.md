@@ -2,7 +2,7 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
+  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
 ---
 
 SQLite owns verbatim conversations and durable execution records; Markdown owns authored knowledge and decisions.
@@ -16,16 +16,16 @@ Keep imported provider logs as immutable source snapshots; render conversation M
 Original language and whitespace belong to the source; the repository's English-only rule does not alter external conversation data.
 Preserve claims, generations, delivery receipts, pending publication, and uncertain external effects in the execution ledger.
 Search indexes are rebuildable; the ledger is not a cache.
-[Formal issues and PRs](0004-issue-admission-and-structure.md) remain in GitHub.
+[Formal issues and PRs](<Issue Admission and Structure.md>) remain in GitHub.
 
 Files and SQLite have separate durability boundaries.
 Publication must connect content, base revision, adoption, and recovery state; detecting a file edit does not adopt policy.
-Use common metadata where a consumer needs it, following the [documentation rules](../metadoc.md) for repository pages.
+Use common metadata where a consumer needs it, following the [documentation rules](../Documentation.md) for repository pages.
 The runtime publication schema remains an implementation decision.
 
 Support manual restart and consistent backup restoration after stopping the previous writer.
 Preserve local artifacts during disconnection and suspend new assignments and unauthorized effects.
-Automatic failover follows demonstrated availability needs; controller recovery is separate from [main-session replacement](0003-company-and-conversations.md).
+Automatic failover follows demonstrated availability needs; controller recovery is separate from [main-session replacement](<Company and Conversations.md>).
 
 ## Alternatives
 

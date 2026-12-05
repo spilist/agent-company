@@ -1,5 +1,5 @@
 The Rust CLI validates ADR metadata, preserves conversations, and admits GitHub issues using Lean-defined contracts.
-The [document](../crates/ac-cli/src/docs/contract.md), [conversation](../crates/ac-cli/src/conversations/contract.md), and [issue](../crates/ac-cli/src/issues/contract.md) contracts describe proof and execution boundaries; awiki checks documentation.
+The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), and [issue](<../crates/ac-cli/src/issues/Issue Contract.md>) contracts describe proof and execution boundaries; awiki checks documentation.
 
 ## Setup
 
@@ -36,12 +36,12 @@ Run these from the repository root.
 | `cargo run --locked -- issues reconcile STORE OWNER/REPO KEY NUMBER` | Recover an uncertain write from an exact matching issue. |
 
 Exit status distinguishes valid documents, invalid documents, and unavailable input.
-The [roadmap](roadmap.md) owns tools and product capabilities still to be integrated.
+The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 Choose a dedicated `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
 The importer reports unconsumed trailing bytes; rerun the same command after the source writer completes the record.
 For `select-codex`, supply the previous `head` digest or `none` initially, followed by the selected log and every ancestor it references.
 Read the selected log path from Codex's thread state; filenames and import order alone do not identify its live head.
-The [conversation contract](../crates/ac-cli/src/conversations/contract.md#codex-prompt-edits) describes retained boundaries and supported sources.
+The [conversation contract](<../crates/ac-cli/src/conversations/Conversation Contract.md#codex-prompt-edits>) describes retained boundaries and supported sources.
 Issue commands use the installed, authenticated `gh` CLI and require an explicit repository.
 Choose a unique draft key for each intended write and reuse that key when recovering it.
 
@@ -49,7 +49,7 @@ Choose a unique draft key for each intended write and reuse that key when recove
 
 The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.
 Scale detail to the decision; link existing rationale instead of repeating it.
-The [admission adapter](../crates/ac-cli/src/issues/contract.md) checks writes made through ac; it does not prevent external GitHub edits.
+The [admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) checks writes made through ac; it does not prevent external GitHub edits.
 The design template is generated with its checks; update the Lean source and run `make generate`.
 
 ## Structural review

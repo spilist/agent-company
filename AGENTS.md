@@ -1,6 +1,6 @@
-Read the [core operating principles](docs/core-operating-principles.md) before starting work.
+Read the [core operating principles](<docs/Core Operating Principles.md>) before starting work.
 
-- [Documentation](docs/metadoc.md): ownership and writing rules.
-- [Development](docs/development.md): setup, commands, and verification.
-- [Decisions](docs/decisions.md): accepted architecture and domain vocabulary.
-- [Roadmap](docs/roadmap.md): planned work.
+- [Documentation](docs/Documentation.md): write, move, and garden documents using shared ownership, structure, and link rules.
+- [Development](docs/Development.md): install tools, use ac, and verify changes before submitting work.
+- [Decisions](docs/Decisions.md): understand accepted choices, their reasons, and the domain vocabulary before changing behavior.
+- [Roadmap](docs/Roadmap.md): find the next useful result and the work that remains unqualified.

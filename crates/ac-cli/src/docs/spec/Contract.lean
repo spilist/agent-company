@@ -77,6 +77,6 @@ def Shape.requirement : Shape → String
 
 def Rule.message (rule : Rule) : String :=
   s!"{String.intercalate "." rule.path} {rule.shape.requirement} {rule.remedy} " ++
-  "See docs/metadoc.md#metadata-and-links."
+  "See docs/Documentation.md#metadata-and-links."
 
 end AcDocs
