@@ -3,7 +3,15 @@ Describe the concrete problem and resulting behavior; include a before/after exa
 ## Basis
 
 Link the issue or decision and explain any departure from its scope or assumptions.
+Describe intent and why this change is needed; link existing rationale instead of repeating it.
+
+## Decision and structure
+
+State what this composes, extends or adds, and update the owning contract or primitive binding when behavior changes.
+For a consequential boundary, link independent critique for the reviewed revision and the disposition of its findings; explain when critique adds no independent evidence.
+State relevant reversibility, persistent data or external effects, and the owner and completion condition of any cleanup.
 
 ## Validation
 
 Give the evidence for the consumer outcome and any material limits; include recovery steps when the change needs them.
+Bind checks and review to the candidate revision; distinguish unavailable observation from a passing result and technical acceptance from human acceptance.

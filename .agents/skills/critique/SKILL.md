@@ -1,0 +1,43 @@
+---
+name: critique
+description: Independently critique a consequential design, specification, implementation or shipment before it locks in, and resolve the findings against the intended consumer outcome.
+---
+
+Use independent judgment at meaningful risk boundaries, not every small edit.
+This portable adaptation preserves the two fresh perspectives and parent disposition from the existing Ceal critique practice, without depending on its worker scripts or machine configuration.
+The [adapter](../../critique-adapter.yaml) selects native agents with fresh contexts and inherited model settings.
+
+## Select the judgment
+
+State the pending choice, consumer outcome, concrete target revision or content digest, evidence, explicit exclusions and minimum observation that can establish the claim.
+For a design, challenge framing and alternatives; before implementation, challenge whether the specification expresses the intended behavior; before shipment, challenge the actual change, its integration and recovery.
+Choose perspectives that can provide different evidence, such as intent and first-use behavior versus state ownership and failure ordering.
+Do not use diff size, labels or a universal phase checklist as a substitute for choosing the consequential boundary.
+
+## Obtain fresh evidence
+
+Delegate two bounded read-only reviews to separate fresh contexts with the pending artifact and relevant source material.
+Tell each reviewer to spend at most half its budget reading, name unread scope, question the verifier, and propose the smallest change that closes a finding.
+Do not provide the other reviewer's conclusions or ask either to agree with a preferred answer.
+One reviewer is an explicit exception only when a second perspective cannot supply independent evidence; explain it in the record.
+When native delegation is unavailable, retain that observation as unavailable and continue independent preparation; do not replace independent review with self-review or approve the affected boundary.
+
+Each delivered result identifies its context, lens, exact subject, verdict (`pass`, `block`, or `defer`), completeness, unread scope and findings with source evidence.
+Retain failed, interrupted and incomplete attempts; they are evidence, not approval.
+Record `Fresh-Eye Satisfaction: parent-delegated` only after the independent result reached the parent and was read.
+That describes delivery; record the verdict separately.
+
+## Decide and close
+
+The parent integrates both results and assigns every finding one disposition with a reason and evidence:
+
+- **Act Before Ship:** the stated outcome fails or this change introduces the defect; repair it before the affected boundary.
+- **Bundle Anyway:** a real, inexpensive improvement in the touched surface.
+- **Over-Worry:** unsupported, hypothetical or aesthetic relative to the maintenance cost; record recurring rejected concerns in the design.
+- **Valid but Defer:** real but outside the stated outcome; name impact, owner or tracked next step, and the condition for revisiting it.
+
+Preserve the original verdict when a repair or disposition resolves a concern.
+Write change-affecting findings into the owning contract, not only chat or a second backlog.
+A materially changed risk may warrant one bounded follow-up review of the repair; repeat reviews only for new evidence or an uncovered risk.
+Before relying on a review, verify that the implementation or proposal still matches its reviewed subject and that required validation is for that revision.
+Review evidence does not grant authority or establish consumer acceptance.

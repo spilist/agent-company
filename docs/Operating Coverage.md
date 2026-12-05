@@ -1,0 +1,55 @@
+Track the rebuild's operating responsibilities against the original request, accepted decisions and observed implementation.
+This map distinguishes implemented behavior, narrowed behavior requiring correction, explicit deferral and responsibilities not yet migrated.
+It is a decision and navigation aid, not a second executable specification or a claim that listed source files were fully audited.
+
+## Basis and limits
+
+The original rebuild brief dated December 3 defines ownership of all company machinery outside product implementation and product-owned E2E entry points.
+The [initial discussion](<design/Initial Design Discussion.md>) and [decisions](Decisions.md) record later choices, including original-message preservation, delegated autonomy, live CLI sessions and early self-development.
+The commander requested the gap audit on December 5 (`msg_01a2455c-24b2-7271-8cbd-162ab29ec918`) and authorized remediation (`msg_01a24568-aceb-7980-b7c5-42170686e1fc`).
+The originals and their conversational context remain in the operational conversation archive; repository summaries do not replace them.
+
+The earlier source inventory identified 67 declared owner rows in legacy `design/tool-drift.md` at commit `747509a32e05575207f4e12e459d3a516b8b8c87`.
+That count is not 67 verified runtime mechanisms: some table rows were split incorrectly, and implementation, callers and installed state need separate inspection.
+This map groups responsibilities without marking any legacy installation retired.
+Each actual migration must add its exact source revision, caller, state, installation, new owner, replay/recovery evidence and old-writer shutdown condition before cutover.
+
+## Coverage
+
+| Responsibility and original basis | Existing owner or source | Current ac scope | Disposition and next evidence |
+|---|---|---|---|
+| Agent map, principles and ADRs; Kody 1–3 | Legacy charter; Ceal agent map and principles | [Entry map](../AGENTS.md), [principles](<Core Operating Principles.md>), [decisions](Decisions.md), [vocabulary](<Company Vocabulary.yaml>) | Implemented documentation; repair implementation bindings whenever behavior changes |
+| Original intent, edits and context | Provider logs; legacy brief and comment readers | [Conversation contract](<../crates/ac-cli/src/conversations/Conversation Contract.md>) preserves snapshots and selected lineage | Implemented for Codex import; provider-wide import remains unqualified |
+| Delegation, roles, reserved decisions | Legacy charter, `tool_policy.py`, `main_carrier.py` | Journal records authority text; workspace hard-codes commander decisions | Narrowed; [restore explicit scope and provenance](<design/Intent Restoration.md>) before claiming autonomy |
+| Goals, tasks, ownership, waiting and cancellation | Legacy completion and job records | [Journal](<../crates/ac-cli/src/journal/Journal Contract.md>) owns revision/generation transitions | Implemented locally; priority/dependency/resource selection not migrated |
+| Stable main, handoff and context continuity | `main_carrier.py`, `main_events.py`, compaction hooks | Provider sessions register; no stable main assignment or handoff | Not migrated; qualify old-owner fencing and context pickup before retirement |
+| Live Codex and Claude execution, hosts and availability | `seats/run.sh`, remote runners, `side_wake.py` | [Isolated delivery qualification](<design/Live CLI Delivery Qualification.md>) and durable inbox | Partial; no production automatic wake or installation lifecycle |
+| Event, comment and scheduled delivery | `wake_gate.py`, `main-watch.sh`, scheduled events, hooks | Native comments persist; explicit CLI pickup | Not migrated; trace trigger → owner → receiver → receipt → recovery for each trigger |
+| Install, update, drift and removal | `systemd/`, `install-units.sh`, runner publishing | Local workspace service installed manually with versioned release | Partial; product-owned manifest, uninstall and remote lifecycle not implemented |
+| Shared conversations, decisions and knowledge | Legacy comments UI and decision records | [Workspace](../web/Workspace.md), [wiki](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) only cover tasks | Narrowed; general targets, delegated adoption and exact message coverage are repair priorities |
+| Formal issues and PR context; Kody 5 | Legacy admission and issue writer | [Issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) and repository templates | Partial; restore useful intent, reversibility, cleanup and structural recap in PR guidance |
+| Independent design, spec and release critique; Kody 6–7 | Ceal critique; legacy PR review, verdict and completion owners | Prior PRs had no independent reviews | Missing; use fresh contexts, revision-bound results and parent disposition before locking consequential changes |
+| CI, review integration, ship and observed result; Kody 6–7 | `pr-review.py`, `pr_ci.py`, `gh_reads.py`, deployment readers | Pinned `make verify`, hosted CI and manual tested-head merge/deploy | Partial; executable shipment evidence and complete current-revision observation remain required |
+| Product E2E and preview boundaries; Kody 4, 7 | Product-owned entry points; legacy pageshot and preview | Rust/HTTP/Playwright tests for ac itself | Product adapter not migrated; qualify a second repository and alternate origin/base path |
+| Rust and web development checks | Legacy lint gate; Ceal toolchain | rustfmt, Clippy, Nose, cargo-shear, cargo-deny, awiki, Oxlint, rev-dep, TS/Svelte and browser checks | [Qualified scope and deliberate violations](<design/Development Tool Qualification.md>); tsrs and performance replacements have explicit deferral reasons |
+| Concurrency and uncertain effects | Legacy completion/recovery; prior TLA+ experiments | Lean contracts, bounded journal/publication models, SQLite receipts | Implemented within named models; delivery, handoff and external-effect scope remain unqualified |
+| Reversibility, flags and cleanup; Kody 8, 12 | Legacy release and follow-up owners | Versioned releases and preserved publication attempts | Partial; record irreversible effects and owned cleanup on each relevant change |
+| Backup and actual restore; Kody 9 | Legacy state/snapshot paths | Pre-migration database backups and source snapshots | Restore not qualified; restore a consistent copy and resume a representative flow before claiming recovery |
+| Useful work selection and triage; Kody 11 | Charter, seat prompts, goal and feedback triage | Manually selected ac work and explicit waiting | Not migrated; retain rejected/deferred work and judge consumer value, not PR count |
+| Feedback, daily use and maintenance; Kody 10, 13 | Feedback ledger, daily report, performance and gardening owners | Manual ac self-development and evidence | Partial; real shared flow, classification and recurring review not implemented |
+| Evaluation and limited promotion | Product feedback, prior DSPy/GEPA proposal | No evaluation pipeline | Deferred until observed cases justify it; protect policy and holdouts from optimization |
+| Machine and CI budgets, model cost | Legacy CPU/memory/seat/CI owners | Hosted CI and manual tool runs | Not migrated; measure operator wait and contention before choosing policy |
+| Machine files and terminal views | Later accepted web requirements | Shared workspace; no filesystem browser or terminal renderer | Explicitly deferred behind intent repair; wake ownership remains required independently |
+
+## Migration decision rule
+
+For each legacy responsibility, choose reuse, port, replace, preserve or retire with a reason and a new owning contract.
+An inventory entry is not permission to change charter meaning, install remote effects or stop a live trigger.
+No legacy path is retired until outstanding work and uncertain effects are reconciled, the new owner is observed at the real caller, rollback is concrete and the previous writer is confirmed inactive.
+Unknown installation state stays unknown; an absent log line is not shutdown evidence.
+
+## Next consumer outcome
+
+Follow [intent restoration](<design/Intent Restoration.md>) before machine-file browsing.
+Use one real workspace improvement to connect original request, delegated ownership, independent critique, technical consumer assessment and a current published conclusion.
+Report its measured limits and remaining coverage; neither this repair nor its green checks complete the whole rebuild.

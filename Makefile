@@ -18,7 +18,7 @@ COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
 .PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
 
-bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init .tools/lib/tla2tools.jar
+bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
@@ -34,6 +34,7 @@ doctor:
 	@test "$$(awiki --version)" = '$(AWIKI_VERSION)' || { echo 'awiki must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@test "$$(nose --version)" = 'nose $(NOSE_VERSION)' || { echo 'nose must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@test "$$(cargo-shear --version)" = 'Version: $(SHEAR_VERSION)' || { echo 'cargo-shear must match tools.mk; run make bootstrap.' >&2; exit 1; }
+	@test "$$(cargo-deny --version)" = 'cargo-deny $(DENY_VERSION)' || { echo 'cargo-deny must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@case "$$(rustc --version)" in 'rustc $(RUST_VERSION) '*) ;; *) echo 'rustc must match rust-toolchain.toml; inspect rustup overrides.' >&2; exit 1 ;; esac
 	@case "$$(lean --version)" in 'Lean (version $(LEAN_VERSION),'*) ;; *) echo 'Lean must match lean-toolchain; run make bootstrap.' >&2; exit 1 ;; esac
 	@rustc --version
@@ -63,12 +64,14 @@ workspace-view:
 	$(NPM) --prefix web run workspace
 
 web-verify: company-view workspace-view
+	$(NPM) --prefix web run lint
 	$(NPM) --prefix web run check
 	$(NPM) --prefix web test
 
 structural: doctor
 	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new
 	cargo shear --locked --deny-warnings .
+	cargo deny --locked check advisories sources
 
 formal:
 	cd $(SPEC_DIR) && lake build
@@ -104,7 +107,7 @@ verify: doctor formal
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo test --locked
-	cargo run --locked --quiet -- docs check docs .github AGENTS.md README.md crates/ac-cli/src
+	cargo run --locked --quiet -- docs check docs .github .agents AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
 	cargo run --locked --quiet -- docs graph docs .github AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- company describe --json > /dev/null

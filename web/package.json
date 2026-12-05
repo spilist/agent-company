@@ -6,6 +6,7 @@
     "node": ">=26.14.0"
   },
   "scripts": {
+    "lint": "oxlint --deny-warnings src tests *.mjs *.ts && rev-dep config run --lint-config",
     "build": "node build.mjs",
     "journal": "node journal.mjs",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
@@ -20,6 +21,8 @@
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/node": "26.6.11",
     "@typescript/native": "npm:typescript@7.0.2",
+    "oxlint": "1.96.0",
+    "rev-dep": "3.4.0",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",
     "typescript": "6.0.3",

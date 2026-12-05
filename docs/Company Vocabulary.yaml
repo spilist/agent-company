@@ -16,7 +16,7 @@ bindings:
   storage: ../crates/ac-cli/src/conversations/store.rs
   verification: ../crates/ac-cli/src/conversations/tests.rs
   concept: thread
-- scope: Common metadata and ADR profiles, plus typed document relations; runtime publication is not implemented.
+- scope: Common metadata and ADR profiles, plus typed document relations; the separate publication binding owns runtime knowledge.
   definition: ../crates/ac-cli/src/docs/spec/Rules.lean
   semantics_and_proofs: ../crates/ac-cli/src/docs/spec/Contract.lean
   generated_code: ../crates/ac-cli/src/docs/generated.rs
@@ -35,6 +35,19 @@ bindings:
   storage: ../crates/ac-cli/src/journal/store.rs
   verification: ../crates/ac-cli/src/journal/command_test.rs
   contract: ../crates/ac-cli/src/journal/Journal Contract.md
+- concept: thread
+  scope: Native task conversations, registered sessions and explicit inbox pickup; general targets and autonomous wake remain unimplemented.
+  semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Workspace.lean
+  generated_code: ../crates/ac-cli/src/workspace/generated.rs
+  storage: ../crates/ac-cli/src/workspace/store.rs
+  verification: ../crates/ac-cli/src/workspace/command_test.rs
+  contract: ../crates/ac-cli/src/workspace/Workspace Contract.md
+- concept: document
+  scope: Reviewed task-result Markdown publication and recovery; delegated adoption and message coverage remain gaps tracked by Operating Coverage.md.
+  semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Publication.lean
+  generated_code: ../crates/ac-cli/src/workspace/wiki/generated.rs
+  storage: ../crates/ac-cli/src/workspace/wiki/publication.rs
+  contract: ../crates/ac-cli/src/workspace/wiki/Wiki Contract.md
 title: The company
 concepts:
   node:
