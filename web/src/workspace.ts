@@ -98,6 +98,7 @@ export function attention(data: Workspace, thread: Thread): string {
   if (f && !sameBasis(f.basis, thread.basis)) return 'New input to consider';
   const publication = data.wiki.publications.find(p => p.thread === thread.id && p.head);
   if (publication && !publication.current) return 'Knowledge needs review';
+  if (task && (task.state.phase === 'accepted' || task.state.phase === 'cancelled')) return phaseName[task.state.phase];
   if (!thread.session) return 'Needs an owner';
   if (f?.attention === 'commander') return data.actor === 'commander' ? 'Your attention' : 'Commander attention';
   if (f?.attention === 'main') return 'Main to resolve';

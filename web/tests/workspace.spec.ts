@@ -259,3 +259,30 @@ test('Needs me includes the named human consumer and excludes an unrelated techn
     await expect(page.getByText('Your assessment', { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('finished tasks retain their result when their conversation has no assigned receiver', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); await f.say(page); await f.enroll();
+    const cases: { task: string; phase: string }[] = [];
+    for (const phase of ['accepted', 'cancelled', 'ready']) {
+      const receipt = await f.apply('fixture-codex', { operation: 'open', title: phase, body: phase, requirements: 'Retain the actual task state.', session: null, consumer: 'commander' });
+      const task = receipt.result.object;
+      if (phase === 'accepted') {
+        const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
+        const report = await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: 'browser fixture', observation: 'Inspect the terminal state after receiver removal.' }] });
+        await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Consumer accepted the result.' }] });
+      } else if (phase === 'cancelled') {
+        await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'This work is no longer needed.' });
+      }
+      cases.push({ task, phase });
+    }
+    await f.apply('commander', { operation: 'revoke_commission', commission: f.show().commissions[0].id, reason: 'The standing receiver is no longer available.' });
+    for (const { task, phase } of cases) {
+      expect(f.thread(task).session).toBeNull();
+      const status = phase === 'accepted' ? 'Complete' : phase === 'cancelled' ? 'Cancelled' : 'Needs an owner';
+      await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
+      expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
+    }
+  } finally { await f.close(); }
+});

@@ -24,6 +24,7 @@ The agent interprets the preserved conversation into goals and work when needed 
 New input visibly ages that interpretation and any prior adopted knowledge.
 **Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
+Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
 Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership, observed availability and authority; agents administer those records through authenticated commands.
