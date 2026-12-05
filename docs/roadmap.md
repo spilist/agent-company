@@ -20,6 +20,8 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 
 ## Smallest company
 
+Use the [conversation importer and context reader](../crates/ac-cli/src/conversations/contract.md) to trace implementation work back to preserved intent.
+Next, connect one preserved request to one work item, one result, and consumer acceptance; keep CLI and future MCP adapters on the same domain operations.
 Connect one machine, one member, and a small web workspace through goal and comment intake, work, evidence, acceptance, and wiki publication.
 Complete a real ac improvement through that flow before expanding orchestration.
 Then verify competing owners, main handoff, interruption and restart, and conflicting decision revisions.

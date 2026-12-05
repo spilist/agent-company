@@ -5,12 +5,15 @@ sources:
   - "[Design discussion](../../design/2026-12-04-proposal.md#decisions)"
 ---
 
-Markdown owns conversations, knowledge, and decisions; SQLite owns durable execution records.
+SQLite owns verbatim conversations and durable execution records; Markdown owns authored knowledge and decisions.
 A single controller accepts company mutations, while machine daemons execute work and report observations.
 
 ## Choice
 
 Keep knowledge readable with ordinary filesystem tools and `rg`.
+Store original messages and their reception records in one SQLite transaction, preserving source identity and conversational context.
+Keep imported provider logs as immutable source snapshots; render conversation Markdown on demand as a disposable view.
+Original language and whitespace belong to the source; the repository's English-only rule does not alter external conversation data.
 Preserve claims, generations, delivery receipts, pending publication, and uncertain external effects in the execution ledger.
 Search indexes are rebuildable; the ledger is not a cache.
 [Formal issues and PRs](0004-issue-admission-and-structure.md) remain in GitHub.
@@ -34,6 +37,7 @@ Automatic failover follows demonstrated availability needs; controller recovery 
 
 ## Consequences
 
-Verify interruption between file publication, ledger commit, and notification without losing acknowledged messages or inventing adoption.
+Verify interruption between source preservation, commit, and notification without losing acknowledged messages or inventing adoption.
+Include the database and archived source snapshots in backups; retry after a lost receipt with the same identities.
 Ownership checks cannot undo external writes; reconcile uncertain [effects](../primitives.yaml) before retrying.
 Revisit controller availability when measured downtime or recovery cost prevents the required outcome.

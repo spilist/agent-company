@@ -3,7 +3,7 @@ These accepted decisions define its architecture; the [primitives](primitives.ya
 
 | Decision | Choice |
 |---|---|
-| [State ownership](adr/0001-state-ownership.md) | Markdown knowledge, durable execution ledger, one controller. |
+| [State ownership](adr/0001-state-ownership.md) | SQLite conversations and execution records, Markdown knowledge, one controller. |
 | [Specification origin](adr/0002-specification-origin.md) | Derive executable behavior and contract documents from a formal definition. |
 | [Company and conversations](adr/0003-company-and-conversations.md) | Mission command, connected objects, replaceable commander. |
 | [Issue admission and structure](adr/0004-issue-admission-and-structure.md) | Shared admission rules, colocated contracts, existing infrastructure. |

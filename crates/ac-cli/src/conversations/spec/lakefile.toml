@@ -1,0 +1,12 @@
+name = "ac_conversation_contract"
+version = "0.1.0"
+defaultTargets = ["conversationspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcConversations"
+roots = ["Contract"]
+
+[[lean_exe]]
+name = "conversationspec"
+root = "Main"
