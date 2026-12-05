@@ -24,8 +24,10 @@ Run these from the repository root.
 | `make structural` | Check new duplication against the reviewed baseline and inspect unused or misplaced dependencies. |
 | `cargo run --locked -- docs check --json docs/adr` | Inspect structured ADR diagnostics. |
 | `cargo run --locked -- conversations import-codex STORE LOG...` | Preserve explicit Codex logs and print committed snapshot receipts. |
-| `cargo run --locked -- conversations show STORE SESSION [EVENT_ID]` | Read preserved events as JSON; an event ID selects it and up to two neighbors on either side. |
-| `cargo run --locked -- conversations export STORE SESSION` | Render a Markdown conversation view to stdout. |
+| `cargo run --locked -- conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...` | Import sources and select the conversation declared by the head's retained-history boundaries. |
+| `cargo run --locked -- conversations show STORE SESSION [EVENT_ID]` | Read the selected snapshot as JSON, or the archive if no head is selected; an event ID includes up to two neighbors on either side. |
+| `cargo run --locked -- conversations history STORE SESSION [EVENT_ID]` | Read all preserved versions, including messages excluded after an edit. |
+| `cargo run --locked -- conversations export STORE SESSION [--history]` | Render the selected or historical Markdown view to stdout. |
 | `cargo run --locked -- issues template work` | Start an issue draft using the work template; `design` includes the generated comparison table. |
 | `cargo run --locked -- issues check DRAFT` | Check a Markdown draft with YAML `key`, `title`, and `labels`. |
 | `cargo run --locked -- issues create STORE OWNER/REPO DRAFT` | Check and register an issue, retaining the write intent and receipt. |
@@ -37,6 +39,9 @@ Exit status distinguishes valid documents, invalid documents, and unavailable in
 The [roadmap](roadmap.md) owns tools and product capabilities still to be integrated.
 Choose a dedicated `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
 The importer reports unconsumed trailing bytes; rerun the same command after the source writer completes the record.
+For `select-codex`, supply the previous `head` digest or `none` initially, followed by the selected log and every ancestor it references.
+Read the selected log path from Codex's thread state; filenames and import order alone do not identify its live head.
+The [conversation contract](../crates/ac-cli/src/conversations/contract.md#codex-prompt-edits) describes retained boundaries and supported sources.
 Issue commands use the installed, authenticated `gh` CLI and require an explicit repository.
 Choose a unique draft key for each intended write and reuse that key when recovering it.
 

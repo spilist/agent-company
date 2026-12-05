@@ -7,6 +7,8 @@ pub fn markdown(conversation: &Conversation) -> String {
         "json",
         &serde_json::to_string_pretty(&json!({
             "session": conversation.session,
+            "head": conversation.head,
+            "view": conversation.view,
             "total_events": conversation.total_events,
             "first_event": conversation.first_event,
             "shown_events": conversation.entries.len()
@@ -26,6 +28,7 @@ pub fn markdown(conversation: &Conversation) -> String {
                 "role": entry.event.role,
                 "origin": entry.event.origin,
                 "kind": entry.event.kind,
+                "selected": entry.selected,
                 "sources": entry.sources,
             }))
             .expect("serializable event metadata"),
