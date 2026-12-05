@@ -17,7 +17,10 @@ These identities, requests and assessments are deliberately synthetic, not evide
 
 The bounded publication model explored 702,720 distinct states.
 Removing coverage or authority checks during recovery produced adoption-evidence counterexamples.
-A recovery-only review mutation passed because preparation already fixed an immutable reviewed subject; removing the preparation check as well exposed the forbidden adoption without changing the invariant.
+A recovery-only review mutation passed because this model has no transition that changes review readiness after preparation; removing the preparation check as well exposed the forbidden adoption without changing the invariant.
+Immutable content alone does not justify that inference for the runtime: a later review or disposition can change readiness.
+An independent reviewer exercised two passing reviews, interrupted adoption after file creation, a third blocking review, then recovery: HTTP 503 followed by 409, terminal superseded, no adopted head and unchanged file bytes.
+That ordering is now retained in the process regression.
 
 The separate Rust probe copied the candidate source to an isolated directory and ran the exact real HTTP/CLI coverage observation once as a control: one test passed, exit 0.
 It replaced the actual `wiki::covered` comparison of the stored ordered prefix and supplied coverage with `true`, without modifying the Lean definition or generated predicates.
@@ -32,3 +35,12 @@ Before closing the repair, use the preserved actual request and source-backed gr
 Also adopt an actual document conversation without a task and observe later input in the browser.
 Retain the exact implementation review subjects, finding dispositions, matching release, consistent backup and installed outcome.
 The [operating coverage map](<../Operating Coverage.md>) continues to track automatic wake, main handoff, remote lifecycle and old-trigger retirement separately.
+
+## Actual-store migration and restoration
+
+A complete copy was taken with the live controller stopped, then the unchanged previous controller was restarted.
+The isolated schema-3 copy migrated to schema 4 and retained exact protected cells: four missions, four tasks, 21 journal entries, one session, one original message and two workspace receipts.
+All archived source and wiki bytes remained unchanged, no grant was inferred, and all four tasks became visible.
+A separate restore of the same backup ran under the previous installed binary with every original table row unchanged.
+The retained backup is `agent-company-qualification/20261205T101112Z/schema3-store`; the machine evidence records its absolute path and previous release.
+This qualifies the actual stored input and old-binary restoration; live cutover and delegated consumer closure remain separate.

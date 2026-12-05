@@ -20,7 +20,7 @@ Fresh-Eye Satisfaction: parent-delegated.
 | Counts alone do not establish distinct review contexts/lenses or a valid one-review exception | Bundle Anyway | Contract assigns counting and exception validation to the adapter, with duplicate-context and missing-reason checks |
 | Unknown legacy pending attempts could prevent new publication indefinitely | Bundle Anyway | Contract requires terminal superseded reconciliation while preserving original documents, receipts and files |
 | Boolean facts cannot establish credential identity, original grant, prefix digest or full subject equality | Valid but Defer to implementation qualification | Contract requires HTTP/CLI observations and Rust fact-assembly mutation, including replacement grants and same-content changed-basis proposals |
-| A stale-review recovery-only mutation did not violate the invariant | Over-Worry | Immutable preparation already validated the subject; removing preparation and recovery review guards exposes the forbidden adoption |
+| A stale-review recovery-only mutation did not violate the invariant | Over-Worry | Within that model, preparation fixed review readiness; implementation review later clarified that mutable readiness after preparation is unmodeled and required an additional HTTP ordering |
 | Runtime compilation or remote wake must pass at the specification boundary | Over-Worry | Runtime implementation follows this boundary; wake remains separately tracked in operating coverage |
 | Actual delegated task and document flows remain unobserved | Act Before Ship | The contract requires both positive flows, browser invalidation and interrupted recovery before claiming delivery |
 

@@ -37,7 +37,8 @@ Missing dispositions and unresolved Act Before Ship or Bundle Anyway findings bl
 A passing vote cannot outvote an unresolved finding.
 Over-Worry and Valid but Defer require an explicit reason; the author remains responsible for a concrete deferral owner or next observation.
 
-The browser displays original verdicts, unread scope, parent dispositions, disposition history and technical assessment separately.
+The browser displays original verdicts, availability, delivered evidence, identified findings and their sources, unread scope, parent dispositions, disposition history and technical assessment separately.
+An open adoption panel follows the current review projection for its immutable proposal ID, including after reload; later findings or resolutions update both the evidence and adoption readiness.
 Independent review is not consumer acceptance or authority to publish.
 
 ## Preparation and recovery
@@ -83,10 +84,11 @@ The workspace contract owns schema-3 preservation and pending-attempt reconcilia
 Lean proves that adoption requires current, covered, authorized, reviewed evidence and an exact file; conflicting files are not overwritten and an exact file can recover without another write.
 The [bounded publication model](../../journal/spec/Publication.tla) includes two competing publishers, one revision change, one appended message, authority revocation, unknown legacy coverage, file changes and one replacement proposal per publisher.
 It distinguishes historical adoption evidence from current view state and explored 702,720 distinct states for the recorded specification.
-It does not prove fairness, credential binding, prefix construction, review truth, filesystem behavior, power-loss recovery or cryptography.
+It does not model a later review or disposition changing readiness after preparation, nor prove fairness, credential binding, prefix construction, review truth, filesystem behavior, power-loss recovery or cryptography.
 
 Deliberate removal of coverage and authority guards produces adoption counterexamples.
-Removing review checks must affect preparation as well as recovery, because preparation otherwise fixes the immutable reviewed subject.
+Within this model, removing review checks must affect preparation as well as recovery because its review state cannot change after preparation.
+Runtime review readiness can change despite immutable content: a process observation interrupts adoption after file creation, records a new blocking review, then verifies recovery supersedes the attempt without adopting or changing its file.
 A separate Rust fact-assembly mutation is required to qualify the real HTTP boundary rather than generated agreement alone.
 [Process](../command_test.rs), [delegation](../delegation_test.rs), [migration](../migration_test.rs) and [browser](../../../../../web/tests/workspace.spec.ts) observations cross the adapters, including revocation plus replacement grant, new input after file creation, changed review bases and retained original review bytes.
 These fixtures are synthetic observations; a live consumer flow is separate shipment evidence.

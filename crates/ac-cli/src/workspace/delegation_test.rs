@@ -189,7 +189,7 @@ fn complete_prefix_and_context_changes_reject_stale_proposals_and_review_reuse()
 
 #[test]
 fn pending_adoption_rechecks_original_grant_and_prefix_while_preserving_written_bytes() {
-    for interrupt in ["revoke", "comment"] {
+    for interrupt in ["revoke", "comment", "review"] {
         let w = Workspace::new();
         let thread = discuss(&w, "original", "commander", "recovery");
         grant(
@@ -198,7 +198,20 @@ fn pending_adoption_rechecks_original_grant_and_prefix_while_preserving_written_
             json!(["publish"]),
             json!({"kind":"company"}),
         );
-        w.apply("proposal", "worker-a", proposal(&w, &thread, 0));
+        w.apply(
+            "proposal",
+            "worker-a",
+            proposal(&w, &thread, if interrupt == "review" { 2 } else { 0 }),
+        );
+        if interrupt == "review" {
+            for (context, lens) in [("first", "intent"), ("second", "state")] {
+                w.apply(
+                    context,
+                    "worker-a",
+                    review(&w, &thread, "proposal", context, lens),
+                );
+            }
+        }
         let command = publish(&w, &thread, "proposal");
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         db.execute_batch("CREATE TRIGGER stop_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT,'fixture after file creation'); END;").unwrap();
@@ -217,6 +230,11 @@ fn pending_adoption_rechecks_original_grant_and_prefix_while_preserving_written_
                 json!(["publish"]),
                 json!({"kind":"company"}),
             );
+        } else if interrupt == "review" {
+            let mut late = review(&w, &thread, "proposal", "late-context", "recovery");
+            late["review"]["verdict"] = json!("block");
+            late["review"]["findings"] = json!([{"id":"late-finding","description":"A new unresolved obligation arrived after preparation.","evidence":[{"reference":"fixture","observation":"The prepared immutable content is unchanged but readiness changed."}]}]);
+            w.apply("late-review", "worker-a", late);
         } else {
             w.apply("arrived","worker-b",json!({"operation":"comment","thread":thread,"body":"Arrived after file creation."}));
         }

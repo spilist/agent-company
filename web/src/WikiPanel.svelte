@@ -1,29 +1,30 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ReviewEvidence from './ReviewEvidence.svelte';
-  import { can, type KnowledgeBasis, type Critique, type Thread, type Workspace, type Proposal, type Submit } from './workspace.ts';
+  import { can, type KnowledgeBasis, type Critique, type Thread, type Workspace, type Submit } from './workspace.ts';
   let { data, thread, title, eligible = true, send, download, disabled }: { data: Workspace; thread: Thread; title: string; eligible?: boolean; send: Submit; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
   let draft = $state<{ basis: KnowledgeBasis; title: string; markdown: string; critique: Critique } | null>(null);
-  let review = $state<Proposal | null>(null);
+  let reviewId = $state<string | null>(null);
   let loaded = $state(false);
   const proposals = $derived(data.wiki.proposals.filter(p => p.thread === thread.id));
+  const review = $derived(proposals.find(p => p.id === reviewId) ?? null);
   const publications = $derived(data.wiki.publications.filter(p => p.thread === thread.id));
   const head = $derived(publications.find(p => p.head));
   const available = $derived(proposals.filter(p => !publications.some(pub => pub.proposal === p.id)));
   const staleDraft = $derived(!!draft && (!eligible || JSON.stringify(thread.basis) !== JSON.stringify(draft.basis)));
   const staleReview = $derived(!!review && (!proposals.find(p => p.id === review?.id)?.current || publications.some(p => p.proposal === review?.id)));
   onMount(() => {
-    try { const saved = JSON.parse(localStorage.getItem(`ac.workspace.wiki.${thread.id}`) ?? '{}'); draft = saved.draft ?? null; review = saved.review ?? null; }
+    try { const saved = JSON.parse(localStorage.getItem(`ac.workspace.wiki.${thread.id}`) ?? '{}'); draft = saved.draft ?? null; reviewId = saved.reviewId ?? saved.review?.id ?? null; }
     catch { /* @recovery Retain the authoritative proposals when a local draft cannot be decoded. */ }
     loaded = true;
   });
-  $effect(() => { if (review && publications.some(p => p.proposal === review?.id && p.state === 'published')) review = null; });
-  $effect(() => { if (loaded) localStorage.setItem(`ac.workspace.wiki.${thread.id}`, JSON.stringify({ draft, review })); });
+  $effect(() => { if (reviewId && publications.some(p => p.proposal === reviewId && p.state === 'published')) reviewId = null; });
+  $effect(() => { if (loaded) localStorage.setItem(`ac.workspace.wiki.${thread.id}`, JSON.stringify({ draft, reviewId })); });
   async function propose() {
     if (draft && await send({ operation: 'propose', thread: thread.id, ...draft })) draft = null;
   }
   async function publish() {
-    if (review && await send({ operation: 'publish', thread: thread.id, proposal: review.id, digest: review.digest })) review = null;
+    if (review && await send({ operation: 'publish', thread: thread.id, proposal: review.id, digest: review.digest })) reviewId = null;
   }
 </script>
 
@@ -53,7 +54,7 @@
     </form>
   {/if}
   {#each available as proposal (proposal.id)}
-    <div class="proposal"><div><strong>{proposal.title}</strong><p class="muted">Proposed by {proposal.actor} · {proposal.current ? proposal.review_ready ? 'Ready for adoption' : 'Independent critique incomplete' : 'Historical proposal'}</p></div><button disabled={disabled} onclick={() => review = structuredClone($state.snapshot(proposal))}>Review conclusion</button></div>
+    <div class="proposal"><div><strong>{proposal.title}</strong><p class="muted">Proposed by {proposal.actor} · {proposal.current ? proposal.review_ready ? 'Ready for adoption' : 'Independent critique incomplete' : 'Historical proposal'}</p></div><button disabled={disabled} onclick={() => reviewId = proposal.id}>Review conclusion</button></div>
   {/each}
   {#if review}
     <section class="review" aria-label="Conclusion review">
@@ -61,7 +62,7 @@
       <ReviewEvidence proposal={review} />
       <details><summary>Exact Markdown & provenance</summary><pre>{review.content}</pre><code>{review.digest}</code></details>
       {#if staleReview}<p role="alert">This proposal is no longer current or has already entered publication. Read the current work before publishing.</p>{/if}
-      <div class="actions"><button class="primary" disabled={disabled || staleReview || !review.review_ready || !can(data, 'publish', thread) || publications.some(p => p.state === 'pending')} onclick={() => void publish()}>Publish conclusion</button><button onclick={() => review = null}>Close conclusion review</button></div>
+      <div class="actions"><button class="primary" disabled={disabled || staleReview || !review.review_ready || !can(data, 'publish', thread) || publications.some(p => p.state === 'pending')} onclick={() => void publish()}>Publish conclusion</button><button onclick={() => reviewId = null}>Close conclusion review</button></div>
     </section>
   {/if}
   {#each publications.filter(p => p.state === 'pending') as pending (pending.id)}
