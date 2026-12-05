@@ -18,7 +18,112 @@
         "type": "idle"
       }
     },
-    "observed_boundary": "Existing interactive session completed a later native queue input. This is not the ac adapter or a receipt qualification."
+    "observed_boundary": "Existing interactive session completed a later native queue input. This is not the ac adapter or a receipt qualification.",
+    "transcript_reference": "/home/hwidong/.codex/sessions/2026/12/05/rollout-2026-12-05T21-38-19-01a24636-6554-7042-85be-58d405730fba.jsonl",
+    "transcript_excerpt": [
+      {
+        "timestamp": "2026-12-05T12:38:20.912Z",
+        "role": "user",
+        "id": "msg_01a24636-69f0-7240-bdbb-429b2ff607aa",
+        "text": "Reply exactly AC_NATIVE_CODEX_READY. Do not call tools."
+      },
+      {
+        "timestamp": "2026-12-05T12:38:22.503Z",
+        "role": "assistant",
+        "id": "msg_076008f7581c6caf016b1405be670487d092d10a29f601c3a5",
+        "text": "AC_NATIVE_CODEX_READY"
+      },
+      {
+        "timestamp": "2026-12-05T12:38:47.937Z",
+        "role": "user",
+        "id": "msg_01a24636-d381-7ce2-9d2c-9e43abe3d372",
+        "text": "Reply exactly AC_NATIVE_CODEX_QUEUED. This is an external delivery probe; do not call tools."
+      },
+      {
+        "timestamp": "2026-12-05T12:38:49.743Z",
+        "role": "assistant",
+        "id": "msg_076008f7581c6caf016b1405d98e2087d084bf45e68e7a964d",
+        "text": "AC_NATIVE_CODEX_QUEUED."
+      },
+      {
+        "timestamp": "2026-12-05T12:51:34.225Z",
+        "role": "user",
+        "id": "msg_01a24642-84d1-7473-a7ab-bc3e01229e04",
+        "text": "For this isolated delivery probe, use exec_command to run sleep 15 once, wait for completion, then reply exactly AC_NATIVE_BUSY_ONE. Do not modify files."
+      },
+      {
+        "timestamp": "2026-12-05T12:51:53.995Z",
+        "role": "assistant",
+        "id": "msg_076008f7581c6caf016b1408e9e5b887d0a48255488fb367d6",
+        "text": "AC_NATIVE_BUSY_ONE"
+      },
+      {
+        "timestamp": "2026-12-05T12:51:54.046Z",
+        "role": "user",
+        "id": "msg_01a24642-d23e-7703-be3a-5d28293e2c65",
+        "text": "Reply exactly AC_NATIVE_BUSY_TWO. Do not call tools."
+      },
+      {
+        "timestamp": "2026-12-05T12:51:55.660Z",
+        "role": "assistant",
+        "id": "msg_076008f7581c6caf016b1408eb947887d0a4cdfdc9b0bff568",
+        "text": "AC_NATIVE_BUSY_TWO"
+      }
+    ],
+    "terminal": {
+      "server": "ac-native-delivery",
+      "pane": "%3",
+      "pid_before_initial_queue": 1468447,
+      "pid_after_busy_probe": 1468447,
+      "capture_reference": "/home/hwidong/.cache/tmp/ac-native-delivery-586i61z6/native-terminal.txt",
+      "draft_preserved": true,
+      "draft_absent_from_transcript": true
+    },
+    "busy_inputs": [
+      {
+        "probe": "busy-one",
+        "status_before": {
+          "type": "idle"
+        },
+        "input": "For this isolated delivery probe, use exec_command to run sleep 15 once, wait for completion, then reply exactly AC_NATIVE_BUSY_ONE. Do not modify files.",
+        "result": {
+          "queuedSubmission": {
+            "id": "01a24642-84a2-79a2-999f-1827ad505562",
+            "input": [
+              {
+                "type": "text",
+                "text": "For this isolated delivery probe, use exec_command to run sleep 15 once, wait for completion, then reply exactly AC_NATIVE_BUSY_ONE. Do not modify files.",
+                "text_elements": []
+              }
+            ],
+            "clientUserMessageId": "ac-native-busy-one",
+            "responsesapiClientMetadata": null
+          }
+        }
+      },
+      {
+        "probe": "busy-two",
+        "status_before": {
+          "type": "active",
+          "activeFlags": []
+        },
+        "input": "Reply exactly AC_NATIVE_BUSY_TWO. Do not call tools.",
+        "result": {
+          "queuedSubmission": {
+            "id": "01a24642-85bf-7df0-90f7-ffc0cd47433e",
+            "input": [
+              {
+                "type": "text",
+                "text": "Reply exactly AC_NATIVE_BUSY_TWO. Do not call tools.",
+                "text_elements": []
+              }
+            ],
+            "clientUserMessageId": "ac-native-busy-two",
+            "responsesapiClientMetadata": null
+          }
+        }
+      }
+    ]
   },
   "claude": {
     "provider_session": "db2e181b-8101-4721-a9a3-e5e98cccce7b",
@@ -29,7 +134,40 @@
       }
     },
     "response": "AC_NATIVE_CLAUDE_CHANNEL",
-    "observed_boundary": "The locally configured development channel started a response in the existing interactive session. Production adapter, deduplication and receipt remain unqualified."
+    "observed_boundary": "The locally configured development channel started a response in the existing interactive session. Production adapter, deduplication and receipt remain unqualified.",
+    "transcript_reference": "/home/hwidong/.claude/projects/-home-hwidong--cache-tmp-ac-native-delivery-586i61z6/db2e181b-8101-4721-a9a3-e5e98cccce7b.jsonl",
+    "transcript_excerpt": [
+      {
+        "timestamp": "2026-12-05T12:38:48.347Z",
+        "uuid": "b25fba31-e56e-4fcd-9ecc-eaf7c3d0981f",
+        "type": "user",
+        "text": "Reply exactly AC_NATIVE_CLAUDE_READY. Do not call tools."
+      },
+      {
+        "timestamp": "2026-12-05T12:38:49.420Z",
+        "uuid": "cea79adf-1ca0-411e-a9e2-f9884d9beced",
+        "type": "assistant",
+        "text": "AC_NATIVE_CLAUDE_READY"
+      },
+      {
+        "timestamp": "2026-12-05T12:38:49.634Z",
+        "uuid": "b5053fc2-3c60-4f59-b299-c6345f83bf1a",
+        "type": "user",
+        "text": "<channel source=\"ac-probe\" event_id=\"ac-probe-001\">\nReply exactly AC_NATIVE_CLAUDE_CHANNEL. This is an external delivery probe; do not call tools.\n</channel>"
+      },
+      {
+        "timestamp": "2026-12-05T12:38:52.409Z",
+        "uuid": "7e5d1181-1598-4bad-9287-20b1deecb8c4",
+        "type": "assistant",
+        "text": "AC_NATIVE_CLAUDE_CHANNEL"
+      }
+    ],
+    "terminal": {
+      "server": "ac-native-delivery",
+      "pane": "%1",
+      "pid_before": 1461560,
+      "pid_after": 1461560
+    }
   },
   "model_probes": [
     {
@@ -53,6 +191,38 @@
         "Error: Invariant NoStaleAcknowledgement is violated."
       ],
       "log": "/home/hwidong/.cache/tmp/ac-delivery-model-lwqst58c/stale-receipt/output.log"
+    }
+  ],
+  "repaired_model_probes": [
+    {
+      "probe": "normal",
+      "exit": 0,
+      "invariant": [],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-repair-_91k629s/normal/output.log"
+    },
+    {
+      "probe": "duplicate-begin",
+      "exit": 12,
+      "invariant": [
+        "Error: Invariant NoDuplicateNativeAcceptance is violated."
+      ],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-repair-_91k629s/duplicate-begin/output.log"
+    },
+    {
+      "probe": "stale-receipt",
+      "exit": 12,
+      "invariant": [
+        "Error: Invariant NoStaleAcknowledgement is violated."
+      ],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-repair-_91k629s/stale-receipt/output.log"
+    },
+    {
+      "probe": "old-claimant",
+      "exit": 12,
+      "invariant": [
+        "Error: Invariant NoDuplicateNativeAcceptance is violated."
+      ],
+      "log": "/home/hwidong/.cache/tmp/ac-delivery-model-repair-_91k629s/old-claimant/output.log"
     }
   ]
 }

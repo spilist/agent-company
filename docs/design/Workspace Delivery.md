@@ -1,5 +1,6 @@
 The next delivery slice connects persisted workspace input to an already-running local Codex session and records its authenticated receipt.
 This is a proposed implementation contract for the next result in the [roadmap](../Roadmap.md#smallest-company), building on the [live CLI qualification](<Live CLI Delivery Qualification.md>) and the existing [workspace](<../../crates/ac-cli/src/workspace/Workspace Contract.md>).
+Implementation is tracked in [issue 28](https://github.com/spilist/agent-company/issues/28); the [independent specification review](<reviews/Workspace Delivery Specification.md>) retains the initial block and its dispositions.
 It does not replace the earlier runtime or claim that a wake grants authority, starts a separate turn, completes work, or incorporates an opinion into a conclusion.
 
 ## Consumer outcome
@@ -41,6 +42,8 @@ It uses the existing private session credential and authenticated HTTP boundary;
 Running a connector is explicit enrollment for that session, with the registered provider UUID checked on every claim.
 Registration alone does not imply liveness or enrollment.
 The connector can be run under a user service; restart does not create a new session identity or change a previous attempt.
+The shared view shows the connector's last observation and time, rather than treating a heartbeat as proof of current liveness.
+An observed native approval or user-input question leaves input pending; the adapter never answers it.
 
 Each delivery identifies its workspace session, immutable provider UUID, conversation, routing generation, and exact ordered set of previously unacknowledged messages from other actors.
 The selection includes message IDs and source digests; the notification carries the delivery ID and instructions to fetch its content, not executable instructions copied from a comment.
@@ -61,16 +64,25 @@ That state means the native effect might or might not have happened, including a
 A claim replay returns the retained record without permission to send again.
 The connector does not retry a claim whose HTTP result was lost, and restarting it never reuses a past permission.
 An acknowledged native queue result moves the attempt to `submitted` and records its provider submission ID.
+A result arriving after receiver acknowledgement or route closure records the native identity without undoing the stronger receipt or stale state.
+A late acceptance contradicting a retry assertion remains visible as a recovery conflict; it is not silently discarded.
 A timeout, process loss, ambiguous response, or controller restart preserves `uncertain`; absence from a transcript is not evidence of non-submission.
 
 The generated delivery rules govern begin, submitted, receive, stale-route invalidation, and deliberate retry.
 Only the authenticated intended session can report submission or receipt.
 A receipt after routing changed closes the old attempt as `stale` and acknowledges no messages.
-A current receipt marks only the selected messages received and returns the current conversation and task basis, including later input that was not acknowledged by this receipt.
-The receiver must use those current bases for any work; the existing authority and journal guards remain authoritative.
+A read-only delivery fetch first returns the exact selected messages, their batch digest, and the current conversation and task basis, including later input.
+Only after reading that tool result does the receiver explicitly acknowledge the delivery ID and digest.
+The connector does not acknowledge on the model's behalf; successful HTTP response delivery alone is not a model-read receipt.
+A current acknowledgement marks only the selected messages received.
+A lost read response changes nothing; a lost acknowledgement response can be retried idempotently.
+This receipt is the authenticated receiver's assertion that it read the batch, not cryptographic evidence of model comprehension.
+The receiver must use current bases for any work; the existing authority and journal guards remain authoritative.
 
 An uncertain attempt can later receive a native submission observation or the receiver's receipt without resending.
-When it is established that the native operation did not submit, an actor with existing manage authority for the conversation may explicitly authorize a retry with a nonblank evidence reference and observation.
+An actor with existing manage authority for the conversation may explicitly authorize a retry only after establishing both definitive non-submission and permanent quiescence of the old sender's permission and any in-flight native effect.
+Require a separate nonblank evidence reference and observation for each assertion; a paused claimant remains capable of submitting and does not satisfy quiescence.
+Stopping the connector or closing its socket alone does not establish non-submission of already-buffered work.
 This is a recorded operator assertion, not a proof produced by the JSON schema.
 The original attempt and resolution are retained; a subsequent attempt gets a new identity.
 Never infer non-submission from elapsed time, a missing response, a disconnected socket, or an empty transcript alone.
@@ -88,7 +100,7 @@ The OS account remains trusted, matching the existing workspace credential bound
 
 ## Verification before shipment
 
-Prove that a new native attempt requires current routing and the intended identity; a submitted or uncertain attempt cannot begin again; receipt cannot acknowledge a stale generation; and retry requires the separately recorded authority and non-submission assertion.
+Prove that a new native attempt requires current routing and the intended identity; a submitted or uncertain attempt cannot begin again; receipt cannot acknowledge a stale generation; and retry requires authority plus separate non-submission and quiescence assertions.
 Derive the executable predicates from that definition, and model the crash windows around native submission and database receipt.
 The model must distinguish permission to submit, provider acceptance, and receiver observation.
 It does not prove the native CLI implementation, operator evidence, or model compliance.
@@ -96,7 +108,7 @@ The current Lean definition proves the named transition properties; the bounded 
 Removing the begin-state check produces a duplicate native acceptance, and removing the receive-routing check produces a stale acknowledgement.
 Those negative probes qualify the chosen model checks, not the yet-unimplemented Rust adapter.
 
-At the actual HTTP and process boundaries, qualify concurrent connectors, lost claim responses, crash before and after provider acceptance, identical request replay, wrong credentials, changed routing, new comments during a flight, and recovery without automatic duplicate submission.
+At the actual HTTP and process boundaries, qualify concurrent connectors, lost claim responses, crash before and after provider acceptance, identical request replay, wrong credentials, changed routing, new comments during a flight, a paused old claimant during attempted recovery, and recovery without automatic duplicate submission.
 Deliberately remove the uncertain-state or routing guard and require the corresponding negative checks to fail.
 Preserve schema-4 journal, conversation, grant, publication, and acknowledgement records during migration; qualify restoration with the previous installed release.
 

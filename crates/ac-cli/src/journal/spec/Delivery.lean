@@ -11,23 +11,26 @@ inductive Action where
   deriving Repr, DecidableEq, BEq
 
 inductive Guard where
-  | identity | routed | resolver | notSubmitted
+  | identity | routed | resolver | notSubmitted | quiescent
   deriving Repr, DecidableEq, BEq
 
 def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale, .retryable]
 def actions : List Action := [.begin, .submit, .receive, .invalidate, .retry]
-def guards : List Guard := [.identity, .routed, .resolver, .notSubmitted]
+def guards : List Guard := [.identity, .routed, .resolver, .notSubmitted, .quiescent]
 
 def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Phase :=
   match phase, action with
   | .pending, .begin => if facts .identity && facts .routed then some .uncertain else none
   | .uncertain, .submit => if facts .identity then some .submitted else none
+  | .received, .submit => if facts .identity then some .received else none
+  | .stale, .submit => if facts .identity then some .stale else none
+  | .retryable, .submit => if facts .identity then some .retryable else none
   | .uncertain, .receive | .submitted, .receive =>
     if facts .identity then some (if facts .routed then .received else .stale) else none
   | .pending, .invalidate | .uncertain, .invalidate | .submitted, .invalidate =>
     if !facts .routed then some .stale else none
   | .uncertain, .retry =>
-    if facts .resolver && facts .notSubmitted && facts .routed then some .retryable else none
+    if facts .resolver && facts .notSubmitted && facts .quiescent && facts .routed then some .retryable else none
   | _, _ => none
 
 theorem begin_requires_current_identity (phase : Phase) (facts : Guard → Bool)
@@ -41,6 +44,10 @@ theorem uncertain_cannot_begin_again (facts : Guard → Bool) :
 theorem submitted_cannot_begin_again (facts : Guard → Bool) :
     step .submitted .begin facts = none := by rfl
 
+theorem a_late_submission_receipt_does_not_undo_reading (facts : Guard → Bool)
+    (h : facts .identity = true) : step .received .submit facts = some .received := by
+  simp [step, h]
+
 theorem receipt_requires_current_identity (phase : Phase) (facts : Guard → Bool)
     (h : step phase .receive facts = some .received) :
     facts .identity = true ∧ facts .routed = true := by
@@ -49,7 +56,8 @@ theorem receipt_requires_current_identity (phase : Phase) (facts : Guard → Boo
 
 theorem retry_requires_separate_authority_and_evidence (phase : Phase) (facts : Guard → Bool)
     (h : step phase .retry facts = some .retryable) :
-    phase = .uncertain ∧ facts .resolver = true ∧ facts .notSubmitted = true ∧ facts .routed = true := by
+    phase = .uncertain ∧ facts .resolver = true ∧ facts .notSubmitted = true ∧
+      facts .quiescent = true ∧ facts .routed = true := by
   cases phase <;> simp_all [step, Bool.and_eq_true]
 
 theorem receipt_can_reconcile_a_lost_submission_response :
@@ -67,16 +75,19 @@ def Action.name : Action → String
 def Guard.name : Guard → String
   | .identity => "identity" | .routed => "routed" | .resolver => "resolver"
   | .notSubmitted => "not_submitted"
+  | .quiescent => "quiescent"
 
-def combinations : List (Phase × Action × Bool × Bool × Bool × Bool) :=
+def combinations : List (Phase × Action × Bool × Bool × Bool × Bool × Bool) :=
   phases.flatMap fun p => actions.flatMap fun a => [false,true].flatMap fun i =>
-  [false,true].flatMap fun r => [false,true].flatMap fun o => [false,true].map fun e => (p,a,i,r,o,e)
+  [false,true].flatMap fun r => [false,true].flatMap fun o => [false,true].flatMap fun e =>
+  [false,true].map fun q => (p,a,i,r,o,e,q)
 
-def facts (i r o e : Bool) : Guard → Bool
+def facts (i r o e q : Bool) : Guard → Bool
   | .identity => i | .routed => r | .resolver => o | .notSubmitted => e
+  | .quiescent => q
 
 def readable : String :=
-  "A new native attempt requires the intended authenticated identity and current routing. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and a recorded non-submission assertion. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
+  "A new native attempt requires the intended authenticated identity and current routing. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
 def rustEnum (name : String) (variants : List String) : String :=
   "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
@@ -90,24 +101,25 @@ def rustSource : String :=
   "#[derive(Default)]\npub struct Facts {\n" ++
   String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
   "#[rustfmt::skip]\npub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {\n" ++
-  "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted) {\n" ++
-  String.join (combinations.filterMap fun (p,a,i,r,o,e) =>
-    match step p a (facts i r o e) with
+  "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {\n" ++
+  String.join (combinations.filterMap fun (p,a,i,r,o,e,q) =>
+    match step p a (facts i r o e q) with
     | none => none
-    | some next => some s!"        (Phase::{p.name}, Action::{a.name}, {i}, {r}, {o}, {e}) => Some(Phase::{next.name}),\n") ++
+    | some next => some s!"        (Phase::{p.name}, Action::{a.name}, {i}, {r}, {o}, {e}, {q}) => Some(Phase::{next.name}),\n") ++
   "        _ => None,\n    }\n}\n"
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 def tlaSource : String :=
   "---- MODULE DeliveryRules ----\n" ++
-  "Step(phase, action, identity, routed, resolver, notSubmitted) == CASE\n" ++
-  String.intercalate "\n  [] " (combinations.filterMap fun (p,a,i,r,o,e) =>
-    match step p a (facts i r o e) with
+  "Step(phase, action, identity, routed, resolver, notSubmitted, quiescent) == CASE\n" ++
+  String.intercalate "\n  [] " (combinations.filterMap fun (p,a,i,r,o,e,q) =>
+    match step p a (facts i r o e q) with
     | none => none
     | some next => some (
       "    phase = \"" ++ p.name.toLower ++ "\" /\\ action = \"" ++ a.name.toLower ++
       "\" /\\ identity = " ++ tlaBool i ++ " /\\ routed = " ++ tlaBool r ++
       " /\\ resolver = " ++ tlaBool o ++ " /\\ notSubmitted = " ++ tlaBool e ++
+      " /\\ quiescent = " ++ tlaBool q ++
       " -> \"" ++ next.name.toLower ++ "\"")) ++ "\n  [] OTHER -> \"rejected\"\n====\n"
 
 end AcDelivery
