@@ -10,7 +10,7 @@ ISSUESPEC := $(ISSUE_SPEC_DIR)/.lake/build/bin/issuespec
 RUST_VERSION := $(shell sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 LEAN_VERSION := $(shell sed 's/.*:v//' lean-toolchain)
 
-.PHONY: bootstrap doctor structural formal generate rules format-docs verify
+.PHONY: bootstrap install doctor structural formal generate rules format-docs verify
 
 bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -18,6 +18,9 @@ bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/el
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"
 	$(MAKE) doctor
+
+install:
+	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
 
 doctor:
 	@test "$$(awiki --version)" = '$(AWIKI_VERSION)' || { echo 'awiki must match tools.mk; run make bootstrap.' >&2; exit 1; }
@@ -55,6 +58,7 @@ verify: doctor formal
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo test --locked
-	cargo run --locked --quiet -- docs check docs/adr
+	cargo run --locked --quiet -- docs check docs .github AGENTS.md README.md crates/ac-cli/src
+	cargo run --locked --quiet -- docs check --profile adr docs/adr
 	awiki lint -root . -recursive
 	$(MAKE) structural

@@ -1,49 +1,45 @@
-The Rust CLI validates ADR metadata, preserves conversations, and admits GitHub issues using Lean-defined contracts.
-The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), and [issue](<../crates/ac-cli/src/issues/Issue Contract.md>) contracts describe proof and execution boundaries; awiki checks documentation.
+The Rust CLI checks document contracts, preserves conversations, and admits GitHub issues using Lean-defined rules.
+The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), and [issue](<../crates/ac-cli/src/issues/Issue Contract.md>) contracts own their proof and execution boundaries.
 
 ## Setup
 
-Install rustup, then run `make bootstrap` with Make, curl, tar, and shasum available.
+Install rustup, then run these commands from the repository root with Make, curl, tar, and shasum available:
+
+```sh
+make bootstrap
+make verify
+make install
+ac --help
+```
+
+`make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
+Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
+Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
+
 The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
 Rust and Lean versions come from their repository toolchain files.
-Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner for this bootstrap are Linux x86_64.
+Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
 
 ## Commands
 
-Run these from the repository root.
+Use `ac docs --help`, `ac conversations --help`, and `ac issues --help` for arguments, effects, exit status, and recovery instructions.
+For example:
 
-| Command | Purpose |
-|---|---|
-| `make bootstrap` | Install the pinned development tools and toolchains. |
-| `make doctor` | Check the tool versions used by the gates. |
-| `make verify` | Build proofs, check generated freshness, run Rust checks and tests, validate ADRs, lint documentation, and run structural checks. |
-| `make generate` | Regenerate Rust predicates after changing the Lean contracts. |
-| `make rules` | Render the current ADR metadata contract from those same rules. |
-| `make format-docs` | Apply awiki formatting. |
-| `make structural` | Check new duplication against the reviewed baseline and inspect unused or misplaced dependencies. |
-| `cargo run --locked -- docs check --json docs/adr` | Inspect structured ADR diagnostics. |
-| `cargo run --locked -- conversations import-codex STORE LOG...` | Preserve explicit Codex logs and print committed snapshot receipts. |
-| `cargo run --locked -- conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...` | Import sources and select the conversation declared by the head's retained-history boundaries. |
-| `cargo run --locked -- conversations show STORE SESSION [EVENT_ID]` | Read the selected snapshot as JSON, or the archive if no head is selected; an event ID includes up to two neighbors on either side. |
-| `cargo run --locked -- conversations history STORE SESSION [EVENT_ID]` | Read all preserved versions, including messages excluded after an edit. |
-| `cargo run --locked -- conversations export STORE SESSION [--history]` | Render the selected or historical Markdown view to stdout. |
-| `cargo run --locked -- issues template work` | Start an issue draft using the work template; `design` includes the generated comparison table. |
-| `cargo run --locked -- issues check DRAFT` | Check a Markdown draft with YAML `key`, `title`, and `labels`. |
-| `cargo run --locked -- issues create STORE OWNER/REPO DRAFT` | Check and register an issue, retaining the write intent and receipt. |
-| `cargo run --locked -- issues inspect OWNER/REPO NUMBER` | Read an issue and the fingerprint required for an update. |
-| `cargo run --locked -- issues update STORE OWNER/REPO NUMBER DRAFT` | Check the complete desired issue; set `expected` in its frontmatter from inspection. |
-| `cargo run --locked -- issues reconcile STORE OWNER/REPO KEY NUMBER` | Recover an uncertain write from an exact matching issue. |
+```sh
+ac docs check docs
+ac docs check --profile adr --json docs/adr
+ac issues template design > /tmp/decision-draft.md
+```
 
-Exit status distinguishes valid documents, invalid documents, and unavailable input.
+Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
+Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
+Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
+
+The root `Makefile` composes repository verification.
+Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
+`make verify` checks proof builds, generated freshness, Rust, document profiles, awiki, and structure.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
-Choose a dedicated `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
-The importer reports unconsumed trailing bytes; rerun the same command after the source writer completes the record.
-For `select-codex`, supply the previous `head` digest or `none` initially, followed by the selected log and every ancestor it references.
-Read the selected log path from Codex's thread state; filenames and import order alone do not identify its live head.
-The [conversation contract](<../crates/ac-cli/src/conversations/Conversation Contract.md#codex-prompt-edits>) describes retained boundaries and supported sources.
-Issue commands use the installed, authenticated `gh` CLI and require an explicit repository.
-Choose a unique draft key for each intended write and reuse that key when recovering it.
 
 ## Writing work
 

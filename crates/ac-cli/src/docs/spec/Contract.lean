@@ -7,6 +7,7 @@ open Lean
 abbrev Path := List String
 
 inductive Shape where
+  | object
   | text
   | choice (values : List String)
   | texts (minimum : Nat)
@@ -23,6 +24,7 @@ def nonemptyText (value : Json) : Bool :=
 
 def Shape.holds (shape : Shape) (value : Json) : Bool :=
   match shape with
+  | .object => value.getObj?.isOk
   | .text => nonemptyText value
   | .choice values =>
     match value.getStr? with
@@ -69,6 +71,7 @@ theorem strengthening (extra rules : List Rule) (doc : Json) :
   exact (accepts_iff (extra ++ rules) doc).1 accepted rule (List.mem_append.mpr (Or.inr member))
 
 def Shape.requirement : Shape → String
+  | .object => "must be a YAML mapping."
   | .text => "must contain nonblank text."
   | .choice values => s!"must be one of: {String.intercalate ", " values}."
   | .texts 0 => "must be a list of nonblank strings."
@@ -76,7 +79,8 @@ def Shape.requirement : Shape → String
   | .texts minimum => s!"must be a list of nonblank strings; minimum length: {minimum}."
 
 def Rule.message (rule : Rule) : String :=
-  s!"{String.intercalate "." rule.path} {rule.shape.requirement} {rule.remedy} " ++
+  let subject := if rule.path.isEmpty then "Frontmatter" else String.intercalate "." rule.path
+  s!"{subject} {rule.shape.requirement} {rule.remedy} " ++
   "See docs/Documentation.md#metadata-and-links."
 
 end AcDocs

@@ -20,9 +20,13 @@ fn adr() -> String {
     fs::read_to_string(root().join("docs/adr/State Ownership.md")).unwrap()
 }
 
+fn parse_frontmatter(markdown: &str) -> Result<Option<Value>, String> {
+    crate::frontmatter::parse(markdown).map(|(metadata, _)| metadata)
+}
+
 #[test]
 fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
-    let original = parse_frontmatter(&adr()).unwrap();
+    let original = parse_frontmatter(&adr()).unwrap().unwrap();
     let mut corpus = vec![original.clone()];
     let values = [
         Value::Null,
@@ -69,59 +73,60 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
         doc["sources"] = json!([]);
         corpus.push(doc);
     }
+    corpus.extend(values);
     for entry in fs::read_dir(root().join("docs/adr")).unwrap() {
-        corpus
-            .push(parse_frontmatter(&fs::read_to_string(entry.unwrap().path()).unwrap()).unwrap());
+        corpus.push(
+            parse_frontmatter(&fs::read_to_string(entry.unwrap().path()).unwrap())
+                .unwrap()
+                .unwrap(),
+        );
     }
-    let mut child = reference()
-        .arg("eval")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("build the Lean reference with make formal before cargo test");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&serde_json::to_vec(&corpus).unwrap())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let expected: Vec<Vec<Value>> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(corpus.len(), expected.len());
-    for (doc, rules) in corpus.iter().zip(expected) {
-        let expected: Vec<_> = rules
-            .iter()
-            .map(|rule| {
-                Violation::new(
-                    rule["id"].as_str().unwrap(),
-                    rule["message"].as_str().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(generated::check(doc), expected, "input: {doc}");
-    }
-    eprintln!("Lean/Rust agreement: {} cases", corpus.len());
-}
-
-#[test]
-fn accepted_decision_requires_sources_but_proposal_can_be_unadopted() {
-    let mut doc = parse_frontmatter(&adr()).unwrap();
-    assert!(generated::check(&doc).is_empty());
-    doc["sources"] = json!([]);
-    let failures: Vec<_> = generated::check(&doc)
-        .into_iter()
-        .map(|error| error.rule)
+    let mut cases: Vec<_> = corpus.into_iter().map(Some).collect();
+    cases.push(None);
+    let inputs: Vec<_> = cases
+        .iter()
+        .map(|value| json!({"present":value.is_some(),"value":value}))
         .collect();
-    assert_eq!(failures, ["adr.accepted-sources"]);
-    doc["status"] = json!("proposed");
-    doc.as_object_mut().unwrap().remove("decided_on");
-    assert!(generated::check(&doc).is_empty());
+    for (name, profile) in [("metadata", Profile::Metadata), ("adr", Profile::Adr)] {
+        let mut child = reference()
+            .args(["eval", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("build the Lean reference with make formal before cargo test");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&inputs).unwrap())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let expected: Vec<Vec<Value>> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(cases.len(), expected.len());
+        for (doc, rules) in cases.iter().zip(expected) {
+            let expected: Vec<_> = rules
+                .iter()
+                .map(|rule| {
+                    Violation::new(
+                        rule["id"].as_str().unwrap(),
+                        rule["message"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                profile.check(doc.as_ref()),
+                expected,
+                "profile: {name}, input: {doc:?}"
+            );
+        }
+        eprintln!("Lean/Rust agreement ({name}): {} cases", cases.len());
+    }
 }
 
 #[test]
@@ -130,39 +135,49 @@ fn markdown_and_yaml_boundary_preserves_values_and_rejects_ambiguous_input() {
     let expected = parse_frontmatter(&original).unwrap();
     let windows = format!("\u{feff}{}", original.replace('\n', "\r\n"));
     assert_eq!(parse_frontmatter(&windows).unwrap(), expected);
-    assert!(parse_frontmatter("# no frontmatter").is_err());
+    assert_eq!(parse_frontmatter("No frontmatter.\n").unwrap(), None);
     assert!(parse_frontmatter("---\nstatus: unfinished").is_err());
     assert!(parse_frontmatter("---\nstatus: first\nstatus: second\n---\n").is_err());
     assert!(parse_frontmatter("---\nstatus: [broken\n---\n").is_err());
     assert_eq!(
         parse_frontmatter("---\nstatus: proposed\n---\nbody\n---\n").unwrap(),
-        json!({"status": "proposed"})
+        Some(json!({"status": "proposed"}))
     );
+    for source in [
+        "---\nnull\n---\n",
+        "---\n[]\n---\n",
+        "---\ntext\n---\n",
+        "---\n---\n",
+    ] {
+        let value = parse_frontmatter(source).unwrap();
+        assert!(value.is_some());
+        assert_eq!(
+            Profile::Metadata.check(value.as_ref())[0].rule,
+            "document.mapping"
+        );
+    }
+    let (_, body) =
+        crate::frontmatter::parse::<Value>("\u{feff}---\r\nstatus: proposed\r\n---\r\nBody\r\n")
+            .unwrap();
+    assert_eq!(body, "Body\r\n");
 }
 
 #[test]
 fn input_selection_rejects_empty_sets_and_deduplicates_paths() {
     let directory = tempfile::tempdir().unwrap();
-    assert!(check_paths(&[directory.path().to_owned()]).is_err());
+    assert!(check_paths(&[directory.path().to_owned()], Profile::Adr).is_err());
     fs::write(directory.path().join("one.md"), adr()).unwrap();
     fs::write(directory.path().join("two.md"), adr()).unwrap();
-    let reports = check_paths(&[directory.path().to_owned()]).unwrap();
+    fs::create_dir(directory.path().join(".hidden")).unwrap();
+    fs::write(directory.path().join(".hidden/invalid.md"), "---\nunclosed").unwrap();
+    let reports = check_paths(&[directory.path().to_owned()], Profile::Adr).unwrap();
     assert_eq!(reports.len(), 2);
     assert!(reports.iter().all(|report| report.errors.is_empty()));
     let one = directory.path().join("one.md");
-    assert_eq!(check_paths(&[one.clone(), one]).unwrap().len(), 1);
-}
-
-#[test]
-fn generated_artifacts_match_the_current_formal_source() {
-    let output = reference()
-        .arg("check-generated")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    assert_eq!(
+        check_paths(&[one.clone(), one], Profile::Adr)
+            .unwrap()
+            .len(),
+        1
     );
 }

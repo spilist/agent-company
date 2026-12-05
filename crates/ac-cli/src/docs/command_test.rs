@@ -5,7 +5,7 @@ use std::{fs, path::Path, process::Command};
 fn command_reports_success_invalid_documents_and_unavailable_input_distinctly() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["docs", "check", "--json"])
+        .args(["docs", "check", "--profile", "adr", "--json"])
         .arg(root.join("docs/adr"))
         .output()
         .unwrap();
@@ -22,13 +22,38 @@ fn command_reports_success_invalid_documents_and_unavailable_input_distinctly() 
     let invalid = directory.path().join("invalid.md");
     fs::write(&invalid, "# Missing frontmatter\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["docs", "check", "--json"])
+        .args(["docs", "check", "--profile", "adr", "--json"])
         .arg(&invalid)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
     let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(reports[0]["errors"][0]["rule"], "document.frontmatter");
+    assert_eq!(reports[0]["errors"][0]["rule"], "adr.frontmatter");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["docs", "check", "--json"])
+        .arg(&invalid)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reports[0]["errors"], serde_json::json!([]));
+
+    for malformed in [
+        "---\nvalue: [\n---\n",
+        "---\nvalue: one\nvalue: two\n---\n",
+        "---\n[]\n---\n",
+    ] {
+        fs::write(&invalid, malformed).unwrap();
+        for profile in ["metadata", "adr"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["docs", "check", "--profile", profile, "--json"])
+                .arg(&invalid)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1));
+        }
+    }
 
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["docs", "check"])
