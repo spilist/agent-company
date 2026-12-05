@@ -1,4 +1,4 @@
-import Contract
+import Relations
 
 namespace AcDocs
 
@@ -29,7 +29,7 @@ theorem accepted_decision_has_sources (doc : Json)
 
 def commonRules : List Rule := [
   ⟨"document.mapping", [], .object, [], "Use named YAML properties when metadata is present."⟩
-]
+] ++ Relations.containerRules
 
 def requiredFrontmatter : Rule :=
   ⟨"adr.frontmatter", [], .object, [],
@@ -47,7 +47,7 @@ def profiles : List Profile := [metadataProfile, adrProfile]
 def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
   match metadata with
   | none => profile.required.toList
-  | some doc => AcDocs.failures profile.checks doc
+  | some doc => AcDocs.failures profile.checks doc ++ Relations.nestedFailures doc
 
 theorem ordinary_markdown_needs_no_metadata :
     metadataProfile.failures none = [] := rfl
@@ -61,11 +61,12 @@ theorem adr_strengthens_common (metadata : Option Json)
   cases metadata with
   | none => rfl
   | some doc =>
-    have both : failures (commonRules ++ rules) doc = [] := accepted
+    have both : failures (commonRules ++ rules) doc ++ Relations.nestedFailures doc = [] := accepted
     simp only [failures, List.filter_append, List.append_eq_nil_iff] at both
-    exact both.1
+    show failures commonRules doc ++ Relations.nestedFailures doc = []
+    simp only [failures, both.1.1, both.2, List.nil_append]
 
 theorem metadata_is_independent_of_adr (doc : Json) :
-    metadataProfile.failures (some doc) = failures commonRules doc := rfl
+    metadataProfile.failures (some doc) = failures commonRules doc ++ Relations.nestedFailures doc := rfl
 
 end AcDocs

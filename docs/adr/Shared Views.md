@@ -2,11 +2,20 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[View decision](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Information-design research](<../design/Initial Design Research.md#team-management-and-information>)"
+  - "[Browser constraints](<../design/Initial Design Research.md#network-and-browser-constraints>)"
+relations:
+  - kind: depends_on
+    target: "[Company and conversations](<Company and Conversations.md>)"
+    scope: durable-context
 ---
 
 Humans and agents use the same identities, revisions, and evidence through views suited to each reader.
 The initial dashboard uses ordered boards and progressive disclosure to make goals and needed decisions understandable on desktop and mobile.
+
+The [information-design comparison](<../design/Initial Design Research.md#team-management-and-information>) applies Engelbart's viewspecs to shared sources, Few's dashboard guidance to goal-first overviews, and Tufte's comparable displays to consistent boards.
+The ordered-board starting point remains an operator-selected design hypothesis, to be checked through actual reading and navigation.
 
 ## Choice
 

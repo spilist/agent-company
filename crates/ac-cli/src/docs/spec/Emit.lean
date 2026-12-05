@@ -13,6 +13,9 @@ def Shape.rust (shape : Shape) (path : Path) : String :=
   let value := s!"read(doc, {strings path})"
   match shape with
   | .object => s!"{value}.is_object()"
+  | .array => s!"{value}.is_array()"
+  | .keys allowed => s!"known_keys({value}, {strings allowed})"
+  | .optional inner => s!"({value}.is_null() || {inner.rust path})"
   | .text => s!"nonempty_text({value})"
   | .choice values => s!"choice({value}, {strings values})"
   | .texts minimum => s!"texts({value}, {minimum})"
@@ -31,14 +34,34 @@ def Profile.rust (profile : Profile) : String :=
   s!"#[rustfmt::skip]\npub fn check_{profile.name}(metadata: Option<&Value>) -> Vec<Violation> \{\n" ++
   s!"    let Some(doc) = metadata else \{ return {absent}; };\n" ++
   "    let mut errors = Vec::new();\n" ++ String.join (profile.checks.map Rule.rust) ++
+  "    if let Some(items) = read(doc, &[\"relations\"]).as_array() {\n" ++
+  "        for item in items {\n            errors.extend(check_relation(item));\n        }\n    }\n" ++
   "    errors\n}\n"
 
+def relationRust : String :=
+  "#[rustfmt::skip]\npub fn check_relation(doc: &Value) -> Vec<Violation> {\n" ++
+  "    let mut errors = Vec::new();\n" ++ String.join (Relations.relationRules.map Rule.rust) ++
+  "    errors\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn relation_policy(kind: &str) -> Option<(&'static str, bool, bool)> {\n    match kind {\n" ++
+  String.join (Relations.vocabulary.map fun kind =>
+    s!"        {quoted kind.name} => Some(({quoted kind.inverse}, {kind.transitive}, {kind.acyclic})),\n") ++
+  "        _ => None,\n    }\n}\n\n" ++
+  "pub fn composable(left: &RelationEdge, right: &RelationEdge) -> bool {\n" ++
+  "    left.target == right.source\n        && left.kind == right.kind\n        && left.scope == right.scope\n" ++
+  "        && relation_policy(&left.kind).is_some_and(|(_, transitive, _)| transitive)\n}\n\n" ++
+  "pub fn forbidden_cycle(edge: &RelationEdge) -> bool {\n" ++
+  "    edge.source == edge.target && relation_policy(&edge.kind).is_some_and(|(_, _, acyclic)| acyclic)\n}\n"
+
 def rustSource : String :=
-  "use super::{Violation, choice, nonempty_text, read, texts};\n" ++
-  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (profiles.map Profile.rust)
+  "use super::relations::RelationEdge;\n" ++
+  "use super::{Violation, choice, known_keys, nonempty_text, read, texts};\n" ++
+  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (profiles.map Profile.rust) ++ "\n" ++ relationRust
 
 def Shape.json : Shape → Json
   | .object => Json.mkObj [("op", toJson "object")]
+  | .array => Json.mkObj [("op", toJson "array")]
+  | .keys allowed => Json.mkObj [("op", toJson "keys"), ("allowed", toJson allowed)]
+  | .optional inner => Json.mkObj [("op", toJson "optional"), ("shape", inner.json)]
   | .text => Json.mkObj [("op", toJson "text")]
   | .choice values => Json.mkObj [("op", toJson "choice"), ("values", toJson values)]
   | .texts minimum => Json.mkObj [("op", toJson "texts"), ("minimum", toJson minimum)]
@@ -51,6 +74,11 @@ def Rule.json (rule : Rule) : Json := Json.mkObj [
 
 def ir : String :=
   (Json.mkObj [("schema", toJson "ac.document-profiles/v2"),
+    ("relation_rules", toJson (Relations.relationRules.map Rule.json)),
+    ("vocabulary", toJson (Relations.vocabulary.map fun kind => Json.mkObj [
+      ("name", toJson kind.name), ("inverse", toJson kind.inverse),
+      ("transitive", toJson kind.transitive), ("acyclic", toJson kind.acyclic),
+      ("meaning", toJson kind.meaning)])),
     ("profiles", toJson (profiles.map fun profile => Json.mkObj [
       ("name", toJson profile.name), ("required", toJson (profile.required.map Rule.json)),
       ("rules", toJson (profile.checks.map Rule.json))]))]).pretty ++ "\n"
@@ -72,6 +100,16 @@ def formatDocument : String :=
     "| Rule | Applies when metadata is present | Required action |\n|---|---|---|\n" ++
     String.join (profile.checks.map ruleRow) ++ "\n") ++
   "Dates are checked as text; calendar validity and source truth require separate review.\n" ++
-  "The checker does not grant runtime adoption authority.\n"
+  "The checker does not grant runtime adoption authority.\n\n" ++
+  "## Relations\n\n" ++
+  "| Forward relation | Derived inverse | Transitive | Acyclic | Meaning |\n|---|---|---|---|---|\n" ++
+  String.join (Relations.vocabulary.map fun kind =>
+    s!"| `{kind.name}` | `{kind.inverse}` | {kind.transitive} | {kind.acyclic} | {kind.meaning} |\n") ++
+  "\nComposition requires the same scope and matching endpoints, including fragments and revisions.\n\n" ++
+  "| Rule | Applies to a declaration | Required action |\n|---|---|---|\n" ++
+  String.join (Relations.relationRules.map ruleRow)
+
+def generatedSource : String :=
+  rustSource ++ s!"\npub const RULES: &str = {quoted formatDocument};\n"
 
 end AcDocs

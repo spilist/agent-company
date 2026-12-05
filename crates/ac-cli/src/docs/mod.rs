@@ -1,4 +1,5 @@
 mod generated;
+pub mod relations;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -45,18 +46,8 @@ impl Profile {
 }
 
 pub fn check_paths(paths: &[PathBuf], profile: Profile) -> io::Result<Vec<Report>> {
-    let mut files = BTreeSet::new();
-    for path in paths {
-        collect(path, &mut files)?;
-    }
-    if files.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "no Markdown documents selected; provide a .md file or a directory containing Markdown",
-        ));
-    }
     let mut reports = Vec::new();
-    for path in files {
+    for path in select(paths)? {
         let markdown = fs::read_to_string(&path)?;
         let errors = match crate::frontmatter::parse::<Value>(&markdown) {
             Err(message) => vec![Violation::new(
@@ -68,6 +59,20 @@ pub fn check_paths(paths: &[PathBuf], profile: Profile) -> io::Result<Vec<Report
         reports.push(Report { path, errors });
     }
     Ok(reports)
+}
+
+fn select(paths: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {
+    let mut files = BTreeSet::new();
+    for path in paths {
+        collect(path, &mut files)?;
+    }
+    if files.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no Markdown documents selected; provide a .md file or a directory containing Markdown",
+        ));
+    }
+    Ok(files)
 }
 
 fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
@@ -87,10 +92,14 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-pub const USAGE: &str =
-    "usage: ac docs check [--profile metadata|adr] [--json] [FILE_OR_DIRECTORY ...]";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
 
-pub const HELP: &str = "Validate optional metadata or required ADR metadata without changing files.
+pub const HELP: &str =
+    "Check document contracts and inspect declared relations without changing files.
+
+  check                Validate optional metadata or required ADR metadata.
+  graph                Check both relation forms and report declarations and derived relations.
+  rules                Print the contract and vocabulary generated from Lean.
 
   --profile metadata   Check YAML mappings when present (default; paths default to docs).
   --profile adr        Add required decision state and evidence (paths default to docs/adr).
@@ -99,6 +108,10 @@ pub const HELP: &str = "Validate optional metadata or required ADR metadata with
 Directories are searched recursively for .md files; nested hidden entries and symlinks
 are skipped. Explicit files are accepted and repeated paths are checked once.
 Use awiki for Markdown formatting, structure and link checks.
+Graph inputs default to docs. Only explicit typed relations enter the graph;
+JSON records declaration locations and the declaration IDs supporting each inference.
+Invalid graphs report errors and withhold derived relations. Target revisions remain
+distinct from current documents; this command does not fetch historical content.
 
 Exit status: 0 valid, 1 invalid documents, 2 unavailable input or invalid arguments.";
 
@@ -106,12 +119,18 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(
         values.as_slice(),
-        ["--help" | "-h"] | ["check", "--help" | "-h"]
+        ["--help" | "-h"] | ["check" | "graph" | "rules", "--help" | "-h"]
     ) {
         println!("{USAGE}\n\n{HELP}");
         return Ok(true);
     }
-    let Some(("check", rest)) = values.split_first().map(|(first, rest)| (*first, rest)) else {
+    if values == ["rules"] {
+        print!("{}", generated::RULES);
+        return Ok(true);
+    }
+    let Some((action @ ("check" | "graph"), rest)) =
+        values.split_first().map(|(first, rest)| (*first, rest))
+    else {
         return Err(USAGE.into());
     };
     let mut json = false;
@@ -122,6 +141,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         match arg {
             "--json" => json = true,
             "--profile" => {
+                if action != "check" {
+                    return Err("--profile applies only to docs check".into());
+                }
                 profile = match args.next() {
                     Some("metadata") => Profile::Metadata,
                     Some("adr") => Profile::Adr,
@@ -143,6 +165,34 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             Profile::Metadata => "docs",
             Profile::Adr => "docs/adr",
         }));
+    }
+    if action == "graph" {
+        let graph = relations::build(&paths).map_err(|error| error.to_string())?;
+        let valid = graph.errors.is_empty();
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&graph).map_err(|error| error.to_string())?
+            );
+        } else {
+            for error in &graph.errors {
+                println!(
+                    "{}:{} [{}] {}",
+                    error.origin.path.display(),
+                    error.origin.line,
+                    error.violation.rule,
+                    error.violation.message
+                );
+            }
+            if valid {
+                println!(
+                    "{} declarations, {} derived relations",
+                    graph.declarations.len(),
+                    graph.derived.len()
+                );
+            }
+        }
+        return Ok(valid);
     }
     let reports = check_paths(&paths, profile).map_err(|error| error.to_string())?;
     let valid = reports.iter().all(|report| report.errors.is_empty());
@@ -189,6 +239,12 @@ fn texts(value: &Value, minimum: usize) -> bool {
     value
         .as_array()
         .is_some_and(|values| values.len() >= minimum && values.iter().all(nonempty_text))
+}
+
+fn known_keys(value: &Value, allowed: &[&str]) -> bool {
+    value
+        .as_object()
+        .is_some_and(|object| object.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
 #[cfg(test)]

@@ -29,6 +29,7 @@ For example:
 ```sh
 ac docs check docs
 ac docs check --profile adr --json docs/adr
+ac docs graph --json docs crates/ac-cli/src
 ac issues template design > /tmp/decision-draft.md
 ```
 
@@ -38,7 +39,7 @@ Issue commands require an authenticated `gh` and an explicit repository; retain 
 
 The root `Makefile` composes repository verification.
 Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
-`make verify` checks proof builds, generated freshness, Rust, document profiles, awiki, and structure.
+`make verify` checks proof builds, generated freshness, Rust, document profiles and relations, awiki, and structure.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
 ## Writing work

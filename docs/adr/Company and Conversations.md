@@ -2,11 +2,20 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Autonomy and delivery clarifications](<../design/Initial Design Discussion.md#clarifications>)"
+  - "[Team-management comparison](<../design/Initial Design Research.md#team-management-and-information>)"
+  - "[Earlier runtime review](<../design/Initial Design Research.md#live-session-delivery>)"
+relations:
+  - kind: depends_on
+    target: "[State ownership](<State Ownership.md>)"
+    scope: durable-context
 ---
 
 The military-company metaphor follows mission command: members choose methods within commander's intent (purpose, desired outcome, and constraints).
 Members pull useful work, conversation owners handle local context, and main coordinates cross-goal conflicts and continuing operator conversation.
+
+The existing orchestration charter and operator requirements supplied the company model.
+The [management comparison](<../design/Initial Design Research.md#team-management-and-information>) contributed scoped delegation, shared mental models, and closed-loop communication as hypotheses to test with agents.
 
 ## Choice
 

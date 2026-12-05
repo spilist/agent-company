@@ -1,7 +1,5 @@
 use serde::de::DeserializeOwned;
 
-/// Absence is distinct from present YAML (including null) and malformed input.
-/// The body is borrowed unchanged so consumers can retain source locations.
 pub(crate) fn parse<T: DeserializeOwned>(markdown: &str) -> Result<(Option<T>, &str), String> {
     let source = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let mut lines = source.split_inclusive('\n');

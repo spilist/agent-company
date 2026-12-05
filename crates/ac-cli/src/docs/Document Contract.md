@@ -1,5 +1,6 @@
 Document profiles and ADR metadata rules are defined in [Rules.lean](spec/Rules.lean), interpreted by [Contract.lean](spec/Contract.lean), and compiled into Rust predicates by [Emit.lean](spec/Emit.lean).
 The same definitions render predicates, repair guidance, and the readable contract through `make rules`; [development](../../../../docs/Development.md) owns the commands.
+The [relation contract](<Relation Contract.md>) owns common typed metadata, rich links, and graph inference.
 
 ## Proof boundary
 
@@ -29,5 +30,5 @@ The generated function's formatting annotation preserves exact regeneration.
 
 ## Limits
 
-The checker validates metadata shape, not calendar correctness, source truth, alternative quality, or runtime adoption authority.
+The checker validates metadata shape and declared relations, not calendar correctness, source truth, alternative quality, or runtime adoption authority.
 Source-link existence and document structure are checked by awiki under the [documentation rules](../../../../docs/Documentation.md).
