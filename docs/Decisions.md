@@ -14,4 +14,6 @@ An architecture decision record preserves a significant choice, the conditions b
 | [Early self-development](<adr/Early Self-Development.md>) | Use the smallest working company to improve itself. |
 
 The [discussion summary](<design/Initial Design Discussion.md>) records the choices and corrections; it is not a verbatim transcript.
+Each decision links its specific basis; typed relationships in frontmatter connect decisions, while claim-level evidence can use rich links under the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>).
+Use `ac docs graph --json docs` for the derived relationships and their originating declarations.
 The [roadmap](Roadmap.md) owns upcoming work; [development](Development.md) describes executable tools.

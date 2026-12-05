@@ -60,5 +60,6 @@ verify: doctor formal
 	cargo test --locked
 	cargo run --locked --quiet -- docs check docs .github AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
+	cargo run --locked --quiet -- docs graph docs .github AGENTS.md README.md crates/ac-cli/src
 	awiki lint -root . -recursive
 	$(MAKE) structural

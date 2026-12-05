@@ -2,11 +2,22 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Admission clarification](<../design/Initial Design Discussion.md#clarifications>)"
+  - "[Structural engineering influences](<../design/Initial Design Research.md#engineering-philosophy>)"
+relations:
+  - kind: refines
+    target: "[State ownership](<State Ownership.md>)"
+    scope: formal-issue-ownership
+  - kind: depends_on
+    target: "[Specification origin](<Specification Origin.md>)"
+    scope: contract-derivation
 ---
 
 GitHub owns formal issues and PRs; ac owns assignments, execution, conversations, and knowledge.
 Shared admission rules and clear domain boundaries concentrate checks at the contracts they protect.
+
+The [engineering comparison](<../design/Initial Design Research.md#engineering-philosophy>) connects Lauren Tan's structural guidance and the public Dune method's visible ownership to these boundaries.
+The operator chose design-issue admission, rather than a per-commit alternatives gate, in the [clarifications](<../design/Initial Design Discussion.md#clarifications>).
 
 ## Choice
 

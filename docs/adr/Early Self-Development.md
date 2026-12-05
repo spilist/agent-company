@@ -2,10 +2,21 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Initial sequence](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Engineering feedback and tooling influences](<../design/Initial Design Research.md#engineering-philosophy>)"
+relations:
+  - kind: depends_on
+    target: "[Shared views](<Shared Views.md>)"
+    scope: durable-context
+  - kind: depends_on
+    target: "[Issue admission](<Issue Admission and Structure.md>)"
+    scope: contract-derivation
 ---
 
 Dogfood the simplest end-to-end company workflow to expose operating friction before expanding orchestration.
+
+The [engineering comparison](<../design/Initial Design Research.md#engineering-philosophy>) supplied feedback loops and selective investment in reusable tooling.
+The operator's sequence applies those ideas to ac; it does not adopt an external factory framework wholesale.
 
 ## Choice
 

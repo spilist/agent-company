@@ -2,11 +2,16 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Source-first clarification](<../design/Initial Design Discussion.md#clarifications>)"
+  - "[Formal-method comparison](<../design/Initial Design Research.md#formal-methods>)"
+  - "[Engineering influences](<../design/Initial Design Research.md#engineering-philosophy>)"
 ---
 
 Authored intent and domain meaning lead to an executable formal definition.
 Derive behavior and readable contracts from that definition so separately maintained prose, code, and proofs do not drift.
+
+The [formal-method comparison](<../design/Initial Design Research.md#formal-methods>) distinguishes Lean proof validation, TLA+ refinement, and candidate Rust extraction and generation paths.
+The source-first ordering and small initial contract were the operator's choices, informed by that comparison rather than supplied by one framework.
 
 ## Choice
 

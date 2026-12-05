@@ -24,6 +24,7 @@ Later documentation review used Cortex's topic ownership and link-based guide, w
 
 Reuse must preserve upstream version, license, and attribution.
 The operator chose explicit domain boundaries, source-first formalization, and less but better over adopting a framework wholesale.
+This comparison supports the [admission and structure choice](<../adr/Issue Admission and Structure.md>){rel="supports" scope="structural-guidance"}.
 
 ## Team management and information
 
@@ -43,6 +44,7 @@ The operator chose explicit domain boundaries, source-first formalization, and l
 QSM was provisionally interpreted as Weinberg's Quality Software Management.
 The research used available primary text, tables of contents, and publisher descriptions rather than claiming to read every book.
 Human-team findings are design hypotheses for agents, not evidence of identical effects.
+The information-design comparison supports [shared views](<../adr/Shared Views.md>){rel="supports" scope="shared-evidence"}; it does not qualify the proposed interface's usability.
 
 ## Formal methods
 
@@ -59,6 +61,7 @@ Human-team findings are design hypotheses for agents, not evidence of identical 
 Proof terms alone do not supply executable behavior; executable definitions and their properties must remain connected.
 Generated documents must expose conditions, outcomes, invariants, and assumptions for comparison with intent.
 Integer representations, foreign functions, generators, runtimes, and real I/O remain explicit trust boundaries.
+These distinctions support [specification origin](<../adr/Specification Origin.md>){rel="supports" scope="proof-boundaries"}.
 The operator subsequently selected a small ADR rule IL as the first concrete experiment, recorded in the [implementation contract](<../../crates/ac-cli/src/docs/Document Contract.md>).
 
 ## Sessions and shared memory

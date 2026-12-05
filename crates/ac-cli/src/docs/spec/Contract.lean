@@ -8,6 +8,9 @@ abbrev Path := List String
 
 inductive Shape where
   | object
+  | array
+  | keys (allowed : List String)
+  | optional (shape : Shape)
   | text
   | choice (values : List String)
   | texts (minimum : Nat)
@@ -25,6 +28,12 @@ def nonemptyText (value : Json) : Bool :=
 def Shape.holds (shape : Shape) (value : Json) : Bool :=
   match shape with
   | .object => value.getObj?.isOk
+  | .array => value.getArr?.isOk
+  | .keys allowed =>
+    match value.getObj? with
+    | .ok fields => fields.toList.all fun (key, _) => allowed.contains key
+    | .error _ => false
+  | .optional inner => value == Json.null || inner.holds value
   | .text => nonemptyText value
   | .choice values =>
     match value.getStr? with
@@ -72,6 +81,9 @@ theorem strengthening (extra rules : List Rule) (doc : Json) :
 
 def Shape.requirement : Shape → String
   | .object => "must be a YAML mapping."
+  | .array => "must be a YAML list."
+  | .keys allowed => s!"must be a mapping using only: {String.intercalate ", " allowed}."
+  | .optional inner => s!"may be absent or null; otherwise it {inner.requirement}"
   | .text => "must contain nonblank text."
   | .choice values => s!"must be one of: {String.intercalate ", " values}."
   | .texts 0 => "must be a list of nonblank strings."
@@ -79,7 +91,7 @@ def Shape.requirement : Shape → String
   | .texts minimum => s!"must be a list of nonblank strings; minimum length: {minimum}."
 
 def Rule.message (rule : Rule) : String :=
-  let subject := if rule.path.isEmpty then "Frontmatter" else String.intercalate "." rule.path
+  let subject := if rule.path.isEmpty then "Metadata" else String.intercalate "." rule.path
   s!"{subject} {rule.shape.requirement} {rule.remedy} " ++
   "See docs/Documentation.md#metadata-and-links."
 

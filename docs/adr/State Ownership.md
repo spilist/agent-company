@@ -2,11 +2,15 @@
 status: accepted
 decided_on: "2026-12-05"
 sources:
-  - "[Design discussion](<../design/Initial Design Discussion.md#decisions>)"
+  - "[Conversation-state clarification](<../design/Initial Design Discussion.md#clarifications>)"
+  - "[Conversation intake review](<../design/Initial Design Research.md#conversation-intake>)"
 ---
 
 SQLite owns verbatim conversations and durable execution records; Markdown owns authored knowledge and decisions.
 A single controller accepts company mutations, while machine daemons execute work and report observations.
+
+The operator selected SQLite for original conversations after reviewing the earlier file-oriented proposal.
+The [intake review](<../design/Initial Design Research.md#conversation-intake>) supplied the concrete replay, source-preservation, and uncertain-receipt boundaries.
 
 ## Choice
 

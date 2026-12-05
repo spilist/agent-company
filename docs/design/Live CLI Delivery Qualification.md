@@ -1,6 +1,7 @@
 Already-running Codex and Claude Code terminals accepted injected input and completed later turns without operator keyboard input.
 SSH delivery reached a remote Claude session, but expired authentication prevented a model response.
 This qualification supplies observations for the [delivery work](https://github.com/spilist/agent-company/issues/7); it does not install ac's orchestration runtime.
+The local observations support the [live-session delivery choice](<../adr/Company and Conversations.md#choice>){rel="supports" scope="local-live-session-input"}; remote completion and orchestration remain unqualified.
 
 ## Observed sessions
 
