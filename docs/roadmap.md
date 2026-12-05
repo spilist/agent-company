@@ -7,12 +7,12 @@ Use actual owned inputs and representative violations to qualify each tool befor
 
 | Area | Remaining work |
 |---|---|
-| Structure | Integrate nose and dependency-boundary checks. |
-| Rust | Evaluate nextest, cargo-deny, dependency-use checks, and build/cache tools against the workspace. |
+| Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
+| Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
 | Web | Connect Oxc, tsrs, Svelte checks, and rev-dep when the first SvelteKit package exists. |
 | Formal methods | Extend the rule IL for demonstrated needs; use TLA+ for concurrent adoption and ownership. |
 | Issue admission | Extend the [local admission adapter](../crates/ac-cli/src/issues/contract.md) with credential boundaries and reconciliation of external edits. |
-| CI and machines | Reuse official runners, share resource budgets, and measure queue and execution latency. |
+| CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
 
 Here, tsrs is the Rust implementation of the TypeScript compiler, not the Rust-to-TypeScript type exporter.
 Compare tool correctness and cold, warm, no-op, and small-edit cost on the same revision and host.

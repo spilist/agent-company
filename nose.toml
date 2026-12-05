@@ -1,0 +1,3 @@
+[query]
+mode = ["syntax", "semantic"]
+generated-paths = ["**/generated.rs"]
