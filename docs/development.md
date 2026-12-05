@@ -3,9 +3,11 @@ The [document](../crates/ac-cli/src/docs/contract.md), [conversation](../crates/
 
 ## Setup
 
-Install Rust through rustup and Lean through elan; their repository toolchain files pin the versions.
-Install awiki with `brew install corca-ai/tap/awiki`; the lint configuration is qualified against version 0.7.1.
-The Makefile includes elan's standard user bin directory without modifying shell profiles.
+Install rustup, then run `make bootstrap` with Make, curl, tar, and shasum available.
+The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
+Rust and Lean versions come from their repository toolchain files.
+Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner for this bootstrap are Linux x86_64.
+The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
 
 ## Commands
 
@@ -13,10 +15,13 @@ Run these from the repository root.
 
 | Command | Purpose |
 |---|---|
-| `make verify` | Build proofs, check generated freshness, run Rust checks and tests, validate ADRs, and lint documentation. |
+| `make bootstrap` | Install the pinned development tools and toolchains. |
+| `make doctor` | Check the tool versions used by the gates. |
+| `make verify` | Build proofs, check generated freshness, run Rust checks and tests, validate ADRs, lint documentation, and run structural checks. |
 | `make generate` | Regenerate Rust predicates after changing the Lean contracts. |
 | `make rules` | Render the current ADR metadata contract from those same rules. |
 | `make format-docs` | Apply awiki formatting. |
+| `make structural` | Check new duplication against the reviewed baseline and inspect unused or misplaced dependencies. |
 | `cargo run --locked -- docs check --json docs/adr` | Inspect structured ADR diagnostics. |
 | `cargo run --locked -- conversations import-codex STORE LOG...` | Preserve explicit Codex logs and print committed snapshot receipts. |
 | `cargo run --locked -- conversations show STORE SESSION [EVENT_ID]` | Read preserved events as JSON; an event ID selects it and up to two neighbors on either side. |
@@ -41,3 +46,11 @@ The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` 
 Scale detail to the decision; link existing rationale instead of repeating it.
 The [admission adapter](../crates/ac-cli/src/issues/contract.md) checks writes made through ac; it does not prevent external GitHub edits.
 The design template is generated with its checks; update the Lean source and run `make generate`.
+
+## Structural review
+
+Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
+The gate rejects new findings on Nose's default surface; use `.tools/bin/nose query crates/ac-cli/src all` to inspect additional hints, including shallow similarities between test scenarios.
+Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
+When retaining a finding is justified, include that reason in the PR and review the baseline change alongside the code.
+Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.

@@ -1,3 +1,4 @@
 /target/
+/.tools/
 **/.lake/
 /AGENTS.local.md
