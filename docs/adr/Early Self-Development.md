@@ -21,7 +21,7 @@ The operator's sequence applies those ideas to ac; it does not adopt an external
 ## Choice
 
 Begin with reproducible development tools, structural checks, and a specification-to-execution contract.
-Connect one machine, one member, and a small web interface through goal intake, work, evidence, acceptance, and wiki resolution.
+Connect one garrison, one member, and a small web interface through mission intake, tasks, sorties, reports, consumer acceptance, and wiki resolution.
 Complete a real ac improvement through that flow, then use it for subsequent development.
 The [roadmap](../Roadmap.md) owns later expansion.
 

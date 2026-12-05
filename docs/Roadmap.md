@@ -9,7 +9,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 |---|---|
 | Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
 | Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
-| Web | Connect Oxc, tsrs, Svelte checks, and rev-dep when the first SvelteKit package exists. |
+| Web | The static Svelte structure view has type, accessibility and browser checks; evaluate Oxc, tsrs and rev-dep as the web package grows. |
 | Formal methods | Extend the rule IL for demonstrated needs; use TLA+ for concurrent adoption and ownership. |
 | Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
@@ -21,8 +21,8 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 ## Smallest company
 
 Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
-Next, connect one preserved request to one work item, one result, and consumer acceptance through CLI domain operations; add MCP only for a demonstrated consumer need.
-Connect one machine, one member, and a small web workspace through goal and comment intake, work, evidence, acceptance, and wiki publication.
+Next, connect one preserved request to a mission, task, sortie, report and consumer acceptance through CLI domain operations using the [company vocabulary](<Company Vocabulary.yaml>); add MCP only for a demonstrated consumer need.
+The [structure view](../web/Structure.md) already renders the authored operating model; connect one garrison, one member and a small live workspace through mission and comment intake, work, evidence, acceptance and wiki publication.
 Complete a real ac improvement through that flow before expanding orchestration.
 Then verify competing owners, main handoff, interruption and restart, and conflicting decision revisions.
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.

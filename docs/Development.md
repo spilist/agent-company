@@ -3,13 +3,14 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 ## Setup
 
-Install rustup, then run these commands from the repository root with Make, curl, tar, and shasum available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, and shasum available:
 
 ```sh
 make bootstrap
 make verify
 make install
 ac --help
+make company-view
 ```
 
 `make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
@@ -37,9 +38,11 @@ Choose a dedicated persistent `STORE` directory outside the source repository, s
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
+The [structure view](../web/Structure.md) renders the company vocabulary as standalone HTML; `ac company --help` describes its read-only projection.
+
 The root `Makefile` composes repository verification.
 Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
-`make verify` checks proof builds, generated freshness, Rust, document profiles and relations, awiki, and structure.
+`make verify` checks proof builds, generated freshness, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
 ## Writing work

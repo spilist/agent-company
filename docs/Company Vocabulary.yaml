@@ -1,0 +1,360 @@
+schema: ac.company/v1
+status: authored-domain-design
+meaning: A company acting within shared commander intent. This catalogue defines the operating model, not a live roster or an implemented workflow. Concepts have flat identities; views select related concepts without creating ownership or authority.
+sources:
+- Decisions.md
+bindings:
+- scope: Local draft admission, GitHub create/update, and uncertain-write reconciliation only.
+  semantics_and_proofs: ../crates/ac-cli/src/issues/spec/Contract.lean
+  generated_code: ../crates/ac-cli/src/issues/generated.rs
+  contract: ../crates/ac-cli/src/issues/Issue Contract.md
+  concept: issue
+- scope: Codex snapshot import, immutable reception, contextual reading, and Markdown projection only.
+  semantics_and_proofs: ../crates/ac-cli/src/conversations/spec/Contract.lean
+  generated_code: ../crates/ac-cli/src/conversations/generated.rs
+  adapter: ../crates/ac-cli/src/conversations/codex.rs
+  storage: ../crates/ac-cli/src/conversations/store.rs
+  verification: ../crates/ac-cli/src/conversations/tests.rs
+  concept: thread
+- scope: Common metadata and ADR profiles, plus typed document relations; runtime publication is not implemented.
+  definition: ../crates/ac-cli/src/docs/spec/Rules.lean
+  semantics_and_proofs: ../crates/ac-cli/src/docs/spec/Contract.lean
+  generated_code: ../crates/ac-cli/src/docs/generated.rs
+  adapter: ../crates/ac-cli/src/docs/mod.rs
+  verification: ../crates/ac-cli/src/docs/tests.rs
+  concept: document
+- concept: node
+  scope: Read-only catalogue validation and view projection; no runtime roster or mutations.
+  semantics_and_proofs: ../crates/ac-cli/src/company/spec/Contract.lean
+  generated_code: ../crates/ac-cli/src/company/generated.rs
+  contract: ../crates/ac-cli/src/company/Company Contract.md
+title: The company
+concepts:
+  node:
+    meaning: Stable identity for a target that can receive a conversation.
+    owns: Identity independently of title, path, URL, or view.
+    contract: Renaming or moving a target preserves its conversation identity.
+    label: Conversation target
+    kind: record
+  goal:
+    meaning: A desired consumer outcome within the human commander's intent, with purpose, constraints, priorities and acceptance criteria.
+    owns: Desired outcome, priorities, and the meaning of completion.
+    contract: Activity and artifact production alone do not establish goal completion.
+    label: Mission
+    kind: record
+  issue:
+    meaning: A formally registered mission, design proposal, or defect in the external issue system.
+    owns: The external reference and admitted definition of requested work.
+    contract: Registration and updates pass through the shared ac admission rules.
+    label: Issue
+    kind: record
+  authority:
+    meaning: Existing authorization for an actor to act or decide within a stated scope.
+    owns: The actor, permitted scope, and provenance of the delegation.
+    contract: Role assignment and possession of context do not expand delegated authority.
+    label: Delegated authority
+    kind: record
+  work:
+    meaning: A bounded contribution to a mission, independent of its issue record and execution attempts.
+    owns: Scope, dependencies, readiness, and required evidence.
+    contract: Waiting records its cause and resumption condition; it is not reported as successful execution.
+    label: Task
+    kind: record
+  attempt:
+    meaning: One execution attempt on a task under a current ownership claim; investigation and verification are also sorties.
+    owns: Claim, generation, execution lifetime, and result submission.
+    contract: Stale or cancelled ownership cannot authorize a new accepted completion.
+    label: Sortie
+    kind: record
+  thread:
+    meaning: Original messages and continuing conversation attached to a stable target.
+    owns: Authorship, message order, original content, and processing coverage.
+    contract: A summary does not replace original messages or conceal unread additions.
+    label: Radio conversation
+    kind: record
+  resolution:
+    meaning: A revisioned synthesis of a stated conversation range and its evidence.
+    owns: The current answer, source coverage, and remaining uncertainty.
+    contract: Closing or summarizing a conversation does not by itself adopt a decision.
+    label: Resolution
+    kind: record
+  document:
+    meaning: Revisioned Markdown knowledge, including doctrine and decisions, with source references; not every document is an order.
+    owns: Authored content and publication metadata.
+    contract: Metadata serves an identified consumer; a status string alone does not authorize adoption.
+    label: Field manual
+    kind: record
+  decision:
+    meaning: An adopted choice within a scope, with authority, rationale, and history.
+    owns: Accepted revision, applicability, evidence, and supersession.
+    contract: Adoption checks current authority and relevant base revisions while preserving earlier choices.
+    label: Decision
+    kind: record
+  evidence:
+    meaning: An observation with an identified subject, revision, environment, scope, and outcome.
+    owns: What was checked, how it was observed, and what remains unknown.
+    contract: Unavailable, failed, partial, and successful observations remain distinguishable.
+    label: Evidence
+    kind: record
+  acceptance:
+    meaning: An authorized consumer assessment against the applicable mission and task revisions; successful acceptance establishes completion within that scope.
+    owns: The consumer result and its relation to the intended outcome.
+    contract: Merge, process exit, or claimed completion alone is insufficient.
+    label: Consumer acceptance
+    kind: record
+  session:
+    meaning: A real Codex or Claude Code CLI context on a host; a member can continue through replacement sessions without losing shared work.
+    owns: Provider identity, availability, and delivery receipts.
+    contract: Session termination does not erase work, conversations, or unfinished effects.
+    label: Session
+    kind: record
+  main:
+    meaning: The replaceable AI operations officer assigned to the stable main role, coordinating missions and continuing conversation with the human commander.
+    owns: The current assigned session and assignment generation.
+    contract: Replacing the assigned session preserves the main conversation target and pending messages; the assignment grants no authority beyond the existing delegation.
+    label: Operations officer
+    kind: role
+  host:
+    meaning: An execution machine with observed capabilities and resources.
+    owns: Availability observations, resource reservations, and local execution continuity.
+    contract: Agent and CI reservations share the same resource budget; unknown capacity is not free capacity.
+    label: Garrison
+    kind: record
+  effect:
+    meaning: A requested external mutation whose actual outcome may be uncertain.
+    owns: Intent, target, effect identity, observed result, and reconciliation responsibility.
+    contract: Retrying uncertain work does not silently create a new copy of its external effect.
+    label: External effect
+    kind: record
+  commander:
+    label: Commander
+    kind: role
+    meaning: The human operator who sets intent, priorities, constraints and delegated authority.
+    owns: Mission intent and decisions reserved to the human.
+    contract: The AI main role does not become the commander by replacing its session.
+  member:
+    label: Member
+    kind: role
+    meaning: An agent participant that selects useful tasks within shared intent and delegated authority.
+    owns: Its current participation and accountable contributions.
+    contract: A member is not its host, terminal, provider model or one sortie.
+  task_force:
+    label: Task force
+    kind: role
+    meaning: A temporary assignment of members to a focused mission, including direct collaboration with the commander.
+    owns: The mission-scoped assignment and its membership.
+    contract: A task force is neither a new authority level nor a permanent parent of its members.
+  report:
+    label: Report
+    kind: record
+    meaning: A submitted account of a sortie, linking its result, relevant revisions, evidence and remaining uncertainty.
+    owns: What is claimed and which observations support it.
+    contract: A PR can carry a report; a PR, a report and consumer acceptance are distinct.
+  checkpoint:
+    label: Checkpoint
+    kind: practice
+    meaning: Review and automated checks applied where assumptions and boundaries remain unverified.
+    owns: The check scope and observed result.
+    contract: Passing a checkpoint is evidence, not consumer acceptance; retire checks made redundant by verified guarantees.
+  deployment:
+    label: Deployment
+    kind: practice
+    meaning: Making a version available in its intended environment, including installation or release.
+    owns: The delivered version and observation of its availability.
+    contract: Deployment is an external effect; availability alone does not establish consumer acceptance.
+  inspection:
+    label: Inspection
+    kind: practice
+    meaning: Independent examination of work, decisions and evidence, including external review.
+    owns: An observation and any resulting question or task.
+    contract: Independence is stated with the evidence; inspection does not silently enlarge decision authority.
+  field_exercise:
+    label: Field exercise
+    kind: practice
+    meaning: Running a representative scenario in the actual consumer environment.
+    owns: Observed behavior, environment and limitations.
+    contract: A successful exercise supports only the tested scenario and revision.
+  operations_log:
+    label: Operations log
+    kind: view
+    meaning: The shared view of commitments, tasks, sorties, reports and pending follow-up.
+    owns: A projection of current operational records.
+    contract: The log never creates a second state owner or treats overdue promises as completed.
+  commander_note:
+    label: Commander note
+    kind: record
+    meaning: An original comment from the human attached to a stable conversation target.
+    owns: The preserved message and its source context.
+    contract: Interpretation and synthesis preserve the original message; a note changes authority only within its actual meaning.
+  after_action_review:
+    label: After-action review
+    kind: practice
+    meaning: A review of observed outcomes that proposes improvements to the operating method.
+    owns: The observation, explanation and next experiment.
+    contract: A reflection does not rewrite history or substitute for correcting the cause.
+  completion:
+    label: Completion
+    kind: view
+    meaning: The achieved outcome established by successful consumer acceptance for stated mission and task revisions.
+    owns: A projection of the accepted outcome and its scope.
+    contract: A merge, deployment, checkpoint result or report cannot establish completion by itself.
+relations:
+- source: commander
+  target: goal
+  label: sets intent for
+- source: commander
+  target: authority
+  label: delegates
+- source: authority
+  target: main
+  label: bounds
+- source: authority
+  target: member
+  label: bounds
+- source: commander
+  target: task_force
+  label: commissions
+- source: main
+  target: member
+  label: coordinates
+- source: main
+  target: task_force
+  label: coordinates with
+- source: task_force
+  target: member
+  label: assigns temporarily
+- source: member
+  target: session
+  label: uses
+- source: session
+  target: host
+  label: runs at
+- source: goal
+  target: work
+  label: guides
+- source: work
+  target: issue
+  label: may register in
+- source: work
+  target: attempt
+  label: is attempted by
+- source: attempt
+  target: report
+  label: submits
+- source: report
+  target: evidence
+  label: cites
+- source: report
+  target: checkpoint
+  label: is reviewed at
+- source: checkpoint
+  target: deployment
+  label: may permit
+- source: deployment
+  target: evidence
+  label: produces observations
+- source: evidence
+  target: acceptance
+  label: supports
+- source: acceptance
+  target: goal
+  label: assesses
+- source: field_exercise
+  target: evidence
+  label: produces
+- source: inspection
+  target: work
+  label: can raise
+- source: after_action_review
+  target: work
+  label: can improve
+- source: node
+  target: thread
+  label: anchors
+- source: commander_note
+  target: thread
+  label: joins
+- source: thread
+  target: resolution
+  label: is synthesized in
+- source: resolution
+  target: decision
+  label: may inform
+- source: authority
+  target: decision
+  label: bounds adoption of
+- source: decision
+  target: document
+  label: is published in
+- source: evidence
+  target: decision
+  label: supports
+- source: operations_log
+  target: work
+  label: projects
+- source: operations_log
+  target: attempt
+  label: projects
+- source: operations_log
+  target: report
+  label: projects
+- source: attempt
+  target: effect
+  label: may request
+- source: deployment
+  target: effect
+  label: is an instance of
+- source: acceptance
+  target: completion
+  label: establishes when successful
+- source: completion
+  target: goal
+  label: fulfills within scope
+views:
+- id: command
+  label: Command and participation
+  description: Intent and delegation connect people, agent roles and execution contexts. These arrows describe relations, not an organizational ownership tree.
+  members:
+  - commander
+  - goal
+  - authority
+  - main
+  - task_force
+  - member
+  - session
+  - host
+- id: operations
+  label: From intent to consumer outcome
+  description: A contribution may loop through investigation and review. These are semantic relationships, not a mandatory sequence; deployment applies only when the task needs it.
+  members:
+  - goal
+  - work
+  - issue
+  - attempt
+  - report
+  - checkpoint
+  - deployment
+  - evidence
+  - acceptance
+  - field_exercise
+  - inspection
+  - after_action_review
+  - completion
+- id: context
+  label: Conversation and continuity
+  description: Original messages, synthesis and adopted decisions stay distinct. Views read shared records without becoming new owners.
+  members:
+  - commander_note
+  - node
+  - thread
+  - resolution
+  - authority
+  - decision
+  - document
+  - evidence
+  - operations_log
+  - work
+  - attempt
+  - report
+  - effect
+  - deployment

@@ -19,6 +19,12 @@ The ordered-board starting point remains an operator-selected design hypothesis,
 
 ## Choice
 
+Use the [company vocabulary](<../Company Vocabulary.yaml>) for visible role and workflow names.
+Render the [company structure](../../web/Structure.md) from its definitions and explicit relationships through ac and Svelte.
+The same source supplies CLI descriptions and diagram nodes; a view selects concepts rather than maintaining another authored diagram.
+Show this authored operating model separately from any future live roster, activity or acceptance data.
+The static Svelte component is reusable in the SvelteKit workspace.
+
 Place current goals and shared commitments above conversation boards.
 Use progressive disclosure from overview to judgment to evidence, preserving reading position and exposing material conflicts immediately.
 The inbox, boards, and thread/wiki modes project the same records; new messages do not unexpectedly reorder the workspace.

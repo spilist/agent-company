@@ -15,7 +15,7 @@ The source-first ordering and small initial contract were the operator's choices
 
 ## Choice
 
-Use the [primitive meanings](../primitives.yaml) as vocabulary and review criteria; natural-language YAML does not itself provide formal semantics.
+Use the [primitive meanings](<../Company Vocabulary.yaml>) as vocabulary and review criteria; natural-language YAML does not itself provide formal semantics.
 Lean defines executable behavior and its properties; TLA+ models relevant concurrency and environmental assumptions against real transaction boundaries.
 Use a small intermediate language when it reduces the total implementation and verification burden.
 As verified implementation coverage grows, remove gates that only repeat established guarantees.
