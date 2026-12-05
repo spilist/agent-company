@@ -89,6 +89,11 @@ primitives:
     relates_to: [attempt, authority, evidence]
     contract: Retrying uncertain work does not silently create a new copy of its external effect.
 bindings:
+  - primitive: issue
+    scope: Local draft admission, GitHub create/update, and uncertain-write reconciliation only.
+    semantics_and_proofs: ../crates/ac-cli/src/issues/spec/Contract.lean
+    generated_code: ../crates/ac-cli/src/issues/generated.rs
+    contract: ../crates/ac-cli/src/issues/contract.md
   - primitive: thread
     scope: Codex snapshot import, immutable reception, contextual reading, and Markdown projection only.
     semantics_and_proofs: ../crates/ac-cli/src/conversations/spec/Contract.lean

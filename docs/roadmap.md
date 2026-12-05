@@ -11,7 +11,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 | Rust | Evaluate nextest, cargo-deny, dependency-use checks, and build/cache tools against the workspace. |
 | Web | Connect Oxc, tsrs, Svelte checks, and rev-dep when the first SvelteKit package exists. |
 | Formal methods | Extend the rule IL for demonstrated needs; use TLA+ for concurrent adoption and ownership. |
-| Issue admission | Derive the design-issue checks and template constraints from one rule; qualify create, update, and label-change paths. |
+| Issue admission | Extend the [local admission adapter](../crates/ac-cli/src/issues/contract.md) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Reuse official runners, share resource budgets, and measure queue and execution latency. |
 
 Here, tsrs is the Rust implementation of the TypeScript compiler, not the Rust-to-TypeScript type exporter.

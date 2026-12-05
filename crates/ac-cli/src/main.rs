@@ -1,4 +1,4 @@
-use ac_cli::{conversations, docs};
+use ac_cli::{conversations, docs, issues};
 use std::{env, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -15,13 +15,16 @@ fn run() -> Result<bool, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let usage = "usage: ac docs check [--json] [FILE_OR_DIRECTORY ...]";
     if args == ["--help"] || args == ["-h"] {
-        println!("{usage}\n{}", conversations::USAGE);
+        println!("{usage}\n{}\n{}", conversations::USAGE, issues::USAGE);
         return Ok(true);
     }
     if args.first().is_some_and(|arg| arg == "conversations") {
         return conversations::run(&args[1..])
             .map(|()| true)
             .map_err(|error| error.to_string());
+    }
+    if args.first().is_some_and(|arg| arg == "issues") {
+        return issues::run(&args[1..]).map_err(|error| error.to_string());
     }
     if args.len() < 2 || args[0] != "docs" || args[1] != "check" {
         return Err(usage.into());

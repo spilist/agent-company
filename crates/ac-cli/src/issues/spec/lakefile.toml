@@ -1,0 +1,12 @@
+name = "ac_issue_contract"
+version = "0.1.0"
+defaultTargets = ["issuespec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcIssues"
+roots = ["Contract", "Emit"]
+
+[[lean_exe]]
+name = "issuespec"
+root = "Main"

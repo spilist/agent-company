@@ -3,6 +3,7 @@ use super::{
     codex::{Snapshot, digest},
     generated,
 };
+use crate::storage::create_directory;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
     fs::{self, File},
@@ -125,18 +126,6 @@ pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
         )
     })?;
     Ok(receipts)
-}
-
-fn create_directory(path: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(path)?;
-    Ok(())
 }
 
 fn preserve(directory: &Path, snapshot: &Snapshot) -> Result<()> {
