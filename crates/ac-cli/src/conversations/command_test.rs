@@ -11,33 +11,39 @@ fn lost_receipt_after_commit_is_reported_and_retry_recovers_without_duplicate() 
 
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
-    let log = directory.path().join("source.jsonl");
+    let log = directory
+        .path()
+        .join("rollout-2026-12-05T00-00-00-lost-receipt.jsonl");
     let data = concat!(
-        "{\"type\":\"session_meta\",\"payload\":{\"id\":\"lost-receipt\"}}\n",
-        "{\"type\":\"response_item\",\"timestamp\":\"2026-12-05T00:00:00Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"id\":\"request\",\"content\":[{\"type\":\"input_text\",\"text\":\"Preserve before acknowledging.\"}]}}\n"
+        "{\"type\":\"session_meta\",\"ordinal\":0,\"payload\":{\"id\":\"lost-receipt\",\"history_mode\":\"paginated\"}}\n",
+        "{\"type\":\"response_item\",\"ordinal\":1,\"timestamp\":\"2026-12-05T00:00:00Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"id\":\"request\",\"content\":[{\"type\":\"input_text\",\"text\":\"Preserve before acknowledging.\"}]}}\n"
     );
     fs::write(&log, data).unwrap();
-    let (reader, writer) = UnixStream::pair().unwrap();
-    drop(reader);
-    let result = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["conversations", "import-codex"])
-        .arg(&store)
-        .arg(&log)
-        .stdout(Stdio::from(OwnedFd::from(writer)))
-        .output()
-        .unwrap();
-    assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("import committed"));
-    let retry = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["conversations", "import-codex"])
-        .arg(&store)
-        .arg(&log)
-        .output()
-        .unwrap();
-    assert!(retry.status.success());
-    let receipts: Value = serde_json::from_slice(&retry.stdout).unwrap();
-    assert_eq!(receipts[0]["inserted"], 0);
-    assert_eq!(receipts[0]["replayed"], 1);
+    for operation in ["import-codex", "select-codex"] {
+        let command = || {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+            command.args(["conversations", operation]).arg(&store);
+            if operation == "select-codex" {
+                command.arg("none");
+            }
+            command.arg(&log);
+            command
+        };
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let result = command()
+            .stdout(Stdio::from(OwnedFd::from(writer)))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("import committed"));
+        let retry = command().output().unwrap();
+        assert!(retry.status.success());
+        let output: Value = serde_json::from_slice(&retry.stdout).unwrap();
+        let receipts = output.get("imports").unwrap_or(&output);
+        assert_eq!(receipts[0]["inserted"], 0);
+        assert_eq!(receipts[0]["replayed"], 1);
+    }
 }
 
 #[test]

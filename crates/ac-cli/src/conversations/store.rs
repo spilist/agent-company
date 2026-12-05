@@ -1,11 +1,13 @@
 use super::{
-    Conversation, Entry, Event, Receipt, Result, Source,
+    Receipt, Result, SelectionReceipt,
     codex::{Snapshot, digest},
     generated,
+    lineage::Selection,
 };
 use crate::storage::create_directory;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
@@ -13,17 +15,40 @@ use std::{
 };
 
 pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
+    ingest(root, &read_snapshots(paths)?, None)
+}
+
+pub fn select_codex(
+    root: &Path,
+    expected: Option<&str>,
+    paths: &[PathBuf],
+) -> Result<SelectionReceipt> {
+    let snapshots = read_snapshots(paths)?;
+    let selection = Selection::resolve(&snapshots)?;
+    let imports = ingest(root, &snapshots, Some((&selection, expected)))?;
+    Ok(SelectionReceipt {
+        session: selection.session,
+        head: selection.head,
+        imports,
+    })
+}
+
+fn read_snapshots(paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
     if paths.is_empty() {
         return Err("select at least one Codex log".into());
     }
-    let snapshots: Vec<_> = paths
-        .iter()
-        .map(|path| Snapshot::read(path))
-        .collect::<Result<_>>()?;
+    paths.iter().map(|path| Snapshot::read(path)).collect()
+}
+
+fn ingest(
+    root: &Path,
+    snapshots: &[Snapshot],
+    selection: Option<(&Selection, Option<&str>)>,
+) -> Result<Vec<Receipt>> {
     create_directory(root)?;
     let archive = root.join("sources");
     create_directory(&archive)?;
-    for snapshot in &snapshots {
+    for snapshot in snapshots {
         preserve(&archive, snapshot)?;
     }
     File::open(root)?.sync_all()?;
@@ -33,12 +58,35 @@ pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
-        0 => transaction.execute_batch(include_str!("schema.sql"))?,
-        1 => (),
+        0 => {
+            transaction.execute_batch(include_str!("schema.sql"))?;
+            transaction.execute_batch(include_str!("selection.sql"))?;
+        }
+        1 => transaction.execute_batch(include_str!("selection.sql"))?,
+        2 => (),
         _ => return Err(format!("unsupported conversation schema version {version}").into()),
     }
+    let action = if let Some((selected, expected)) = selection {
+        let current: Option<String> = transaction
+            .query_row(
+                "SELECT snapshot FROM conversation_heads WHERE session_id = ?1",
+                [&selected.session],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let action = generated::classify_head(
+            current.as_deref() == Some(&selected.head),
+            current.as_deref() == expected,
+        );
+        if action == generated::HeadAction::Conflict {
+            return Err(format!("conversation head changed; expected {}, found {}; inspect it before selecting again", expected.unwrap_or("none"), current.as_deref().unwrap_or("none")).into());
+        }
+        Some(action)
+    } else {
+        None
+    };
     let mut receipts = Vec::new();
-    for snapshot in &snapshots {
+    for snapshot in snapshots {
         let previous: Option<(String, i64)> = transaction.query_row(
             "SELECT s.digest, s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path = ?1",
             [&snapshot.path], |row| Ok((row.get(0)?, row.get(1)?)),
@@ -61,7 +109,7 @@ pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(digest) DO NOTHING",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?],
+            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records.len())?, i64::try_from(snapshot.events.len())?],
         )?;
         let mut inserted = 0;
         let mut replayed = 0;
@@ -120,6 +168,33 @@ pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
             params![snapshot.path, snapshot.digest],
         )?;
     }
+    if action == Some(generated::HeadAction::Select)
+        && let Some((selected, _)) = selection
+    {
+        transaction.execute(
+            "INSERT INTO conversation_heads (session_id, snapshot) VALUES (?1, ?2)
+             ON CONFLICT(session_id) DO UPDATE SET snapshot = excluded.snapshot",
+            params![selected.session, selected.head],
+        )?;
+        transaction.execute(
+            "DELETE FROM conversation_selection WHERE session_id = ?1",
+            [&selected.session],
+        )?;
+        let mut seen = HashSet::new();
+        for (snapshot, line) in &selected.occurrences {
+            let sequence: i64 = transaction.query_row(
+                "SELECT event_sequence FROM occurrences WHERE snapshot = ?1 AND line = ?2",
+                params![snapshot, i64::try_from(*line)?],
+                |row| row.get(0),
+            )?;
+            if seen.insert(sequence) {
+                transaction.execute(
+                    "INSERT INTO conversation_selection (session_id, position, event_sequence) VALUES (?1, ?2, ?3)",
+                    params![selected.session, i64::try_from(seen.len())?, sequence],
+                )?;
+            }
+        }
+    }
     transaction.commit().map_err(|error| {
         format!(
             "SQLite commit outcome is unknown ({error}); inspect the store or retry the same inputs"
@@ -148,60 +223,4 @@ fn preserve(directory: &Path, snapshot: &Snapshot) -> Result<()> {
     }
     File::open(directory)?.sync_all()?;
     Ok(())
-}
-
-pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
-    let connection = Connection::open_with_flags(
-        root.join("conversations.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
-    let version: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 1 {
-        return Err(format!("unsupported conversation schema version {version}").into());
-    }
-    let mut query = connection.prepare(
-        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY timestamp, sequence",
-    )?;
-    let rows = query.query_map([session], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut entries = Vec::new();
-    for row in rows {
-        let (sequence, encoded) = row?;
-        let event: Event = serde_json::from_str(&encoded)?;
-        let mut sources = connection.prepare(
-            "SELECT snapshot, line FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line",
-        )?;
-        let sources = sources
-            .query_map([sequence], |row| {
-                Ok(Source {
-                    snapshot: row.get(0)?,
-                    line: row.get(1)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        entries.push(Entry { event, sources });
-    }
-    if entries.is_empty() {
-        return Err(format!("no preserved conversation for session {session}").into());
-    }
-    let total_events = entries.len();
-    let first_event = if let Some(id) = around {
-        let index = entries
-            .iter()
-            .position(|entry| entry.event.id == id)
-            .ok_or_else(|| format!("event {id} is not present in session {session}"))?;
-        let first = index.saturating_sub(2);
-        entries.truncate((index + 3).min(total_events));
-        entries.drain(..first);
-        first + 1
-    } else {
-        1
-    };
-    Ok(Conversation {
-        session: session.into(),
-        total_events,
-        first_event,
-        entries,
-    })
 }

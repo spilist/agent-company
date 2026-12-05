@@ -1,0 +1,104 @@
+use super::{Conversation, Entry, Event, Result, Source};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use std::{collections::HashSet, path::Path};
+
+pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
+    read_view(root, session, around, false)
+}
+
+pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
+    read_view(root, session, around, true)
+}
+
+fn read_view(
+    root: &Path,
+    session: &str,
+    around: Option<&str>,
+    archive: bool,
+) -> Result<Conversation> {
+    let mut connection = Connection::open_with_flags(
+        root.join("conversations.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let transaction = connection.transaction()?;
+    let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !matches!(version, 1 | 2) {
+        return Err(format!("unsupported conversation schema version {version}").into());
+    }
+    let head: Option<String> = if version == 2 {
+        transaction
+            .query_row(
+                "SELECT snapshot FROM conversation_heads WHERE session_id = ?1",
+                [session],
+                |row| row.get(0),
+            )
+            .optional()?
+    } else {
+        None
+    };
+    let selected: HashSet<i64> = if head.is_some() {
+        transaction
+            .prepare("SELECT event_sequence FROM conversation_selection WHERE session_id = ?1")?
+            .query_map([session], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    } else {
+        HashSet::new()
+    };
+    let use_selection = head.is_some() && !archive;
+    let mut query = transaction.prepare(if use_selection {
+        "SELECT e.sequence, e.event_json FROM conversation_selection s
+         JOIN events e ON e.sequence = s.event_sequence WHERE s.session_id = ?1 ORDER BY s.position"
+    } else {
+        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY timestamp, sequence"
+    })?;
+    let rows = query.query_map([session], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut entries = Vec::new();
+    for row in rows {
+        let (sequence, encoded) = row?;
+        let event: Event = serde_json::from_str(&encoded)?;
+        let mut sources = transaction.prepare(
+            "SELECT snapshot, line FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line",
+        )?;
+        let sources = sources
+            .query_map([sequence], |row| {
+                Ok(Source {
+                    snapshot: row.get(0)?,
+                    line: row.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        entries.push(Entry {
+            event,
+            sources,
+            selected: head.as_ref().map(|_| selected.contains(&sequence)),
+        });
+    }
+    if entries.is_empty() && head.is_none() {
+        return Err(format!("no preserved conversation for session {session}").into());
+    }
+    let total_events = entries.len();
+    let first_event = if let Some(id) = around {
+        let index = entries.iter().position(|entry| entry.event.id == id)
+            .ok_or_else(|| if use_selection {
+                format!("event {id} is not in the selected conversation; use conversations history to inspect preserved versions")
+            } else {
+                format!("event {id} is not present in session {session}")
+            })?;
+        let first = index.saturating_sub(2);
+        entries.truncate((index + 3).min(total_events));
+        entries.drain(..first);
+        first + 1
+    } else {
+        1
+    };
+    Ok(Conversation {
+        session: session.into(),
+        head,
+        view: if use_selection { "selected" } else { "archive" },
+        total_events,
+        first_event,
+        entries,
+    })
+}

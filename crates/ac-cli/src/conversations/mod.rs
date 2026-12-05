@@ -1,5 +1,7 @@
 mod codex;
 mod generated;
+mod lineage;
+mod reader;
 mod store;
 mod view;
 
@@ -10,7 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use store::{import_codex, read};
+pub use reader::{history, read};
+pub use store::{import_codex, select_codex};
 pub use view::markdown;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -36,11 +39,14 @@ pub struct Source {
 pub struct Entry {
     pub event: Event,
     pub sources: Vec<Source>,
+    pub selected: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Conversation {
     pub session: String,
+    pub head: Option<String>,
+    pub view: &'static str,
     pub total_events: usize,
     pub first_event: usize,
     pub entries: Vec<Entry>,
@@ -58,7 +64,14 @@ pub struct Receipt {
     pub replayed: usize,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION";
+#[derive(Debug, Serialize)]
+pub struct SelectionReceipt {
+    pub session: String,
+    pub head: String,
+    pub imports: Vec<Receipt>,
+}
+
+pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]";
 
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -67,29 +80,45 @@ pub fn run(args: &[String]) -> Result<()> {
         ["import-codex", root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let receipts = import_codex(Path::new(root), &paths)?;
-            let output = serde_json::to_string_pretty(&receipts)?;
-            writeln!(std::io::stdout().lock(), "{output}")
-                .map_err(|error| format!("import committed, but its receipt could not be delivered ({error}); retry the same inputs to recover the receipt"))?;
+            deliver_receipt(&receipts)?;
         }
-        ["show", root, session] => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&read(Path::new(root), session, None)?)?
-            );
+        ["select-codex", root, expected, paths @ ..] if !paths.is_empty() => {
+            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
+            let expected = (*expected != "none").then_some(*expected);
+            deliver_receipt(&select_codex(Path::new(root), expected, &paths)?)?;
         }
-        ["show", root, session, event] => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&read(Path::new(root), session, Some(event))?)?
-            );
+        [action @ ("show" | "history"), root, session, tail @ ..] if tail.len() <= 1 => {
+            let around = tail.first().copied();
+            let conversation = if *action == "history" {
+                history(Path::new(root), session, around)?
+            } else {
+                read(Path::new(root), session, around)?
+            };
+            println!("{}", serde_json::to_string_pretty(&conversation)?);
         }
         ["export", root, session] => {
             print!("{}", markdown(&read(Path::new(root), session, None)?));
+        }
+        ["export", root, session, "--history"] => {
+            print!("{}", markdown(&history(Path::new(root), session, None)?));
         }
         _ => return Err(USAGE.into()),
     }
     Ok(())
 }
 
+fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
+    let output = serde_json::to_string_pretty(receipt)?;
+    writeln!(std::io::stdout().lock(), "{output}")
+        .map_err(|error| format!("import committed, but its receipt could not be delivered ({error}); retry the same inputs to recover the receipt"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
+mod lineage_tests;

@@ -8,9 +8,16 @@ pub struct Snapshot {
     pub digest: String,
     pub bytes: Vec<u8>,
     pub consumed: usize,
-    pub records: usize,
+    pub records: Vec<RecordPosition>,
     pub session: String,
+    pub metadata: Option<Value>,
     pub events: Vec<(usize, Event)>,
+}
+
+pub struct RecordPosition {
+    pub ordinal: Option<u64>,
+    pub end: usize,
+    pub rollback: bool,
 }
 
 impl Snapshot {
@@ -32,7 +39,8 @@ impl Snapshot {
         }
         let mut session = None;
         let mut consumed = 0;
-        let mut records = 0;
+        let mut records = Vec::new();
+        let mut metadata = None;
         let mut events = Vec::new();
         for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
             if !line.ends_with(b"\n") {
@@ -52,6 +60,9 @@ impl Snapshot {
                     return Err("a Codex log must contain only one session identity".into());
                 }
                 session = Some(id.to_owned());
+                if index == 0 {
+                    metadata = Some(record["payload"].clone());
+                }
             }
             if let Some(event) = decode(&record)
                 .map_err(|error| format!("{}:{}: {error}", path.display(), index + 1))?
@@ -59,7 +70,12 @@ impl Snapshot {
                 events.push((index + 1, event));
             }
             consumed += line.len();
-            records += 1;
+            records.push(RecordPosition {
+                ordinal: record.get("ordinal").and_then(Value::as_u64),
+                end: consumed,
+                rollback: record["type"] == "event_msg"
+                    && record["payload"]["type"] == "thread_rolled_back",
+            });
         }
         let session = session.ok_or("Codex log has no complete session_meta record")?;
         Ok(Self {
@@ -69,6 +85,7 @@ impl Snapshot {
             consumed,
             records,
             session,
+            metadata,
             events,
         })
     }
