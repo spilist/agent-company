@@ -21,11 +21,17 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 ## Smallest company
 
 Use the [conversation importer and context reader](../crates/ac-cli/src/conversations/contract.md) to trace implementation work back to preserved intent.
-Next, connect one preserved request to one work item, one result, and consumer acceptance; keep CLI and future MCP adapters on the same domain operations.
+Next, connect one preserved request to one work item, one result, and consumer acceptance through CLI domain operations; add MCP only for a demonstrated consumer need.
 Connect one machine, one member, and a small web workspace through goal and comment intake, work, evidence, acceptance, and wiki publication.
 Complete a real ac improvement through that flow before expanding orchestration.
 Then verify competing owners, main handoff, interruption and restart, and conflicting decision revisions.
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.
+
+Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
+The [runtime research](../design/2026-12-04-research.md#live-session-delivery) records inspected paths and the remaining observation limits.
+Qualify comment and scheduled-event delivery against already-running Codex and Claude Code CLIs, with autonomous turn start in the same session and terminal.
+Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
+Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 
 ## Machine files
 

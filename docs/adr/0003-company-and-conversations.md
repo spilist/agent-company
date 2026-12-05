@@ -23,6 +23,12 @@ Assign main manually and deliver its comments automatically through a stable tar
 Role display and agent context use the same assignment record; absent sessions leave messages pending.
 Use claim generations to reject completion from a previous owner after reassignment.
 
+Main must work with both Codex and Claude Code running as interactive CLI sessions.
+All members use real CLI sessions on their hosts; delivery must reach an already-running session and start a new turn without operator input.
+Use existing local or SSH terminal control and provider integration where suitable, preserving the assigned session and its terminal.
+CLI is the initial ac interface; MCP is optional and does not own the wake lifecycle.
+Ac owns comment delivery, scheduled work, watch events, and their installation and recovery, reusing host facilities for execution.
+
 Keep original messages, resolutions, adopted decisions, and consumer acceptance distinct.
 Preserve every operator message verbatim, including brief acknowledgments, with its source and conversational context; interpretation does not rewrite the original.
 Owners may publish knowledge and adopt delegated decisions within existing authority, checking relevant base revisions.
@@ -45,5 +51,7 @@ A session need not manufacture a code change.
 ## Consequences
 
 Exercise main replacement, stale responses, new comments during resolution, and resumption after owner exit.
+For both engines, observe an event reaching the same live CLI session and starting a turn, including local and remote delivery.
+Distinguish persisted input, terminal submission, provider reception, and completed work; sending keys alone proves none of the later states.
 Preserve proposals whose base revision has changed and expose the conflict.
 Revisit routing when measured context recovery, conflict frequency, or operator response latency makes it ineffective.
