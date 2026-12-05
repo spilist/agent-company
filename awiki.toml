@@ -2,5 +2,6 @@
 broken-code-reference = "error"
 broken-document-link = "error"
 first-block-paragraph = "error"
+title-heading = "error"
 orphan = "error"
 link-only-line = "error"

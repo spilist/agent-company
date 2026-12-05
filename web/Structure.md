@@ -20,7 +20,8 @@ The [Rust reader and Lean contract](<../crates/ac-cli/src/company/Company Contra
 The build script compiles Svelte for server rendering; there is no separately authored HTML diagram or relationship list.
 The component can be reused by the later SvelteKit workspace without changing company meaning.
 
-`make web-verify` builds the projection, checks Svelte and TypeScript, and exercises the rendered file in Chromium.
+`make web-verify` builds the projection, checks Svelte with TypeScript 7 diagnostics, and exercises the rendered file in Chromium.
+The `@typescript/native` alias pins the stable TypeScript 7 compiler; `typescript` stays on 6 for Svelte's compiler API while `--tsgo` selects native diagnostics.
 Run `make web-browser` once to install the pinned Playwright browser; hosted CI installs its system dependencies too.
 The browser tests cover offline navigation, narrow-screen containment, exact source labels and edges, escaping and the relationship between diagrams and definitions.
 They qualify the presentation boundary, not runtime workflow behavior or arbitrary graph readability.

@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := verify
 include tools.mk
+NPM := npm exec --yes --package=npm@$(NPM_VERSION) -- npm
 export PATH := $(CURDIR)/.tools/bin:$(HOME)/.elan/bin:$(PATH)
 SPEC_DIR := crates/ac-cli/src/docs/spec
 DOCSPEC := $(SPEC_DIR)/.lake/build/bin/docspec
@@ -37,20 +38,20 @@ doctor:
 	@test "$$(node --version)" = "v$$(cat .node-version)" || { echo 'Install the Node.js version in .node-version.' >&2; exit 1; }
 
 web-bootstrap:
-	npm --prefix web ci --ignore-scripts
+	$(NPM) --prefix web ci --ignore-scripts
 
 web-browser:
-	cd web && npx playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
+	cd web && $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
 
 company-view:
 	@mkdir -p web/build
 	cargo run --locked --quiet -- company describe --json "$(COMPANY_SOURCE)" > web/build/company.json.new
 	mv web/build/company.json.new web/build/company.json
-	npm --prefix web run build
+	$(NPM) --prefix web run build
 
 web-verify: company-view
-	npm --prefix web run check
-	npm --prefix web test
+	$(NPM) --prefix web run check
+	$(NPM) --prefix web test
 
 structural: doctor
 	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new

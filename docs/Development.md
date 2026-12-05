@@ -22,6 +22,19 @@ Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
 
+## Versions
+
+Prefer the newest stable releases of dependencies, toolchains and CI actions, including compatible major updates.
+Check the upstream registry or release before choosing a version; familiarity and an older installed copy are not reasons to pin an older release.
+Keep exact tool versions, lockfiles, archive checksums and action commit pins for reproducibility.
+When a consumer requires an older release, record the concrete compatibility constraint and the condition for removing it; use prereleases only for a demonstrated need.
+Rebuild proofs and qualify changed tool behavior before accepting an upgrade.
+
+The web checker uses TypeScript 7 diagnostics through `svelte-check --tsgo`.
+TypeScript 6 remains only for Svelte's compiler-API-dependent transformation and tooling; remove it when that integration supports TypeScript 7 directly.
+Make invokes the npm version pinned in `tools.mk` through npm's standard package execution.
+Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto make verify` can use it without changing another project's runtime.
+
 ## Commands
 
 Use `ac docs --help`, `ac conversations --help`, and `ac issues --help` for arguments, effects, exit status, and recovery instructions.
