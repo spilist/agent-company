@@ -9,7 +9,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 |---|---|
 | Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
 | Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
-| Web | The static Svelte structure view has type, accessibility and browser checks; evaluate Oxc, tsrs and rev-dep as the web package grows. |
+| Web | The SvelteKit workspace and offline views have type, accessibility and browser checks; evaluate Oxc, tsrs and rev-dep as the web package grows. |
 | Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced. |
 | Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
@@ -22,8 +22,10 @@ Judge scheduling by observed user waiting time, including agent and CI contentio
 
 Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
 The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now connects preserved requests to missions, tasks, sorties, reports and consumer assessments through CLI operations, with a [shared snapshot view](../web/Journal.md).
-Next, extend that local trusted-controller boundary with recorded delegation, a live workspace and durable comment intake; add MCP only for a demonstrated consumer need.
-The [structure view](../web/Structure.md) already renders the authored operating model; connect one garrison, one member and a small live workspace through mission and comment intake, work, evidence, acceptance and wiki publication.
+The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and authenticated commander review.
+Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
+Next, connect the terminal adapter to that inbox for autonomous pickup, qualify its uncertain-delivery boundary, and add wiki publication; add MCP only for a demonstrated consumer need.
+The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
 Add multiple hosts, CI resource coordination, and product adapters through the same contracts.

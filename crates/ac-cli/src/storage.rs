@@ -43,3 +43,20 @@ pub fn transaction<'a>(
     }
     Ok(transaction)
 }
+
+pub fn replay<T: serde::de::DeserializeOwned>(
+    connection: &rusqlite::Connection,
+    query: &str,
+    key: &str,
+    encoded: &str,
+) -> Result<Option<T>, Box<dyn std::error::Error>> {
+    use rusqlite::OptionalExtension;
+    let previous: Option<(String, String)> = connection
+        .query_row(query, [key], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    match previous {
+        Some((original, receipt)) if original == encoded => Ok(Some(serde_json::from_str(&receipt)?)),
+        Some(_) => Err("The request key already identifies different input; recover the original or use a new key for new work.".into()),
+        None => Ok(None),
+    }
+}

@@ -16,7 +16,7 @@ JOURNAL_SPEC_DIR := crates/ac-cli/src/journal/spec
 JOURNALSPEC := $(JOURNAL_SPEC_DIR)/.lake/build/bin/journalspec
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify model-check journal-view
+.PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
 
 bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -59,7 +59,10 @@ journal-view:
 	mv web/build/journal.json.new web/build/journal.json
 	$(NPM) --prefix web run journal
 
-web-verify: company-view
+workspace-view:
+	$(NPM) --prefix web run workspace
+
+web-verify: company-view workspace-view
 	$(NPM) --prefix web run check
 	$(NPM) --prefix web test
 

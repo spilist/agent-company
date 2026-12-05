@@ -1,0 +1,15 @@
+[Unit]
+Description=Agent Company workspace
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/agent-company/workspace.env
+ExecStart=%h/.local/share/agent-company/runtime/current/ac workspace serve ${AC_STORE} ${AC_ASSETS} ${AC_BIND} ${AC_ORIGIN}
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

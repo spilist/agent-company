@@ -5,6 +5,7 @@ mod frontmatter;
 pub mod issues;
 pub mod journal;
 mod storage;
+pub mod workspace;
 
 #[cfg(test)]
 #[path = "testing/lean.rs"]

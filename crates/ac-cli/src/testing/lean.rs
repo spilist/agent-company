@@ -6,10 +6,18 @@ use std::{
 };
 
 pub fn evaluate<T: Serialize, R: DeserializeOwned>(domain: &str, cases: &T) -> R {
+    evaluate_operation(domain, "eval", cases)
+}
+
+pub fn evaluate_operation<T: Serialize, R: DeserializeOwned>(
+    domain: &str,
+    operation: &str,
+    cases: &T,
+) -> R {
     let executable = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("src/{domain}/spec/.lake/build/bin/{domain}spec"));
     let mut child = Command::new(executable)
-        .arg("eval")
+        .arg(operation)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

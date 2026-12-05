@@ -20,7 +20,7 @@ export interface Task {
   revisions: TaskRevision[]; sorties: { id: string; owner: string; basis: Basis; recorded_at: string }[];
   reports: Report[]; assessments: Assessment[];
 }
-export interface Original { id: string; role: string; timestamp: string; content: { type: string; text?: string }[]; record: unknown }
+export interface Original { id: string; role: string; timestamp: string; origin?: string; content: { type: string; text?: string }[]; record: unknown }
 export interface MissionRevision {
   revision: number; title: string; intent: string; actor: string; recorded_at: string;
   source: { session: string; event: string; snapshot: string };

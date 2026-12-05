@@ -1,8 +1,8 @@
-mod generated;
+pub(crate) mod generated;
 mod intent;
 mod operations;
-mod store;
-mod types;
+pub(crate) mod store;
+pub(crate) mod types;
 
 use std::{fs, io::Write, path::Path};
 pub use store::{apply, show};

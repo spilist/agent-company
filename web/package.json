@@ -1,5 +1,5 @@
 {
-  "name": "@agent-company/structure",
+  "name": "@agent-company/workspace",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,16 +8,21 @@
   "scripts": {
     "build": "node build.mjs",
     "journal": "node journal.mjs",
-    "check": "svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
-    "test": "playwright test"
+    "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "playwright test",
+    "workspace": "vite build"
   },
   "devDependencies": {
     "@dagrejs/dagre": "3.1.4",
     "@playwright/test": "1.65.2",
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@types/node": "26.6.11",
+    "@typescript/native": "npm:typescript@7.0.2",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",
     "typescript": "6.0.3",
-    "@typescript/native": "npm:typescript@7.0.2"
+    "vite": "8.4.1"
   }
 }

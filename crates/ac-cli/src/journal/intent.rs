@@ -7,9 +7,24 @@ use std::{fs, path::Path};
 
 type Context = (Event, Vec<Event>, Vec<Event>);
 
-pub fn preserved(root: &Path, source: &Source) -> Result<Context> {
+pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Context> {
     if source.snapshot.len() != 64 || !source.snapshot.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Source snapshot must be its SHA-256 digest".into());
+    }
+    if source.session == "ac.workspace" {
+        let (encoded, digest): (String, String) = db.query_row(
+            "SELECT source, digest FROM workspace_comments WHERE id = ?1",
+            [&source.event],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if digest != source.snapshot || storage::digest(encoded.as_bytes()) != digest {
+            return Err("Native request source must match its preserved digest".into());
+        }
+        let event: Event = serde_json::from_str(&encoded)?;
+        if event.role != "user" {
+            return Err("Mission intent must refer to a user request".into());
+        }
+        return Ok((event, vec![], vec![]));
     }
     let bytes = fs::read(
         root.join("sources")
