@@ -1,38 +1,27 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import type { Workspace, Thread, Submit } from './workspace.ts';
-  let { data, thread, send, disabled }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean } = $props();
-  let comment = $state('');
-  let loaded = $state(false);
+  import QuestionCard from './QuestionCard.svelte';
+  import MessageImage from './MessageImage.svelte';
+  import { actorName, latestFrame, type Workspace, type Thread, type Submit } from './workspace.ts';
+  let { data, thread, send, disabled, loadImage }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string> } = $props();
   const comments = $derived(data.comments.filter(c => c.thread === thread.id));
+  const frame = $derived(latestFrame(data, thread));
   const head = $derived(data.wiki.publications.find(p => p.thread === thread.id && p.head));
-  const covered = $derived(head?.basis?.coverage.count ?? 0);
-  onMount(() => { comment = localStorage.getItem(`ac.workspace.comment.${thread.id}`) ?? ''; loaded = true; });
-  $effect(() => { if (loaded) localStorage.setItem(`ac.workspace.comment.${thread.id}`, comment); });
-  async function postComment() { if (await send({ operation: 'comment', thread: thread.id, body: comment })) comment = ''; }
 </script>
-<section class="conversation" aria-label="Conversation">
-  <h3>Conversation <span class="muted">{comments.length}</span></h3>
-  {#if head && comments.length > covered}<p class="muted">{comments.length - covered} messages are not covered by the published conclusion.</p>{/if}
+<section aria-label="Conversation" class="conversation">
+  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work and its original source are under Work & evidence.</p>{/if}
   {#each comments as message, index (message.id)}
-    <div class="message" class:uncovered={!!head && index >= covered}>
-      <div class="meta"><strong>{message.actor === 'commander' ? 'Commander' : data.sessions.find(s => s.id === message.actor)?.label ?? message.actor}</strong><time datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString()}</time></div>
+    {@const question = data.questions.find(q => q.id === message.id)}
+    {@const uncovered = !!head && index >= (head.basis?.coverage.count ?? 0)}
+    <article class="message" class:human={message.actor === 'commander'} class:uncovered aria-label={`Message from ${actorName(data, message.actor)}`}>
+      <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time></div>
       <p class="prose">{message.body}</p>
-      {#if head && index >= covered}<span class="muted">Not covered by the current conclusion</span>{/if}
-      <details><summary>Message provenance & receipt</summary><p><code>{message.id}</code> · <code>{message.source.snapshot}</code></p><p class="muted">{message.acknowledged_by.length ? `Acknowledged by ${message.acknowledged_by.join(', ')}` : 'No acknowledgement recorded'}. Receipt does not establish incorporation.</p></details>
-    </div>
+      {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
+      {#if question}<QuestionCard {data} {question} {send} {disabled} />{/if}
+      {#if uncovered}<p class="unread">Not covered by the adopted knowledge</p>{:else if frame && index >= frame.basis.coverage.count}<p class="unread">New since the last interpretation</p>{/if}
+      <details><summary>Source & receipt</summary><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></details>
+    </article>
   {/each}
-  <form onsubmit={event => { event.preventDefault(); void postComment(); }}><label>Add a comment<textarea bind:value={comment} rows="3" required maxlength="65536" placeholder="Clarify, ask a question, or share an observation."></textarea></label><div><button disabled={disabled}>Post comment</button></div></form>
 </section>
 <style>
-  .conversation { margin-top: 32px; }
-  .message { padding: 18px 0; border-top: 1px solid #e2e5dc; }
-  .uncovered { border-left: 3px solid #c79a49; padding-left: 12px; }
-  .meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: .76rem; }
-  time { color: #7b877b; font-size: .7rem; }
-  .message p { margin: 9px 0; }
-  form { padding-top: 20px; }
-  details { margin-top: 12px; font-size: .75rem; }
-  summary { cursor: pointer; }
-  code { overflow-wrap: anywhere; }
+  .message { margin: 0 0 24px; padding: 17px 18px; background: #f4f4ed; border-radius: 3px 12px 12px 12px; border: 1px solid #e1e3d8; }.human { background: #fffaf0; border-color: #e8ddc5; border-radius: 12px 3px 12px 12px; }.uncovered { border-left: 3px solid #c5a265; }.meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11px; }time { font-size: 10px; color: #909486; }.prose { font-size: 13px; line-height: 1.75; margin: 10px 0 0; }.unread { color: #94713f; font-size: 10px; margin: 12px 0 0; }details { margin-top: 14px; font-size: 10px; color: #8b8f80; }summary { cursor: pointer; }code { display: block; font-size: 10px; overflow-wrap: anywhere; margin-top: 9px; }
 </style>

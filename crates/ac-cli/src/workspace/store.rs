@@ -71,7 +71,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version != journal::store::SCHEMA_VERSION {
-        return Err("Workspace requires journal schema 5; start its server or apply a workspace request first".into());
+        return Err("Workspace requires journal schema 6; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;
@@ -85,40 +85,50 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     let threads = super::threads::all(&tx, session)?;
     let mut comments = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT sequence,id,thread,actor,body,recorded_at,digest FROM workspace_comments ORDER BY sequence",
+        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source FROM workspace_comments ORDER BY sequence",
     )?;
     let rows = statement.query_map([], |row| {
-        Ok(Comment {
-            sequence: row.get(0)?,
-            id: row.get(1)?,
-            thread: row.get(2)?,
-            actor: row.get(3)?,
-            body: row.get(4)?,
-            recorded_at: row.get(5)?,
-            source: journal::Source {
-                session: "ac.workspace".into(),
-                event: row.get(1)?,
-                snapshot: row.get(6)?,
+        Ok((
+            Comment {
+                sequence: row.get(0)?,
+                id: row.get(1)?,
+                thread: row.get(2)?,
+                actor: row.get(3)?,
+                body: row.get(4)?,
+                recorded_at: row.get(5)?,
+                source: journal::Source {
+                    session: "ac.workspace".into(),
+                    event: row.get(1)?,
+                    snapshot: row.get(6)?,
+                },
+                acknowledged_by: vec![],
+                images: vec![],
             },
-            acknowledged_by: vec![],
-        })
+            row.get::<_, String>(7)?,
+        ))
     })?;
     for row in rows {
-        let mut comment = row?;
+        let (mut comment, source) = row?;
         if !threads.iter().any(|t| t.id == comment.thread) {
             continue;
         }
+        comment.images = super::images::from_source(&source)?;
         comment.acknowledged_by = tx.prepare("SELECT session FROM workspace_acknowledgements WHERE comment = ?1 ORDER BY session")?
             .query_map([&comment.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         comments.push(comment);
     }
     if session.is_some() {
-        journal
-            .tasks
-            .retain(|task| threads.iter().any(|t| t.id == task.id));
-        journal
-            .missions
-            .retain(|mission| journal.tasks.iter().any(|t| t.mission == mission.id));
+        journal.tasks.retain(|task| {
+            threads
+                .iter()
+                .any(|t| matches!(&t.target,Target::Task{id} if id == &task.id))
+        });
+        journal.missions.retain(|mission| {
+            journal.tasks.iter().any(|t| t.mission == mission.id)
+                || threads
+                    .iter()
+                    .any(|t| matches!(&t.target,Target::Mission{id} if id == &mission.id))
+        });
         journal.entries.retain(|entry| {
             journal.tasks.iter().any(|t| t.id == entry.receipt.object)
                 || journal
@@ -128,10 +138,36 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         });
     }
     let wiki = wiki::project(&tx, root, &threads)?;
+    let frames: Vec<Frame> = journal::store::query(
+        &tx,
+        "SELECT document FROM workspace_frames ORDER BY sequence",
+        [],
+    )?;
+    let interpretations: Vec<Value> = journal::store::query(
+        &tx,
+        "SELECT document FROM workspace_interpretations ORDER BY sequence",
+        [],
+    )?;
+    let questions = super::conversation::questions(&tx, &threads)?;
     Ok(View {
-        schema: "ac.workspace.v2",
+        schema: "ac.workspace.v3",
         actor: None,
         grants: super::authority::grants(&tx)?,
+        commissions: super::lifecycle::all(&tx)?,
+        frames: frames
+            .into_iter()
+            .filter(|f| threads.iter().any(|t| t.id == f.thread))
+            .collect(),
+        questions,
+        interpretations: interpretations
+            .into_iter()
+            .filter(|i| {
+                session.is_none()
+                    || threads
+                        .iter()
+                        .any(|t| i["thread"] == t.id || i["object"] == t.id)
+            })
+            .collect(),
         journal,
         sessions,
         threads,

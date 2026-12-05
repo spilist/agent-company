@@ -16,13 +16,17 @@ Register an existing session with the commander credential before routing work t
 The browser keeps the capability for its tab; Disconnect clears it while retaining drafts.
 Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
-Choose a title, preserve the request in your own words, state the acceptance criteria, and select a named consumer and optional receiver.
-The request remains waiting until that session takes it through the CLI.
-A delivered report makes assessment available to its named consumer when that actor has assessment authority.
+Write in the persistent **Message** composer, with optional pasted or selected images.
+The initial Main whiteboard is available without creating a goal or supplying task metadata.
+Select a board's plus button for a new conversation, or open a post-it to continue that thread.
+Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
+The agent interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
+New input visibly ages that interpretation and any prior adopted knowledge.
+**Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
+**Needs me** and search state their omitted scope.
+An inline question accepts a choice or written response only against its current subject and intended respondent.
 Technical assessment remains distinct from human acceptance.
-Comments remain separate from requirement revisions, but new input immediately makes a previously adopted conclusion outdated.
-Use **Start a conversation** for a document, mission, session or main role without creating a task.
-Use **Delegated authority** to issue source-backed grants or inspect their scope and revocation.
+The company panel shows current main ownership, observed availability and authority; agents administer those records through authenticated commands.
 
 ## Use a delegated CLI
 
@@ -60,7 +64,11 @@ For restart supervision, install the [delivery user-service template](../deploy/
 Use the registered session's credential file path, not its contents, and the explicit `unix:///absolute/path` endpoint.
 Enable `agent-company-delivery@SESSION.service`; inspect its journal for connector diagnostics.
 Stopping this service stops new polling and leaves existing uncertain attempts intact.
-Claude, SSH and stable-main lifecycle adapters are not provided by this local connector.
+The local connector currently supports Codex; Claude and SSH delivery adapters remain separate work.
+A source-backed main commission can enroll a finite set of registered real sessions and let an enrolled successor replace the current binding.
+Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
+The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
+The [conversation contract](<../docs/design/Conversation Workspace Contract.md>) defines those commands and the bounded lifecycle envelope.
 
 An uncertain send never retries automatically.
 Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.
@@ -96,7 +104,8 @@ A successful replay returns its original receipt, so the subsequent shared snaps
 
 For a binary upgrade, stop the service, back up the persistent directory and retain the current release.
 Start the new binary with its matching assets and verify the original records before admitting new work.
-Schema 4 preserves original records while exposing general conversations and delegated authority; schema 5 adds delivery records without rewriting those rows.
+Schema 4 preserves original records while exposing general conversations and delegated authority; schema 5 adds delivery records, and schema 6 permits multiple conversations per parent and adds commissions, interpretations, questions and images.
+Schema 6 retains all old conversation identities and routes; it does not infer main routing from a matching session identity.
 Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
 Rollback requires restoring a consistent previous store and reconciling later work.
 To rotate commander access, stop the service, move `commander.key` to a private backup and restart; the controller creates a fresh key.
@@ -107,7 +116,7 @@ Use `journalctl --user -u agent-company-workspace.service` for service diagnosti
 
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.
 The Vite configuration owns the `/agent-company` base path and generated script CSP hashes.
-The UI polls one consistent projection every three seconds while visible and keeps the request list in stable identity order.
+The UI polls one consistent projection every three seconds while visible and keeps boards and conversations in stable identity order.
 The active selection and open evidence sections survive refresh; pending write payloads and drafts survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
@@ -116,16 +125,17 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 ## Publish a conclusion
 
-Choose **Draft conclusion** for a conversation; task conclusions require the accepted result first.
-Record why independent critique is or is not selected and identify unresolved input in the conclusion.
-Save the proposal, inspect its rendered content and **Exact Markdown & provenance**, then choose **Publish conclusion**.
+Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
+Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
+Task conclusions require the accepted result first, and the proposal records why independent critique is or is not selected.
 Publication requires an active scoped grant and the exact current message prefix; accepting a report does not publish knowledge automatically.
 Required independent reviews and parent finding dispositions must be recorded before adoption.
 **Download Markdown** returns the verified file, which is also directly readable under `STORE/wiki`.
 The [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) owns paths, provenance, content checks and recovery.
 
 A lost response retains the identical browser submission for retry.
-A pending publication also appears with **Recover publication**, so another browser authenticated as the original publisher can reconcile it after restart.
+A pending publication remains visible in the evidence; an authorized successor can use `reconcile` without the original publisher's credential.
+Reconciliation uses the original authority and binding and preserves file bytes; a replaced binding terminates the old attempt without adopting it.
 If input, reviewed evidence, context, authority or previous adoption changed, the old proposal cannot publish; begin a new proposal from the current conversation basis.
-Use **Change requirements or assignment** when task criteria change; a new message already invalidates the old conclusion without inventing a task revision.
+Agents use `revise` or `assign` when task criteria or ownership change; a new message already invalidates the old conclusion without inventing a task revision.
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.

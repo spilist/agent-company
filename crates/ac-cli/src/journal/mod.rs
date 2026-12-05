@@ -4,6 +4,7 @@ mod operations;
 pub(crate) mod store;
 pub(crate) mod types;
 
+pub(crate) use operations::evidence;
 use std::{fs, io::Write, path::Path};
 pub use store::{apply, show};
 pub use types::{Command, Evidence, Expected, Journal, Receipt, Request, Source, Verdict};

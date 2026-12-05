@@ -1,8 +1,11 @@
 mod authority;
 mod client;
+mod conversation;
 mod credentials;
 mod delivery;
 mod generated;
+mod images;
+mod lifecycle;
 mod operations;
 mod server;
 mod store;
@@ -26,6 +29,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace delivery --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
@@ -72,6 +76,11 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["rules"] => print!("{}\n{}\n{}", generated::RULES, wiki::RULES, delivery::RULES),
         ["delivery", tail @ ..] => delivery::run(tail)?,
+        ["image", endpoint, credential, id, output] => {
+            client::image(endpoint, Path::new(credential), id, Path::new(output))?;
+            println!("Saved verified image to {output}");
+        }
+
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?

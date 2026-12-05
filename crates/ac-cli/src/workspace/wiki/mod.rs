@@ -17,7 +17,7 @@ use crate::{
     storage,
 };
 pub use generated::RULES;
-pub use publication::finish;
+pub use publication::{finish, reconcile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};

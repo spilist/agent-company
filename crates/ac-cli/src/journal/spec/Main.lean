@@ -64,6 +64,16 @@ def main (args : List String) : IO UInt32 := do
       return toJson (AcPublication.decide current previous covered authorized reviewed file).name)
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["commission-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      return toJson (AcWorkspace.commissioned (← item.getObjValAs? Bool "actor")
+        (← item.getObjValAs? Bool "scope") (← item.getObjValAs? Bool "capability")
+        (← item.getObjValAs? Bool "revoked") (← item.getObjValAs? Bool "generation")
+        (← item.getObjValAs? Bool "enrolled")))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["grant-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

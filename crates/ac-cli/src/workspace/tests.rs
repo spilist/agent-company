@@ -23,13 +23,22 @@ fn generated_authority_matches_lean_across_each_fact_and_pair() {
         (Action::Review, "Review"),
         (Action::Dispose, "Dispose"),
         (Action::Publish, "Publish"),
+        (Action::Commission, "Commission"),
+        (Action::RevokeCommission, "RevokeCommission"),
+        (Action::Bind, "Bind"),
+        (Action::Frame, "Frame"),
+        (Action::Question, "Question"),
+        (Action::Answer, "Answer"),
+        (Action::Interpret, "Interpret"),
+        (Action::Work, "Work"),
+        (Action::Reconcile, "Reconcile"),
     ];
-    let mut masks = std::collections::BTreeSet::from([0, 32767]);
-    for i in 0..15 {
-        for j in 0..15 {
+    let mut masks = std::collections::BTreeSet::from([0, 262143]);
+    for i in 0..18 {
+        for j in 0..18 {
             let mask = (1 << i) | (1 << j);
             masks.insert(mask);
-            masks.insert(32767 ^ mask);
+            masks.insert(262143 ^ mask);
         }
     }
     let mut cases = vec![];
@@ -53,8 +62,11 @@ fn generated_authority_matches_lean_across_each_fact_and_pair() {
                 previous: b(12),
                 proposal: b(13),
                 reviewed: b(14),
+                lifecycle: b(15),
+                enrolled: b(16),
+                respondent: b(17),
             };
-            cases.push(json!({"action":name,"authenticated":facts.authenticated,"commander":facts.commander,"session":facts.session,"participant":facts.participant,"create":facts.create,"work":facts.work,"manage":facts.manage,"assess":facts.assess,"publish":facts.publish,"routed":facts.routed,"basis":facts.basis,"covered":facts.covered,"previous":facts.previous,"proposal":facts.proposal,"reviewed":facts.reviewed}));
+            cases.push(json!({"action":name,"authenticated":facts.authenticated,"commander":facts.commander,"session":facts.session,"participant":facts.participant,"create":facts.create,"work":facts.work,"manage":facts.manage,"assess":facts.assess,"publish":facts.publish,"routed":facts.routed,"basis":facts.basis,"covered":facts.covered,"previous":facts.previous,"proposal":facts.proposal,"reviewed":facts.reviewed,"lifecycle":facts.lifecycle,"enrolled":facts.enrolled,"respondent":facts.respondent}));
             results.push(allowed(action, facts));
         }
     }
@@ -111,5 +123,20 @@ fn generated_grant_and_review_predicates_match_lean_exhaustively() {
             "review-count-eval",
             &cases
         )
+    );
+}
+
+#[test]
+fn standing_authority_matches_lean_including_replaced_and_revoked_bindings() {
+    let mut cases = vec![];
+    let mut results = vec![];
+    for bits in 0..64 {
+        let b = |i| bits & (1 << i) != 0;
+        cases.push(json!({"actor":b(0),"scope":b(1),"capability":b(2),"revoked":b(3),"generation":b(4),"enrolled":b(5)}));
+        results.push(generated::commissioned(b(0), b(1), b(2), b(3), b(4), b(5)));
+    }
+    assert_eq!(
+        results,
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>("journal", "commission-eval", &cases)
     );
 }

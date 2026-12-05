@@ -40,6 +40,8 @@ The transaction checks the original active commission, increments its generation
 Concurrent bindings have one winner; a lost response replays the same receipt rather than creating a new binding.
 The commission permits replacement within this exact enrolled set; a replacement outside it needs a separate authorized change.
 An explicit per-thread receiver remains distinct from main routing and is not changed by main replacement.
+Main-routing provenance is stored separately from the effective receiver; matching a session ID is never sufficient to infer it.
+New conversations without an explicit receiver follow main, except a session board naturally addresses that session; historical routes remain unchanged.
 
 Commission authority records its original commission ID and binding generation in each effect's authority evidence.
 Every new authorized mutation checks current membership, capability and scope; revocation applies across all bindings.

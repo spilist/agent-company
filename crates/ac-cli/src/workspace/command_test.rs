@@ -489,3 +489,6 @@ mod migration;
 
 #[path = "delivery/command_test.rs"]
 mod delivery;
+
+#[path = "conversation_test.rs"]
+mod conversation;

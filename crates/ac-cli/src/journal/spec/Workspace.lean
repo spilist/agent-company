@@ -4,11 +4,13 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile
   deriving Repr, DecidableEq, BEq
 
 inductive Guard where
   | authenticated | commander | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
+  | lifecycle | enrolled | respondent
   deriving Repr, DecidableEq, BEq
 
 inductive Capability where
@@ -16,13 +18,20 @@ inductive Capability where
   deriving Repr, DecidableEq, BEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
-  .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish]
+  .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile]
 def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
-  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed]
+  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
+  .lifecycle, .enrolled, .respondent]
 def capabilities : List Capability := [.create, .work, .manage, .assess, .publish]
 
 def required : Action → List Guard
-  | .register | .grant | .revoke => [.commander]
+  | .register | .grant | .revoke | .commission | .revokeCommission => [.commander]
+  | .bind => [.lifecycle, .enrolled]
+  | .frame | .question => [.manage, .basis, .covered, .previous]
+  | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
+  | .interpret | .work => [.create, .basis, .covered, .previous]
+  | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
   | .context | .assign | .revise | .cancel => [.manage]
   | .comment | .acknowledge => [.participant]
@@ -38,6 +47,24 @@ def allowed (action : Action) (facts : Guard → Bool) : Bool :=
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
+
+def commissioned (actor scope capability revoked generation enrolled : Bool) : Bool :=
+  granted actor scope capability revoked && generation && enrolled
+
+theorem replaced_binding_denied (actor scope capability revoked enrolled : Bool) :
+    commissioned actor scope capability revoked false enrolled = false := by simp [commissioned]
+
+theorem revoked_commission_denied (actor scope capability generation enrolled : Bool) :
+    commissioned actor scope capability true generation enrolled = false := by simp [commissioned, granted]
+
+theorem enrolled_successor_witness :
+    allowed .bind (fun g => g != .commander) = true := by decide
+
+theorem delegated_interpretation_witness :
+    allowed .interpret (fun g => g != .commander) = true := by decide
+
+theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
+    allowed .answer facts = false := by simp [allowed, required, h]
 
 def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
   subject && independent && complete && available && disposed && !blockers
@@ -113,12 +140,16 @@ def Action.name : Action → String
   | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
+  | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
+  | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
+  | .work => "Work" | .reconcile => "Reconcile"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .session => "session"
   | .participant => "participant" | .create => "create" | .work => "work" | .manage => "manage"
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
+  | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
 
 def Capability.name : Capability → String
   | .create => "Create" | .work => "Work" | .manage => "Manage" | .assess => "Assess" | .publish => "Publish"
@@ -128,9 +159,9 @@ def Action.fields : Action → List (String × String)
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revoke => [("grant", "String"), ("reason", "String")]
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String")]
-  | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>")]
+  | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
-  | .comment => [("thread", "String"), ("body", "String")]
+  | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
@@ -143,12 +174,23 @@ def Action.fields : Action → List (String × String)
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
   | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]
   | .publish => [("thread", "String"), ("proposal", "String"), ("digest", "String")]
+  | .commission => [("role", "String"), ("sessions", "Vec<String>"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
+  | .revokeCommission => [("commission", "String"), ("reason", "String")]
+  | .bind => [("commission", "String"), ("generation", "u64"), ("session", "String"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
+  | .frame => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("summary", "String"), ("next", "String"), ("attention", "super::types::Attention"), ("links", "Vec<super::types::Target>"), ("evidence", "Vec<crate::journal::Evidence>")]
+  | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>")]
+  | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String")]
+  | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String")]
+  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>")]
+  | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
 
 def rustCommands : String :=
   "#[derive(Debug, serde::Deserialize, serde::Serialize)]\n" ++
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
-    "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) => "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
+    "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
+      (if name == "images" then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
   "        }\n    }\n    pub fn thread(&self) -> Option<&str> {\n        match self {\n" ++
@@ -162,7 +204,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.name.toLower ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nOnly the commander changes grants. Registered participants can contribute without adopting decisions. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, authority and review checks during recovery. External review provenance is recorded, not cryptographically attested.\n"
+  "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested.\n"
 
 def rustSource : String :=
   "// Generated from journal/spec/Workspace.lean.\n" ++
@@ -184,6 +226,7 @@ def rustSource : String :=
   "#[rustfmt::skip]\npub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {\n    match (subject, independent, complete, available, disposed, blockers) {\n" ++
   String.join ([false,true].flatMap fun s => [false,true].flatMap fun i => [false,true].flatMap fun c => [false,true].flatMap fun a => [false,true].flatMap fun d => [false,true].map fun b =>
     s!"        ({s}, {i}, {c}, {a}, {d}, {b}) => {reviewEligible s i c a d b},\n") ++ "    }\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {\n    granted(actor, scope, capability, revoked) && generation && enrolled\n}\n\n" ++
   "pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {\n    required <= 2 && eligible >= required && !blockers\n}\n\n" ++ rustCommands
 
 end AcWorkspace

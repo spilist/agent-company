@@ -90,7 +90,7 @@ pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
 }
 pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
     let rows = db
-        .prepare("SELECT id,target,revision,generation,session FROM workspace_threads ORDER BY id")?
+        .prepare("SELECT id,target,revision,generation,session,route_role FROM workspace_threads ORDER BY rowid")?
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -98,12 +98,13 @@ pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
                 row.get::<_, i64>(2)?,
                 row.get::<_, i64>(3)?,
                 row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
         .filter(|r| session.is_none_or(|s| r.4.as_deref() == Some(s)))
-        .map(|(id, target, revision, generation, session)| {
+        .map(|(id, target, revision, generation, session, route_role)| {
             let basis = basis(db, &id)?;
             Ok(Thread {
                 id,
@@ -111,6 +112,7 @@ pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
                 revision: u64::try_from(revision)?,
                 generation: u64::try_from(generation)?,
                 session,
+                route_role,
                 coverage: basis.coverage.clone(),
                 basis,
             })
@@ -122,8 +124,32 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
         super::store::load_session(db, id)?;
     }
     db.execute(
-        "UPDATE workspace_threads SET session=?2,generation=generation+1 WHERE id=?1",
+        "UPDATE workspace_threads SET session=?2,route_role=NULL,generation=generation+1 WHERE id=?1",
         params![thread, session],
+    )?;
+    Ok(())
+}
+pub fn initial_route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()> {
+    let target = self::target(db, thread)?;
+    let explicit = session.map(String::from).or({
+        if let Target::Session { id } = target {
+            Some(id)
+        } else {
+            None
+        }
+    });
+    let role = explicit.is_none().then_some("main");
+    let receiver = if explicit.is_some() {
+        explicit
+    } else {
+        super::lifecycle::main_session(db)?
+    };
+    if let Some(id) = &receiver {
+        super::store::load_session(db, id)?;
+    }
+    db.execute(
+        "UPDATE workspace_threads SET session=?2,route_role=?3 WHERE id=?1",
+        params![thread, receiver, role],
     )?;
     Ok(())
 }

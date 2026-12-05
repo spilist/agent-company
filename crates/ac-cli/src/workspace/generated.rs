@@ -1,5 +1,5 @@
 // Generated from journal/spec/Workspace.lean.
-pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| dispose | publish, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n\nOnly the commander changes grants. Registered participants can contribute without adopting decisions. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, authority and review checks during recovery. External review provenance is recorded, not cryptographically attested.\n";
+pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| dispose | publish, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n| commission | commander |\n| revokecommission | commander |\n| bind | lifecycle, enrolled |\n| frame | manage, basis, covered, previous |\n| question | manage, basis, covered, previous |\n| answer | participant, respondent, proposal, basis, covered, previous |\n| interpret | create, basis, covered, previous |\n| work | create, basis, covered, previous |\n| reconcile | manage, proposal |\n\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested.\n";
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -22,6 +22,15 @@ pub enum Action {
     Review,
     Dispose,
     Publish,
+    Commission,
+    RevokeCommission,
+    Bind,
+    Frame,
+    Question,
+    Answer,
+    Interpret,
+    Work,
+    Reconcile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -51,6 +60,9 @@ pub struct Facts {
     pub previous: bool,
     pub proposal: bool,
     pub reviewed: bool,
+    pub lifecycle: bool,
+    pub enrolled: bool,
+    pub respondent: bool,
 }
 
 #[rustfmt::skip]
@@ -75,6 +87,15 @@ pub fn allowed(action: Action, facts: Facts) -> bool {
         Action::Review => facts.participant && facts.proposal,
         Action::Dispose => facts.publish && facts.proposal,
         Action::Publish => facts.publish && facts.basis && facts.covered && facts.proposal && facts.previous && facts.reviewed,
+        Action::Commission => facts.commander,
+        Action::RevokeCommission => facts.commander,
+        Action::Bind => facts.lifecycle && facts.enrolled,
+        Action::Frame => facts.manage && facts.basis && facts.covered && facts.previous,
+        Action::Question => facts.manage && facts.basis && facts.covered && facts.previous,
+        Action::Answer => facts.participant && facts.respondent && facts.proposal && facts.basis && facts.covered && facts.previous,
+        Action::Interpret => facts.create && facts.basis && facts.covered && facts.previous,
+        Action::Work => facts.create && facts.basis && facts.covered && facts.previous,
+        Action::Reconcile => facts.manage && facts.proposal,
     }
 }
 
@@ -170,6 +191,11 @@ pub fn review_eligible(subject: bool, independent: bool, complete: bool, availab
     }
 }
 
+#[rustfmt::skip]
+pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {
+    granted(actor, scope, capability, revoked) && generation && enrolled
+}
+
 pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {
     required <= 2 && eligible >= required && !blockers
 }
@@ -205,6 +231,8 @@ pub enum Command {
         target: super::types::Target,
         body: String,
         session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<String>>,
     },
     Context {
         thread: String,
@@ -215,6 +243,8 @@ pub enum Command {
     Comment {
         thread: String,
         body: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<String>>,
     },
     Assign {
         thread: String,
@@ -289,6 +319,75 @@ pub enum Command {
         proposal: String,
         digest: String,
     },
+    Commission {
+        role: String,
+        sessions: Vec<String>,
+        scope: super::types::Scope,
+        capabilities: Vec<Capability>,
+        source: crate::journal::Source,
+        reason: String,
+    },
+    RevokeCommission {
+        commission: String,
+        reason: String,
+    },
+    Bind {
+        commission: String,
+        generation: u64,
+        session: String,
+        reason: String,
+        evidence: Vec<crate::journal::Evidence>,
+    },
+    Frame {
+        thread: String,
+        basis: super::wiki::Basis,
+        title: String,
+        summary: String,
+        next: String,
+        attention: super::types::Attention,
+        links: Vec<super::types::Target>,
+        evidence: Vec<crate::journal::Evidence>,
+    },
+    Question {
+        thread: String,
+        basis: super::wiki::Basis,
+        body: String,
+        options: Vec<String>,
+        respondent: String,
+        affects: Vec<super::types::Target>,
+        supersedes: Option<String>,
+    },
+    Answer {
+        thread: String,
+        question: String,
+        basis: super::wiki::Basis,
+        body: String,
+    },
+    Interpret {
+        thread: String,
+        basis: super::wiki::Basis,
+        mission: Option<String>,
+        mission_revision: Option<u64>,
+        title: String,
+        intent: String,
+        source: crate::journal::Source,
+        reason: String,
+    },
+    Work {
+        thread: String,
+        basis: super::wiki::Basis,
+        mission: String,
+        mission_revision: u64,
+        title: String,
+        requirements: String,
+        consumer: String,
+        session: Option<String>,
+    },
+    Reconcile {
+        thread: String,
+        publication: String,
+        reason: String,
+    },
 }
 
 impl Command {
@@ -313,6 +412,15 @@ impl Command {
             Self::Review { .. } => Action::Review,
             Self::Dispose { .. } => Action::Dispose,
             Self::Publish { .. } => Action::Publish,
+            Self::Commission { .. } => Action::Commission,
+            Self::RevokeCommission { .. } => Action::RevokeCommission,
+            Self::Bind { .. } => Action::Bind,
+            Self::Frame { .. } => Action::Frame,
+            Self::Question { .. } => Action::Question,
+            Self::Answer { .. } => Action::Answer,
+            Self::Interpret { .. } => Action::Interpret,
+            Self::Work { .. } => Action::Work,
+            Self::Reconcile { .. } => Action::Reconcile,
         }
     }
     pub fn thread(&self) -> Option<&str> {
@@ -336,6 +444,15 @@ impl Command {
             Self::Review { thread, .. } => Some(thread),
             Self::Dispose { thread, .. } => Some(thread),
             Self::Publish { thread, .. } => Some(thread),
+            Self::Commission { .. } => None,
+            Self::RevokeCommission { .. } => None,
+            Self::Bind { .. } => None,
+            Self::Frame { thread, .. } => Some(thread),
+            Self::Question { thread, .. } => Some(thread),
+            Self::Answer { thread, .. } => Some(thread),
+            Self::Interpret { thread, .. } => Some(thread),
+            Self::Work { thread, .. } => Some(thread),
+            Self::Reconcile { thread, .. } => Some(thread),
         }
     }
 }

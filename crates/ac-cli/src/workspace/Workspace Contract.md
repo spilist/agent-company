@@ -1,6 +1,6 @@
 The workspace connects preserved conversations, delegated decisions and named consumer assessment through one authenticated controller.
 The [Lean definition](../journal/spec/Workspace.lean) generates command shapes and authority predicates; the [journal contract](<../journal/Journal Contract.md>) owns task transitions and the [wiki contract](<wiki/Wiki Contract.md>) owns adoption.
-The [intent-restoration proposal](<../../../../docs/design/Intent Restoration.md>) and [specification review](<../../../../docs/design/reviews/Delegated Workspace Specification.md>) explain this repair's scope.
+The [conversation contract](<../../../../docs/design/Conversation Workspace Contract.md>) owns the conversation-first interaction and standing main responsibility, extending the earlier [intent restoration](<../../../../docs/design/Intent Restoration.md>).
 
 ## Identity and writer ownership
 
@@ -34,7 +34,10 @@ The [operations guide](../../../../web/Workspace.md) owns startup, exposure and 
 Only the commander registers provider sessions, issues grants and revokes them.
 Registration records a real Codex or Claude provider identity; it does not establish liveness or decision authority.
 `commander` and `controller` are reserved identities.
-A replacement provider receives a new registry identity and explicit routing.
+A replacement provider receives a new registry identity; an explicit commission may authorize replacement within a finite enrolled set.
+Only the commander creates or revokes that standing commission.
+`bind` checks its expected generation and enrolled successor, records evidence, and reroutes only conversations explicitly following main.
+Every commissioned mutation checks the current binding, scope, capability and revocation; old prepared publications retain their original generation.
 
 A grant names its issuer, registered session, company or stable-target scope, capabilities, original source and rationale.
 The source resolves to an exact preserved user event; the application checks its identity and digest but does not prove the semantic scope of the human instruction.
@@ -59,11 +62,14 @@ Revocation prevents future effects without rewriting completed history.
 ## Conversations and work
 
 A conversation has a stable ID, typed target, context revision, route generation and optional registered receiver.
-Targets are tasks, missions, documents, sessions or the stable main role; there is one conversation per stable target key.
+Targets are tasks, missions, documents, sessions or the stable main role; several conversations may share one stable target key.
+Each `discuss` creates a distinct thread, while old task conversation identities remain unchanged.
 Document context contains a logical ID, reference, observed version and optional quoted anchor.
 A context update preserves the target key, checks the observed revision and retains the prior context in an append-only record.
 There is no automatic filesystem watcher.
-Main-role input may remain visibly unassigned until its delivery adapter exists.
+New conversations without an explicit receiver follow main; session boards naturally address their named session.
+Main-routing provenance is separate from effective session identity, and historical routes are not inferred or rewritten.
+Input remains visibly unassigned when main has no binding.
 
 `open` preserves the exact body and creates a mission, task, conversation and receipt atomically.
 It accepts a nullable route and explicit named consumer.
@@ -71,6 +77,13 @@ For delegated creation the body remains an assistant message; the mission's orig
 `discuss` opens a non-task target conversation; it can yield knowledge without task creation or completion.
 `comment` and `acknowledge` identify `thread`; an acknowledgement records receipt only.
 Messages and source digests are immutable and ordered.
+Images are authenticated, content-addressed stored bytes linked to the preserved message; they can be downloaded through `workspace image` for agent inspection.
+`frame` records agent-authored title, summary, next condition and attention ownership against the exact thread basis.
+`interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
+Neither operation erases previous interpretations or manufactures human acceptance.
+`question` appends an assistant proposal with a named respondent and alternatives; `answer` binds its exact subject and current message prefix.
+Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
+An unrelated sibling thread does not invalidate the question, while new input in its own thread does.
 
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 `revise` names the new consumer as well as requirements and rationale.
@@ -89,6 +102,8 @@ The browser retains immutable unconfirmed submissions for retry and shows discon
 
 Schema 4 preserves schema-3 original message/source bytes, digests, journal documents, receipts and proposal/publication documents.
 Schema 5 adds delivery records and connector observations without changing existing rows.
+Schema 6 rebuilds the thread foreign-key graph without the old target uniqueness restriction, preserves all old columns and rows, and adds explicit main routing, commissions, frames, interpretation links, questions and images.
+Old conversations receive no inferred standing authority or role route.
 Existing task IDs become conversation identities; journal-only tasks become visibly unassigned.
 No grant, review, human acceptance or message cutoff is inferred from older records.
 Legacy proposal and publication coverage remains explicitly unknown.
