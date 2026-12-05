@@ -3,15 +3,16 @@ TOOL_OS := $(shell uname -s | sed -e 's/^Linux$$/unknown-linux-gnu/' -e 's/^Darw
 TOOL_TARGET := $(TOOL_ARCH)-$(TOOL_OS)
 SHEAR_TARGET := $(subst unknown-linux-gnu,unknown-linux-musl,$(TOOL_TARGET))
 
-AWIKI_VERSION := 0.7.1
+AWIKI_VERSION := 0.8.0
 NOSE_VERSION := 0.22.1
 SHEAR_VERSION := 1.14.1
 ELAN_VERSION := 4.5.0
+NPM_VERSION := 12.2.3
 
-AWIKI_x86_64-unknown-linux-gnu := 5d7259e95ed443ea762fea3de980894d207807f6ed995d957820bc9c9ad614ec
-AWIKI_aarch64-unknown-linux-gnu := 97ec10b6888ce18ea60eff6aebc750b72fe99e6b7ed07e716d2e7c6b00352961
-AWIKI_x86_64-apple-darwin := 1077d25785dde3ec0c413cf34bd280ea0e50807c72cc51631cfd7650fb1c95e5
-AWIKI_aarch64-apple-darwin := b4f4aabb4ea06c161be25afbcf9c742101829e8457b26ad56395d20668f3f728
+AWIKI_x86_64-unknown-linux-gnu := be4ca7a9ae4a2d5db721c8be01f388d0f7a667c593ff26c6a7dae025deb542e5
+AWIKI_aarch64-unknown-linux-gnu := d47d6513f6f67312452d89e4d9d11d334d1453e0b24202141ff7790fa4675222
+AWIKI_x86_64-apple-darwin := cb356d88955b131f11a8912a9ce105b569f2660acb17c7e34ab8c9ac0ba0391c
+AWIKI_aarch64-apple-darwin := 287b292d12db0cbd11b50f25f7e38459cfb401fe0dd1708f1b29c67b1ded6cb5
 NOSE_x86_64-unknown-linux-gnu := bd761ccf5e3ee3b4d00791131f9df87d8def4a97189e5841458f917789687636
 NOSE_aarch64-unknown-linux-gnu := f00a23552af512b6a44818fa229a5303e6b09959962a086eaa68ac1a4c2e2eaf
 NOSE_x86_64-apple-darwin := c60420f18ccd5c251ecef981314728e6eb52adb517e0e3ff44a5221d675d4ee7

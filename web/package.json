@@ -2,10 +2,12 @@
   "name": "@agent-company/structure",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=26.14.0"
+  },
   "scripts": {
     "build": "node build.mjs",
-    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "check": "svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "playwright test"
   },
   "devDependencies": {
@@ -14,6 +16,7 @@
     "@types/node": "26.6.11",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "@typescript/native": "npm:typescript@7.0.2"
   }
 }
