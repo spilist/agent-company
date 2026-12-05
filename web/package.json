@@ -1,0 +1,19 @@
+{
+  "name": "@agent-company/structure",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "svelte": "5.60.2",
+    "svelte-check": "4.7.9",
+    "typescript": "6.0.3"
+  }
+}

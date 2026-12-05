@@ -12,7 +12,7 @@ Judge by consumer outcomes, repair causes, and achieve more useful outcomes with
 
 - **Do things that don't scale.** Start with a useful manual step; automate recurring work.
 - **Make it work, make it right, make it fast.** Deliver the simplest useful flow, establish correctness, then optimize measured bottlenecks.
-- Make ownership visible and keep contracts beside their implementation; compose existing [primitives](primitives.yaml) before adding concepts.
+- Make ownership visible and keep contracts beside their implementation; compose existing [primitives](<Company Vocabulary.yaml>) before adding concepts.
 - Reopen decisions when relevant evidence, constraints, or goals change; otherwise carry them forward within their stated scope.
 - When blocked, name who can act and what observable change warrants another look.
 

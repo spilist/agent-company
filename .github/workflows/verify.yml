@@ -29,5 +29,10 @@ jobs:
             ~/.cargo/git
             target
           key: verify-${{ runner.os }}-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.lock') }}
-      - run: make bootstrap
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make bootstrap PLAYWRIGHT_INSTALL_FLAGS=--with-deps
       - run: make verify

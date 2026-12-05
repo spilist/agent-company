@@ -22,7 +22,7 @@ Repository documentation uses awiki's path-based identity and a short summary be
 - `ac docs check` validates frontmatter when present; `--profile adr` adds required decision metadata.
 - Use the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>) for typed frontmatter and rich links; `ac docs graph` checks their shared semantics and `ac docs rules` renders the vocabulary.
 - ADRs use YAML for decision state, date, and source links; the [Lean rules](../crates/ac-cli/src/docs/spec/Rules.lean) own the currently checked fields.
-- Git records revisions, and paths identify repository pages; runtime object identities are a separate [domain contract](primitives.yaml).
+- Git records revisions, and paths identify repository pages; runtime object identities and product terminology belong to the [company vocabulary](<Company Vocabulary.yaml>).
 - Use relative Markdown links to existing files, including links inside frontmatter.
 - Enclose link destinations containing spaces in angle brackets, as in `[Principles](<Core Operating Principles.md>)`.
 - Use `awiki rename -root . -recursive` when moving a page so inbound links follow it.

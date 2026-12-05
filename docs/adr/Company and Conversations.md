@@ -4,6 +4,7 @@ decided_on: "2026-12-05"
 sources:
   - "[Autonomy and delivery clarifications](<../design/Initial Design Discussion.md#clarifications>)"
   - "[Team-management comparison](<../design/Initial Design Research.md#team-management-and-information>)"
+  - "[Terminology and structure review](<../design/Company Terminology.md>)"
   - "[Earlier runtime review](<../design/Initial Design Research.md#live-session-delivery>)"
 relations:
   - kind: depends_on
@@ -11,13 +12,26 @@ relations:
     scope: durable-context
 ---
 
-The military-company metaphor follows mission command: members choose methods within commander's intent (purpose, desired outcome, and constraints).
-Members pull useful work, conversation owners handle local context, and main coordinates cross-goal conflicts and continuing operator conversation.
+The company uses an intentional military metaphor: the human is the commander, and the replaceable AI main role is the operations officer.
+Members choose methods within the commander's intent, pull useful tasks and keep local conversation context; the operations officer coordinates across missions.
 
 The existing orchestration charter and operator requirements supplied the company model.
 The [management comparison](<../design/Initial Design Research.md#team-management-and-information>) contributed scoped delegation, shared mental models, and closed-loop communication as hypotheses to test with agents.
 
 ## Choice
+
+Use the [company vocabulary](<../Company Vocabulary.yaml>) as the owning source for names, meanings, responsibilities and relations.
+Use its mission, task, sortie, report and completion language in product views; stable implementation keys such as `goal`, `work` and `attempt` remain technical identifiers.
+The [terminology review](<../design/Company Terminology.md>) explains the existing report's influence and the changes required by our principles.
+
+The human sets intent and reserved decisions; assigning main appoints an operations officer within existing delegated authority.
+A task force is a temporary focused assignment, including direct work with the commander, rather than another command tier.
+Members, provider sessions, hosts and execution attempts remain distinct.
+Roles and context do not grant permission beyond the recorded delegation.
+
+Reports, checkpoints and deployment supply evidence; successful authorized consumer acceptance establishes completion for the applicable revisions.
+A merge may be a useful delivery step without proving the mission's outcome.
+Investigation, verification and justified waiting remain useful contributions without manufacturing a PR or deployment.
 
 Admit work against shared priorities, authority, dependencies, and resources with atomic ownership claims.
 Give conversation owners the original messages, conversation target, relevant decisions and revisions, and delegated authority.
@@ -28,7 +42,7 @@ Evidence may support several work items or decisions without duplication or repa
 Conversation attachment identifies where a discussion lives; it does not impose a global containment tree.
 Use local hierarchies where the domain requires them and derive navigation views from the same objects.
 
-Assign main manually and deliver its comments automatically through a stable target.
+Assign the operations officer to main manually and deliver its comments automatically through a stable target.
 Role display and agent context use the same assignment record; absent sessions leave messages pending.
 Use claim generations to reject completion from a previous owner after reassignment.
 

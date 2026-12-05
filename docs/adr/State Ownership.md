@@ -43,5 +43,5 @@ Automatic failover follows demonstrated availability needs; controller recovery 
 
 Verify interruption between source preservation, commit, and notification without losing acknowledged messages or inventing adoption.
 Include the database and archived source snapshots in backups; retry after a lost receipt with the same identities.
-Ownership checks cannot undo external writes; reconcile uncertain [effects](../primitives.yaml) before retrying.
+Ownership checks cannot undo external writes; reconcile uncertain [effects](<../Company Vocabulary.yaml>) before retrying.
 Revisit controller availability when measured downtime or recovery cost prevents the required outcome.

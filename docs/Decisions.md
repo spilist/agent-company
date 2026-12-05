@@ -1,5 +1,5 @@
 agent-company coordinates an agent company working within shared commander's intent.
-These accepted decisions define its architecture; the [primitives](primitives.yaml) define domain meaning and point to implemented contracts.
+These accepted decisions define its architecture; the [primitives](<Company Vocabulary.yaml>) define domain meaning and point to implemented contracts.
 
 An architecture decision record preserves a significant choice, the conditions behind it, alternatives, and consequences for future readers.
 [Michael Nygard's introduction](https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions) explains this practice; a later decision can build on or supersede an earlier one while preserving its history.
@@ -8,7 +8,7 @@ An architecture decision record preserves a significant choice, the conditions b
 |---|---|
 | [State ownership](<adr/State Ownership.md>) | SQLite conversations and execution records, Markdown knowledge, one controller. |
 | [Specification origin](<adr/Specification Origin.md>) | Derive executable behavior and contract documents from a formal definition. |
-| [Company and conversations](<adr/Company and Conversations.md>) | Mission command, connected objects, replaceable commander. |
+| [Company and conversations](<adr/Company and Conversations.md>) | Human commander, replaceable operations officer, connected objects. |
 | [Issue admission and structure](<adr/Issue Admission and Structure.md>) | Shared admission rules, colocated contracts, existing infrastructure. |
 | [Shared views](<adr/Shared Views.md>) | Common evidence through ordered boards and progressive disclosure. |
 | [Early self-development](<adr/Early Self-Development.md>) | Use the smallest working company to improve itself. |

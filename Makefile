@@ -7,10 +7,13 @@ CONVERSATION_SPEC_DIR := crates/ac-cli/src/conversations/spec
 CONVERSATIONSPEC := $(CONVERSATION_SPEC_DIR)/.lake/build/bin/conversationspec
 ISSUE_SPEC_DIR := crates/ac-cli/src/issues/spec
 ISSUESPEC := $(ISSUE_SPEC_DIR)/.lake/build/bin/issuespec
+COMPANY_SPEC_DIR := crates/ac-cli/src/company/spec
+COMPANYSPEC := $(COMPANY_SPEC_DIR)/.lake/build/bin/companyspec
 RUST_VERSION := $(shell sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 LEAN_VERSION := $(shell sed 's/.*:v//' lean-toolchain)
+COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: bootstrap install doctor structural formal generate rules format-docs verify
+.PHONY: bootstrap install doctor structural formal generate rules format-docs verify web-bootstrap web-browser company-view web-verify
 
 bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/elan-init
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -18,6 +21,7 @@ bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/el
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"
 	$(MAKE) doctor
+	$(MAKE) web-bootstrap web-browser
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
@@ -30,6 +34,23 @@ doctor:
 	@case "$$(lean --version)" in 'Lean (version $(LEAN_VERSION),'*) ;; *) echo 'Lean must match lean-toolchain; run make bootstrap.' >&2; exit 1 ;; esac
 	@rustc --version
 	@lean --version
+	@test "$$(node --version)" = "v$$(cat .node-version)" || { echo 'Install the Node.js version in .node-version.' >&2; exit 1; }
+
+web-bootstrap:
+	npm --prefix web ci --ignore-scripts
+
+web-browser:
+	cd web && npx playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
+
+company-view:
+	@mkdir -p web/build
+	cargo run --locked --quiet -- company describe --json "$(COMPANY_SOURCE)" > web/build/company.json.new
+	mv web/build/company.json.new web/build/company.json
+	npm --prefix web run build
+
+web-verify: company-view
+	npm --prefix web run check
+	npm --prefix web test
 
 structural: doctor
 	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new
@@ -39,11 +60,13 @@ formal:
 	cd $(SPEC_DIR) && lake build
 	cd $(CONVERSATION_SPEC_DIR) && lake build
 	cd $(ISSUE_SPEC_DIR) && lake build
+	cd $(COMPANY_SPEC_DIR) && lake build
 
 generate: formal
 	$(DOCSPEC) generate
 	$(CONVERSATIONSPEC) generate
 	$(ISSUESPEC) generate
+	$(COMPANYSPEC) generate
 
 rules: formal
 	$(DOCSPEC) rules
@@ -55,11 +78,14 @@ verify: doctor formal
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated
 	$(ISSUESPEC) check-generated
+	$(COMPANYSPEC) check-generated
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo test --locked
 	cargo run --locked --quiet -- docs check docs .github AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
 	cargo run --locked --quiet -- docs graph docs .github AGENTS.md README.md crates/ac-cli/src
+	cargo run --locked --quiet -- company describe --json > /dev/null
 	awiki lint -root . -recursive
 	$(MAKE) structural
+	$(MAKE) web-verify

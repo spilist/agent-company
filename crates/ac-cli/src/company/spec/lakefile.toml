@@ -1,0 +1,12 @@
+name = "ac_company_contract"
+version = "0.1.0"
+defaultTargets = ["companyspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcCompany"
+roots = ["Contract"]
+
+[[lean_exe]]
+name = "companyspec"
+root = "Main"
