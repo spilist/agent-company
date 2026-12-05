@@ -16,6 +16,8 @@ Both excluded installed provider execution, continuing-case results and consumer
 **I1 — Act Before Ship:** acknowledging a comment erased a newer unsent draft typed while its response was held.
 The composer cleared mutable input after awaiting the send despite the controller's conditional persisted-draft check.
 The repair clears only an unchanged submitted draft and adds held-response, subsequent typing and reload observation at the browser boundary.
+Both bounded follow-ups found that the first repair at `64310f12002b7dabf65dc5991cf9005a58b49a7b` still allowed an unmounted composer's continuation to remove a newer draft after leaving and reopening the same context.
+The final repair gives shared-storage receipt cleanup one owner, while the composer clears only its still-mounted unchanged input; verification includes both staying and remounting before the receipt.
 
 **I2 — Act Before Ship:** a shared question displayed only an affected count, leaving each responsibility's identity, version and anchor uninspectable.
 The old synthetic test asserted a count while claiming full scope.

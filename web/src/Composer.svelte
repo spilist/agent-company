@@ -5,14 +5,17 @@
   let body = $state('');
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
+  let mounted = false;
   let uploading = $state(false);
   let problem = $state('');
   let input: HTMLInputElement;
   let textarea: HTMLTextAreaElement;
   const key = $derived(`ac.compose.${context}`);
   onMount(() => {
+    mounted = true;
     try { const draft = JSON.parse(localStorage.getItem(key) ?? '{}'); body = draft.body ?? (thread ? localStorage.getItem(`ac.workspace.comment.${thread}`) : '') ?? ''; images = draft.images ?? []; } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
+    return () => { mounted = false; };
   });
   $effect(() => { if (loaded) localStorage.setItem(key, JSON.stringify({ body, images })); });
   async function attach(files: File[]) {
@@ -24,9 +27,8 @@
   async function post() {
     const submittedBody = body;
     const submittedImages = JSON.stringify(images);
-    const draftKey = key;
     const command = thread ? { operation: 'comment', thread, body, images: images.length ? images.map(i => i.id) : undefined } : { operation: 'discuss', target, body, session: null, images: images.length ? images.map(i => i.id) : undefined };
-    if (await send(command) && body === submittedBody && JSON.stringify(images) === submittedImages) { body = ''; images = []; localStorage.removeItem(draftKey); }
+    if (await send(command) && mounted && body === submittedBody && JSON.stringify(images) === submittedImages) { body = ''; images = []; }
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>

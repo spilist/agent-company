@@ -211,7 +211,7 @@ test('a shared question exposes every affected identity and context from the ove
   } finally { await f.close(); }
 });
 
-test('a successful receipt preserves a newer draft typed while the response is in flight', async ({ page }) => {
+for (const switchContext of [false, true]) test(`a successful receipt preserves a newer draft${switchContext ? ' after leaving and reopening the same conversation' : ' in the current conversation'}`, async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page);
@@ -226,11 +226,18 @@ test('a successful receipt preserves a newer draft typed while the response is i
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await waiting;
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
+    if (switchContext) {
+      await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
+      await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
+    }
+    const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
     release();
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     expect(f.show().comments.filter(c => c.thread === thread).map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
   } finally { await f.close(); }
 });
