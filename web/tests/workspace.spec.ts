@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -175,4 +176,91 @@ test('HTTP authority, origin and static path boundaries reject unauthorized chan
     const key = await readFile(join(fixture.store, 'commander.key'), 'utf8');
     expect(key).toHaveLength(64);
   } finally { await fixture.close(); }
+});
+
+
+test('reviewed Markdown survives a lost response and becomes unverified after an external edit', async ({ page }, info) => {
+  const fixture = new Fixture();
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await fixture.start(); await fixture.connect(page); await fixture.open(page); await fixture.report();
+    await page.getByRole('button', { name: 'Review this report' }).click();
+    await page.getByLabel('What did you verify?').fill('Read the recovered request and report.');
+    await page.getByRole('button', { name: 'Accept result', exact: true }).click();
+    await page.getByRole('button', { name: 'Draft conclusion' }).click();
+    await page.getByLabel('Wiki title', { exact: true }).fill('Recovery decision');
+    const markdown = 'The original request survives restart.\n\n## Reconsider when\n\nThe storage boundary changes.\n\n<script>window.wikiInjected = true</script>\n<img src="https://example.test/track" onerror="window.wikiInjected=true">\n\n[unsafe](javascript:alert(1))';
+    await page.getByLabel('Conclusion in Markdown').fill(markdown);
+    await page.reload();
+    await expect(page.getByLabel('Conclusion in Markdown')).toHaveValue(markdown);
+    await page.getByRole('button', { name: 'Save proposal' }).click();
+    await page.getByRole('button', { name: 'Review conclusion', exact: true }).click();
+    const review = page.getByRole('region', { name: 'Conclusion review' });
+    await expect(review.getByRole('heading', { name: 'Reconsider when' })).toBeVisible();
+    await expect(review.locator('script, img, a[href^="javascript:"]')).toHaveCount(0);
+    await page.route('**/agent-company/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
+    await page.getByRole('button', { name: 'Publish conclusion', exact: true }).click();
+    await expect.poll(() => fixture.show().wiki.publications.length).toBe(1);
+    await page.reload();
+    await page.getByRole('button', { name: 'Retry saved submission' }).click();
+    const published = page.getByRole('article', { name: 'Published conclusion' });
+    await expect(published.getByText('Current · verified', { exact: true })).toBeVisible();
+    const downloadEvent = page.waitForEvent('download');
+    await published.getByRole('button', { name: 'Download Markdown' }).click();
+    const downloaded = await downloadEvent;
+    expect(downloaded.suggestedFilename()).toBe('Recovery decision.md');
+    const downloadPath = await downloaded.path();
+    expect(await readFile(downloadPath!, 'utf8')).toContain(markdown);
+    const view = fixture.show();
+    expect(view.wiki.publications).toHaveLength(1);
+    const file = join(fixture.store, view.wiki.publications[0].path);
+    expect(await readFile(file, 'utf8')).toEqual(await readFile(downloadPath!, 'utf8'));
+    expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).wikiInjected)).toBeUndefined();
+    await page.screenshot({ path: info.outputPath('wiki-1440.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('wiki-390.png'), fullPage: true });
+    await writeFile(file, 'An external edit is not an adopted conclusion.');
+    await expect(published.getByText('File different · unverified', { exact: true })).toBeVisible();
+    await expect(published.getByRole('button', { name: 'Download Markdown' })).toBeDisabled();
+    const status = await page.request.get(`${fixture.origin}/agent-company/api/wiki/${view.wiki.publications[0].id}`, { headers: { Authorization: `Bearer ${fixture.token}` } });
+    expect(status.status()).toBe(409);
+    expect(errors).toEqual([]);
+  } finally { await fixture.close(); }
+});
+
+test('a new browser recovers a durable pending publication and refuses a stale conclusion review', async ({ page, browser }) => {
+  const fixture = new Fixture();
+  let fresh: BrowserContext | undefined;
+  try {
+    await fixture.start(); await fixture.connect(page); await fixture.open(page); await fixture.report();
+    let task = fixture.show().journal.tasks[0];
+    const expected = { mission_revision: 1, revision: task.state.revision, generation: task.state.generation };
+    await fixture.apply('commander', { operation: 'assess', task: task.id, expected, report: task.latest_report, verdict: 'accept', summary: 'The original was preserved.', evidence: [{ reference: 'fixture', observation: 'Read exact source.' }] });
+    const proposal = await fixture.apply('fixture-codex', { operation: 'propose', task: task.id, expected, report: task.latest_report, previous: null, title: 'Pending recovery', markdown: 'Read the original before interpreting it.' });
+    const database = new DatabaseSync(join(fixture.store, 'journal.sqlite3'));
+    database.exec("CREATE TRIGGER interrupt_browser_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT, 'fixture storage failure'); END;");
+    const pending = { key: 'interrupted-publication', command: { operation: 'publish', task: task.id, expected, proposal: proposal.result.proposal } };
+    const response = await page.request.post(`${fixture.origin}/agent-company/api/commands`, { headers: { Authorization: `Bearer ${fixture.token}`, Origin: fixture.origin }, data: pending });
+    expect(response.status()).toBe(503);
+    expect(fixture.show().wiki.publications[0].state).toBe('pending');
+    database.exec('DROP TRIGGER interrupt_browser_adoption;'); database.close();
+    await fixture.stop(); await fixture.restart();
+    fresh = await browser.newContext();
+    const recovery = await fresh.newPage();
+    await recovery.goto(`${fixture.origin}/agent-company/`);
+    await recovery.getByLabel('Access key', { exact: true }).fill(fixture.token);
+    await recovery.getByRole('button', { name: 'Connect', exact: true }).click();
+    await recovery.getByRole('button', { name: 'Recover publication' }).click();
+    await expect(recovery.getByText('Current · verified', { exact: true })).toBeVisible();
+    const head = fixture.show().wiki.publications[0];
+    await fixture.apply('fixture-codex', { operation: 'propose', task: task.id, expected, report: task.latest_report, previous: head.id, title: 'A second conclusion', markdown: 'A changed interpretation.' });
+    await recovery.getByRole('button', { name: 'Review conclusion', exact: true }).click();
+    await fixture.apply('commander', { operation: 'revise', task: task.id, expected, title: 'Reopened work', requirements: 'New operating condition', reason: 'New evidence changes the question.' });
+    await expect(recovery.getByRole('button', { name: 'Publish conclusion', exact: true })).toBeDisabled();
+    await expect(recovery.getByText('Historical · work reopened', { exact: true })).toBeVisible();
+    task = fixture.show().journal.tasks[0];
+    expect(task.state.phase).toBe('ready');
+  } finally { await fresh?.close(); await fixture.close(); }
 });

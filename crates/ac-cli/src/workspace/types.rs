@@ -50,4 +50,5 @@ pub struct View {
     pub sessions: Vec<Session>,
     pub threads: Vec<Thread>,
     pub comments: Vec<Comment>,
+    pub wiki: super::wiki::Wiki,
 }

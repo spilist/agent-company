@@ -2,20 +2,22 @@ import Lean
 namespace AcWorkspace
 
 inductive Action where
-  | register | open | comment | assign | take | report | wait | assess | revise | cancel | acknowledge
+  | register | open | comment | assign | take | report | wait | assess | revise | cancel | acknowledge | propose | publish
   deriving Repr, DecidableEq, BEq
 
 inductive Guard where
-  | controller | commander | session | assigned | participant
+  | controller | commander | session | assigned | participant | current | accepted | proposal | previous
   deriving Repr, DecidableEq, BEq
 
-def actions : List Action := [.register, .open, .comment, .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge]
-def guards : List Guard := [.controller, .commander, .session, .assigned, .participant]
+def actions : List Action := [.register, .open, .comment, .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .publish]
+def guards : List Guard := [.controller, .commander, .session, .assigned, .participant, .current, .accepted, .proposal, .previous]
 
 def required : Action → List Guard
   | .register => [.controller]
   | .open | .assign | .assess | .revise | .cancel => [.commander]
   | .comment => [.participant]
+  | .propose => [.participant, .current, .accepted, .previous]
+  | .publish => [.commander, .current, .accepted, .proposal, .previous]
   | .take | .report | .wait | .acknowledge => [.session, .assigned]
 
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
@@ -40,14 +42,26 @@ theorem anonymous_denied (action : Action) (facts : Guard → Bool)
     (session : facts .session = false) : allowed action facts = false := by
   simp [allowed, controller, commander, session]
 
+theorem publication_requires_reviewed_current_proposal (facts : Guard → Bool)
+    (h : allowed .publish facts = true) :
+    facts .commander = true ∧ facts .current = true ∧ facts .accepted = true ∧
+    facts .proposal = true ∧ facts .previous = true := by
+  exact ⟨successful_checks_required .publish facts h .commander (by simp [required]),
+    successful_checks_required .publish facts h .current (by simp [required]),
+    successful_checks_required .publish facts h .accepted (by simp [required]),
+    successful_checks_required .publish facts h .proposal (by simp [required]),
+    successful_checks_required .publish facts h .previous (by simp [required])⟩
+
 def Action.name : Action → String
   | .register => "Register" | .open => "Open" | .comment => "Comment" | .assign => "Assign"
   | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
+  | .propose => "Propose" | .publish => "Publish"
 
 def Guard.name : Guard → String
   | .controller => "controller" | .commander => "commander"
   | .session => "session" | .assigned => "assigned" | .participant => "participant"
+  | .current => "current" | .accepted => "accepted" | .proposal => "proposal" | .previous => "previous"
 
 def Action.fields : Action → List (String × String)
   | .register => [("session", "String"), ("engine", "super::types::Engine"), ("provider_session", "String"), ("label", "String")]
@@ -61,6 +75,8 @@ def Action.fields : Action → List (String × String)
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
   | .acknowledge => [("task", "String"), ("comment", "String")]
+  | .propose => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("previous", "Option<String>"), ("title", "String"), ("markdown", "String")]
+  | .publish => [("task", "String"), ("expected", "crate::journal::Expected"), ("proposal", "String")]
 
 def rustCommands : String :=
   "#[derive(Debug, serde::Deserialize, serde::Serialize)]\n" ++

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import WikiPanel from './WikiPanel.svelte';
   import { onMount } from 'svelte';
   import type { Task, Basis, Report } from './journal.ts';
-  import { basis, phaseName, safeLink, type Workspace } from './workspace.ts';
+  import { basis, phaseName, safeLink, type Workspace, type Submit } from './workspace.ts';
 
-  let { data, task, send, disabled }: { data: Workspace; task: Task; send: (command: Record<string, unknown>) => Promise<boolean>; disabled: boolean } = $props();
+  let { data, task, send, download, disabled }: { data: Workspace; task: Task; send: Submit; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
   let comment = $state('');
   let assessment = $state('');
   let review = $state<{ report: Report; expected: Basis } | null>(null);
@@ -73,6 +74,8 @@
     {@const accepted = task.assessments.at(-1)!}
     <section class="accepted"><h3>Accepted by {accepted.consumer}</h3><p class="prose">{accepted.summary}</p><span class="muted">{accepted.recorded_at}</span></section>
   {/if}
+
+  <WikiPanel {data} {task} {send} {download} {disabled} />
 
   <section class="conversation" aria-label="Conversation">
     <h3>Conversation <span class="muted">{comments.length}</span></h3>

@@ -92,6 +92,7 @@ format-docs:
 
 model-check: .tools/lib/tla2tools.jar
 	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-journal $(JOURNAL_SPEC_DIR)/Journal.tla
+	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-publication $(JOURNAL_SPEC_DIR)/Publication.tla
 
 verify: doctor formal
 	$(DOCSPEC) check-generated

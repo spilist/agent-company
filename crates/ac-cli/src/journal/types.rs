@@ -85,7 +85,7 @@ pub struct Source {
     pub snapshot: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Expected {
     pub mission_revision: u64,

@@ -1,11 +1,11 @@
-use super::{Result, operations, types::*};
+use super::{Result, operations, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 #[derive(Debug)]
-pub struct ReceiptUncertain(String);
+pub struct ReceiptUncertain(pub(crate) String);
 impl std::fmt::Display for ReceiptUncertain {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
@@ -32,6 +32,10 @@ pub fn apply(root: &Path, request: &Request) -> Result<Value> {
         &request.key,
         &encoded,
     )? {
+        drop(tx);
+        if matches!(request.command, Command::Publish { .. }) {
+            wiki::finish(root, &request.key)?;
+        }
         return Ok(receipt);
     }
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
@@ -55,6 +59,9 @@ pub fn apply(root: &Path, request: &Request) -> Result<Value> {
                 "Committed but directory sync failed ({e}); retry the identical request."
             ))
         })?;
+    if matches!(request.command, Command::Publish { .. }) {
+        wiki::finish(root, &request.key)?;
+    }
     Ok(receipt)
 }
 
@@ -66,8 +73,8 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 2 {
-        return Err("Workspace requires journal schema 2; start its server or apply a workspace request first".into());
+    if version != 3 {
+        return Err("Workspace requires journal schema 3; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;
@@ -127,12 +134,14 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
                 .iter()
                 .any(|m| m.id == entry.receipt.object)
     });
+    let wiki = wiki::project(&tx, root, &journal.tasks)?;
     Ok(View {
         schema: "ac.workspace.v1",
         journal,
         sessions,
         threads,
         comments,
+        wiki,
     })
 }
 

@@ -208,3 +208,192 @@ fn failed_workspace_receipt_rolls_back_native_source_mission_task_and_assignment
     w.open();
     assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
 }
+
+impl Workspace {
+    fn accepted(&self) {
+        self.open();
+        self.apply(
+            "pickup",
+            "worker-a",
+            json!({"operation":"take","task":"ws-request-task","expected":self.basis()}),
+        );
+        self.apply("report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":self.basis(),"sortie":"ws-pickup","summary":"Recovered the original.","evidence":[{"reference":"fixture","observation":"Compared bytes after restart."}]}));
+        self.apply("accepted", "commander", json!({"operation":"assess","task":"ws-request-task","expected":self.basis(),"report":"ws-report","verdict":"accept","summary":"Original recovered.","evidence":[{"reference":"fixture","observation":"Read the preserved original."}]}));
+    }
+    fn proposal(&self, title: &str, previous: Option<&str>) -> Value {
+        json!({"operation":"propose","task":"ws-request-task","expected":self.basis(),"report":"ws-report","previous":previous,"title":title,"markdown":"The conclusion survives restart.\n\n<script>window.injected=true</script>\n\n[bad](javascript:alert(1))\n![remote](https://example.test/track)"})
+    }
+    fn publish(&self, proposal: &str) -> Value {
+        json!({"operation":"publish","task":"ws-request-task","expected":self.basis(),"proposal":proposal})
+    }
+}
+
+#[test]
+fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
+    let command = w.publish("proposal");
+    w.reject("self-publish", "worker-a", command.clone());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TRIGGER interrupt_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT, 'fixture interruption after file creation'); END;").unwrap();
+    let output = w
+        .command("publication", "commander", command.clone())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("retry the identical publish request")
+    );
+    let view = w.show();
+    assert_eq!(view["wiki"]["publications"][0]["state"], "pending");
+    assert_eq!(view["wiki"]["publications"][0]["observation"], "matching");
+    let path = w
+        .store
+        .join(view["wiki"]["publications"][0]["path"].as_str().unwrap());
+    let original = std::fs::read(&path).unwrap();
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    db.execute_batch("DROP TRIGGER interrupt_adoption;")
+        .unwrap();
+    let receipt = w.apply("publication", "commander", command.clone());
+    assert_eq!(receipt, w.apply("publication", "commander", command));
+    assert_eq!(
+        modified,
+        std::fs::metadata(&path).unwrap().modified().unwrap()
+    );
+    let view = w.show();
+    let published = &view["wiki"]["publications"][0];
+    assert_eq!(published["current"], true);
+    let html = published["html"].as_str().unwrap();
+    assert!(!html.contains("script") && !html.contains("javascript:") && !html.contains("<img"));
+    assert_eq!(view["wiki"]["publications"].as_array().unwrap().len(), 1);
+    std::fs::write(&path, "External change").unwrap();
+    let changed = w.show();
+    assert_eq!(
+        changed["wiki"]["publications"][0]["observation"],
+        "different"
+    );
+    assert_eq!(changed["wiki"]["publications"][0]["current"], false);
+    std::fs::write(&path, original).unwrap();
+    w.apply("reopen", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Reconsider","requirements":"New evidence","reason":"The operating condition changed."}));
+    assert_eq!(w.show()["wiki"]["publications"][0]["current"], false);
+}
+
+#[test]
+fn competing_publications_have_one_successor_and_stale_proposals_are_rejected() {
+    let w = Workspace::new();
+    w.accepted();
+    for key in ["proposal-a", "proposal-b"] {
+        w.apply(key, "worker-a", w.proposal(key, None));
+    }
+    let children: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|id| {
+            w.command(
+                &format!("publish-{id}"),
+                "commander",
+                w.publish(&format!("proposal-{id}")),
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+        })
+        .collect();
+    let outputs: Vec<_> = children
+        .into_iter()
+        .map(|c| c.wait_with_output().unwrap())
+        .collect();
+    assert_eq!(outputs.iter().filter(|o| o.status.success()).count(), 1);
+    let view = w.show();
+    assert_eq!(view["wiki"]["publications"].as_array().unwrap().len(), 1);
+    w.reject("stale-proposal", "commander", w.proposal("Old base", None));
+    w.reject(
+        "foreign-proposal",
+        "worker-b",
+        w.proposal(
+            "Not assigned",
+            Some(view["wiki"]["publications"][0]["id"].as_str().unwrap()),
+        ),
+    );
+}
+
+#[test]
+fn conflicting_files_and_directory_symlinks_are_preserved_without_adoption() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply(
+        "proposal",
+        "worker-a",
+        w.proposal("Protected conclusion", None),
+    );
+    let directory = w
+        .store
+        .join("wiki/task-ws-request-task/publication-proposal");
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("Protected conclusion.md");
+    std::fs::write(&file, "Another editor's bytes").unwrap();
+    w.reject("conflict", "commander", w.publish("proposal"));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "Another editor's bytes"
+    );
+    assert_eq!(w.show()["wiki"]["publications"][0]["state"], "conflict");
+    assert_eq!(w.show()["wiki"]["publications"][0]["head"], false);
+    #[cfg(unix)]
+    {
+        w.apply(
+            "symlink-proposal",
+            "worker-a",
+            w.proposal("Linked conclusion", None),
+        );
+        let outside = w.directory.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(
+            &outside,
+            w.store
+                .join("wiki/task-ws-request-task/publication-symlink-proposal"),
+        )
+        .unwrap();
+        w.reject(
+            "symlink-publication",
+            "commander",
+            w.publish("symlink-proposal"),
+        );
+        assert_eq!(std::fs::read_dir(outside).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn pending_publication_cannot_adopt_after_mission_changes() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply(
+        "proposal",
+        "commander",
+        w.proposal("Reconsidered conclusion", None),
+    );
+    let publish = w.publish("proposal");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TRIGGER stop_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT, 'fixture storage error'); END;").unwrap();
+    w.reject("pending", "commander", publish.clone());
+    let revision = requests::write(
+        w.directory.path(),
+        "mission-change",
+        "commander",
+        json!({"operation":"revise_mission","mission":"ws-request-mission","expected_revision":1,"title":"Revised mission","intent":"A new operating condition","source":w.show()["journal"]["missions"][0]["revisions"][0]["source"]}),
+    );
+    success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["journal", "apply"])
+            .arg(&w.store)
+            .arg(revision)
+            .output()
+            .unwrap(),
+    );
+    db.execute_batch("DROP TRIGGER stop_adoption;").unwrap();
+    w.reject("pending", "commander", publish);
+    let view = w.show();
+    assert_eq!(view["wiki"]["publications"][0]["state"], "superseded");
+    assert_eq!(view["wiki"]["publications"][0]["head"], false);
+}

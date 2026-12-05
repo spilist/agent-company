@@ -1,11 +1,14 @@
 import Emit
 import Workspace
+import Publication
 import Lean
 open AcJournal Lean
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
+  ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
+  ("crates/ac-cli/src/journal/spec/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/JournalRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -20,6 +23,17 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
+  | ["publication-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let current ← item.getObjValAs? Bool "current"
+      let previous ← item.getObjValAs? Bool "previous"
+      let name ← item.getObjValAs? String "file"
+      let some file := AcPublication.files.find? (fun f => f.name == name) | throw "unknown file observation"
+      return toJson (AcPublication.decide current previous file).name)
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["workspace-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

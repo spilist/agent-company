@@ -3,6 +3,7 @@ use super::{
     generated::{self, Facts},
     store,
     types::*,
+    wiki,
 };
 use crate::{
     conversations::Event,
@@ -30,16 +31,16 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     let session = store::load_session(db, &request.actor).is_ok();
     let commander = request.actor == "commander";
     let owns = assigned.as_deref() == Some(&request.actor);
-    if !generated::allowed(
-        request.command.action(),
-        Facts {
-            controller: request.actor == "controller",
-            commander,
-            session,
-            assigned: owns,
-            participant: commander || owns,
-        },
-    ) {
+    let mut facts = Facts {
+        controller: request.actor == "controller",
+        commander,
+        session,
+        assigned: owns,
+        participant: commander || owns,
+        ..Facts::default()
+    };
+    wiki::authority(db, request, &mut facts)?;
+    if !generated::allowed(request.command.action(), facts) {
         return Err(
             "The actor does not have authority for this workspace operation or assignment".into(),
         );
@@ -60,6 +61,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         )?)?)
     };
     match &request.command {
+        Command::Propose { .. } | Command::Publish { .. } => wiki::execute(db, request, at),
         Command::Register {
             session,
             engine,
@@ -258,7 +260,7 @@ fn revision(
     }
 }
 
-fn nonblank(value: &str, field: &str) -> Result<()> {
+pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
     if value.trim().is_empty() || value.len() > 65536 {
         return Err(format!("{field} must contain 1 to 65536 bytes of nonblank text").into());
     }

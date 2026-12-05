@@ -63,3 +63,17 @@ The first workspace targets small records loaded in memory; pagination and event
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.
 Run `make web-verify` for the Svelte check, all builds and real browser boundaries.
+
+## Publish a conclusion
+
+After accepting a result, choose **Draft conclusion** or review a proposal submitted by the assigned session.
+Save the proposal, inspect its rendered content and **Exact Markdown & provenance**, then choose **Publish conclusion**.
+Publication is a separate commander decision; accepting a report does not publish knowledge automatically.
+**Download Markdown** returns the verified file, which is also directly readable under `STORE/wiki`.
+The [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) owns paths, provenance, content checks and recovery.
+
+A lost response retains the identical browser submission for retry.
+A pending publication also appears with **Recover publication**, so another authenticated browser can reconcile it after restart.
+If another conclusion was adopted or work was reopened, the old proposal cannot publish; begin a new proposal from the current accepted result.
+Use **Change requirements or assignment** to reopen the task when new evidence warrants reconsidering its conclusion.
+Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.

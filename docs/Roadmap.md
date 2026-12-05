@@ -24,7 +24,8 @@ Use the [conversation importer and context reader](<../crates/ac-cli/src/convers
 The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now connects preserved requests to missions, tasks, sorties, reports and consumer assessments through CLI operations, with a [shared snapshot view](../web/Journal.md).
 The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and authenticated commander review.
 Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
-Next, connect the terminal adapter to that inbox for autonomous pickup, qualify its uncertain-delivery boundary, and add wiki publication; add MCP only for a demonstrated consumer need.
+The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions, interrupted-publication recovery and visible invalidation after requirements or file changes.
+Next, connect the terminal adapter to that inbox for autonomous pickup and qualify its uncertain-delivery boundary; add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
