@@ -59,6 +59,12 @@ class Fixture {
     return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
   show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
+  async deliver(command: Record<string, unknown>, actor = 'fixture-codex') {
+    const path = join(this.directory, `delivery-${++this.serial}.json`);
+    await writeFile(path, JSON.stringify({ key: `delivery-${this.serial}`, command }));
+    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
+    return JSON.parse(execFileSync(binary, ['workspace', 'delivery', 'apply', `${this.origin}/agent-company`, credential, path], { encoding: 'utf8' })).result;
+  }
   async connect(page: Page) {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
@@ -348,4 +354,49 @@ test('a delegated document discussion publishes without a task and new input vis
       await actor.screenshot({ path: info.outputPath(`delegated-document-${width}.png`), fullPage: true });
     }
   } finally { await worker?.close(); await fixture.close(); }
+});
+
+test('delivery observations separate pending, native submission, receipt and stale recovery on both screen sizes', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const fixture = new Fixture();
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await fixture.start();
+    await fixture.connect(page);
+    await fixture.open(page, 'Read the actual input');
+    const region = page.getByRole('region', { name: 'Input delivery', exact: true });
+    await expect(region.getByText('1 message awaits receipt from fixture-codex.')).toBeVisible();
+    await expect(region.getByText('No delivery connector has been observed for this session.')).toBeVisible();
+    const poll = { operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Matching loaded provider fixture.' };
+    await fixture.deliver({ ...poll, availability: 'question', detail: 'The provider is waiting for an answer; input remains pending.' });
+    await expect(region.getByText(/Last observed: Waiting for an answer or approval/)).toBeVisible();
+    const first = (await fixture.deliver(poll)).delivery;
+    await expect(region.getByText('Delivery uncertain', { exact: true })).toBeVisible();
+    await expect(region.getByText(/Automatic resend is paused/)).toBeVisible();
+    await fixture.deliver({ operation: 'record', delivery: first.id, outcome: { kind: 'accepted', submission: 'native-browser-fixture' } });
+    await expect(region.getByText('Queued by Codex', { exact: true })).toBeVisible();
+    expect(fixture.show().comments[0].acknowledged_by).toEqual([]);
+    execFileSync(binary, ['workspace', 'delivery', 'read', `${fixture.origin}/agent-company`, join(fixture.store, 'credentials/fixture-codex.key'), first.id]);
+    expect(fixture.show().comments[0].acknowledged_by).toEqual([]);
+    await fixture.deliver({ operation: 'received', delivery: first.id, digest: first.digest });
+    await expect(region.getByText('Received by session', { exact: true })).toBeVisible();
+    await expect(region.getByText('No unread input is awaiting this receiver.')).toBeVisible();
+    const thread = fixture.show().threads[0];
+    await fixture.apply('commander', { operation: 'comment', thread: thread.id, body: 'A later message remains a separate batch.' });
+    await fixture.deliver(poll);
+    const task = fixture.show().journal.tasks[0];
+    await fixture.apply('commander', { operation: 'assign', thread: thread.id, generation: thread.generation, expected: { mission_revision: 1, revision: task.state.revision, generation: task.state.generation }, session: 'fixture-codex', reason: 'A new assignment epoch fences the earlier delivery.' });
+    await expect(region.getByText('Stale route', { exact: true })).toBeVisible();
+    const third = (await fixture.deliver(poll)).delivery;
+    await fixture.deliver({ operation: 'retry', delivery: third.id, non_submission: { reference: 'fixture:no-native-transport', observation: 'This fixture made no native queue call.' }, quiescence: { reference: 'fixture:completed-poll-process', observation: 'The fixture poll process exited and no native operation was started.' } }, 'commander');
+    await expect(region.getByText('Retry authorized', { exact: true })).toBeVisible();
+    for (const summary of await region.locator('summary').all()) await summary.click();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`delivery-${width}.png`), fullPage: true });
+    }
+    expect(errors).toEqual([]);
+  } finally { await fixture.close(); }
 });

@@ -1,0 +1,230 @@
+{
+  "installed_source": "ebe3a772fa1d7947c232644ccc1a18750da0701b",
+  "source_ci": "https://github.com/spilist/agent-company/actions/runs/47525650013",
+  "deployment": {
+    "revision": "ebe3a772fa1d7947c232644ccc1a18750da0701b",
+    "release": "/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b",
+    "previous_release": "/home/hwidong/.local/share/agent-company/runtime/releases/d97de3df37225f57a866cc56e049666c1b437388",
+    "backup": "/home/hwidong/.local/share/agent-company/backups/before-delivery-20261205T133953Z",
+    "schema_before": 4,
+    "schema_after": 5,
+    "preserved_tables": {
+      "journal": 28,
+      "missions": 5,
+      "tasks": 5,
+      "workspace_acknowledgements": 0,
+      "workspace_comments": 7,
+      "workspace_contexts": 1,
+      "workspace_dispositions": 1,
+      "workspace_grants": 2,
+      "workspace_proposals": 3,
+      "workspace_publications": 3,
+      "workspace_requests": 25,
+      "workspace_reviews": 2,
+      "workspace_sessions": 1,
+      "workspace_threads": 6,
+      "workspace_wiki_heads": 2
+    },
+    "preserved_files": 60,
+    "service": "MainPID=2748051\nActiveState=active\nSubState=running\n",
+    "packaging_failure": {
+      "wrong_source": "web/dist",
+      "correct_source": "web/dist/workspace",
+      "schema_at_refusal": 4,
+      "retained_package": "/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b-invalid-assets",
+      "repair": "Copy the workspace export and assert index.html before activation."
+    }
+  },
+  "browser": {
+    "url": "https://ceal-dev-linux.tailb7cd23.ts.net/agent-company/",
+    "tlsValidated": true,
+    "actor": "main-codex",
+    "thread": "ws-delivery-installed-discussion-thread",
+    "session": "delivery-codex",
+    "browserMessage": "5da63ca5-b0f8-44b5-b80d-018adf42af88",
+    "attempts": [
+      {
+        "created_at": "2026-12-05T13:41:21.510Z",
+        "current": true,
+        "digest": "0741bf1ee862e1b9f1a6df8dd448d47cabd494a9930f14ce8563964fde1e907c",
+        "generation": 1,
+        "id": "delivery-87fde25e02ab94d1de0674fb2fd59552",
+        "messages": [
+          {
+            "digest": "fc619784c6c88e33188f5d99851267009196320407a8507d056f76c8ebc2a8df",
+            "id": "delivery-installed-discussion"
+          }
+        ],
+        "messages_received": true,
+        "native_id": "01a24670-1a1b-75f3-bc10-071a46f9974a",
+        "phase": "received",
+        "problem": null,
+        "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+        "received_at": "2026-12-05T13:41:37.085Z",
+        "recovery": null,
+        "session": "delivery-codex",
+        "submitted_at": "2026-12-05T13:41:21.596Z",
+        "thread": "ws-delivery-installed-discussion-thread"
+      },
+      {
+        "created_at": "2026-12-05T13:43:33.852Z",
+        "current": true,
+        "digest": "79ebfbff0981ea92791b688668aff13bd49be9caa5a67d5b7497fc8e437e6cb0",
+        "generation": 1,
+        "id": "delivery-973bd86bdfd6d5dc2965397ca9029870",
+        "messages": [
+          {
+            "digest": "2763d6b6558ec49036f1c7c74f40baf6c5a86b11b6e388f1978c39c4059ad68f",
+            "id": "5da63ca5-b0f8-44b5-b80d-018adf42af88"
+          }
+        ],
+        "messages_received": true,
+        "native_id": "01a24672-1f05-7ac1-bc33-d307016b4066",
+        "phase": "received",
+        "problem": null,
+        "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+        "received_at": "2026-12-05T13:43:45.534Z",
+        "recovery": null,
+        "session": "delivery-codex",
+        "submitted_at": "2026-12-05T13:43:33.913Z",
+        "thread": "ws-delivery-installed-discussion-thread"
+      }
+    ],
+    "answers": [],
+    "noTaskCreated": true,
+    "unauthenticatedStatus": 401,
+    "pageErrors": 0,
+    "terminal": "%0 2421477 codex\n%1 2421480 codex\n",
+    "provenance": "Actual installed service and interactive receiver, operated by main-codex; not direct human acceptance."
+  },
+  "first_observation": {
+    "thread": "ws-delivery-installed-discussion-thread",
+    "session": "delivery-codex",
+    "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+    "terminal_before": "%0 2421477 codex\n%1 2421480 codex\n",
+    "terminal_after": "%0 2421477 codex\n%1 2421480 codex\n",
+    "first_attempt": {
+      "created_at": "2026-12-05T13:41:21.510Z",
+      "current": true,
+      "digest": "0741bf1ee862e1b9f1a6df8dd448d47cabd494a9930f14ce8563964fde1e907c",
+      "generation": 1,
+      "id": "delivery-87fde25e02ab94d1de0674fb2fd59552",
+      "messages": [
+        {
+          "digest": "fc619784c6c88e33188f5d99851267009196320407a8507d056f76c8ebc2a8df",
+          "id": "delivery-installed-discussion"
+        }
+      ],
+      "messages_received": true,
+      "native_id": "01a24670-1a1b-75f3-bc10-071a46f9974a",
+      "phase": "received",
+      "problem": null,
+      "provider_session": "01a24665-5a9a-7ca0-afc1-2728c41e1a33",
+      "received_at": "2026-12-05T13:41:37.085Z",
+      "recovery": null,
+      "session": "delivery-codex",
+      "submitted_at": "2026-12-05T13:41:21.596Z",
+      "thread": "ws-delivery-installed-discussion-thread"
+    },
+    "extra_post_request": "The operator additionally requested a workspace reply, which the receiver drafted but did not send because it required explicit messaging authorization. This extra action is outside the delivery contract. The follow-up withdraws that request and asks only for a terminal explanation. No permission was supplied or changed.",
+    "service": "MainPID=2751018\nActiveState=active\nSubState=running\n"
+  },
+  "notification_count": {
+    "delivery-87fde25e02ab94d1de0674fb2fd59552": 1,
+    "delivery-973bd86bdfd6d5dc2965397ca9029870": 1
+  },
+  "timeline": [
+    {
+      "at": "2026-12-05T13:41:21.618Z",
+      "provider_item": "msg_01a24670-1a52-7000-b004-9686395c1e88",
+      "kind": "notification",
+      "delivery": "delivery-87fde25e02ab94d1de0674fb2fd59552"
+    },
+    {
+      "at": "2026-12-05T13:41:27.664Z",
+      "provider_item": "ctc_0003a2236bf19623016b1414853b6087d09c55c37ea7e4efa2",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b/ac' 'workspace' 'delivery' 'read' 'http://127.0.0.1:4817/agent-company' '/home/hwidong/.local/share/agent-company/credentials/delivery-codex.key' 'delivery-87fde25e02ab94d1de0674fb2fd59552'\",max_output_tokens:8000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:41:27.748Z",
+      "call_id": "call_bbcd58c531eb4650862e80a8ef1dc1e3",
+      "kind": "read_result",
+      "delivery": "delivery-87fde25e02ab94d1de0674fb2fd59552",
+      "phase": "submitted",
+      "selected_messages": [
+        "delivery-installed-discussion"
+      ]
+    },
+    {
+      "at": "2026-12-05T13:41:37.023Z",
+      "provider_item": "ctc_0003a2236bf19623016b14148f9a4887d0a8fd36187957823d",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b/ac' 'workspace' 'delivery' 'received' 'http://127.0.0.1:4817/agent-company' '/home/hwidong/.local/share/agent-company/credentials/delivery-codex.key' 'delivery-87fde25e02ab94d1de0674fb2fd59552' '0741bf1ee862e1b9f1a6df8dd448d47cabd494a9930f14ce8563964fde1e907c'\",max_output_tokens:3000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:41:37.160Z",
+      "call_id": "call_502a16c830654583979ed1c8c4d22c60",
+      "kind": "receipt_result",
+      "delivery": "delivery-87fde25e02ab94d1de0674fb2fd59552",
+      "actor": "delivery-codex"
+    },
+    {
+      "at": "2026-12-05T13:42:14.152Z",
+      "provider_item": "msg_0003a2236bf19623016b1414b3033c87d08d3183a789ba0988",
+      "kind": "response",
+      "text": "Receipt recorded. The required matches are:\n\n- Authenticated actor \u2192 intended workspace session.\n- Registered provider session \u2192 delivery\u2019s provider session.\n- Current thread assignment and route generation \u2192 delivery\u2019s session and generation.\n- Receipt\u2019s delivery ID and digest \u2192 exact batch read.\n\nReceipt asserts reading; it does not establish comprehension, completed work, knowledge adoption, or additional authority.\n\nThe [reply is prepared](/home/hwidong/.cache/tmp/delivery-installed-answer-one-hubje34z.json). May I post it to `ws-delivery-installed-discussion-thread`?\n\nMy messaging instructions require explicit authorization to send messages to others; the workspace notification grants no new authority."
+    },
+    {
+      "at": "2026-12-05T13:43:33.934Z",
+      "provider_item": "msg_01a24672-1f2d-71d0-89c4-f6ab4cd22c05",
+      "kind": "notification",
+      "delivery": "delivery-973bd86bdfd6d5dc2965397ca9029870"
+    },
+    {
+      "at": "2026-12-05T13:43:38.549Z",
+      "provider_item": "ctc_0003a2236bf19623016b1415084fe487d0a826078c7736628a",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b/ac' 'workspace' 'delivery' 'read' 'http://127.0.0.1:4817/agent-company' '/home/hwidong/.local/share/agent-company/credentials/delivery-codex.key' 'delivery-973bd86bdfd6d5dc2965397ca9029870'\",max_output_tokens:8000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:43:38.623Z",
+      "call_id": "call_6cbe4c7e705e442890732de4151f9bfc",
+      "kind": "read_result",
+      "delivery": "delivery-973bd86bdfd6d5dc2965397ca9029870",
+      "phase": "submitted",
+      "selected_messages": [
+        "5da63ca5-b0f8-44b5-b80d-018adf42af88"
+      ]
+    },
+    {
+      "at": "2026-12-05T13:43:45.468Z",
+      "provider_item": "ctc_0003a2236bf19623016b14150e65f487d085ed029b14b2eb3b",
+      "kind": "receiver_tool_call",
+      "input": "text(await tools.exec_command({cmd:\"'/home/hwidong/.local/share/agent-company/runtime/releases/ebe3a772fa1d7947c232644ccc1a18750da0701b/ac' 'workspace' 'delivery' 'received' 'http://127.0.0.1:4817/agent-company' '/home/hwidong/.local/share/agent-company/credentials/delivery-codex.key' 'delivery-973bd86bdfd6d5dc2965397ca9029870' '79ebfbff0981ea92791b688668aff13bd49be9caa5a67d5b7497fc8e437e6cb0'\",max_output_tokens:3000}));\n"
+    },
+    {
+      "at": "2026-12-05T13:43:45.610Z",
+      "call_id": "call_8b1c4b9331fb447b99c608988930417c",
+      "kind": "receipt_result",
+      "delivery": "delivery-973bd86bdfd6d5dc2965397ca9029870",
+      "actor": "delivery-codex"
+    },
+    {
+      "at": "2026-12-05T13:43:54.982Z",
+      "provider_item": "msg_0003a2236bf19623016b14151861b487d09fab4d28c6be1b12",
+      "kind": "response",
+      "text": "Receipt recorded. The request to post the draft is withdrawn; no workspace reply was posted.\n\nRestarting the connector or finding no transcript entry is insufficient to retry an uncertain send. The [Delivery Contract](</home/hwidong/codes/agent-company/crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) requires separate recovery assertions:\n\n- **Non-submission:** the prior attempt did not submit the notification.\n- **Permanent quiescence:** the old sender and any in-flight native effect can no longer submit.\n\nEach needs evidence with a reference and observation. Deliberate retry also requires current routing and manage authority."
+    }
+  ],
+  "transcript": "/home/hwidong/.codex/sessions/2026/12/05/rollout-2026-12-05T22-29-37-01a24665-5a9a-7ca0-afc1-2728c41e1a33.jsonl",
+  "retained_snapshot": "/home/hwidong/.local/share/agent-company/evidence/workspace-delivery-20261205/installed/receiver-installed.jsonl",
+  "snapshot_sha256": "cc15e98d51aa753d1e4c71215eb719d18b829a424cedf824c5e229727a37aafa",
+  "service_config": {
+    "unit": "agent-company-delivery@delivery-codex.service",
+    "environment_file": "/home/hwidong/.config/agent-company/delivery/delivery-codex.env",
+    "native_endpoint": "unix:///home/hwidong/.local/share/agent-company/sessions/delivery-codex/codex.sock",
+    "provider_lifecycle": "Manually owned interactive provider/client; connector never launches or resumes them."
+  },
+  "private_evidence": "/home/hwidong/.local/share/agent-company/evidence/workspace-delivery-20261205/installed"
+}

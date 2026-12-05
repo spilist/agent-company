@@ -132,4 +132,5 @@ pub struct View {
     pub threads: Vec<Thread>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
+    pub delivery: super::delivery::Projection,
 }

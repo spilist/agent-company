@@ -64,6 +64,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot))
         .route("/commands", post(command))
+        .route("/delivery", post(delivery))
+        .route("/delivery/{id}", get(delivery_read))
         .route("/wiki/{id}", get(document))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
@@ -200,4 +202,20 @@ async fn document(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> ApiResult {
     blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
+}
+
+async fn delivery(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Json(input): Json<super::delivery::Request>,
+) -> ApiResult {
+    blocking(move || super::delivery::apply(&app.root, &actor.0, &input)).await
+}
+
+async fn delivery_read(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult {
+    blocking(move || super::delivery::read(&app.root, &actor.0, &id)).await
 }

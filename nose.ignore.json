@@ -1,0 +1,9 @@
+{
+  "ignores": [
+    {
+      "family_id": "c7f9092fc91ba982",
+      "reason": "Keep the independent workspace-authority and delivery-transition differential cases separate. The matching tokens are Boolean fact enumeration scaffolding; the detector finds zero shared whole source lines. Their fields, state spaces and evaluated contracts differ. Sharing their construction would couple distinct formal boundaries without removing shared behavior.",
+      "owner": "Workspace contract maintainers"
+    }
+  ]
+}

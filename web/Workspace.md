@@ -40,6 +40,34 @@ Use the current thread basis returned by the snapshot when proposing knowledge, 
 `workspace admin-apply` and `journal apply` are explicit stopped-controller administration; they cannot substitute for a delegated flow.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
+## Connect a running Codex session
+
+Register the actual provider UUID and bootstrap its session credential before enrolling a connector.
+The provider must already be loaded in a local Codex app-server with an explicit Unix socket.
+The connector does not launch or resume it.
+
+```sh
+ac workspace delivery watch "$ENDPOINT" "$CREDENTIAL_FILE" unix:///absolute/path/codex.sock
+```
+
+Use `--once` for one observation and at most one notification.
+The receiver reads the supplied ac command's result, then explicitly runs its `receipt_command` when present.
+The browser distinguishes pending input, provider queue acceptance, receiver acknowledgement, stale routing and uncertainty.
+An observed provider question remains pending; the connector never supplies its answer.
+Last-observed availability is timestamped and does not prove current liveness.
+
+For restart supervision, install the [delivery user-service template](../deploy/agent-company-delivery@.service) and create a private `~/.config/agent-company/delivery/SESSION.env` containing `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CODEX_ENDPOINT`.
+Use the registered session's credential file path, not its contents, and the explicit `unix:///absolute/path` endpoint.
+Enable `agent-company-delivery@SESSION.service`; inspect its journal for connector diagnostics.
+Stopping this service stops new polling and leaves existing uncertain attempts intact.
+Claude, SSH and stable-main lifecycle adapters are not provided by this local connector.
+
+An uncertain send never retries automatically.
+Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.
+Recovery requires existing manage authority plus separate evidence of definitive non-submission and retirement of the old sender and in-flight effect.
+When those facts cannot be established, retain uncertainty and reconcile a later receiver receipt instead of resending.
+The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns these boundaries.
+
 ## Run behind Tailscale
 
 Run a release binary and its matching built assets outside the development checkout.
@@ -68,7 +96,7 @@ A successful replay returns its original receipt, so the subsequent shared snaps
 
 For a binary upgrade, stop the service, back up the persistent directory and retain the current release.
 Start the new binary with its matching assets and verify the original records before admitting new work.
-Schema 4 preserves original records while exposing general conversations and delegated authority.
+Schema 4 preserves original records while exposing general conversations and delegated authority; schema 5 adds delivery records without rewriting those rows.
 Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
 Rollback requires restoring a consistent previous store and reconciling later work.
 To rotate commander access, stop the service, move `commander.key` to a private backup and restart; the controller creates a fresh key.

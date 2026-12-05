@@ -28,7 +28,8 @@ The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now
 The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and source-backed delegated technical assessment.
 Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
 The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions from general conversations, complete message coverage, original-grant recovery and visible invalidation after new input, requirements or file changes.
-Next, connect the terminal adapter to that inbox for autonomous pickup and qualify its uncertain-delivery boundary; add MCP only for a demonstrated consumer need.
+The [workspace delivery contract](<design/Workspace Delivery.md>) now has an [installed local Codex qualification](<design/Workspace Delivery Qualification.md>) for autonomous content reads and receipts, with uncertainty and routing fences.
+Extend a concrete receiver or lifecycle boundary next; add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.

@@ -26,6 +26,13 @@ pub fn database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
+pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    let connection =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(connection)
+}
+
 /// Every journal/workspace writer holds this descriptor until all recovery ends.
 pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> {
     create_directory(root)?;

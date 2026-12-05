@@ -486,3 +486,6 @@ mod delegation;
 
 #[path = "migration_test.rs"]
 mod migration;
+
+#[path = "delivery/command_test.rs"]
+mod delivery;

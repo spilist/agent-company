@@ -82,11 +82,13 @@ All prior requirements, reports and assessments remain readable.
 It includes existing journal tasks even if no workspace route was recorded.
 `inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]` filters assignments and waits up to 60 seconds for ready work or unacknowledged input from another actor.
 Reading it does not claim work, wake a model or establish that a provider is online.
+The separate [delivery connector](<delivery/Delivery Contract.md>) can notify an enrolled local Codex session and record its explicit receipt after a content read.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
 
 ## Migration
 
 Schema 4 preserves schema-3 original message/source bytes, digests, journal documents, receipts and proposal/publication documents.
+Schema 5 adds delivery records and connector observations without changing existing rows.
 Existing task IDs become conversation identities; journal-only tasks become visibly unassigned.
 No grant, review, human acceptance or message cutoff is inferred from older records.
 Legacy proposal and publication coverage remains explicitly unknown.

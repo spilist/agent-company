@@ -67,15 +67,11 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
 }
 
 pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
-    let mut db = Connection::open_with_flags(
-        root.join("journal.sqlite3"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
-    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 4 {
-        return Err("Workspace requires journal schema 4; start its server or apply a workspace request first".into());
+    if version != journal::store::SCHEMA_VERSION {
+        return Err("Workspace requires journal schema 5; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;
@@ -141,6 +137,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         threads,
         comments,
         wiki,
+        delivery: super::delivery::project(&tx, session)?,
     })
 }
 

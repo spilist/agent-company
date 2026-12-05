@@ -1,0 +1,394 @@
+use super::{Workspace, success};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    process::{Command, Stdio},
+};
+
+fn command(w: &Workspace, key: &str, actor: &str, operation: Value) -> Command {
+    let path = w.directory.path().join(format!("{key}.delivery.json"));
+    fs::write(&path, json!({"key":key,"command":operation}).to_string()).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ac"));
+    cmd.args(["workspace", "delivery", "apply"])
+        .arg(&w.endpoint)
+        .arg(w.credential(actor))
+        .arg(path);
+    cmd
+}
+fn apply(w: &Workspace, key: &str, actor: &str, operation: Value) -> Value {
+    success(command(w, key, actor, operation).output().unwrap())["result"].clone()
+}
+fn poll() -> Value {
+    json!({"operation":"poll","provider_session":"fixture-worker-a","availability":"idle","detail":"Matching loaded native fixture"})
+}
+fn reject(w: &Workspace, key: &str, actor: &str, operation: Value) {
+    let out = command(w, key, actor, operation).output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+fn received(record: &Value) -> Value {
+    json!({"operation":"received","delivery":record["id"],"digest":record["digest"]})
+}
+fn read(w: &Workspace, id: &str) -> Value {
+    success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "delivery", "read"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-a"))
+            .arg(id)
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn delivery_claim_is_one_shot_and_receipt_covers_only_the_read_batch() {
+    let w = Workspace::new();
+    w.open();
+    let a = command(&w, "claim-a", "worker-a", poll())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let b = command(&w, "claim-b", "worker-a", poll())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let results = [
+        success(a.wait_with_output().unwrap()),
+        success(b.wait_with_output().unwrap()),
+    ];
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| r["result"]["send"] == true)
+            .count(),
+        1
+    );
+    let winner = results
+        .iter()
+        .find(|r| r["result"]["send"] == true)
+        .unwrap();
+    let delivery = &winner["result"]["delivery"];
+    let id = delivery["id"].as_str().unwrap();
+    assert_eq!(apply(&w, id, "worker-a", poll())["send"], false);
+    let batch = read(&w, id);
+    assert_eq!(batch["delivery"]["digest"], delivery["digest"]);
+    assert_eq!(
+        w.show()["comments"][0]["acknowledged_by"],
+        json!([]),
+        "fetch must not acknowledge on the model's behalf"
+    );
+    reject(&w, "other-reader", "worker-b", received(delivery));
+    reject(
+        &w,
+        "wrong-digest",
+        "worker-a",
+        json!({"operation":"received","delivery":id,"digest":"wrong"}),
+    );
+    w.apply("later-comment","commander",json!({"operation":"comment","thread":"ws-request-task","body":"A condition appended during delivery"}));
+    let receipt = apply(&w, "receiver-read", "worker-a", received(delivery));
+    assert_eq!(receipt["delivery"]["phase"], "received");
+    assert_eq!(
+        apply(&w, "receiver-read", "worker-a", received(delivery)),
+        receipt
+    );
+    let view = w.show();
+    assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
+    assert_eq!(view["comments"][1]["acknowledged_by"], json!([]));
+    let late = apply(
+        &w,
+        "late-native-result",
+        "worker-a",
+        json!({"operation":"record","delivery":id,"outcome":{"kind":"accepted","submission":"native-1"}}),
+    );
+    assert_eq!(late["delivery"]["phase"], "received");
+    assert_eq!(late["delivery"]["native_id"], "native-1");
+    let next = apply(&w, "next-batch", "worker-a", poll());
+    assert_eq!(next["delivery"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(next["delivery"]["messages"][0]["id"], "later-comment");
+    reject(
+        &w,
+        id,
+        "worker-a",
+        json!({"operation":"poll","provider_session":"changed","availability":"idle","detail":"Different input under an old key"}),
+    );
+}
+
+#[test]
+fn delivery_routing_and_provider_identity_are_checked_at_receipt_and_claim() {
+    let w = Workspace::new();
+    w.open();
+    reject(
+        &w,
+        "wrong-provider",
+        "worker-a",
+        json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Wrong session"}),
+    );
+    reject(
+        &w,
+        "wrong-engine",
+        "worker-b",
+        json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Unsupported Claude adapter"}),
+    );
+    reject(&w, "commander-connector", "commander", poll());
+    let old = apply(&w, "old-route", "worker-a", poll())["delivery"].clone();
+    w.apply("same-session-new-generation","commander",json!({"operation":"assign","thread":"ws-request-task","generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"worker-a","reason":"New routing epoch even for the same provider identity"}));
+    assert_eq!(read(&w, "old-route")["delivery"]["current"], false);
+    assert_eq!(
+        apply(&w, "stale-read", "worker-a", received(&old))["delivery"]["phase"],
+        "stale"
+    );
+    assert_eq!(w.show()["comments"][0]["acknowledged_by"], json!([]));
+    let new = apply(&w, "new-route", "worker-a", poll());
+    assert_eq!(new["send"], true);
+    assert_ne!(new["delivery"]["generation"], old["generation"]);
+}
+
+#[test]
+fn delivery_retry_requires_manage_authority_and_two_distinct_recovery_assertions() {
+    let w = Workspace::new();
+    w.open();
+    apply(&w, "paused-claimant", "worker-a", poll());
+    let no_submission = json!({"reference":"fixture:completed-claim","observation":"The old claim process exited and the native submission method was never invoked."});
+    let quiescence = json!({"reference":"fixture:joined-claimant","observation":"The old caller has terminated and there is no in-flight provider operation."});
+    let retry = json!({"operation":"retry","delivery":"paused-claimant","non_submission":no_submission,"quiescence":quiescence});
+    reject(&w, "ungranted-retry", "worker-a", retry.clone());
+    w.apply("manage-recovery","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":"task:ws-request-task"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Authorize this fixture recovery"}));
+    let mut incomplete = retry.clone();
+    incomplete["quiescence"] = Value::Null;
+    reject(&w, "old-caller-can-resume", "worker-a", incomplete);
+    let mut incomplete = retry.clone();
+    incomplete["non_submission"] = Value::Null;
+    reject(&w, "closed-socket-alone", "worker-a", incomplete);
+    assert_eq!(
+        apply(&w, "no-second-permission", "worker-a", poll())["send"],
+        false
+    );
+    assert_eq!(
+        apply(&w, "explicit-recovery", "worker-a", retry)["delivery"]["phase"],
+        "retryable"
+    );
+    let next = apply(&w, "replacement-claim", "worker-a", poll());
+    assert_eq!(next["send"], true);
+    assert_ne!(next["delivery"]["id"], "paused-claimant");
+    let conflict = apply(
+        &w,
+        "contradictory-native-evidence",
+        "worker-a",
+        json!({"operation":"record","delivery":"paused-claimant","outcome":{"kind":"accepted","submission":"unexpected-old-effect"}}),
+    );
+    assert_eq!(conflict["delivery"]["phase"], "retryable");
+    assert!(
+        conflict["delivery"]["problem"]
+            .as_str()
+            .unwrap()
+            .contains("Recovery conflict")
+    );
+    assert_eq!(
+        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
+        2
+    );
+    apply(
+        &w,
+        "replacement-read",
+        "worker-a",
+        received(&next["delivery"]),
+    );
+    w.apply("input-after-conflict", "commander", json!({"operation":"comment","thread":"ws-request-task","body":"New input cannot bypass contradictory recovery evidence."}));
+    assert_eq!(
+        apply(&w, "conflict-blocks-next", "worker-a", poll())["send"],
+        false
+    );
+    assert_eq!(
+        w.show()["delivery"]["pending"][0]["blocked_by"],
+        "paused-claimant"
+    );
+}
+
+#[test]
+fn separate_message_acknowledgement_allows_later_input_without_claiming_native_receipt() {
+    let w = Workspace::new();
+    w.open();
+    apply(&w, "first-native-attempt", "worker-a", poll());
+    w.apply(
+        "explicit-message-read",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":"ws-request-task","comment":"request"}),
+    );
+    let old = read(&w, "first-native-attempt");
+    assert_eq!(old["delivery"]["phase"], "uncertain");
+    assert_eq!(old["delivery"]["messages_received"], true);
+    assert_eq!(old["receipt_command"], Value::Null);
+    w.apply(
+        "next-external-message",
+        "commander",
+        json!({"operation":"comment","thread":"ws-request-task","body":"A distinct later input."}),
+    );
+    let next = apply(&w, "second-native-attempt", "worker-a", poll());
+    assert_eq!(next["send"], true);
+    assert_eq!(next["delivery"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        next["delivery"]["messages"][0]["id"],
+        "next-external-message"
+    );
+}
+
+#[cfg(unix)]
+mod native {
+    use super::*;
+    use std::{
+        os::unix::net::UnixListener,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        thread,
+    };
+    use tungstenite::Message;
+
+    fn endpoint(
+        w: &Workspace,
+        connections: usize,
+        status: Value,
+        drop_result: bool,
+    ) -> (String, Arc<AtomicUsize>, thread::JoinHandle<()>) {
+        let path = w.directory.path().join("codex.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = count.clone();
+        let handle = thread::spawn(move || {
+            for _ in 0..connections {
+                let (stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                    .unwrap();
+                let mut socket = tungstenite::accept(stream).unwrap();
+                while let Ok(message) = socket.read() {
+                    let Message::Text(text) = message else {
+                        continue;
+                    };
+                    let request: Value = serde_json::from_str(&text).unwrap();
+                    let result = match request["method"].as_str().unwrap() {
+                        "initialize" => json!({"userAgent":"fixture"}),
+                        "initialized" => continue,
+                        "thread/read" => {
+                            json!({"thread":{"id":"fixture-worker-a","status":status}})
+                        }
+                        "account/read" => json!({"requiresOpenaiAuth":false,"account":null}),
+                        "thread/queue/add" => {
+                            let n = observed.fetch_add(1, Ordering::SeqCst) + 1;
+                            if drop_result {
+                                break;
+                            }
+                            json!({"queuedSubmission":{"id":format!("native-{n}"),"input":request["params"]["input"],"clientUserMessageId":request["params"]["clientUserMessageId"]}})
+                        }
+                        other => panic!("Unexpected native operation {other}"),
+                    };
+                    socket
+                        .send(Message::Text(
+                            json!({"id":request["id"],"result":result})
+                                .to_string()
+                                .into(),
+                        ))
+                        .unwrap();
+                }
+            }
+        });
+        (format!("unix://{}", path.display()), count, handle)
+    }
+    fn watch(w: &Workspace, endpoint: &str) -> Value {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "delivery", "watch"])
+                .arg(&w.endpoint)
+                .arg(w.credential("worker-a"))
+                .arg(endpoint)
+                .arg("--once")
+                .output()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn delivery_provider_acceptance_with_lost_response_does_not_repeat_after_restart() {
+        let mut w = Workspace::new();
+        w.open();
+        let (endpoint, count, native) = endpoint(&w, 2, json!({"type":"idle"}), true);
+        let first = watch(&w, &endpoint);
+        assert_eq!(first["result"]["delivery"]["phase"], "uncertain");
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        w.stop();
+        w.start();
+        assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
+        native.join().unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        let delivery = &first["result"]["delivery"];
+        let fetched = read(&w, delivery["id"].as_str().unwrap());
+        assert_eq!(fetched["comments"][0]["selected"], true);
+        assert_eq!(
+            apply(
+                &w,
+                "observed-after-disconnect",
+                "worker-a",
+                received(delivery)
+            )["delivery"]["phase"],
+            "received"
+        );
+    }
+
+    #[test]
+    fn delivery_lost_claim_response_gives_no_repeated_send_permission() {
+        let w = Workspace::new();
+        w.open();
+        let token = fs::read_to_string(w.credential("worker-a")).unwrap();
+        let body = json!({"key":"lost-claim","command":poll()}).to_string();
+        let mut stream = std::net::TcpStream::connect(
+            w.endpoint
+                .trim_start_matches("http://")
+                .trim_end_matches("/agent-company"),
+        )
+        .unwrap();
+        stream.write_all(format!("POST /agent-company/api/delivery HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",token.trim(),body.len()).as_bytes()).unwrap();
+        let mut headers = vec![];
+        let mut byte = [0u8];
+        while !headers.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            headers.push(byte[0]);
+        }
+        assert!(String::from_utf8(headers).unwrap().contains("200 OK"));
+        drop(stream);
+        assert_eq!(w.show()["delivery"]["attempts"][0]["phase"], "uncertain");
+        let (endpoint, count, native) = endpoint(&w, 1, json!({"type":"idle"}), false);
+        assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
+        native.join().unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert_eq!(apply(&w, "lost-claim", "worker-a", poll())["send"], false);
+    }
+
+    #[test]
+    fn delivery_pending_question_remains_unanswered_and_unclaimed() {
+        let w = Workspace::new();
+        w.open();
+        let (endpoint, count, native) = endpoint(
+            &w,
+            1,
+            json!({"type":"active","activeFlags":["waitingOnUserInput"]}),
+            false,
+        );
+        assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
+        native.join().unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        let view = w.show();
+        assert_eq!(view["delivery"]["attempts"], json!([]));
+        assert_eq!(
+            view["delivery"]["connectors"][0]["availability"],
+            "question"
+        );
+        assert_eq!(view["delivery"]["pending"][0]["count"], 1);
+    }
+}

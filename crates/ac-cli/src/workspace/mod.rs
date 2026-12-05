@@ -1,6 +1,7 @@
 mod authority;
 mod client;
 mod credentials;
+mod delivery;
 mod generated;
 mod operations;
 mod server;
@@ -25,6 +26,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace delivery --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
 
@@ -68,7 +70,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["serve", root, assets, address, origin] => {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
-        ["rules"] => print!("{}\n{}", generated::RULES, wiki::RULES),
+        ["rules"] => print!("{}\n{}\n{}", generated::RULES, wiki::RULES, delivery::RULES),
+        ["delivery", tail @ ..] => delivery::run(tail)?,
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?
