@@ -276,7 +276,7 @@ test('a delegated document discussion publishes without a task and new input vis
     await fixture.start(); await fixture.connect(page);
     await page.getByText('Start a conversation', { exact: true }).click();
     await page.getByLabel('Stable document identifier', { exact: true }).fill('operating-contract');
-    await page.getByLabel('Document reference', { exact: true }).fill('docs/Development.md');
+    await page.getByLabel('Document reference', { exact: true }).fill('https://github.com/spilist/agent-company/blob/6b046470558e6c2aa5d81ff2906fb54422d729e9/docs/Operating%20Coverage.md');
     await page.getByLabel('Observed version', { exact: true }).fill('fixture-reviewed-revision');
     await page.getByLabel('Quoted anchor', { exact: true }).fill('Keep the original instruction authoritative.');
     await page.getByLabel('Original message', { exact: true }).fill('  Let the fixture worker publish a conclusion from this document discussion.\nPreserve the original.  ');
