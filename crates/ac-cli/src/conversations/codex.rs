@@ -1,6 +1,6 @@
 use super::{Event, Result};
+pub use crate::storage::digest;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::Path};
 
 pub struct Snapshot {
@@ -72,13 +72,6 @@ impl Snapshot {
             events,
         })
     }
-}
-
-pub fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn required<'a>(object: &'a Value, name: &str) -> Result<&'a str> {
