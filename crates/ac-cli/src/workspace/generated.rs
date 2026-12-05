@@ -1,5 +1,5 @@
 // Generated from journal/spec/Workspace.lean.
-pub const RULES: &str = "Workspace authority is checked inside the journal transaction.\n\n| Operation | Required authority facts |\n|---|---|\n| register | controller |\n| open | commander |\n| comment | participant |\n| assign | commander |\n| take | session, assigned |\n| report | session, assigned |\n| wait | session, assigned |\n| assess | commander |\n| revise | commander |\n| cancel | commander |\n| acknowledge | session, assigned |\n\nThe controller registers sessions. The authenticated browser is commander. A worker identifies its registered session through the trusted local CLI. Participant means commander or the currently assigned session. Existing journal revision, generation, owner and consumer checks also apply.\n";
+pub const RULES: &str = "Workspace authority is checked inside the journal transaction.\n\n| Operation | Required authority facts |\n|---|---|\n| register | controller |\n| open | commander |\n| comment | participant |\n| assign | commander |\n| take | session, assigned |\n| report | session, assigned |\n| wait | session, assigned |\n| assess | commander |\n| revise | commander |\n| cancel | commander |\n| acknowledge | session, assigned |\n| propose | participant, current, accepted, previous |\n| publish | commander, current, accepted, proposal, previous |\n\nThe controller registers sessions. The authenticated browser is commander. A worker identifies its registered session through the trusted local CLI. Participant means commander or the currently assigned session. Existing journal revision, generation, owner and consumer checks also apply.\n";
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -14,6 +14,8 @@ pub enum Action {
     Revise,
     Cancel,
     Acknowledge,
+    Propose,
+    Publish,
 }
 
 #[derive(Default)]
@@ -23,6 +25,10 @@ pub struct Facts {
     pub session: bool,
     pub assigned: bool,
     pub participant: bool,
+    pub current: bool,
+    pub accepted: bool,
+    pub proposal: bool,
+    pub previous: bool,
 }
 
 #[rustfmt::skip]
@@ -39,6 +45,8 @@ pub fn allowed(action: Action, facts: Facts) -> bool {
         Action::Revise => facts.commander,
         Action::Cancel => facts.commander,
         Action::Acknowledge => facts.session && facts.assigned,
+        Action::Propose => facts.participant && facts.current && facts.accepted && facts.previous,
+        Action::Publish => facts.commander && facts.current && facts.accepted && facts.proposal && facts.previous,
     }
 }
 
@@ -110,6 +118,19 @@ pub enum Command {
         task: String,
         comment: String,
     },
+    Propose {
+        task: String,
+        expected: crate::journal::Expected,
+        report: String,
+        previous: Option<String>,
+        title: String,
+        markdown: String,
+    },
+    Publish {
+        task: String,
+        expected: crate::journal::Expected,
+        proposal: String,
+    },
 }
 
 impl Command {
@@ -126,6 +147,8 @@ impl Command {
             Self::Revise { .. } => Action::Revise,
             Self::Cancel { .. } => Action::Cancel,
             Self::Acknowledge { .. } => Action::Acknowledge,
+            Self::Propose { .. } => Action::Propose,
+            Self::Publish { .. } => Action::Publish,
         }
     }
     pub fn task(&self) -> Option<&str> {
@@ -141,6 +164,8 @@ impl Command {
             Self::Revise { task, .. } => Some(task),
             Self::Cancel { task, .. } => Some(task),
             Self::Acknowledge { task, .. } => Some(task),
+            Self::Propose { task, .. } => Some(task),
+            Self::Publish { task, .. } => Some(task),
         }
     }
 }

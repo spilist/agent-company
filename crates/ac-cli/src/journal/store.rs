@@ -27,6 +27,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
         &[
             include_str!("schema.sql"),
             include_str!("../workspace/schema.sql"),
+            include_str!("../workspace/wiki/schema.sql"),
         ],
     )
 }
@@ -285,7 +286,7 @@ pub fn show(root: &Path, task: Option<&str>) -> Result<Journal> {
     db.busy_timeout(Duration::from_secs(5))?;
     let transaction = db.transaction()?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(1..=2).contains(&version) {
+    if !(1..=3).contains(&version) {
         return Err(format!("Unsupported journal schema version {version}").into());
     }
     show_in(&transaction, root, task)

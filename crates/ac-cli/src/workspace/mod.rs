@@ -3,6 +3,7 @@ mod operations;
 mod server;
 mod store;
 mod types;
+mod wiki;
 
 use std::{
     fs,
@@ -48,7 +49,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["serve", root, assets, address, origin] => {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
-        ["rules"] => print!("{}", generated::RULES),
+        ["rules"] => print!("{}\n{}", generated::RULES, wiki::RULES),
         ["key", root] => println!("{}", server::key(Path::new(root))?),
         ["apply", root, file] => {
             let request = serde_json::from_slice(&fs::read(file)?)?;

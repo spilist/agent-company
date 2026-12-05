@@ -92,6 +92,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot))
         .route("/commands", post(command))
+        .route("/wiki/{id}", get(document))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state);
@@ -210,4 +211,11 @@ async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> Ap
             Json(json!({"error":e.to_string()})),
         )
     })?
+}
+
+async fn document(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult {
+    blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
 }

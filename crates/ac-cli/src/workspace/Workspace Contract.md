@@ -16,8 +16,8 @@ Comments, acknowledgements, assignments and journal transitions also commit with
 A failed receipt insertion rolls back the entire change; a lost receipt is recovered by retrying the same key and typed payload.
 A reused key with changed input is rejected.
 
-Schema 2 adds workspace tables to `journal.sqlite3`; existing journal objects and receipts are preserved.
-Old schema-1 binaries must not write after migration.
+Schema 3 adds wiki proposals and publication records to the schema-2 workspace tables to `journal.sqlite3`; existing journal objects and receipts are preserved.
+Older schema-1 and schema-2 binaries must not write after migration.
 Back up the store with writers stopped before upgrading and retain the matching binary and static assets.
 The server or first workspace write initializes the schema; `show` and `inbox` then use read-only database connections.
 
@@ -116,7 +116,7 @@ All prior requirements, reports and assessments remain readable.
 
 Lean proves that successful operations check all required authority facts, assessment requires commander, and pickup requires a registered assigned session.
 Generated-command parsing, authentication, database facts and identity assertions remain outside that proof.
-The generated authority predicate is compared with Lean for every action and every combination of its five facts.
+The generated authority predicate is compared with Lean for every action and every combination of its nine facts.
 The existing journal proofs and bounded TLA+ model continue to govern revisions, generations and acceptance.
 
 [CLI process tests](command_test.rs) exercise independent claim races, wrong actors, reassignment, stale reports and reviews, lost receipts and rollback of every intake object when receipt insertion fails.
@@ -126,4 +126,5 @@ Their provider session identities and human actions are synthetic fixtures; they
 The receiver boundary is a durable CLI inbox for an already-running interactive agent.
 Automatic terminal wakeup, keyboard injection, busy-composer arbitration, SSH delivery, session liveness, main handoff and trigger migration remain separate adapter work.
 The workspace never marks queued work as delivered or starts a replacement headless model.
-Wiki publication, file browsing and terminal rendering remain in the [roadmap](../../../../docs/Roadmap.md).
+[Wiki publication](<wiki/Wiki Contract.md>) connects accepted results to reviewed Markdown files with an explicit recovery boundary.
+File browsing and terminal rendering remain in the [roadmap](../../../../docs/Roadmap.md).

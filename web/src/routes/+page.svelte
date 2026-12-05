@@ -55,9 +55,9 @@
     await refresh();
   }
 
-  async function send(command: Record<string, unknown>) {
+  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (pending || busy) return false;
-    pending = { key: crypto.randomUUID(), command };
+    pending = { key, command };
     localStorage.setItem(`ac.workspace.pending.${pending.key}`, JSON.stringify(pending));
     return await retry();
   }
@@ -91,6 +91,17 @@
       error = cause instanceof Error ? cause.message : String(cause);
       return false;
     } finally { busy = false; }
+  }
+
+  async function download(id: string, title: string) {
+    try {
+      const response = await fetch(`${endpoint}/wiki/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'The verified Markdown is unavailable.');
+      const url = URL.createObjectURL(new Blob([result.content], { type: 'text/markdown;charset=utf-8' }));
+      const link = document.createElement('a'); link.href = url; link.download = `${title}.md`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
   }
 
   function savedSubmission(): Submission | null {
@@ -171,7 +182,7 @@
               </button>
             {/each}
           </nav>
-          {#if selectedTask}{#key selectedTask.id}<TaskBoard {data} task={selectedTask} {send} disabled={busy || !!pending || !connected} />{/key}{/if}
+          {#if selectedTask}{#key selectedTask.id}<TaskBoard {download} {data} task={selectedTask} {send} disabled={busy || !!pending || !connected} />{/key}{/if}
         </div>
       {/if}
     {/if}
