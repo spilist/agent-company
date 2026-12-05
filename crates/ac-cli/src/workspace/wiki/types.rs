@@ -1,43 +1,142 @@
-use crate::journal::Expected;
+use crate::{
+    journal::{Evidence, Expected},
+    workspace::types::Authority,
+};
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Coverage {
+    pub last_message: Option<String>,
+    pub count: u64,
+    pub digest: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskBasis {
+    pub expected: Expected,
+    pub report: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Basis {
+    pub context_revision: u64,
+    pub coverage: Coverage,
+    pub previous: Option<String>,
+    pub task: Option<TaskBasis>,
+    pub mission_revision: Option<u64>,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Critique {
+    pub required: u8,
+    pub reason: String,
+    pub exception: Option<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Pass,
+    Block,
+    Defer,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    ActBeforeShip,
+    BundleAnyway,
+    OverWorry,
+    ValidButDefer,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    pub id: String,
+    pub description: String,
+    pub evidence: Vec<Evidence>,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Disposition {
+    pub finding: String,
+    pub decision: Decision,
+    pub reason: String,
+    pub resolution: Vec<Evidence>,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    pub digest: String,
+    pub basis: Basis,
+    pub context: String,
+    pub lens: String,
+    pub evidence: Vec<Evidence>,
+    pub verdict: Verdict,
+    pub complete: bool,
+    pub available: bool,
+    pub unread: String,
+    pub findings: Vec<Finding>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RecordedReview {
+    pub id: String,
+    pub proposal: String,
+    pub recorder: String,
+    pub provenance: String,
+    pub recorded_at: String,
+    #[serde(default)]
+    pub dispositions: Vec<Disposition>,
+    #[serde(default)]
+    pub disposition_history: Vec<DispositionRecord>,
+    #[serde(flatten)]
+    pub review: Review,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DispositionRecord {
+    pub id: String,
+    pub review: String,
+    pub actor: String,
+    pub recorded_at: String,
+    pub dispositions: Vec<Disposition>,
+}
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Proposal {
     pub id: String,
-    pub task: String,
-    pub expected: Expected,
-    pub report: String,
-    pub previous: Option<String>,
+    #[serde(alias = "task")]
+    pub thread: String,
+    pub basis: Option<Basis>,
+    pub critique: Option<Critique>,
+    #[serde(default)]
+    pub author_context: String,
     pub actor: String,
     pub title: String,
     pub content: String,
     pub digest: String,
     pub recorded_at: String,
 }
-
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Publication {
     pub id: String,
-    pub task: String,
+    #[serde(alias = "task")]
+    pub thread: String,
     pub proposal: String,
-    pub expected: Expected,
-    pub report: String,
-    pub previous: Option<String>,
+    pub basis: Option<Basis>,
+    pub authority: Option<Authority>,
     pub title: String,
     pub path: String,
     pub digest: String,
     pub publisher: String,
     pub prepared_at: String,
 }
-
 #[derive(Serialize)]
 pub struct ProposalView {
     #[serde(flatten)]
     pub proposal: Proposal,
     pub current: bool,
+    pub review_ready: bool,
+    pub reviews: Vec<RecordedReview>,
     pub html: String,
 }
-
 #[derive(Serialize)]
 pub struct PublicationView {
     #[serde(flatten)]
@@ -50,7 +149,6 @@ pub struct PublicationView {
     pub observation: String,
     pub html: Option<String>,
 }
-
 #[derive(Serialize)]
 pub struct Wiki {
     pub proposals: Vec<ProposalView>,

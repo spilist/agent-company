@@ -66,6 +66,7 @@ No consumer acceptance is attributed to the human unless the human actually supp
 | Explicit grants and target conversations | Matches delegated ownership and preserves source context | Requires migration and tests at authentication, adoption and recovery boundaries | Accepted decisions plus current publication recovery structure |
 
 Choose explicit grants and target conversations, implemented in bounded slices using the current journal and publication owners.
+The [delegated workspace contract](<Delegated Workspace Contract.md>) specifies the pending authentication, migration and adoption boundary.
 Do not introduce a second task ledger or a general workflow engine.
 
 ## Verification scope decision

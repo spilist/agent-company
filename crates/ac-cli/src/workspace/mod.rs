@@ -1,7 +1,11 @@
+mod authority;
+mod client;
+mod credentials;
 mod generated;
 mod operations;
 mod server;
 mod store;
+mod threads;
 mod types;
 mod wiki;
 
@@ -11,37 +15,52 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-pub use store::{apply, show};
+pub use store::show;
 pub use types::{Command, Request};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace rules
-       ac workspace key STORE
-       ac workspace apply STORE REQUEST.json
-       ac workspace show STORE
-       ac workspace inbox STORE SESSION [WAIT_SECONDS]
+       ac workspace key STORE [SESSION]
+       ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json
+       ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace admin-apply STORE REQUEST.json
+       ac workspace admin-show STORE
 
-Serve the SvelteKit workspace under /agent-company on a loopback ADDRESS.
-ORIGIN is the exact browser origin, for example https://host.tailnet.ts.net.
-Use a tailnet-only reverse proxy that preserves the /agent-company path.
-ASSETS is the built SvelteKit directory (web/dist/workspace).
-key prints the private commander access key; enter it in the browser connection form.
-Do not send it in URLs or share it with a worker. The server never prints it.
+Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
+ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
+Ordinary apply sends key and command over HTTP; the credential determines the actor.
+Actor fields are rejected. Redirects and direct database fallback are disabled.
+Retry identical keys and input after an uncertain response.
 
-Local apply trusts the filesystem owner. REQUEST contains key, actor and command.
-Use actor controller only to register a Codex or Claude provider session.
-Use actor commander for human-originated intake, assignment and assessments.
-Workers use their registered session ID for take, report, wait and acknowledge.
-Read the Workspace Contract beside the implementation for payloads and recovery.
+key is explicit filesystem-owner credential bootstrap. SESSION must be registered.
+Keep credentials in private files, not URLs or request documents.
+admin-apply is trusted local administration with key, actor and command.
+It refuses while the controller or another administrative writer owns the store.
+Administration is not authenticated delegated workflow evidence.
+admin-show is a read-only local snapshot.
 
-inbox is a read-only projection of assigned work and comments, not a pickup receipt.
-WAIT_SECONDS (0..60) waits for ready work or unacknowledged commander comments.
-The running CLI agent explicitly takes work and reports evidence through apply.
-This interface does not launch a model, inject terminal keys or wake an idle agent.
-Retry identical request keys after lost receipts; changed input needs a new key.
-Exit status: 0 success, 2 rejected input or unavailable operation.";
+inbox filters the shared snapshot to a registered session's assignments.
+WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
+Reading or acknowledging an inbox does not wake a provider or incorporate a message.
+Exit status: 0 success, 2 rejected input, unavailable service or uncertain outcome.";
 
+/// Trusted filesystem-owner administration; never used by ordinary HTTP clients.
+pub fn apply(root: &Path, request: &Request) -> Result<serde_json::Value> {
+    let _writer = crate::storage::writer_lock(root)?;
+    store::apply(root, request, "local_administration")
+}
+fn print(value: &serde_json::Value) -> Result<()> {
+    writeln!(
+        std::io::stdout().lock(),
+        "{}",
+        serde_json::to_string_pretty(value)?
+    )
+    .map_err(|_| {
+        "Receipt delivery failed; retry the identical request before taking another action".into()
+    })
+}
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
@@ -50,41 +69,57 @@ pub fn run(args: &[String]) -> Result<()> {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["rules"] => print!("{}\n{}", generated::RULES, wiki::RULES),
-        ["key", root] => println!("{}", server::key(Path::new(root))?),
-        ["apply", root, file] => {
-            let request = serde_json::from_slice(&fs::read(file)?)?;
-            let receipt = apply(Path::new(root), &request)?;
-            writeln!(
-                std::io::stdout().lock(),
-                "{}",
-                serde_json::to_string_pretty(&receipt)?
-            )
-            .map_err(|e| {
-                format!("Committed but receipt delivery failed ({e}); retry the identical request.")
-            })?;
-        }
-        ["show", root] => println!(
+        ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
-            serde_json::to_string_pretty(&show(Path::new(root), None)?)?
+            credentials::key(Path::new(root), tail.first().copied())?
         ),
-        ["inbox", root, session, tail @ ..] if tail.len() <= 1 => {
+        ["apply", endpoint, credential, file] => {
+            let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
+            print(&client::call(
+                endpoint,
+                Path::new(credential),
+                "commands",
+                Some(&request),
+            )?)?;
+        }
+        ["show", endpoint, credential] => print(&client::call(
+            endpoint,
+            Path::new(credential),
+            "state",
+            None,
+        )?)?,
+        ["admin-apply", root, file] => print(&apply(
+            Path::new(root),
+            &serde_json::from_slice(&fs::read(file)?)?,
+        )?)?,
+        ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None)?)?)?,
+        ["inbox", endpoint, credential, session, tail @ ..] if tail.len() <= 1 => {
+            crate::journal::store::validate_key(session)?;
             let wait: u64 = tail.first().map_or(Ok(0), |s| s.parse())?;
             if wait > 60 {
                 return Err("Wait must be between 0 and 60 seconds".into());
             }
             let start = Instant::now();
             loop {
-                let view = show(Path::new(root), Some(session))?;
-                let pending = view
-                    .journal
-                    .tasks
-                    .iter()
-                    .any(|t| t.state.phase == crate::journal::generated::Phase::Ready)
-                    || view.comments.iter().any(|c| {
-                        c.actor == "commander" && !c.acknowledged_by.iter().any(|id| id == session)
+                let view = client::call(
+                    endpoint,
+                    Path::new(credential),
+                    &format!("state?session={session}"),
+                    None,
+                )?;
+                let pending = view["journal"]["tasks"]
+                    .as_array()
+                    .is_some_and(|tasks| tasks.iter().any(|t| t["state"]["phase"] == "ready"))
+                    || view["comments"].as_array().is_some_and(|comments| {
+                        comments.iter().any(|c| {
+                            c["actor"] != *session
+                                && c["acknowledged_by"]
+                                    .as_array()
+                                    .is_some_and(|ids| !ids.iter().any(|id| id == session))
+                        })
                     });
                 if pending || start.elapsed() >= Duration::from_secs(wait) {
-                    println!("{}", serde_json::to_string_pretty(&view)?);
+                    print(&view)?;
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(500));
@@ -94,6 +129,5 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
-
 #[cfg(test)]
 mod tests;

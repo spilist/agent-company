@@ -20,7 +20,7 @@ pub fn initialize(root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn apply(root: &Path, request: &Request) -> Result<Value> {
+pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
@@ -41,8 +41,9 @@ pub fn apply(root: &Path, request: &Request) -> Result<Value> {
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;
+    let authority = operations::decision_authority(&tx, request)?;
     let result = operations::execute(&tx, root, request, &at)?;
-    let receipt = json!({"key":request.key,"recorded_at":at,"result":result});
+    let receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     tx.execute(
         "INSERT INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
         params![request.key, encoded, receipt.to_string()],
@@ -73,8 +74,8 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 3 {
-        return Err("Workspace requires journal schema 3; start its server or apply a workspace request first".into());
+    if version != 4 {
+        return Err("Workspace requires journal schema 4; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;
@@ -85,58 +86,56 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         "SELECT document FROM workspace_sessions ORDER BY id",
         [],
     )?;
-    let threads: Vec<Thread> = tx
-        .prepare("SELECT task, session FROM workspace_threads ORDER BY task")?
-        .query_map([], |row| {
-            Ok(Thread {
-                task: row.get(0)?,
-                session: row.get(1)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|thread| session.is_none_or(|id| thread.session == id))
-        .collect();
+    let threads = super::threads::all(&tx, session)?;
     let mut comments = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT sequence,id,task,actor,body,recorded_at FROM workspace_comments ORDER BY sequence",
+        "SELECT sequence,id,thread,actor,body,recorded_at,digest FROM workspace_comments ORDER BY sequence",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Comment {
             sequence: row.get(0)?,
             id: row.get(1)?,
-            task: row.get(2)?,
+            thread: row.get(2)?,
             actor: row.get(3)?,
             body: row.get(4)?,
             recorded_at: row.get(5)?,
+            source: journal::Source {
+                session: "ac.workspace".into(),
+                event: row.get(1)?,
+                snapshot: row.get(6)?,
+            },
             acknowledged_by: vec![],
         })
     })?;
     for row in rows {
         let mut comment = row?;
-        if !threads.iter().any(|t| t.task == comment.task) {
+        if !threads.iter().any(|t| t.id == comment.thread) {
             continue;
         }
         comment.acknowledged_by = tx.prepare("SELECT session FROM workspace_acknowledgements WHERE comment = ?1 ORDER BY session")?
             .query_map([&comment.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         comments.push(comment);
     }
-    journal
-        .tasks
-        .retain(|task| threads.iter().any(|t| t.task == task.id));
-    journal
-        .missions
-        .retain(|mission| journal.tasks.iter().any(|t| t.mission == mission.id));
-    journal.entries.retain(|entry| {
-        journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-            || journal
-                .missions
-                .iter()
-                .any(|m| m.id == entry.receipt.object)
-    });
-    let wiki = wiki::project(&tx, root, &journal.tasks)?;
+    if session.is_some() {
+        journal
+            .tasks
+            .retain(|task| threads.iter().any(|t| t.id == task.id));
+        journal
+            .missions
+            .retain(|mission| journal.tasks.iter().any(|t| t.mission == mission.id));
+        journal.entries.retain(|entry| {
+            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
+                || journal
+                    .missions
+                    .iter()
+                    .any(|m| m.id == entry.receipt.object)
+        });
+    }
+    let wiki = wiki::project(&tx, root, &threads)?;
     Ok(View {
-        schema: "ac.workspace.v1",
+        schema: "ac.workspace.v2",
+        actor: None,
+        grants: super::authority::grants(&tx)?,
         journal,
         sessions,
         threads,

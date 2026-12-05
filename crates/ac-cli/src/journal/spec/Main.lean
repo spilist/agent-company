@@ -29,9 +29,36 @@ def main (args : List String) : IO UInt32 := do
     let results ← IO.ofExcept (cases.mapM fun item => do
       let current ← item.getObjValAs? Bool "current"
       let previous ← item.getObjValAs? Bool "previous"
+      let covered ← item.getObjValAs? Bool "covered"
+      let authorized ← item.getObjValAs? Bool "authorized"
+      let reviewed ← item.getObjValAs? Bool "reviewed"
       let name ← item.getObjValAs? String "file"
       let some file := AcPublication.files.find? (fun f => f.name == name) | throw "unknown file observation"
-      return toJson (AcPublication.decide current previous file).name)
+      return toJson (AcPublication.decide current previous covered authorized reviewed file).name)
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["grant-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      return toJson (AcWorkspace.granted (← item.getObjValAs? Bool "actor")
+        (← item.getObjValAs? Bool "scope") (← item.getObjValAs? Bool "capability") (← item.getObjValAs? Bool "revoked")))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["review-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      return toJson (AcWorkspace.reviewEligible (← item.getObjValAs? Bool "subject")
+        (← item.getObjValAs? Bool "independent") (← item.getObjValAs? Bool "complete")
+        (← item.getObjValAs? Bool "available") (← item.getObjValAs? Bool "disposed") (← item.getObjValAs? Bool "blockers")))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["review-count-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      return toJson (AcWorkspace.reviewReady (← item.getObjValAs? Nat "required") (← item.getObjValAs? Nat "eligible") (← item.getObjValAs? Bool "blockers")))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["workspace-eval"] =>

@@ -1,5 +1,5 @@
 use super::{Result, current, files, generated::File, head, types::*};
-use crate::journal::{self, types::Task};
+use crate::{journal, workspace::types::Thread};
 use rusqlite::Connection;
 use std::{collections::HashSet, path::Path};
 
@@ -20,18 +20,24 @@ fn render(content: &str) -> Result<String> {
         .to_string())
 }
 
-pub fn project(db: &Connection, root: &Path, tasks: &[Task]) -> Result<Wiki> {
+pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
         "SELECT document FROM workspace_proposals ORDER BY sequence",
         [],
     )? {
-        if let Some(task) = tasks.iter().find(|t| t.id == proposal.task) {
+        if threads.iter().any(|t| t.id == proposal.thread) {
             proposals.push(ProposalView {
-                current: current(db, task, proposal.expected, &proposal.report)?
-                    && head(db, &task.id)? == proposal.previous,
+                current: current(db, &proposal.thread, proposal.basis.as_ref())?
+                    && super::covered(db, &proposal.thread, proposal.basis.as_ref())?
+                    && proposal
+                        .basis
+                        .as_ref()
+                        .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous)),
                 html: render(&proposal.content)?,
+                review_ready: super::reviews::ready(db, &proposal)?,
+                reviews: super::reviews::recorded(db, &proposal.id)?,
                 proposal,
             });
         }
@@ -51,7 +57,7 @@ pub fn project(db: &Connection, root: &Path, tasks: &[Task]) -> Result<Wiki> {
     for row in rows {
         let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
-        if let Some(task) = tasks.iter().find(|t| t.id == publication.task) {
+        if threads.iter().any(|t| t.id == publication.thread) {
             let (observation, html) =
                 match files::observe(root, &publication.path, &publication.digest) {
                     Ok(found) => (
@@ -67,11 +73,13 @@ pub fn project(db: &Connection, root: &Path, tasks: &[Task]) -> Result<Wiki> {
                         ("unavailable", None)
                     }
                 };
-            let is_head = head(db, &task.id)?.as_deref() == Some(&publication.id);
+            let is_head = head(db, &publication.thread)?.as_deref() == Some(&publication.id);
             publications.push(PublicationView {
                 current: is_head
                     && observation == "matching"
-                    && current(db, task, publication.expected, &publication.report)?,
+                    && current(db, &publication.thread, publication.basis.as_ref())?
+                    && super::covered(db, &publication.thread, publication.basis.as_ref())?
+                    && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?,
                 head: is_head,
                 state,
                 resolved_at,

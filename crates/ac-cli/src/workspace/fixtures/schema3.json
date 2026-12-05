@@ -1,0 +1,284 @@
+{
+  "producer": {
+    "revision": "53487f4dddfdde41063edf53627820ab6e86a0d0",
+    "binary_sha256": "a990107d9e6093954ae335d04ee40884c020d215dc016f3b9b11f72643920146"
+  },
+  "tables": {
+    "journal": {
+      "columns": [
+        "sequence",
+        "key",
+        "object",
+        "request",
+        "receipt"
+      ],
+      "rows": [
+        [
+          1,
+          "ws-original-mission",
+          "ws-original-mission",
+          "{\"key\":\"ws-original-mission\",\"actor\":\"commander\",\"command\":{\"operation\":\"mission\",\"title\":\"Legacy source preservation\",\"intent\":\"Keep original documents and receipts.\",\"source\":{\"session\":\"ac.workspace\",\"event\":\"original\",\"snapshot\":\"6ecb611ce0df8e5494f1e9b05350604ec74d7cc45206e2560c9522996fa266b4\"}}}",
+          "{\"key\":\"ws-original-mission\",\"object\":\"ws-original-mission\",\"mission_revision\":1,\"state\":null,\"recorded_at\":\"2026-12-05T09:54:58.296Z\"}"
+        ],
+        [
+          2,
+          "ws-original-task",
+          "ws-original-task",
+          "{\"key\":\"ws-original-task\",\"actor\":\"commander\",\"command\":{\"operation\":\"task\",\"mission\":\"ws-original-mission\",\"mission_revision\":1,\"title\":\"Legacy source preservation\",\"requirements\":\"Keep original documents and receipts.\",\"consumer\":\"commander\",\"authority\":\"The commander requested this work and retains consumer assessment.\",\"reference\":null}}",
+          "{\"key\":\"ws-original-task\",\"object\":\"ws-original-task\",\"mission_revision\":1,\"state\":{\"phase\":\"ready\",\"revision\":1,\"generation\":0},\"recorded_at\":\"2026-12-05T09:54:58.296Z\"}"
+        ],
+        [
+          3,
+          "ws-take",
+          "ws-original-task",
+          "{\"key\":\"ws-take\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"claim\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":0}}}",
+          "{\"key\":\"ws-take\",\"object\":\"ws-original-task\",\"mission_revision\":1,\"state\":{\"phase\":\"running\",\"revision\":1,\"generation\":1},\"recorded_at\":\"2026-12-05T09:54:58.341Z\"}"
+        ],
+        [
+          4,
+          "ws-report",
+          "ws-original-task",
+          "{\"key\":\"ws-report\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"report\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"sortie\":\"ws-take\",\"summary\":\"Original input preserved.\",\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Compared exact bytes.\"}]}}",
+          "{\"key\":\"ws-report\",\"object\":\"ws-original-task\",\"mission_revision\":1,\"state\":{\"phase\":\"reported\",\"revision\":1,\"generation\":1},\"recorded_at\":\"2026-12-05T09:54:58.385Z\"}"
+        ],
+        [
+          5,
+          "ws-accept",
+          "ws-original-task",
+          "{\"key\":\"ws-accept\",\"actor\":\"commander\",\"command\":{\"operation\":\"assess\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"verdict\":\"accept\",\"summary\":\"Observed fixture preservation.\",\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Read original request.\"}]}}",
+          "{\"key\":\"ws-accept\",\"object\":\"ws-original-task\",\"mission_revision\":1,\"state\":{\"phase\":\"accepted\",\"revision\":1,\"generation\":1},\"recorded_at\":\"2026-12-05T09:54:58.431Z\"}"
+        ],
+        [
+          6,
+          "legacy-unrouted",
+          "legacy-unrouted",
+          "{\"key\":\"legacy-unrouted\",\"actor\":\"operations-officer\",\"command\":{\"operation\":\"task\",\"mission\":\"ws-original-mission\",\"mission_revision\":1,\"title\":\"Existing journal-only work\",\"requirements\":\"Remain visible without a fabricated route.\",\"consumer\":\"commander\",\"authority\":\"Legacy administrative record.\",\"reference\":null}}",
+          "{\"key\":\"legacy-unrouted\",\"object\":\"legacy-unrouted\",\"mission_revision\":1,\"state\":{\"phase\":\"ready\",\"revision\":1,\"generation\":0},\"recorded_at\":\"2026-12-05T09:54:58.765Z\"}"
+        ]
+      ]
+    },
+    "missions": {
+      "columns": [
+        "id",
+        "document"
+      ],
+      "rows": [
+        [
+          "ws-original-mission",
+          "{\"id\":\"ws-original-mission\",\"revisions\":[{\"revision\":1,\"title\":\"Legacy source preservation\",\"intent\":\"Keep original documents and receipts.\",\"source\":{\"session\":\"ac.workspace\",\"event\":\"original\",\"snapshot\":\"6ecb611ce0df8e5494f1e9b05350604ec74d7cc45206e2560c9522996fa266b4\"},\"original\":{\"id\":\"original\",\"timestamp\":\"2026-12-05T09:54:58.295Z\",\"kind\":\"message\",\"role\":\"user\",\"origin\":\"ac.workspace\",\"content\":[{\"text\":\"  Original legacy request.\\nPreserve every byte.  \",\"type\":\"text\"}],\"record\":{\"actor\":\"commander\",\"body\":\"  Original legacy request.\\nPreserve every byte.  \",\"parent\":\"ws-original-task\",\"provider\":\"ac.workspace\"}},\"before\":[],\"after\":[],\"actor\":\"commander\",\"recorded_at\":\"2026-12-05T09:54:58.296Z\"}]}"
+        ]
+      ]
+    },
+    "tasks": {
+      "columns": [
+        "id",
+        "mission",
+        "document"
+      ],
+      "rows": [
+        [
+          "ws-original-task",
+          "ws-original-mission",
+          "{\"id\":\"ws-original-task\",\"mission\":\"ws-original-mission\",\"state\":{\"phase\":\"accepted\",\"revision\":1,\"generation\":1},\"current_sortie\":\"ws-take\",\"latest_report\":\"ws-report\",\"reference\":null,\"revisions\":[{\"revision\":1,\"mission_revision\":1,\"title\":\"Legacy source preservation\",\"requirements\":\"Keep original documents and receipts.\",\"consumer\":\"commander\",\"authority\":\"The commander requested this work and retains consumer assessment.\",\"reason\":\"Task admitted against the preserved mission intent.\",\"actor\":\"commander\",\"recorded_at\":\"2026-12-05T09:54:58.296Z\"}],\"sorties\":[{\"id\":\"ws-take\",\"owner\":\"legacy-worker\",\"basis\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"recorded_at\":\"2026-12-05T09:54:58.341Z\"}],\"reports\":[{\"id\":\"ws-report\",\"sortie\":\"ws-take\",\"basis\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"actor\":\"legacy-worker\",\"outcome\":\"delivered\",\"summary\":\"Original input preserved.\",\"resume_when\":null,\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Compared exact bytes.\"}],\"recorded_at\":\"2026-12-05T09:54:58.385Z\"}],\"assessments\":[{\"id\":\"ws-accept\",\"report\":\"ws-report\",\"basis\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"consumer\":\"commander\",\"verdict\":\"accept\",\"summary\":\"Observed fixture preservation.\",\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Read original request.\"}],\"recorded_at\":\"2026-12-05T09:54:58.431Z\"}]}"
+        ],
+        [
+          "legacy-unrouted",
+          "ws-original-mission",
+          "{\"id\":\"legacy-unrouted\",\"mission\":\"ws-original-mission\",\"state\":{\"phase\":\"ready\",\"revision\":1,\"generation\":0},\"current_sortie\":null,\"latest_report\":null,\"reference\":null,\"revisions\":[{\"revision\":1,\"mission_revision\":1,\"title\":\"Existing journal-only work\",\"requirements\":\"Remain visible without a fabricated route.\",\"consumer\":\"commander\",\"authority\":\"Legacy administrative record.\",\"reason\":\"Task admitted against the preserved mission intent.\",\"actor\":\"operations-officer\",\"recorded_at\":\"2026-12-05T09:54:58.765Z\"}],\"sorties\":[],\"reports\":[],\"assessments\":[]}"
+        ]
+      ]
+    },
+    "workspace_acknowledgements": {
+      "columns": [
+        "session",
+        "comment",
+        "recorded_at"
+      ],
+      "rows": []
+    },
+    "workspace_comments": {
+      "columns": [
+        "sequence",
+        "id",
+        "task",
+        "actor",
+        "body",
+        "recorded_at",
+        "source",
+        "digest"
+      ],
+      "rows": [
+        [
+          1,
+          "original",
+          "ws-original-task",
+          "commander",
+          "  Original legacy request.\nPreserve every byte.  ",
+          "2026-12-05T09:54:58.295Z",
+          "{\"id\":\"original\",\"timestamp\":\"2026-12-05T09:54:58.295Z\",\"kind\":\"message\",\"role\":\"user\",\"origin\":\"ac.workspace\",\"content\":[{\"text\":\"  Original legacy request.\\nPreserve every byte.  \",\"type\":\"text\"}],\"record\":{\"actor\":\"commander\",\"body\":\"  Original legacy request.\\nPreserve every byte.  \",\"parent\":\"ws-original-task\",\"provider\":\"ac.workspace\"}}",
+          "6ecb611ce0df8e5494f1e9b05350604ec74d7cc45206e2560c9522996fa266b4"
+        ]
+      ]
+    },
+    "workspace_proposals": {
+      "columns": [
+        "sequence",
+        "id",
+        "task",
+        "document"
+      ],
+      "rows": [
+        [
+          1,
+          "completed-proposal",
+          "ws-original-task",
+          "{\"id\":\"completed-proposal\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":null,\"actor\":\"legacy-worker\",\"title\":\"completed-proposal\",\"content\":\"---\\n{\\n  \\\"accepted_by\\\": \\\"commander\\\",\\n  \\\"assessment\\\": \\\"ws-accept\\\",\\n  \\\"author\\\": \\\"legacy-worker\\\",\\n  \\\"generation\\\": 1,\\n  \\\"mission_revision\\\": 1,\\n  \\\"proposal\\\": \\\"completed-proposal\\\",\\n  \\\"report\\\": \\\"ws-report\\\",\\n  \\\"requirements_revision\\\": 1,\\n  \\\"task\\\": \\\"ws-original-task\\\"\\n}\\n---\\n\\nPreserved legacy conclusion.\\n\\nNo conversation prefix evidence existed.\\n\",\"digest\":\"933bbf5416ef42b4d4f315aeb1a0cf6b15e9095c980243abf67369266ce316a7\",\"recorded_at\":\"2026-12-05T09:54:58.476Z\"}"
+        ],
+        [
+          2,
+          "pending-proposal",
+          "ws-original-task",
+          "{\"id\":\"pending-proposal\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":\"completed-publication\",\"actor\":\"legacy-worker\",\"title\":\"pending-proposal\",\"content\":\"---\\n{\\n  \\\"accepted_by\\\": \\\"commander\\\",\\n  \\\"assessment\\\": \\\"ws-accept\\\",\\n  \\\"author\\\": \\\"legacy-worker\\\",\\n  \\\"generation\\\": 1,\\n  \\\"mission_revision\\\": 1,\\n  \\\"proposal\\\": \\\"pending-proposal\\\",\\n  \\\"report\\\": \\\"ws-report\\\",\\n  \\\"requirements_revision\\\": 1,\\n  \\\"task\\\": \\\"ws-original-task\\\"\\n}\\n---\\n\\nPreserved legacy conclusion.\\n\\nNo conversation prefix evidence existed.\\n\",\"digest\":\"eb5cdd2484b37351300a28fb611c18fbc483e1b06373cc79dd62296cb52a8b9c\",\"recorded_at\":\"2026-12-05T09:54:58.618Z\"}"
+        ]
+      ]
+    },
+    "workspace_publications": {
+      "columns": [
+        "sequence",
+        "id",
+        "task",
+        "proposal",
+        "state",
+        "document",
+        "resolved_at",
+        "problem"
+      ],
+      "rows": [
+        [
+          1,
+          "completed-publication",
+          "ws-original-task",
+          "completed-proposal",
+          "published",
+          "{\"id\":\"completed-publication\",\"task\":\"ws-original-task\",\"proposal\":\"completed-proposal\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":null,\"title\":\"completed-proposal\",\"path\":\"wiki/task-ws-original-task/publication-completed-proposal/completed-proposal.md\",\"digest\":\"933bbf5416ef42b4d4f315aeb1a0cf6b15e9095c980243abf67369266ce316a7\",\"publisher\":\"commander\",\"prepared_at\":\"2026-12-05T09:54:58.525Z\"}",
+          "2026-12-05T09:54:58.580Z",
+          null
+        ],
+        [
+          2,
+          "pending-publication",
+          "ws-original-task",
+          "pending-proposal",
+          "pending",
+          "{\"id\":\"pending-publication\",\"task\":\"ws-original-task\",\"proposal\":\"pending-proposal\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":\"completed-publication\",\"title\":\"pending-proposal\",\"path\":\"wiki/task-ws-original-task/publication-pending-proposal/pending-proposal.md\",\"digest\":\"eb5cdd2484b37351300a28fb611c18fbc483e1b06373cc79dd62296cb52a8b9c\",\"publisher\":\"commander\",\"prepared_at\":\"2026-12-05T09:54:58.688Z\"}",
+          null,
+          null
+        ]
+      ]
+    },
+    "workspace_requests": {
+      "columns": [
+        "sequence",
+        "key",
+        "request",
+        "receipt"
+      ],
+      "rows": [
+        [
+          1,
+          "worker",
+          "{\"key\":\"worker\",\"actor\":\"controller\",\"command\":{\"operation\":\"register\",\"session\":\"legacy-worker\",\"engine\":\"codex\",\"provider_session\":\"schema3-fixture-provider\",\"label\":\"Legacy fixture\"}}",
+          "{\"key\":\"worker\",\"recorded_at\":\"2026-12-05T09:54:58.253Z\",\"result\":{\"engine\":\"codex\",\"id\":\"legacy-worker\",\"label\":\"Legacy fixture\",\"provider_session\":\"schema3-fixture-provider\",\"registered_at\":\"2026-12-05T09:54:58.253Z\"}}"
+        ],
+        [
+          2,
+          "original",
+          "{\"key\":\"original\",\"actor\":\"commander\",\"command\":{\"operation\":\"open\",\"title\":\"Legacy source preservation\",\"body\":\"  Original legacy request.\\nPreserve every byte.  \",\"requirements\":\"Keep original documents and receipts.\",\"session\":\"legacy-worker\"}}",
+          "{\"key\":\"original\",\"recorded_at\":\"2026-12-05T09:54:58.295Z\",\"result\":{\"key\":\"ws-original-task\",\"mission_revision\":1,\"object\":\"ws-original-task\",\"recorded_at\":\"2026-12-05T09:54:58.296Z\",\"state\":{\"generation\":0,\"phase\":\"ready\",\"revision\":1}}}"
+        ],
+        [
+          3,
+          "take",
+          "{\"key\":\"take\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"take\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":0}}}",
+          "{\"key\":\"take\",\"recorded_at\":\"2026-12-05T09:54:58.341Z\",\"result\":{\"key\":\"ws-take\",\"mission_revision\":1,\"object\":\"ws-original-task\",\"recorded_at\":\"2026-12-05T09:54:58.341Z\",\"state\":{\"generation\":1,\"phase\":\"running\",\"revision\":1}}}"
+        ],
+        [
+          4,
+          "report",
+          "{\"key\":\"report\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"report\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"sortie\":\"ws-take\",\"summary\":\"Original input preserved.\",\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Compared exact bytes.\"}]}}",
+          "{\"key\":\"report\",\"recorded_at\":\"2026-12-05T09:54:58.385Z\",\"result\":{\"key\":\"ws-report\",\"mission_revision\":1,\"object\":\"ws-original-task\",\"recorded_at\":\"2026-12-05T09:54:58.385Z\",\"state\":{\"generation\":1,\"phase\":\"reported\",\"revision\":1}}}"
+        ],
+        [
+          5,
+          "accept",
+          "{\"key\":\"accept\",\"actor\":\"commander\",\"command\":{\"operation\":\"assess\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"verdict\":\"accept\",\"summary\":\"Observed fixture preservation.\",\"evidence\":[{\"reference\":\"fixture\",\"observation\":\"Read original request.\"}]}}",
+          "{\"key\":\"accept\",\"recorded_at\":\"2026-12-05T09:54:58.431Z\",\"result\":{\"key\":\"ws-accept\",\"mission_revision\":1,\"object\":\"ws-original-task\",\"recorded_at\":\"2026-12-05T09:54:58.431Z\",\"state\":{\"generation\":1,\"phase\":\"accepted\",\"revision\":1}}}"
+        ],
+        [
+          6,
+          "completed-proposal",
+          "{\"key\":\"completed-proposal\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"propose\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":null,\"title\":\"completed-proposal\",\"markdown\":\"Preserved legacy conclusion.\\n\\nNo conversation prefix evidence existed.\\n\"}}",
+          "{\"key\":\"completed-proposal\",\"recorded_at\":\"2026-12-05T09:54:58.476Z\",\"result\":{\"digest\":\"933bbf5416ef42b4d4f315aeb1a0cf6b15e9095c980243abf67369266ce316a7\",\"proposal\":\"completed-proposal\"}}"
+        ],
+        [
+          7,
+          "completed-publication",
+          "{\"key\":\"completed-publication\",\"actor\":\"commander\",\"command\":{\"operation\":\"publish\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"proposal\":\"completed-proposal\"}}",
+          "{\"key\":\"completed-publication\",\"recorded_at\":\"2026-12-05T09:54:58.525Z\",\"result\":{\"digest\":\"933bbf5416ef42b4d4f315aeb1a0cf6b15e9095c980243abf67369266ce316a7\",\"path\":\"wiki/task-ws-original-task/publication-completed-proposal/completed-proposal.md\",\"publication\":\"completed-publication\"}}"
+        ],
+        [
+          8,
+          "pending-proposal",
+          "{\"key\":\"pending-proposal\",\"actor\":\"legacy-worker\",\"command\":{\"operation\":\"propose\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"report\":\"ws-report\",\"previous\":\"completed-publication\",\"title\":\"pending-proposal\",\"markdown\":\"Preserved legacy conclusion.\\n\\nNo conversation prefix evidence existed.\\n\"}}",
+          "{\"key\":\"pending-proposal\",\"recorded_at\":\"2026-12-05T09:54:58.618Z\",\"result\":{\"digest\":\"eb5cdd2484b37351300a28fb611c18fbc483e1b06373cc79dd62296cb52a8b9c\",\"proposal\":\"pending-proposal\"}}"
+        ],
+        [
+          9,
+          "pending-publication",
+          "{\"key\":\"pending-publication\",\"actor\":\"commander\",\"command\":{\"operation\":\"publish\",\"task\":\"ws-original-task\",\"expected\":{\"mission_revision\":1,\"revision\":1,\"generation\":1},\"proposal\":\"pending-proposal\"}}",
+          "{\"key\":\"pending-publication\",\"recorded_at\":\"2026-12-05T09:54:58.688Z\",\"result\":{\"digest\":\"eb5cdd2484b37351300a28fb611c18fbc483e1b06373cc79dd62296cb52a8b9c\",\"path\":\"wiki/task-ws-original-task/publication-pending-proposal/pending-proposal.md\",\"publication\":\"pending-publication\"}}"
+        ]
+      ]
+    },
+    "workspace_sessions": {
+      "columns": [
+        "id",
+        "document"
+      ],
+      "rows": [
+        [
+          "legacy-worker",
+          "{\"engine\":\"codex\",\"id\":\"legacy-worker\",\"label\":\"Legacy fixture\",\"provider_session\":\"schema3-fixture-provider\",\"registered_at\":\"2026-12-05T09:54:58.253Z\"}"
+        ]
+      ]
+    },
+    "workspace_threads": {
+      "columns": [
+        "task",
+        "session"
+      ],
+      "rows": [
+        [
+          "ws-original-task",
+          "legacy-worker"
+        ]
+      ]
+    },
+    "workspace_wiki_heads": {
+      "columns": [
+        "task",
+        "publication"
+      ],
+      "rows": [
+        [
+          "ws-original-task",
+          "completed-publication"
+        ]
+      ]
+    }
+  },
+  "files": {
+    "wiki/task-ws-original-task/publication-pending-proposal/pending-proposal.md": "---\n{\n  \"accepted_by\": \"commander\",\n  \"assessment\": \"ws-accept\",\n  \"author\": \"legacy-worker\",\n  \"generation\": 1,\n  \"mission_revision\": 1,\n  \"proposal\": \"pending-proposal\",\n  \"report\": \"ws-report\",\n  \"requirements_revision\": 1,\n  \"task\": \"ws-original-task\"\n}\n---\n\nPreserved legacy conclusion.\n\nNo conversation prefix evidence existed.\n",
+    "wiki/task-ws-original-task/publication-completed-proposal/completed-proposal.md": "---\n{\n  \"accepted_by\": \"commander\",\n  \"assessment\": \"ws-accept\",\n  \"author\": \"legacy-worker\",\n  \"generation\": 1,\n  \"mission_revision\": 1,\n  \"proposal\": \"completed-proposal\",\n  \"report\": \"ws-report\",\n  \"requirements_revision\": 1,\n  \"task\": \"ws-original-task\"\n}\n---\n\nPreserved legacy conclusion.\n\nNo conversation prefix evidence existed.\n"
+  }
+}

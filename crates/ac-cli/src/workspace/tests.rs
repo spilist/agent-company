@@ -1,59 +1,115 @@
-use super::generated::{Action, Facts, allowed};
+use super::generated::{self, Action, Facts, allowed};
 use serde_json::json;
 
 #[test]
-fn generated_authority_matches_lean_for_all_roles_and_assignments() {
+fn generated_authority_matches_lean_across_each_fact_and_pair() {
     let actions = [
-        Action::Register,
-        Action::Open,
-        Action::Comment,
-        Action::Assign,
-        Action::Take,
-        Action::Report,
-        Action::Wait,
-        Action::Assess,
-        Action::Revise,
-        Action::Cancel,
-        Action::Acknowledge,
-        Action::Propose,
-        Action::Publish,
+        (Action::Register, "Register"),
+        (Action::Grant, "Grant"),
+        (Action::Revoke, "Revoke"),
+        (Action::Open, "Open"),
+        (Action::Discuss, "Discuss"),
+        (Action::Context, "Context"),
+        (Action::Comment, "Comment"),
+        (Action::Assign, "Assign"),
+        (Action::Take, "Take"),
+        (Action::Report, "Report"),
+        (Action::Wait, "Wait"),
+        (Action::Assess, "Assess"),
+        (Action::Revise, "Revise"),
+        (Action::Cancel, "Cancel"),
+        (Action::Acknowledge, "Acknowledge"),
+        (Action::Propose, "Propose"),
+        (Action::Review, "Review"),
+        (Action::Dispose, "Dispose"),
+        (Action::Publish, "Publish"),
     ];
-    let names = [
-        "Register",
-        "Open",
-        "Comment",
-        "Assign",
-        "Take",
-        "Report",
-        "Wait",
-        "Assess",
-        "Revise",
-        "Cancel",
-        "Acknowledge",
-        "Propose",
-        "Publish",
-    ];
+    let mut masks = std::collections::BTreeSet::from([0, 32767]);
+    for i in 0..15 {
+        for j in 0..15 {
+            let mask = (1 << i) | (1 << j);
+            masks.insert(mask);
+            masks.insert(32767 ^ mask);
+        }
+    }
     let mut cases = vec![];
     let mut results = vec![];
-    for (action, name) in actions.into_iter().zip(names) {
-        for bits in 0..512 {
+    for (action, name) in actions {
+        for &bits in &masks {
+            let b = |i| bits & (1 << i) != 0;
             let facts = Facts {
-                controller: bits & 1 != 0,
-                commander: bits & 2 != 0,
-                session: bits & 4 != 0,
-                assigned: bits & 8 != 0,
-                participant: bits & 16 != 0,
-                current: bits & 32 != 0,
-                accepted: bits & 64 != 0,
-                proposal: bits & 128 != 0,
-                previous: bits & 256 != 0,
+                authenticated: b(0),
+                commander: b(1),
+                session: b(2),
+                participant: b(3),
+                create: b(4),
+                work: b(5),
+                manage: b(6),
+                assess: b(7),
+                publish: b(8),
+                routed: b(9),
+                basis: b(10),
+                covered: b(11),
+                previous: b(12),
+                proposal: b(13),
+                reviewed: b(14),
             };
-            cases.push(json!({"action":name,"controller":facts.controller,"commander":facts.commander,"session":facts.session,"assigned":facts.assigned,"participant":facts.participant,"current":facts.current,"accepted":facts.accepted,"proposal":facts.proposal,"previous":facts.previous}));
+            cases.push(json!({"action":name,"authenticated":facts.authenticated,"commander":facts.commander,"session":facts.session,"participant":facts.participant,"create":facts.create,"work":facts.work,"manage":facts.manage,"assess":facts.assess,"publish":facts.publish,"routed":facts.routed,"basis":facts.basis,"covered":facts.covered,"previous":facts.previous,"proposal":facts.proposal,"reviewed":facts.reviewed}));
             results.push(allowed(action, facts));
         }
     }
     assert_eq!(
         results,
         crate::test_lean::evaluate_operation::<_, Vec<bool>>("journal", "workspace-eval", &cases)
+    );
+}
+#[test]
+fn generated_grant_and_review_predicates_match_lean_exhaustively() {
+    let mut cases = vec![];
+    let mut results = vec![];
+    for bits in 0..16 {
+        let b = |i| bits & (1 << i) != 0;
+        cases.push(json!({"actor":b(0),"scope":b(1),"capability":b(2),"revoked":b(3)}));
+        results.push(generated::granted(b(0), b(1), b(2), b(3)));
+    }
+    assert_eq!(
+        results,
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>("journal", "grant-eval", &cases)
+    );
+    cases.clear();
+    results.clear();
+    for bits in 0..64 {
+        let b = |i| bits & (1 << i) != 0;
+        cases.push(json!({"subject":b(0),"independent":b(1),"complete":b(2),"available":b(3),"disposed":b(4),"blockers":b(5)}));
+        results.push(generated::review_eligible(
+            b(0),
+            b(1),
+            b(2),
+            b(3),
+            b(4),
+            b(5),
+        ));
+    }
+    assert_eq!(
+        results,
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>("journal", "review-eval", &cases)
+    );
+    cases.clear();
+    results.clear();
+    for required in 0..5 {
+        for eligible in 0..5 {
+            for blockers in [false, true] {
+                cases.push(json!({"required":required,"eligible":eligible,"blockers":blockers}));
+                results.push(generated::review_ready(required, eligible, blockers));
+            }
+        }
+    }
+    assert_eq!(
+        results,
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>(
+            "journal",
+            "review-count-eval",
+            &cases
+        )
     );
 }
