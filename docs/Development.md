@@ -81,7 +81,7 @@ The gate rejects new findings on Nose's default surface; use `.tools/bin/nose qu
 Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
 When retaining a finding is justified, include that reason in the PR and review the baseline change alongside the code.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
-Cargo-deny checks the locked dependency graph against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
+Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
 Run it through `make web-verify`, which first produces the generated company input and Svelte build.
 The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.

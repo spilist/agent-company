@@ -1,4 +1,4 @@
-Two independent fresh-context reviews found contract gaps in the original intent-restoration proposal; the parent accepted four concrete repairs before implementation.
+Two independent fresh-context reviews found contract gaps in the original intent-restoration proposal; the parent accepted concrete contract and verification repairs before implementation.
 These are design results, not implementation approval or human acceptance.
 
 ## Reviewed subject and delivery
@@ -6,6 +6,8 @@ These are design results, not implementation approval or human acceptance.
 The code base was `53487f4dddfdde41063edf53627820ab6e86a0d0`.
 The original proposal SHA-256 was `b33800b2dc2f2aedd1f361cc76d1f66fee0f00b95a4e1f84e3cdd44abe342b8f`; the coverage-map SHA-256 was `a5e70b7b735afe7f379458fdef71c63800bcd31d95e0944ef4f81c12d63738d1`.
 The proposal's Git blob was `a62574d8b2293adc82e26172af333bec9c54be31`; the coverage-map blob was `b1942cd6bbb7e200eff7287352e393d35fa577fd`.
+The [immutable input snapshot](../evidence/intent-review-inputs.json) preserves both original documents; their contents were checked against the SHA-256 digests above.
+The blob identifiers were computed before those inputs were committed and are not claimed to be reachable Git objects.
 Both results were delivered to and read by the parent on December 5, 2026 using the native typed-subagent adapter.
 Fresh-Eye Satisfaction: parent-delegated.
 

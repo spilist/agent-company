@@ -36,11 +36,13 @@ Positive and deliberately invalid fixtures ran outside the checkout; no findings
 | Svelte component importing TS that imports the component | rev-dep exit 1 with the cycle path |
 | Current Cargo lockfile | cargo-deny advisory and source checks passed |
 | Isolated `time = "=0.1.45"` dependency | Advisory check exit 1 for `RUSTSEC-2020-0071`; fixture code was not built or run |
+| Optional dependency on the same vulnerable release | Independent review observed a false green with default features; the repaired gate uses `--all-features` and rejects it |
 | Isolated dependency from an unapproved local Git repository | Source check exit 8 with `source-not-allowed` |
 
 The first copied-web positive control omitted the generated company JSON and correctly failed unresolved-import detection; it was repaired before comparing the negative fixtures.
 The first cargo-deny negative invocation placed `--config` after its subcommand and failed argument parsing; only the corrected runs above qualify the detectors.
 Raw outputs are retained with the operational evidence for the intent-restoration issue.
+The [independent shipment review](<reviews/Foundation Shipment.md>) records the optional-feature omission and its repair.
 Individual web probes took approximately 0.05–0.10 seconds on this host; this is a qualification observation, not a cross-tool speed claim.
 
 The release archive pins cover Linux x86_64/ARM64 and macOS ARM64 for cargo-deny; its release did not provide an Intel macOS archive, so that bootstrap recipe uses the exact locked crate release.

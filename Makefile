@@ -71,7 +71,7 @@ web-verify: company-view workspace-view
 structural: doctor
 	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new
 	cargo shear --locked --deny-warnings .
-	cargo deny --locked check advisories sources
+	cargo deny --locked --all-features check advisories sources
 
 formal:
 	cd $(SPEC_DIR) && lake build
