@@ -225,13 +225,12 @@ for (const switchContext of [false, true]) test(`a successful receipt preserves 
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await waiting;
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
     if (switchContext) {
       await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
       await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Second unsent draft typed while waiting.');
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('The submitted message.');
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
-    }
+    } else await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
     const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
     release();
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();

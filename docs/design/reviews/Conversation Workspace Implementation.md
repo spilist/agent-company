@@ -18,6 +18,8 @@ The composer cleared mutable input after awaiting the send despite the controlle
 The repair clears only an unchanged submitted draft and adds held-response, subsequent typing and reload observation at the browser boundary.
 Both bounded follow-ups found that the first repair at `64310f12002b7dabf65dc5991cf9005a58b49a7b` still allowed an unmounted composer's continuation to remove a newer draft after leaving and reopening the same context.
 The final repair gives shared-storage receipt cleanup one owner, while the composer clears only its still-mounted unchanged input; verification includes both staying and remounting before the receipt.
+Both reviewers accepted that source repair at `48f5707989b2c7c99b8485e05420b3086ab67523` but identified a verifier error: editing the original component before remount would have bypassed the old bug.
+The corrected remount observation leaves the original instance unchanged, then edits only after reopening, before releasing the response and reloading.
 
 **I2 — Act Before Ship:** a shared question displayed only an affected count, leaving each responsibility's identity, version and anchor uninspectable.
 The old synthetic test asserted a count while claiming full scope.
