@@ -73,10 +73,33 @@ pub struct SelectionReceipt {
 
 pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]";
 
+const HELP: &str = "Preserve Codex user messages and read their selected or historical context.
+
+  import-codex   Archive explicit logs and print snapshot receipts; leave the selected head unchanged.
+  select-codex   Import and select the supplied head with its retained-history ancestors atomically.
+  show          Print selected JSON, or the full archive if no head has been selected.
+  history       Print every preserved version, including messages excluded by prompt edits.
+  export        Print Markdown; --history includes excluded messages.
+
+STORE is a persistent directory outside the source checkout. SESSION is the provider's
+thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
+Read HEAD_LOG from Codex's authoritative thread state, then supply every referenced
+ancestor. Filenames and import order do not select the live conversation.
+Use none for the first EXPECTED_HEAD; otherwise use head from the previous selection
+receipt or show output. A stale head is rejected; inspect it before choosing again.
+
+Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
+Receipts report deferred_bytes when a writer has not finished its last record;
+repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
+
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["--help" | "-h"]
+        | [
+            "import-codex" | "select-codex" | "show" | "history" | "export",
+            "--help" | "-h",
+        ] => println!("{USAGE}\n\n{HELP}"),
         ["import-codex", root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let receipts = import_codex(Path::new(root), &paths)?;

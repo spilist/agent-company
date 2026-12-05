@@ -12,6 +12,7 @@ def strings (values : List String) : String :=
 def Shape.rust (shape : Shape) (path : Path) : String :=
   let value := s!"read(doc, {strings path})"
   match shape with
+  | .object => s!"{value}.is_object()"
   | .text => s!"nonempty_text({value})"
   | .choice values => s!"choice({value}, {strings values})"
   | .texts minimum => s!"texts({value}, {minimum})"
@@ -23,13 +24,21 @@ def Rule.rust (rule : Rule) : String :=
   s!"    if {active}!{rule.shape.rust rule.path} \{\n" ++
   s!"        errors.push(Violation::new({quoted rule.id}, {quoted rule.message}));\n    }\n"
 
-def rustSource : String :=
-  "use super::{Violation, choice, nonempty_text, read, texts};\n" ++
-  "use serde_json::Value;\n\n#[rustfmt::skip]\npub fn check(doc: &Value) -> Vec<Violation> {\n" ++
-  "    let mut errors = Vec::new();\n" ++ String.join (rules.map Rule.rust) ++
+def Profile.rust (profile : Profile) : String :=
+  let absent := match profile.required with
+    | none => "Vec::new()"
+    | some rule => s!"vec![Violation::new({quoted rule.id}, {quoted rule.message})]"
+  s!"#[rustfmt::skip]\npub fn check_{profile.name}(metadata: Option<&Value>) -> Vec<Violation> \{\n" ++
+  s!"    let Some(doc) = metadata else \{ return {absent}; };\n" ++
+  "    let mut errors = Vec::new();\n" ++ String.join (profile.checks.map Rule.rust) ++
   "    errors\n}\n"
 
+def rustSource : String :=
+  "use super::{Violation, choice, nonempty_text, read, texts};\n" ++
+  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (profiles.map Profile.rust)
+
 def Shape.json : Shape → Json
+  | .object => Json.mkObj [("op", toJson "object")]
   | .text => Json.mkObj [("op", toJson "text")]
   | .choice values => Json.mkObj [("op", toJson "choice"), ("values", toJson values)]
   | .texts minimum => Json.mkObj [("op", toJson "texts"), ("minimum", toJson minimum)]
@@ -41,8 +50,10 @@ def Rule.json (rule : Rule) : Json := Json.mkObj [
   ("message", toJson rule.message)]
 
 def ir : String :=
-  (Json.mkObj [("schema", toJson "ac.adr-rules/v1"),
-    ("rules", toJson (rules.map Rule.json))]).pretty ++ "\n"
+  (Json.mkObj [("schema", toJson "ac.document-profiles/v2"),
+    ("profiles", toJson (profiles.map fun profile => Json.mkObj [
+      ("name", toJson profile.name), ("required", toJson (profile.required.map Rule.json)),
+      ("rules", toJson (profile.checks.map Rule.json))]))]).pretty ++ "\n"
 
 def ruleRow (rule : Rule) : String :=
   let condition := if rule.conditions.isEmpty then "always" else
@@ -51,10 +62,15 @@ def ruleRow (rule : Rule) : String :=
   s!"| `{rule.id}` | {condition} | {rule.message} |\n"
 
 def formatDocument : String :=
-  "ADR metadata records decision state and evidence; paths identify repository documents.\n" ++
+  "Metadata is optional for ordinary documents; the ADR profile requires it and adds decision rules.\n" ++
   "These predicates are rendered from the same Lean rules used to generate the Rust checker.\n\n" ++
-  "| Rule | Applies when | Required action |\n|---|---|---|\n" ++
-  String.join (rules.map ruleRow) ++ "\n" ++
+  String.join (profiles.map fun profile =>
+    s!"## {profile.name}\n\n" ++
+    (match profile.required with
+      | none => "Frontmatter is optional.\n\n"
+      | some rule => rule.message ++ "\n\n") ++
+    "| Rule | Applies when metadata is present | Required action |\n|---|---|---|\n" ++
+    String.join (profile.checks.map ruleRow) ++ "\n") ++
   "Dates are checked as text; calendar validity and source truth require separate review.\n" ++
   "The checker does not grant runtime adoption authority.\n"
 

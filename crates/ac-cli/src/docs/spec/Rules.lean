@@ -27,4 +27,45 @@ theorem accepted_decision_has_sources (doc : Json)
   have checked := (accepts_iff rules doc).1 accepted acceptedSources (by simp [rules])
   simpa [Rule.holds, Rule.active, acceptedSources, acceptedOnly, status] using checked
 
+def commonRules : List Rule := [
+  ⟨"document.mapping", [], .object, [], "Use named YAML properties when metadata is present."⟩
+]
+
+def requiredFrontmatter : Rule :=
+  ⟨"adr.frontmatter", [], .object, [],
+    "Start an ADR with --- followed by YAML metadata and a closing ---."⟩
+
+structure Profile where
+  name : String
+  required : Option Rule
+  checks : List Rule
+
+def metadataProfile : Profile := ⟨"metadata", none, commonRules⟩
+def adrProfile : Profile := ⟨"adr", some requiredFrontmatter, commonRules ++ rules⟩
+def profiles : List Profile := [metadataProfile, adrProfile]
+
+def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
+  match metadata with
+  | none => profile.required.toList
+  | some doc => AcDocs.failures profile.checks doc
+
+theorem ordinary_markdown_needs_no_metadata :
+    metadataProfile.failures none = [] := rfl
+
+theorem adr_requires_metadata :
+    adrProfile.failures none = [requiredFrontmatter] := rfl
+
+theorem adr_strengthens_common (metadata : Option Json)
+    (accepted : adrProfile.failures metadata = []) :
+    metadataProfile.failures metadata = [] := by
+  cases metadata with
+  | none => rfl
+  | some doc =>
+    have both : failures (commonRules ++ rules) doc = [] := accepted
+    simp only [failures, List.filter_append, List.append_eq_nil_iff] at both
+    exact both.1
+
+theorem metadata_is_independent_of_adr (doc : Json) :
+    metadataProfile.failures (some doc) = failures commonRules doc := rfl
+
 end AcDocs

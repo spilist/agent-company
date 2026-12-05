@@ -38,13 +38,9 @@ pub struct Facts {
 
 fn read_draft(path: &Path) -> Result<Draft> {
     let content = fs::read_to_string(path)?;
-    let content = content
-        .strip_prefix("---\n")
+    let (metadata, body) = crate::frontmatter::parse(&content)?;
+    let mut draft: Draft = metadata
         .ok_or("draft must begin with YAML frontmatter; run ac issues template work or design")?;
-    let (metadata, body) = content
-        .split_once("\n---\n")
-        .ok_or("draft frontmatter must end with --- on its own line")?;
-    let mut draft: Draft = serde_saphyr::from_str(metadata)?;
     if draft.key.is_empty()
         || draft.key.len() > 128
         || !draft
@@ -84,10 +80,32 @@ fn payload(draft: &Draft) -> Value {
 
 pub const USAGE: &str = "usage: ac issues template work|design\n       ac issues check DRAFT\n       ac issues create STORE OWNER/REPO DRAFT\n       ac issues inspect OWNER/REPO NUMBER\n       ac issues update STORE OWNER/REPO NUMBER DRAFT\n       ac issues reconcile STORE OWNER/REPO KEY NUMBER";
 
+const HELP: &str = "Validate issue drafts and retain the intent and receipt of GitHub writes.
+
+  template    Print a Markdown draft with YAML key, title and labels.
+  check       Print draft violations as JSON without writing to GitHub.
+  create      Validate and create an issue using the installed, authenticated gh CLI.
+  inspect     Read an issue and the expected fingerprint needed for an update.
+  update      Replace the desired title, labels and body; set expected in the draft first.
+  reconcile   Recover an uncertain write by checking an exact matching GitHub issue.
+
+STORE is a persistent directory outside the checkout; DRAFT is a local Markdown file.
+Use an explicit OWNER/REPO and a unique key for each intended write. Reuse that key
+with identical content when recovering the same write; completed writes replay their
+saved receipt. An uncertain attempt blocks automatic retries until reconciled.
+Read before updating: a changed fingerprint is rejected. External GitHub writers
+can still race after inspection; the adapter does not provide a GitHub-wide lock.
+
+Exit status: 0 success, 1 rejected check, 2 invalid input or an operation error.";
+
 pub fn run(args: &[String]) -> Result<bool> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     match values.as_slice() {
-        ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["--help" | "-h"]
+        | [
+            "template" | "check" | "create" | "inspect" | "update" | "reconcile",
+            "--help" | "-h",
+        ] => println!("{USAGE}\n\n{HELP}"),
         ["template", kind @ ("work" | "design")] => {
             let template = if *kind == "design" {
                 include_str!("../../../../.github/ISSUE_TEMPLATE/Design.md")

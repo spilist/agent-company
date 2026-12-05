@@ -20,13 +20,18 @@ def main (args : List String) : IO UInt32 := do
   | ["ir"] =>
     (← IO.getStdout).putStr ir
     return 0
-  | ["eval"] =>
+  | ["eval", name] =>
+    let some profile := profiles.find? (fun profile => profile.name == name)
+      | throw (IO.userError "unknown document profile")
     let input ← (← IO.getStdin).readToEnd
     let parsed ← IO.ofExcept (Json.parse input)
     let docs ← IO.ofExcept parsed.getArr?
-    let results := docs.map fun doc => toJson ((failures rules doc).map Rule.json)
+    let results := docs.map fun doc =>
+      let metadata := if (doc.getObjValAs? Bool "present").toOption == some true then
+        some (doc.getObjValD "value") else none
+      toJson ((profile.failures metadata).map Rule.json)
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval metadata|adr"
     return 2
