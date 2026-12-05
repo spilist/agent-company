@@ -1,0 +1,184 @@
+{
+  "observed_at_utc": "2026-12-05T02:04:40.658223+00:00",
+  "scope": "Isolated interactive CLI terminals; no production delivery adapter installed.",
+  "local": {
+    "codex": {
+      "version": "0.174.0",
+      "provider_session": "01a243e8-a191-7162-b791-d8ab0d8f8f99",
+      "pane": "%0",
+      "pid_at_start": 2881093,
+      "pid_after_turns": 2881093,
+      "events": [
+        {
+          "at": "2026-12-05T01:56:16.314Z",
+          "role": "user",
+          "message_id": "msg_01a243ea-933a-78f2-98a2-2c8e7b2aab7f",
+          "turn_id": "01a243ea-9096-78d1-8cd2-89d764fd14bf",
+          "text": "Reply exactly AC_CODEX_IDLE_f41c06b25184"
+        },
+        {
+          "at": "2026-12-05T01:56:19.395Z",
+          "role": "assistant",
+          "message_id": "msg_019f54d62bdbb9d4016b136f42eb5887d08ba39dc78727db78",
+          "turn_id": "01a243ea-9096-78d1-8cd2-89d764fd14bf",
+          "text": "AC_CODEX_IDLE_f41c06b25184"
+        },
+        {
+          "at": "2026-12-05T02:01:35.524Z",
+          "role": "user",
+          "message_id": "msg_01a243ef-7224-71b0-a9d9-6d77fcd71f02",
+          "turn_id": "01a243ef-71fa-7401-b30e-b82e44b63ff8",
+          "text": "Reply exactly AC_CODEX_BUSY_FIRST_4d5f580c91b9\nReply exactly AC_CODEX_BUSY_FIRST_4d5f580c91b9"
+        },
+        {
+          "at": "2026-12-05T02:01:37.311Z",
+          "role": "user",
+          "message_id": "msg_01a243ef-791f-7ef1-8e3b-91c0fc3d3ca8",
+          "turn_id": "01a243ef-71fa-7401-b30e-b82e44b63ff8",
+          "text": "Reply exactly AC_CODEX_BUSY_SECOND_a27616ff3bf9"
+        },
+        {
+          "at": "2026-12-05T02:01:41.819Z",
+          "role": "assistant",
+          "message_id": "msg_019f54d62bdbb9d4016b1370857eec87d09c2966e46a765676",
+          "turn_id": "01a243ef-71fa-7401-b30e-b82e44b63ff8",
+          "text": "AC_CODEX_BUSY_SECOND_a27616ff3bf9"
+        },
+        {
+          "at": "2026-12-05T02:02:06.810Z",
+          "role": "user",
+          "message_id": "msg_01a243ef-ec5a-7451-9ec4-167338ce242a",
+          "turn_id": "01a243ef-ec2b-7d00-9b19-aae04981a38c",
+          "text": "Reply exactly AC_CODEX_IDLE_SECOND_89f9d3d3f80c"
+        },
+        {
+          "at": "2026-12-05T02:02:11.426Z",
+          "role": "assistant",
+          "message_id": "msg_019f54d62bdbb9d4016b1370a3405087d086c9a0f7be249d53",
+          "turn_id": "01a243ef-ec2b-7d00-9b19-aae04981a38c",
+          "text": "AC_CODEX_IDLE_SECOND_89f9d3d3f80c"
+        },
+        {
+          "at": "2026-12-05T02:02:57.507Z",
+          "role": "user",
+          "message_id": "msg_01a243f0-b263-70f1-a524-f045cf58deeb",
+          "turn_id": "01a243f0-b23d-7df1-85cd-c21029ee47e0",
+          "text": "Reply exactly AC_CODEX_ACTIVE_FIRST_bb2c91312223"
+        },
+        {
+          "at": "2026-12-05T02:03:01.395Z",
+          "role": "user",
+          "message_id": "msg_01a243f0-c193-76e1-ae77-86d0014f484e",
+          "turn_id": "01a243f0-b23d-7df1-85cd-c21029ee47e0",
+          "text": "Reply exactly AC_CODEX_ACTIVE_SECOND_eae5bcc88520"
+        },
+        {
+          "at": "2026-12-05T02:03:07.550Z",
+          "role": "assistant",
+          "message_id": "msg_019f54d62bdbb9d4016b1370db6aac87d09b304ea84b7b139b",
+          "turn_id": "01a243f0-b23d-7df1-85cd-c21029ee47e0",
+          "text": "AC_CODEX_ACTIVE_SECOND_eae5bcc88520"
+        }
+      ],
+      "unsent_draft_absent_from_provider_log": true,
+      "occupied_composer_observation": {
+        "line": "› UNSENT_CODEX_e5a29307 AC_EXTERNAL_ff20fb58",
+        "capture_sha256": "96cf18962208a6213179bfa2c2eb6ef87822712cb3a2b3fe3b664198ee602676",
+        "submitted": false
+      }
+    },
+    "claude": {
+      "version": "2.1.336",
+      "provider_session": "97baf42b-dc8c-47b5-a7e2-c5712554b30a",
+      "pane": "%2",
+      "pid_at_start": 2931224,
+      "pid_after_turns": 2931224,
+      "events": [
+        {
+          "at": "2026-12-05T01:56:34.921Z",
+          "role": "user",
+          "message_id": "30207dbb-b05f-4f9c-b864-f87c3b2912df",
+          "text": "Reply exactly AC_CLAUDE_IDLE_f0c475b76427"
+        },
+        {
+          "at": "2026-12-05T01:56:35.868Z",
+          "role": "assistant",
+          "message_id": "9272a539-ad88-4e0c-b958-dda98c8f076a",
+          "provider_message_id": "msg_011ChhkMHfPLBAVzTQTkmh1H",
+          "text": "AC_CLAUDE_IDLE_f0c475b76427"
+        },
+        {
+          "at": "2026-12-05T02:00:56.660Z",
+          "role": "user",
+          "message_id": "a1159634-335f-4754-a990-911af71cf6bf",
+          "text": "Reply exactly AC_CLAUDE_BUSY_FIRST_dff345e735c1"
+        },
+        {
+          "at": "2026-12-05T02:00:57.755Z",
+          "role": "assistant",
+          "message_id": "ac21f8c9-36b5-4643-b151-701a483804ec",
+          "provider_message_id": "msg_011ChhkgazDAvfPv1bcKcRPE",
+          "text": "AC_CLAUDE_BUSY_FIRST_dff345e735c1"
+        },
+        {
+          "at": "2026-12-05T02:00:57.886Z",
+          "role": "user",
+          "message_id": "9ebd43b6-43b2-4cd6-8cce-9ebcdb6721cf",
+          "text": "Reply exactly AC_CLAUDE_BUSY_SECOND_4126f65d87ad"
+        },
+        {
+          "at": "2026-12-05T02:00:58.715Z",
+          "role": "assistant",
+          "message_id": "22f6acfc-476b-467c-8cfd-4dc9b0f15458",
+          "provider_message_id": "msg_011ChhkgfiifGwiVm8mgqcNH",
+          "text": "AC_CLAUDE_BUSY_SECOND_4126f65d87ad"
+        }
+      ],
+      "unsent_draft_absent_from_provider_log": true,
+      "occupied_composer_observation": {
+        "line": "❯ UNSENT_CLAUDE_5f364c9b AC_EXTERNAL_fc50408c",
+        "capture_sha256": "d1d3880f381dd73a07a4d2391af5c9bcf775f5c9732bfc96af1f9cc78f14bb02",
+        "submitted": false
+      },
+      "before_second_busy_submission": {
+        "observed_indicator": "✻ Symbioting…",
+        "capture_sha256": "9d1430bc19bd5651840d7d250b17df080b24e063d16ee0b9aad78110b5922997"
+      }
+    }
+  },
+  "ssh": {
+    "host_alias": "oc",
+    "engine": "Claude Code",
+    "transport": "Existing SSH alias; remote tmux literal input followed by Enter.",
+    "outcome": "Input received, but Login expired prevented the requested model response.",
+    "provider_session": "ea18b802-391c-4f7a-b2c1-627ce7fe903a",
+    "pid_at_start": 2725028,
+    "pid_after_submission": 2725028,
+    "version": "2.1.239",
+    "events": [
+      {
+        "at": "2026-12-05T02:04:18.712Z",
+        "role": "user",
+        "message_id": "4cd97f7c-d807-4a22-9a9a-26cf689cb830",
+        "session_id": "ea18b802-391c-4f7a-b2c1-627ce7fe903a",
+        "text": "Reply exactly AC_SSH_CLAUDE_14af5917510c"
+      },
+      {
+        "at": "2026-12-05T02:04:18.757Z",
+        "role": "assistant",
+        "message_id": "0d848250-314f-4c64-ac67-a973c4c39379",
+        "session_id": "ea18b802-391c-4f7a-b2c1-627ce7fe903a",
+        "text": "Login expired · Please run /login"
+      }
+    ],
+    "cleanup_exit": 0,
+    "server_absent_after_cleanup": true
+  },
+  "other_ssh_attempt": {
+    "host_alias": "ceal-mac",
+    "version": "2.1.322",
+    "outcome": "Composer available, but not logged in; no inference requested.",
+    "cleanup_exit": 0
+  },
+  "local_cleanup_confirmed": true
+}
