@@ -28,3 +28,11 @@ These delivered judgments remain unchanged after the repairs below.
 
 The parent accepts the separate append-only disposition and global blocker design: original verdicts remain intact and enough passing perspectives cannot outvote an unresolved finding.
 Source review and technical assessment do not establish human acceptance, autonomous terminal wake, remote lifecycle or legacy-trigger retirement.
+
+## Bounded repair follow-up
+
+The intent reviewer returned **pass for the two repairs** at `d27d2d8013eb09603c774f3c8563fa0f46664b85`, parent `9781c56`, from the same independent context.
+An isolated build confirmed that a saved old proposal object migrates to `reviewId`, a later blocker becomes visible and disables Publish, and reload retains the current readiness.
+The reviewer also checked the passing real-controller scenario and the displayed evidence and finding bindings.
+No remaining defect was identified within those repairs; unrelated implementation, full verification and installed consumer closure were outside this follow-up.
+The original block verdict remains unchanged.
