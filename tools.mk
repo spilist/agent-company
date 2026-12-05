@@ -6,6 +6,7 @@ SHEAR_TARGET := $(subst unknown-linux-gnu,unknown-linux-musl,$(TOOL_TARGET))
 AWIKI_VERSION := 0.8.0
 NOSE_VERSION := 0.22.1
 SHEAR_VERSION := 1.14.1
+DENY_VERSION := 0.22.3
 ELAN_VERSION := 4.5.0
 NPM_VERSION := 12.2.3
 
@@ -25,6 +26,9 @@ ELAN_x86_64-unknown-linux-gnu := 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24
 ELAN_aarch64-unknown-linux-gnu := bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
 ELAN_x86_64-apple-darwin := bc2d0b6e303237480fe03080469f758748775a3f84d84c979e6ecce0517f425e
 ELAN_aarch64-apple-darwin := 168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6
+DENY_x86_64-unknown-linux-musl := f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+DENY_aarch64-unknown-linux-musl := 7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d
+DENY_aarch64-apple-darwin := be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9
 
 define install_archive
 	@test -n "$(2)" || { echo "No qualified archive for $(TOOL_TARGET). See docs/Development.md#setup." >&2; exit 1; }
@@ -45,6 +49,15 @@ endef
 
 .tools/bin/cargo-shear: tools.mk
 	$(call install_archive,https://github.com/Boshen/cargo-shear/releases/download/v$(SHEAR_VERSION)/cargo-shear-$(SHEAR_TARGET).tar.gz,$(SHEAR_$(SHEAR_TARGET)),cargo-shear)
+
+.tools/bin/cargo-deny: tools.mk
+ifeq ($(TOOL_TARGET),x86_64-apple-darwin)
+	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap.' >&2; exit 1; }
+	rustup toolchain install --no-self-update
+	cargo install --locked --version '=$(DENY_VERSION)' --root .tools cargo-deny
+else
+	$(call install_archive,https://github.com/EmbarkStudios/cargo-deny/releases/download/$(DENY_VERSION)/cargo-deny-$(DENY_VERSION)-$(SHEAR_TARGET).tar.gz,$(DENY_$(SHEAR_TARGET)),cargo-deny-$(DENY_VERSION)-$(SHEAR_TARGET)/cargo-deny)
+endif
 
 .tools/bin/elan-init: tools.mk
 	$(call install_archive,https://github.com/leanprover/elan/releases/download/v$(ELAN_VERSION)/elan-$(TOOL_TARGET).tar.gz,$(ELAN_$(TOOL_TARGET)),elan-init)

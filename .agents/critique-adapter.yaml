@@ -1,0 +1,12 @@
+version: 1
+repo: agent-company
+language: en
+output_dir: docs/design/reviews
+reviewer_runner:
+  mode: typed-subagent
+  backend: native-agents
+  context: fresh
+  result: parent-delivered
+  perspectives: 2
+  unavailable: defer
+  model: inherit

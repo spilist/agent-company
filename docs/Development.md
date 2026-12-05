@@ -18,6 +18,7 @@ Run it again after updating the checkout, or use `make install PREFIX=/chosen/di
 Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
 
 The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
+Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
@@ -68,6 +69,10 @@ The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` 
 Scale detail to the decision; link existing rationale instead of repeating it.
 The [admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) checks writes made through ac; it does not prevent external GitHub edits.
 The design template is generated with its checks; update the Lean source and run `make generate`.
+Use `.agents/skills/critique/SKILL.md` at consequential design, specification and shipment boundaries.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
+Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
+This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
 ## Structural review
 
@@ -76,3 +81,7 @@ The gate rejects new findings on Nose's default surface; use `.tools/bin/nose qu
 Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
 When retaining a finding is justified, include that reason in the PR and review the baseline change alongside the code.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
+Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
+The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
+Run it through `make web-verify`, which first produces the generated company input and Svelte build.
+The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.

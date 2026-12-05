@@ -1,5 +1,7 @@
 Build a usable company through small consumer-visible results, starting with development tools and one real formal contract.
 The sequence follows the [accepted decisions](Decisions.md); runnable commands belong to [development](Development.md).
+The [operating coverage map](<Operating Coverage.md>) tracks narrowed behavior and unmigrated responsibilities against original intent.
+Complete the [intent-restoration flow](<design/Intent Restoration.md>) before unrelated workspace expansion.
 
 ## Development foundation
 
@@ -8,13 +10,14 @@ Use actual owned inputs and representative violations to qualify each tool befor
 | Area | Remaining work |
 |---|---|
 | Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
-| Rust | Evaluate nextest, cargo-deny, and build/cache tools against measured workspace costs. |
-| Web | The SvelteKit workspace and offline views have type, accessibility and browser checks; evaluate Oxc, tsrs and rev-dep as the web package grows. |
+| Rust | Cargo-deny now checks advisories and sources; reconsider nextest and build/cache tools when a measured bottleneck justifies them. |
+| Web | Oxlint and rev-dep complement type, accessibility and browser checks; qualify tsrs when stable and useful for the Svelte integration. |
 | Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced. |
 | Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
 
 Here, tsrs is the Rust implementation of the TypeScript compiler, not the Rust-to-TypeScript type exporter.
+The [tool qualification](<design/Development Tool Qualification.md>) records adopted gates, failure probes and deferral reasons.
 Compare tool correctness and cold, warm, no-op, and small-edit cost on the same revision and host.
 Judge scheduling by observed user waiting time, including agent and CI contention.
 

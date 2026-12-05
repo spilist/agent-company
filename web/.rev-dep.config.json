@@ -1,0 +1,20 @@
+{
+  "configVersion": "2.2",
+  "failOnEmptyWorkspace": true,
+  "workspaces": [
+    {
+      "path": ".",
+      "circularImportsDetection": true,
+      "unresolvedImportsDetection": {
+        "ignore": { "src/routes/+page.svelte": "$app/paths" }
+      },
+      "moduleBoundaries": [
+        {
+          "name": "Browser source cannot depend on test or build entry points",
+          "pattern": "src/**",
+          "deny": ["tests/**", "*.mjs", "*.config.ts"]
+        }
+      ]
+    }
+  ]
+}
