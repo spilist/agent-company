@@ -179,3 +179,5 @@ Reconciliation uses the original authority and binding and preserves file bytes;
 If input, reviewed evidence, context, authority or previous adoption changed, the old proposal cannot publish; begin a new proposal from the current conversation basis.
 Agents use `revise` or `assign` when task criteria or ownership change; a new message already invalidates the old conclusion without inventing a task revision.
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.
+
+The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) specifies separate evidence-backed status for a conversation input and its linked work.

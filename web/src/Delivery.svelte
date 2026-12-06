@@ -4,7 +4,7 @@
   const attempts = $derived(data.delivery.attempts.filter(a => a.thread === thread.id).slice().reverse());
   const pending = $derived(data.delivery.pending.find(p => p.thread === thread.id));
   const connector = $derived(data.delivery.connectors.find(c => c.session === thread.session));
-  const labels = { uncertain: 'Delivery uncertain', submitted: 'Queued by Codex', received: 'Received by session', stale: 'Stale route', retryable: 'Retry authorized' };
+  const labels = { uncertain: 'Delivery uncertain', submitted: 'Notification accepted', received: 'Received by session', stale: 'Stale route', retryable: 'Retry authorized' };
   const observed = { idle: 'Session idle', busy: 'Session working', question: 'Waiting for an answer or approval', unavailable: 'Provider unavailable' };
   function label(attempt: DeliveryAttempt): string {
     if (!attempt.current && ['uncertain', 'submitted'].includes(attempt.phase)) return labels.stale;
