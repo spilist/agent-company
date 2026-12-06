@@ -40,6 +40,16 @@ def main (args : List String) : IO UInt32 := do
         | some p => toJson p.name.toLower)
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["delivery-availability-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let name ← item.getStr?
+      let some availability := AcDelivery.availabilities.find? (fun a => a.name.toLower == name)
+        | throw "unknown availability"
+      return toJson (AcDelivery.canStart availability))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["delivery-blocks-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

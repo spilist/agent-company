@@ -32,6 +32,20 @@ The numeric `reviewReady` lowering remains outside this bounded refactor, and th
 The duplicate issue-test freshness invocation is removed because the full verification owner already checks every generated domain.
 This consolidates verification ownership; it is not a claim that a Lean proof has retired the generator correspondence boundary.
 
-Completion requires passing preserved checks, separately measured authored/generated changes, and a report and technical assessment visible in the installed workspace.
+At implementation `9c7bcf6861425be8fb043e15bbc3fbfc03c56597`, full verification passed 69 Rust tests, 15 browser scenarios and the existing formal and structural checks.
+Against base `066ebf4`, authored code/build decreased by 35 lines, generated Rust increased by 65 and documentation increased by 43 before this result record.
+No test cases were removed; the reduction is duplicated transport and freshness invocation, not elimination of the unproved correspondence boundary.
+The installed workspace records one report and one accepted technical assessment for `ws-principles-reuse-work`; actual HTTPS readback showed both at desktop/mobile widths and preserved every pre-existing task object.
+The implementer and technical consumer were both `main-codex`, explicitly disclosed; the installed runtime remained `a4b1eb8`.
 Current-main self-development cannot establish interrupted-session readiness, successor takeover, lower aggregate coordination cost, human acceptance or a productivity multiplier.
 The [operating coverage map](<../Operating Coverage.md>) continues to own those unmigrated responsibilities.
+
+## Review and correction
+
+Fresh-Eye Satisfaction: parent-delegated.
+Independent contexts `/root/reuse_intent` and `/root/reuse_formal` passed the retained proposal `7f94a754d23aa37c1c5cb36b4f9d034a56759aba106f86dae27af47b7db23564`, then both blocked implementation `b899845` because the shared helper constructed nonexistent `docsspec` and `issuesspec` executables.
+The parent classified that finding Act Before Ship, preserved the failed run, and repaired the explicit executable mapping in `9c7bcf6`.
+Both bounded follow-ups passed the repair; the formal lens checked the ten actual correspondence results, and the intent lens also checked full verification and installed completion records.
+Original blocks remain preserved; these passes exclude lifecycle readiness, successor takeover, sustained autonomy, measured productivity and human acceptance.
+Evidence and the retained proposal are under the private store's `evidence/principles-reuse-20261206` directory.
+The initial binary-only test ran zero cases and supplies no validation; the initial browser assertion used an actor ID where the UI intentionally shows its registered label, and that failed observation is also retained.
