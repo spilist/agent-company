@@ -43,6 +43,7 @@ Show the new message as waiting behind the earlier attempt, identify whether tha
 Use `pending.blocked_by` and the matching attempt rather than guessing a blocker from the most recent message.
 A retryable attempt with a native ID is a recovery conflict requiring inspection, not merely an authorized retry; show the conflict even if a separate acknowledgement proves some input was read.
 Preserve an exact message's true read assertion separately from a route-level conflict, and never call the newer message submitted because an earlier batch was submitted.
+A current retryable attempt with a native ID remains a route-level conflict even if no unread-message `pending` row exists.
 
 A locally saved submission whose HTTP receipt is still in flight or unknown is not yet a confirmed workspace message.
 For a pending `comment`, bind the local indication to its saved actor and explicit thread; show sending while its request is in flight, or receipt unknown after an ambiguous response, and identify any older committed status as the last saved message.
@@ -65,3 +66,5 @@ Control server observations in a real browser to demonstrate both surfaces updat
 Exercise desktop and mobile without clipped labels or reliance on hidden Work & evidence, and assert no duplicate send or acknowledgement from rendering.
 Inspect the real user's existing thread after installation without posting a new input; the visible old work and its preserved answer must remain unchanged.
 The user has not accepted a change merely because a technical observer saw it.
+
+The [independent specification review](<reviews/Input Delivery Visibility Specification.md>) preserves original verdicts and their dispositions.
