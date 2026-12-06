@@ -37,3 +37,21 @@ The parent corrected that contradiction at `0237916`: evaluate stop conditions f
 The successor's waiter checks STOP before takeover when stop and exit coincide.
 This is the reviewers' requested bounded wording correction; the parent treats the specification findings as resolved without changing either original verdict.
 Implementation must still exercise that ordering, primary-response replay and uncertainty handling before any installed attempt.
+
+## Implementation preparation
+
+Two additional fresh contexts reviewed source `a4b1eb89bb710c91b090649ab817fb6c683571ad` and immutable operational snapshots retained under the [recovery evidence index](../evidence/2026-12-06-conversation-recovery.json).
+Intent context `01a248ba-c685-7dc1-8b8b-e2b771a2d8d7` blocked v2 because the configured installed binary lacked the guide and the instructions permitted a different PATH binary.
+The parent activated the exact verified release, made the executable path explicit and added a digest/guide preflight; its bounded v3 follow-up passed.
+That follow-up independently executed the installed nine-operation guide outside the checkout; claim/cessation correctness and autonomous outcomes remained unread.
+
+State context `01a248ba-f3a9-7470-a58d-d9d7dbabfec0` blocked v2 for unconfirmed interruption, a queue-to-active observation race and selection of historical claims or unrelated frames.
+Its v3 follow-up blocked acceptance of failed service stops and stale claims after the idle observation.
+Its v4 follow-up blocked a potentially slow authenticated refresh after the final budget/provider checks.
+Each finding was **Act Before Run** and repaired at the actual helper/guard boundary.
+The bounded v5 follow-up passed after independently checking all 23 subject hashes and nine orchestration controls.
+The v5 manifest SHA-256 is `6bf03a08bc4ebe2a79bfa4cd43faedaa94ff19e1f77307cbc830585e22e728a1`; its retrievable snapshot remains retained.
+Unchanged implementation and broader live acceptance were outside that follow-up.
+
+The parent received and read both final preparation judgments; all original blocked verdicts remain preserved.
+They approved the repaired preparation boundaries, not the [subsequent operating outcome](<../Conversation Pilot Recovery Qualification.md>), which still lacks work or handoff.

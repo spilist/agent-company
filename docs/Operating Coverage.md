@@ -54,5 +54,6 @@ Follow [intent restoration](<design/Intent Restoration.md>) before machine-file 
 The [delegated workspace qualification](<design/Delegated Workspace Qualification.md>) records one actual improvement from preserved request through delegated verification, independent critique, technical assessment and an adopted conclusion.
 The [workspace delivery qualification](<design/Workspace Delivery Qualification.md>) now records autonomous local Codex delivery and receipt, including busy/draft/question observations and uncertain-send recovery checks.
 The [conversation qualification](<design/Conversation Workspace Qualification.md>) records the installed board/intake preview, failed bounded pilot and unqualified main continuation.
+The [recovery result](<design/Conversation Pilot Recovery Qualification.md>) retains the later guide/accounting repairs and second failed window without changing migration status.
 Correct the model-turn counter and establish useful claimed-work continuation before retiring its corresponding legacy trigger.
 Report its measured limits and remaining coverage; neither this repair nor its green checks complete the whole rebuild.

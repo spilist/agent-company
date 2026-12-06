@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-06",
+  "source_revision": "a4b1eb89bb710c91b090649ab817fb6c683571ad",
+  "protocol": "docs/design/Conversation Pilot Recovery.md",
+  "qualification": "docs/design/Conversation Pilot Recovery Qualification.md",
+  "private_root": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206",
+  "artifacts": {
+    "preparation-review.json": "64ccfdf869771555279444f07d68828e60ed849e3c0e93fc094a180386a8b104",
+    "readiness.json": "746f0bc49710ef6252a5b52838ca3f65f81f58426ab5a2dbb837e6f08c27a747",
+    "release.json": "0170af27f62273dddc1cf9cf9c2d91d2ff262d13d180f6936717bfd478c03607",
+    "accounting-replay.json": "4817064de5f79c2084e68b957562b66908a301d746011491aa7080f344f0bb30",
+    "ac-conversation-recovery-orchestration-test.log": "0df86a61ed82d5877bc5d3501cea92daf21385715a8463eb05e2079c3eb5a1fa",
+    "baseline.json": "c89ac6c42519ffcce073dace41d3ec5e057dde519d8e0c10c7f11fc5cafe97c6",
+    "intake.json": "20c73eded175369d226f2136418eff844d359dd2b3500582290290fb175ab3ed",
+    "main-a-bind.receipt.json": "f042d4a850bfa54935567b5af1a1b78b94984b175b407099f9e4f24b5e4bfcab",
+    "main-a-delivery-afd59b.read.json": "3ce8ecbe334b00a0d44f8edda91535b8f2d54ea351cc541d8f30e4050212be7f",
+    "queue-start-conversation-main-a.intent.json": "5f6d567bb0157468001a74d59242c44afe18318a9808b29bae3fff0b42dec0d7",
+    "queue-start-conversation-main-a.receipt.json": "a46225e814738cf1e93197210ded54de226149f0087c5da8fa3586d6c02191e1",
+    "queue-start-conversation-main-b.intent.json": "6bab8b14b4b69348e9577f47e77d84bad18af62327bdd92713ab288d9be6bb57",
+    "queue-start-conversation-main-b.receipt.json": "63e4db1196127df745970658f962890d0da7c65611e80b5914626d319bdd0ca0",
+    "stop.json": "53ee7a87830cc13e46ebe582705d08901025d101d052974a901026323d63de64",
+    "stop-receivers.json": "2b14bce98325bcfe5e424ca3487ecf920a56fe05d68cb2a73297885c8998b7d7",
+    "stop-services.json": "792885df8c87f896f11b4b0e3c1c49c7ff4ef6138c388926dfdd0ec1518f2410",
+    "final-accounting.json": "f91e27d9b33926fee7dd6c9e09331eb9d63f966ca2571062d148d3802fec9fca",
+    "stopped-workspace.json": "8df8e75d9794d57cc74e3fcd5a495c077010d59c8d9c7d86c2e08b010177d5ff",
+    "closed-workspace.json": "80882c385a21ff75598cf643715cfc39ad87e5b30cb70161bcf4b76f91a1bf37",
+    "final-workspace.json": "57cc377c57eb59d3f77d191d59d31f2ac9e5c59a4d13e2627f3caa896fd80c41",
+    "outcome.json": "b3256bef1173d84c138394d128d7f0f1fd86211df00f90f82a0b19a682e16860",
+    "recovery-stop-revoke.result.json": "3a5c4ddf8891861cc982d0058d23ab84f3e0f575a5101fb3c2bcc31d40c538a5",
+    "recovery-stop-comment.result.json": "816f3f4a83537a30fb4d0ee9045ff7135efbffbf103f194089e7a689f4b35d33",
+    "installed/closed.json": "c7e87f9188cd7a04ae65b5edbc56c426f8418bed9caaadcb4795f84cb46daedc",
+    "installed/closed-1440.png": "36149781b3578e2e620d5810e549f3eeb594fd02681890b1692d4a075ac37778",
+    "installed/closed-390.png": "9875dee460436280343c2276c0d40842f33d29896092526cd74526c7ab129385",
+    "retained/accounting.json": "b173e865da713fb9bc8b50b5cd5f74272d82307b7f937e60f024667a94dd7043",
+    "retained/transcripts.json": "c9e12d89a1d1fa154a0f870f55b024f928f7248bcaf7cdc3eb6e91ea18929f5c",
+    "review-subject-v5/manifest.json": "6bf03a08bc4ebe2a79bfa4cd43faedaa94ff19e1f77307cbc830585e22e728a1"
+  },
+  "transcripts": {
+    "parent": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/parent.jsonl",
+      "sha256": "39733459e4c8003d4e5ee26b804e823de2f23428f3795e1245b3404a847bab3f"
+    },
+    "conversation-main-a": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation-main-a.jsonl",
+      "sha256": "949c8c68e83657a154f15fca8780affff0009b5209817a5c95994fe76d78a1d0"
+    },
+    "conversation-main-b": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation-main-b.jsonl",
+      "sha256": "a3ee253673d5392bc6492f5997bb8c3f9857f7f91433190942eec5f3d3886f7f"
+    },
+    "conversation_spec_intent": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation_spec_intent.jsonl",
+      "sha256": "a6f5b0057504af2715b2ad4b566a59a0b994917a7871513ce33ca7f7a1d239da"
+    },
+    "conversation_spec_state": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation_spec_state.jsonl",
+      "sha256": "d0c96d61e18954ddbe38f2ce886a793a24d4e683ede49f54ee2802aa392d87d5"
+    },
+    "conversation_impl_intent": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation_impl_intent.jsonl",
+      "sha256": "8c76602429058f8d7027ae6221a039b3264d3294d68276fc165506b264cb3f6a"
+    },
+    "conversation_impl_state": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/conversation_impl_state.jsonl",
+      "sha256": "5728ec47021e0a0eca85650a4981089db8d7d008d942addd66561dc884f36502"
+    },
+    "recovery_spec_intent": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/recovery_spec_intent.jsonl",
+      "sha256": "f00fb9b9a89ab84cda626f416537f21135a3263db8ddaba558b6a64e1a5ec189"
+    },
+    "recovery_spec_state": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/recovery_spec_state.jsonl",
+      "sha256": "58bf9ca4f3ffdc8c244f2e2a7136a1d45a982fb913baff15e6512f0c6a3506e9"
+    },
+    "recovery_impl_intent": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/recovery_impl_intent.jsonl",
+      "sha256": "68fc3642f9f9339debfa0a29e3ea261b29c0315f70cd2539db1fc1a4fb275924"
+    },
+    "recovery_impl_state": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-recovery-20261206/retained/recovery_impl_state.jsonl",
+      "sha256": "ec150e1ea8611d743c27de09c41c4be008356785c0522e70b77055e29b820db1"
+    }
+  },
+  "outcome": {
+    "source_revision": "a4b1eb89bb710c91b090649ab817fb6c683571ad",
+    "result": "Incomplete; no autonomous task/result or handoff. Preview only.",
+    "duration_seconds": 129.38684821128845,
+    "completed_receiver_responses": 7,
+    "completed_parent_responses": 12,
+    "tokens": {
+      "input_tokens": 1007751,
+      "cached_input_tokens": 976128,
+      "output_tokens": 4216
+    },
+    "parent_input_tokens": 604361,
+    "unresolved_receiver_turns": 2,
+    "interpretations_created": 0,
+    "frames_created": 0,
+    "journal_unchanged": false,
+    "controlled_exit_injected": false,
+    "first_result_present": false,
+    "all_receivers_confirmed_stopped": true,
+    "commission_revoked": "2026-12-06T00:42:41.411Z",
+    "native_startup_interventions": 2,
+    "preparation_totals": {
+      "input_tokens": 15410642,
+      "cached_input_tokens": 14979456,
+      "output_tokens": 105183
+    },
+    "preparation_completed_responses": 158,
+    "preparation_elapsed_seconds": 2257.0598015785217,
+    "journal_record_comparison": {
+      "entries": true,
+      "missions": true,
+      "tasks": true
+    },
+    "journal_unchanged_excluding_observed_at": true
+  },
+  "scope": "Private credentials and message contents are excluded. Artifact locations are local retained evidence, not public downloads. Neither warm recovery window nor original pilot establishes autonomous completion."
+}

@@ -30,6 +30,7 @@ Its receiver contract supports existing Codex and Claude sessions without claimi
 The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions from general conversations, complete message coverage, original-grant recovery and visible invalidation after new input, requirements or file changes.
 The [workspace delivery contract](<design/Workspace Delivery.md>) now has an [installed local Codex qualification](<design/Workspace Delivery Qualification.md>) for autonomous content reads and receipts, with uncertainty and routing fences.
 The [conversation workspace preview](<design/Conversation Workspace Qualification.md>) now supplies ordinary input and multiple whiteboards, but its bounded installed pilot stopped before work or handoff and exposed a model-turn counter error.
+The [recovery attempt](<design/Conversation Pilot Recovery Qualification.md>) repaired generated CLI guidance and accounting, but again stopped before work; interrupted-session startup and coordination cost remain unresolved.
 Correct that observation boundary and establish actual source-to-result continuation before promoting autonomous responsibility; add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
