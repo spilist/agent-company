@@ -57,6 +57,18 @@ export interface Publication { id: string; thread: string; proposal: string; bas
 
 export function latestFrame(data: Workspace, thread: Thread): Frame | undefined { return data.frames.filter(f => f.thread === thread.id).at(-1); }
 export function sameBasis(a: KnowledgeBasis, b: KnowledgeBasis): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+export function isFrameCurrent(data: Workspace, thread: Thread, frame: Frame): boolean {
+  if (!sameBasis(frame.basis, thread.basis)) return false;
+  const targets = [thread.target, ...frame.links, ...data.interpretations.filter(i => i.thread === thread.id).map(i => ({ kind: i.kind === 'work' ? 'task' : 'mission', id: i.object }))];
+  const taskIds = new Set(targets.filter(t => t.kind === 'task').map(t => 'id' in t ? t.id : ''));
+  const missionIds = new Set(targets.filter(t => t.kind === 'mission').map(t => 'id' in t ? t.id : ''));
+  const tasks = data.journal.tasks.filter(t => taskIds.has(t.id) || missionIds.has(t.mission));
+  const objects = new Set([...taskIds, ...missionIds, ...tasks.flatMap(t => [t.id, t.mission])]);
+  const recorded = Date.parse(frame.recorded_at);
+  if (!Number.isFinite(recorded)) return false;
+  // Equal timestamps do not establish that the interpretation considered the change.
+  return data.journal.entries.filter(e => objects.has(e.receipt.object)).every(e => Date.parse(e.receipt.recorded_at) < recorded);
+}
 export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Workspace, target: Target): string {
   if (target.kind === 'main') return 'Main';
@@ -95,7 +107,7 @@ export function attention(data: Workspace, thread: Thread): string {
   if (task?.state.phase === 'reported' && task.revisions.at(-1)?.consumer === data.actor) return 'Your assessment';
   if (questions.some(q => !q.current)) return 'Question needs updating';
   const f = latestFrame(data, thread);
-  if (f && !sameBasis(f.basis, thread.basis)) return 'New input to consider';
+  if (f && !isFrameCurrent(data, thread, f)) return 'New input to consider';
   const publication = data.wiki.publications.find(p => p.thread === thread.id && p.head);
   if (publication && !publication.current) return 'Knowledge needs review';
   if (task && (task.state.phase === 'accepted' || task.state.phase === 'cancelled')) return phaseName[task.state.phase];

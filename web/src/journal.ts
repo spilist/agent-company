@@ -30,5 +30,5 @@ export interface Journal {
   schema: 'ac.journal.v1'; store: string; observed_at: string;
   missions: { id: string; revisions: MissionRevision[] }[];
   tasks: Task[];
-  entries: { sequence: number; request: { key: string; actor: string; command: Record<string, unknown> }; receipt: unknown }[];
+  entries: { sequence: number; request: { key: string; actor: string; command: Record<string, unknown> }; receipt: { object: string; recorded_at: string } }[];
 }

@@ -11,6 +11,10 @@ Existing task thread IDs and all old records remain unchanged.
 
 Agent-authored frames supply readable titles, summaries, the next condition and explicit attention ownership against an exact thread basis.
 A later message makes a frame visibly stale; a summary never conceals new input or changes the original message.
+Frame presentation also checks journal changes to its target, explicit task/mission links and interpreted work, including the work's mission.
+A relevant journal receipt recorded at or after the frame makes its interpretation and next condition visibly earlier, even when the conversation basis is unchanged; equal or unreadable timestamps cannot establish that the frame considered that change.
+Unrelated work does not invalidate the frame, and a later interpretation can become current after the agent rereads the changed context.
+This uses existing journal evidence for display and does not change authorization, publication checks or consumer acceptance.
 Board arrangement, zoom, selection and draft text are local view state; they cannot confer authority, reparent source messages or mark work complete.
 Acknowledging a submitted message clears only its unchanged draft; text or attachments added while awaiting that receipt survive the response and reload.
 Goals and work remain the existing journal objects; agent commands link their interpretation back to the original thread and considered basis.

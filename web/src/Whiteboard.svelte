@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, attention, needsAttention, latestFrame, sameBasis, threadTitle, type Board, type Depth, type Workspace } from './workspace.ts';
+  import { actorName, attention, needsAttention, isFrameCurrent, latestFrame, threadTitle, type Board, type Depth, type Workspace } from './workspace.ts';
   let { data, board, depth, selected, open, compose }: { data: Workspace; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
@@ -32,7 +32,7 @@
   <div class="notes" style:height={depth === 'overview' ? 'auto' : `${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = latestFrame(data, thread)}
-      {@const current = frame && sameBasis(frame.basis, thread.basis)}
+      {@const current = frame && isFrameCurrent(data, thread, frame)}
       {@const status = attention(data, thread)}
       {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
       <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${positions[thread.id]?.x ?? (index % 2) * 246}px`} style:top={`${positions[thread.id]?.y ?? Math.floor(index / 2) * 234}px`}>
