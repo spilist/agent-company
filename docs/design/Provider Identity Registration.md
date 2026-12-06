@@ -11,7 +11,8 @@ The existing Codex-only delivery connector remains Codex-only until a separately
 ## Contract
 
 The `engine` wire field remains a string to preserve old commands, records, receipts and public views.
-A valid provider kind is one to sixty-four ASCII bytes: a lowercase letter followed by lowercase ASCII letters, digits or single hyphens, ending in a letter or digit.
+A valid provider kind is one to sixty-four ASCII bytes: a lowercase letter optionally followed by lowercase ASCII letters, digits or single hyphens, ending in a letter or digit.
+For example, `a`, `muse` and `future-cli2` are valid; `-a`, `a-`, `a--b`, `A` and `a/b` are invalid.
 A syntactically valid unknown kind may register, but does not gain a connector, capability or fallback through its name.
 Invalid input is rejected before any session, receipt or database change; new commander-only registration keeps existing grants and immutable request replay semantics.
 Existing `codex` and `claude` values and their exact JSON representation are unchanged.
@@ -21,14 +22,29 @@ It is case-sensitive and cannot contain whitespace, slashes, shell metacharacter
 Lean defines the canonical validator and executable Rust is generated from it, including the length and character rules; proof covers accepted syntax and rejected empty, separator and invalid-character cases.
 The Rust deserializer or common registration boundary applies it consistently to new requests while existing persisted JSON and receipts remain readable.
 The TypeScript session projection treats the field as a string and renders it as text, not HTML.
+The existing Company and connection panel shows registered sessions with their label, provider kind and provider session identity, including newly registered sessions without a connector observation.
+An absent connector observation does not assert current unavailability or failed enrollment.
 The existing delivery store's identity and Codex guards stay intact; unknown or unsupported providers never reach the native Codex adapter.
 This slice does not replace durable session IDs, introduce execution modes, or define provider discovery and transport capabilities.
+
+## Storage and rollback
+
+A transaction upgrades journal schema 6 to 7 before any new-kind registration can be accepted.
+The migration preserves existing database rows and immutable receipts; no old row is re-encoded merely to change the schema number.
+Current schema-6 binaries must reject schema 7 at their normal startup and read boundaries before interpreting records; verify this with the exact previous installed binary against an isolated migrated store containing a `muse` session.
+Before any controlled installation, stop writers and retain a consistent full-store backup and matching prior release.
+Rollback to that release is safe with the backup only after explicitly preserving and reconciling every later write; never silently overwrite later work with the pre-migration backup.
+If later work cannot be reconciled, leave rollback blocked and use the current release or a separately reviewed forward repair.
+Schema gating is not itself a reversible data migration and does not establish reconciliation.
 
 ## Evidence and review
 
 A real HTTP or CLI boundary test registers `muse`, `opencode` and one unknown future provider, reads exact values back after restart, and verifies old Codex and Claude rows remain byte-equivalent.
-Representative malformed kinds, unauthorized registration, request replay and altered replay must be rejected without partial effects.
+Representative malformed kinds, unauthorized registration and altered request replay must be rejected without partial effects.
+An identical replay returns the original receipt without adding another row.
+Desktop and mobile browser checks find the exact registered session in the Company and connection panel before any delivery, without implying a connector observation.
 A registered non-Codex provider must fail the existing delivery poll without a claim or provider effect.
 Compare actual Rust validation with independent Lean evaluation on representative valid and invalid identifiers and boundaries; test the generated browser projection using existing workspace scenarios.
-The independent implementation reviews must examine existing stored-row compatibility and whether a malicious identifier can cross an execution or authority boundary.
+Qualify migration and restore with a copied schema-6 store and the actual old binary; retain before/after row comparisons and prove an attempted downgrade cannot serve the new database.
+The independent implementation reviews must examine existing stored-row compatibility, actual downgrade boundaries, and whether a malicious identifier can cross an execution or authority boundary.
 This candidate has no claimed installed result until separately integrated, deployed and observed.
