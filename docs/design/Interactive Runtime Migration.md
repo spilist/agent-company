@@ -92,3 +92,5 @@ The successful attempt used a separate temporary root.
 The binary's offline MSP schema describes `turn/start` with different dispositions for already-running turns, and `session/read` without loading or attaching.
 Its `attach --stdio` help states that an absent host can be started, so it cannot be assumed to preserve an already-running session merely because attachment succeeds.
 These are interface observations, not verified delivery, idempotency, process identity or recovery guarantees.
+
+The [Muse peer-delivery candidate](<Muse Peer Delivery.md>) records the first real-model and terminal-boundary observations, their unanswered identity questions and the shared adapter requirements.

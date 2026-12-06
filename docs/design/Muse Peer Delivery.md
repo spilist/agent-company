@@ -1,0 +1,55 @@
+Muse's local peer-message path is a candidate provider adapter for the [shared interactive runtime](<Interactive Runtime Migration.md>), not yet an installed ac delivery path.
+It must compose with other providers through shared delivery state, while preserving Muse-specific admission and session semantics.
+
+## Real boundary and consumer result
+
+A participant adds workspace input routed to an existing enrolled Muse CLI in a tmux pane.
+The controller records one immutable batch and one permission to attempt delivery, the Muse adapter sends a notification to that exact existing session, and the receiver reads and acknowledges the batch through ac before responding or performing work within existing authority.
+The operator can still use the same terminal, and their unsent composer text and approval questions remain intact.
+The pending, accepted, received and uncertain states must be visible without presenting an old linked task's Complete state as completion of the new input.
+
+On local Linux, Muse Code `1.4.25-R9361.1` reported an ordinary TUI as `attachable: false`; `attach --stdio` refused with exit 4 while that same process remained alive.
+`session-message send --target UUID --json` instead admitted an external message into the existing TUI, and a real Meta-backed model returned the requested marker in the same process.
+A separate deterministic echo probe preserved an occupied draft; two identical sends created two distinct message IDs, two admissions and two runs.
+An actual approval prompt stayed unanswered when a peer message was admitted to the next-turn queue; that test did not establish eventual delivery after approval.
+A busy echo turn showed the peer message queued, but the receiver was stopped before eventual completion was observed.
+A stopped target returned `target_gone` and did not restart a session.
+These are bounded local observations, not proofs of concurrent safety, SSH behavior or all provider versions.
+
+An isolated session transcript recorded session metadata and `runtime.session.route_facts`, including PID, tmux socket and pane; its PID matched the observed TUI pane process.
+Those historical facts can help enrollment, but are not by themselves proof that a later sender reaches the same live process.
+The send receipt reports `verified_linux_registered_process` and exact target session ID, but the experiments have not shown an atomic fence tying that receipt to an enrolled tmux pane incarnation.
+
+## Shared ownership and adapter boundary
+
+The shared controller owns source messages, occurrence identity, route generation, one-shot submission permission, uncertainty, explicit receiver acknowledgement and authority.
+It must not infer that provider acceptance means a model read or completed the work.
+The connector owns a configured provider-specific adapter and reports observed facts, not authority; browser input cannot choose an executable, endpoint or shell command.
+Provider kind, binary version, host and transport must match enrollment, and unsupported combinations remain visibly unavailable without selecting a different provider or mode.
+
+Codex's current adapter starts only an observed idle native turn; its status and behavior remain unchanged.
+Muse peer admission can accept into a provider queue while a turn or approval is active, so it must not report that the session is idle merely to reuse the Codex guard.
+Represent queue admission as its own capability and observation, with generated finite rules that grant only a single external send per current route and immutable batch.
+Submitted means the provider accepted a notification and may still be queued; receipt means the authenticated receiver actually read and acknowledged the selected batch.
+Do not claim eventual delivery, answer a pending approval, submit terminal input or infer that a queued notification is a completed turn.
+Any persisted status or schema evolution must protect existing data and explicitly fence previous binaries; a new enum that old readers cannot decode cannot silently reuse schema 7.
+
+Use a locally configured exact executable and argument vector with the selected provider UUID; pass notification content over stdin rather than through a shell.
+A successful process exit alone is insufficient: validate the structured response, exact target identity, target verification and admission receipt before recording the provider's message ID.
+A rejected, timed-out, malformed or lost result cannot be guessed as delivered or definitely unsent.
+Retain uncertainty before the one external effect and never automatically resend after a possible submission, even if the adapter or controller restarts.
+A late receiver acknowledgement may reconcile uncertainty through existing rules; a retry requires explicit non-submission and permanent sender-quiescence evidence.
+A duplicate notification must not cause duplicate work after the receiver sees the same already-received delivery ID.
+
+## Blocking questions before implementation release
+
+1. Establish how the target session UUID, provider binary, OS process start identity, tmux server and pane incarnation are bound at the actual send boundary, including target exit and restart between observation and submission.
+   A point-in-time registry lookup or historical `route_facts` alone does not fence a resumed session or reused PID.
+2. Establish how provider queue admission interacts with a pending approval, an active turn, session shutdown, process crash and reconnect, including whether an accepted message can be lost, replayed or redirected.
+   The recorded approval and busy probes stop before eventual completion.
+3. Define schema, old-client compatibility, adapter selection, permissions and receipt semantics concretely; prove the shared transition rules and check concurrency at the real database and provider boundaries.
+4. Demonstrate actual ac input → adapter → receiver `read` → `received` → useful reply in the same real Muse session and pane, with no parent wake, using a new isolated workspace and no production mutation.
+   Include duplicate events, unread drafts, approval races, provider replacement, lost send response, safe stop and recovery.
+5. Exercise a different provider through the same core before claiming the adapter interface is generally reusable; OpenCode and Claude remain unqualified here.
+
+The existing services and legacy triggers remain active; no provider is migrated and no scheduler is retired by this proposal.
