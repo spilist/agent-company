@@ -20,3 +20,16 @@ The state context independently confirmed `d10d5ce` updates the existing exact N
 Full verification at `d10d5ce` completed successfully; `ac4e197` changes Lean source but leaves generated Rust bytes unchanged and passed regenerated freshness, formatting and affected correspondence checks.
 
 These passes do not establish live schema migration, later-work reconciliation during rollback, remote execution, a non-Codex delivery adapter or human acceptance.
+
+## Installed follow-up
+
+At installed runtime `17c2e088fa564d8acc016b488189f1c037ebcdee`, the intent context passed the bounded historical conversation, member and original-report observations.
+Its first mobile screenshot did not place the full provider identity or reply in the viewport, so the parent retained the original and made separate scrolled observations with measured bounds.
+The intent context passed that correction against manifest SHA-256 `ce2c3ed24549a83484d3fdaa55cb939fbcddcd7d806709459d7f7387337f9cc4`.
+Both reviews identify new non-Codex registration, fresh post-install delivery, physical mobile and human acceptance as unobserved.
+
+The state context passed bounded migration preservation after recomputing all 31 backup table hashes and all 76 operational file and symlink hashes, including session and view records.
+At its later live read, 30 of 31 tables still matched; the two active connector observation timestamps had advanced while their availability remained idle.
+The original user comment, reply and attachment reference were unchanged; attachment decoding after installation was not observed.
+It verified the state supplement SHA-256 `a0f0a08628293dbb30e9b283cbed200d6aac45ef1664e56456dfb94e3f4ff780`, but did not scan every supplemental archive byte or execute a live restore.
+Both installed reviews are technical and bounded; neither establishes sustained operation, later-write reconciliation or an actual non-Codex adapter.
