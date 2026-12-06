@@ -45,6 +45,7 @@ Migrate the existing watch loops, cron jobs, hooks, and services with explicit o
 
 ## Machine files
 
+The proposed [first file-browser specification](<design/Machine Files.md>) fixes the consumer flow, exposed roots, observation meaning and qualification boundary before implementation.
 Choose a machine and exposed root, navigate its directory tree, and open files directly in the web workspace.
 Use browser-native display and playback, with additional renderers for selected formats such as Markdown.
 Keep Markdown source and rendered views connected to the original file, with relative links and assets resolved in that filesystem context.
