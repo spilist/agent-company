@@ -26,3 +26,5 @@ Exercise overview, working and evidence views, dragging and previously saved pos
 Check that prior saved note positions remain within the board and do not newly overlap after any geometry change.
 Do not create a new user message merely to inspect the installed real thread.
 Readability in a browser emulator is not human acceptance or physical-device qualification.
+
+The [independent specification review](<reviews/Workspace Visual Language Specification.md>) preserves its original findings and bounded follow-up.

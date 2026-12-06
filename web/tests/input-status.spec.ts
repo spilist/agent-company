@@ -37,7 +37,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
     snapshot.delivery.pending.push({ thread: threadId, session: thread.session!, count: 2, blocked_by: attempt.id });
     await check('Waiting behind an earlier uncertain delivery');
     attempt.phase = 'retryable';
-    await check('Waiting behind an earlier delivery with a recovery conflict');
+    await check('Waiting behind an earlier recovery conflict');
     snapshot.delivery.pending = [];
     await check('Delivery recovery conflict; inspect evidence');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
