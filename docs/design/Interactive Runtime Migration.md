@@ -6,10 +6,11 @@ It is a proposal for review, not an installed adapter or authorization to retire
 
 A member has an explicitly identified provider session on a host in a tmux pane, with its own authority, workspace assignment and durable work history.
 A trigger records an occurrence and delivers the relevant input to that existing session; it does not implicitly create a new model invocation on each tick.
-A separate explicitly requested noninteractive run may be started for a bounded task and retains its own execution identity, result and uncertainty.
+An authorized actor may select noninteractive execution for appropriate work without a new approval requirement; it retains its own execution identity, authority, result and uncertainty.
 The two modes can coexist, but neither implies the other has received or completed work.
 Timers and watchers remain possible sources of events; their interval is not a session lifecycle or a reason to issue duplicate instructions.
 An interactive session remains useful for direct human access over tmux and SSH as well as controller-originated input.
+Creation, enrollment, human reconnection, provider exit, restart and identity reassignment are separate lifecycle boundaries and remain unqualified until observed.
 
 ## Existing boundaries
 
@@ -22,7 +23,10 @@ They do not establish installed ac delivery over SSH.
 
 ## Required boundaries
 
-- Bind each input to a durable occurrence, enrolled member, provider identity, host, pane and current routing generation; do not select a target by display name alone.
+- Bind each input to a durable occurrence, enrolled member, provider identity and process, host, tmux server and pane incarnation, and current routing generation; check the binding at submission and leave mismatches pending.
+- A captured screen is an observation, not exclusive ownership of the composer: human input, provider questions, process replacement and disconnection can race with paste and Enter.
+  Specify provider-specific safe admission and serialization at the actual boundary, or leave input pending when these cannot be established.
+  A partial paste or ambiguous submission is uncertain; do not blindly clear the draft or press Enter.
 - Distinguish observed readiness, controller submission, provider acceptance, receiver read and useful result; tmux command success alone proves no model receipt.
 - Preserve occupied drafts and interactive questions; a screen prompt alone does not prove an empty composer, and an active turn requires provider-specific handling.
 - Preserve uncertain sends after lost SSH or controller responses; no elapsed-time retry may duplicate a possible submission.
@@ -36,5 +40,9 @@ Trace one existing comment trigger from its actual writer and durable state thro
 Record its installation, previous writer, target identity, pending and uncertain effects, and rollback before considering cutover.
 Use a dedicated isolated receiver and test event first; validate both unattended delivery and ordinary human tmux access to the same session.
 A local native Codex connector is existing evidence, not proof that the SSH or Claude path works.
-Retire the old trigger only after observed new ownership, reconciled outstanding effects and confirmed old-writer shutdown; otherwise leave the old path active.
-The exact trigger and host require an installed-state audit before selection.
+Before cutover, specify an occurrence-level single-owner fence and a quiescence order for ingress and old in-flight senders; exercise a delayed old sender after new activation.
+Retire the old trigger only after observed new ownership, reconciled outstanding effects and confirmed old-writer shutdown; rollback must not replay an uncertain occurrence.
+If that ordering cannot be established, leave the old path active and the new one isolated.
+Select the exact trigger and host from an installed-state audit before implementation.
+The test must identify one event and receiver, demonstrate a substantive result in the same provider session and process, and show that a repeated tick does not invoke or submit it again.
+Retain failure, disconnection and rollback observations with the old and new owners.
