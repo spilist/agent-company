@@ -1,8 +1,9 @@
 import { inputLabels, inputState } from './input-status.generated.ts';
 import { actorName, type Thread, type Workspace } from './workspace.ts';
 
-export function inputStatus(data: Workspace, thread: Thread) {
-  const message = data.comments.filter(c => c.thread === thread.id && c.actor === 'commander').at(-1);
+export function inputStatus(data: Workspace, thread: Thread, messageId?: string | null) {
+  const messages = data.comments.filter(c => c.thread === thread.id && c.actor === 'commander');
+  const message = messageId === undefined ? messages.at(-1) : messages.find(c => c.id === messageId);
   if (!message) return null;
   const attempts = data.delivery.attempts.filter(a => a.thread === thread.id && a.session === thread.session && a.generation === thread.generation && a.current);
   const attempt = attempts.filter(a => a.messages.some(m => m.id === message.id && m.digest === message.source.snapshot)).at(-1);

@@ -32,6 +32,8 @@
   let fileFocus: HTMLElement | null = null;
   let observation: AbortController | undefined;
   let refreshing = false;
+  let refreshAfterCommit = false;
+  let commitEpoch = 0;
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
@@ -56,7 +58,8 @@
   }
   async function refresh() {
     if (!token || refreshing) return;
-    refreshing = true;
+    refreshing = true; refreshAfterCommit = false;
+    const observationEpoch = commitEpoch;
     const controller = new AbortController(); observation = controller;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
@@ -64,11 +67,12 @@
       const snapshot: Workspace = await response.json();
       if (controller.signal.aborted) return;
       if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
       data = snapshot; connected = true; needsLogin = false; fileLogin = false; ++fileObservation; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
-    } finally { refreshing = false; }
+    } finally { refreshing = false; if (refreshAfterCommit) void refresh(); }
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await files.reconnect(); await refresh(); }
   async function disconnect() {
@@ -90,30 +94,32 @@
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (pending || busy || !connected || !data) return false;
-    pending = { input: { key, command }, actor: data.actor, draft: ['comment', 'discuss'].includes(String(command.operation)) ? `ac.compose.${context}` : null };
+    pending = { input: { key, command }, actor: data.actor, draft: ['comment', 'discuss'].includes(String(command.operation)) ? `ac.compose.${context}` : null, previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
     return await retry();
   }
   async function retry() {
-    if (!pending || busy || pending.actor !== data?.actor) return false;
+    if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
     busy = true; error = '';
     const submission = pending;
+    const current = () => data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) {
-        if ([400, 409, 422].includes(response.status)) { localStorage.removeItem(`ac.pending.actor.${submission.actor}`); pending = null; await refresh(); }
+        if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { pending = null; await refresh(); } }
         throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
       }
       if (submission.draft) {
         const draft = JSON.parse(localStorage.getItem(submission.draft) ?? '{}');
         if (draft.body === submission.input.command.body && JSON.stringify((draft.images ?? []).map((i: ImageRef) => i.id)) === JSON.stringify(submission.input.command.images ?? [])) localStorage.removeItem(submission.draft);
       }
-      if (submission.input.command.operation === 'discuss') selected = result.result.thread;
-      localStorage.removeItem(`ac.pending.actor.${submission.actor}`); pending = null;
-      await refresh();
+      if (current() && submission.input.command.operation === 'discuss') selected = result.result.thread;
+      submission.committed = true;
+      if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
+      if (current()) { pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true; await refresh(); }
       return true;
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); return false; }
+    } catch (cause) { if (current()) error = cause instanceof Error ? cause.message : String(cause); return false; }
     finally { busy = false; }
   }
   async function download(id: string, title: string) {
@@ -183,7 +189,7 @@
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}{#if mainObservation}<p class="muted">Last observed {mainObservation.availability} at {new Date(mainObservation.observed_at).toLocaleString()}. This observation does not prove current availability.</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
     </div>
   {/if}
-  {#if error || connectionError || pending}<div class="notice" role="status">{#if pending}<p>A message has no confirmed receipt. Your original input is saved.</p><button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/if}
+  {#if error || connectionError || pending}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/if}
 </div>
 {#if fileTarget}<FilePane {files} selection={fileTarget} online={connected} observation={fileObservation} origin={fileOrigin} navigate={openFile} close={closeFiles} disconnect={() => void disconnect()} reconnect={() => { if (token) void files.reconnect().then(refresh); else fileLogin = true; }} />{/if}
 {#if fileLogin}<form class="file-login" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} required /></label><button>Reconnect</button><button type="button" onclick={() => fileLogin = false}>Cancel</button>{#if connectionError}<p>{connectionError}</p>{/if}</form>{/if}
