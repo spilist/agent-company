@@ -51,16 +51,16 @@ test('saved boards and the conversation remain readable around a changing dock',
   } finally { await f.close(); }
 });
 
-test('long and prefix-sharing messages retain their meaningful content on the board', async ({ page }) => {
+test('long and prefix-sharing messages retain their meaningful content on the board', async ({ page }, info) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const first = await f.say(page, `A long initial instruction ${'with detail '.repeat(12)}END OF FIRST MESSAGE`);
+    const first = await f.say(page, `Start ${'alpha '.repeat(10)}CRITICAL RESTRICTION ${'omega '.repeat(15)}`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
     const firstCard = page.locator(`[data-thread="${first}"]`);
-    const summary = firstCard.locator('.summary'); await expect(summary).toContainText('END OF FIRST MESSAGE');
-    const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('END OF FIRST MESSAGE'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'END OF FIRST MESSAGE'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
-    expect(visibleTail).toBe(true);
+    const summary = firstCard.locator('.summary'); await expect(summary).toContainText('CRITICAL RESTRICTION');
+    const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('CRITICAL RESTRICTION'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'CRITICAL RESTRICTION'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
+    expect(visibleTail).toBe(true); await page.screenshot({ path: info.outputPath('long-message-card.png') });
     await page.getByRole('button', { name: /^Start a conversation on Main/ }).click();
     const second = await f.say(page, 'Hello');
     await f.say(page, 'Hello, this is a distinct new instruction');

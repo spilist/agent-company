@@ -21,7 +21,7 @@
       const local = pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id;
       const recent = data.comments.filter(c => c.thread === thread.id).at(-1);
       const title = threadTitle(data, thread);
-      const hasDetail = !!latestFrame(data, thread) || (!!recent && recent.body.trim().replace(/\s+/g, ' ') !== title);
+      const hasDetail = !!latestFrame(data, thread) || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
       const height = local || status?.blocker || status?.conflict || status?.noConnector || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
       const x = (index % 2) * 246; let y = 0;
       while (true) {
@@ -63,7 +63,12 @@
       {@const messages = data.comments.filter(c => c.thread === thread.id)}
       {@const recent = messages.at(-1)}
       {@const normalized = recent?.body.trim().replace(/\s+/g, ' ') ?? ''}
-      {@const preview = messages.length === 1 && normalized.startsWith(title) && normalized !== title ? `…${normalized.slice(title.length)}` : recent?.body}
+      {@const rawPrefix = Array.from(title).slice(0, 24).join('')}
+      {@const wordBreak = rawPrefix.lastIndexOf(' ')}
+      {@const titlePrefix = rawPrefix.length < title.length && wordBreak >= 12 ? rawPrefix.slice(0, wordBreak) : rawPrefix}
+      {@const continuation = !frame && messages.length === 1 && normalized.startsWith(title) && normalized.length > titlePrefix.length}
+      {@const shortTitle = continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
+      {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : recent?.body}
       {@const item = layout[thread.id]}
       {@const current = frame && isFrameCurrent(data, thread, frame)}
       {@const status = attention(data, thread)}
@@ -71,11 +76,11 @@
       <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
         <div class="note-top"><span class="status">{board.target.kind === 'task' && (data.comments.some(c => c.thread === thread.id && c.actor === 'commander') || (pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id)) && ['Complete', 'Cancelled', 'Ready for pickup', 'In progress', 'Waiting on a condition', 'Needs consumer assessment'].includes(status) ? `Work · ${status}` : status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: item.x === 0 ? 246 : 0, y: item.y }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
-          <h3>{title}</h3>
+          <h3>{shortTitle}</h3>
           <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
-            {#if frame || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
+            {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
             {#if frame}<p class="next"><span>{current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
           {/if}
           <div class="note-foot"><span>{actorName(data, thread.session)}</span><span>{thread.coverage.count} ↗</span></div>
