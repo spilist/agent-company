@@ -236,7 +236,9 @@ def rustSource : String :=
   "#[rustfmt::skip]\npub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {\n    match (subject, independent, complete, available, disposed, blockers) {\n" ++
   String.join ([false,true].flatMap fun s => [false,true].flatMap fun i => [false,true].flatMap fun c => [false,true].flatMap fun a => [false,true].flatMap fun d => [false,true].map fun b =>
     s!"        ({s}, {i}, {c}, {a}, {d}, {b}) => {reviewEligible s i c a d b},\n") ++ "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {\n    granted(actor, scope, capability, revoked) && generation && enrolled\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {\n    match (actor, scope, capability, revoked, generation, enrolled) {\n" ++
+  String.join ([false,true].flatMap fun a => [false,true].flatMap fun s => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].flatMap fun g => [false,true].map fun e =>
+    s!"        ({a}, {s}, {c}, {r}, {g}, {e}) => {commissioned a s c r g e},\n") ++ "    }\n}\n\n" ++
   "pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {\n    required <= 2 && eligible >= required && !blockers\n}\n\n" ++ rustCommands
 
 end AcWorkspace

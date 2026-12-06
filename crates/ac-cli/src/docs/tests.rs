@@ -1,19 +1,11 @@
 use super::*;
 use serde_json::json;
-use std::{
-    io::Write,
-    process::{Command, Stdio},
-};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .unwrap()
-}
-
-fn reference() -> Command {
-    Command::new(root().join("crates/ac-cli/src/docs/spec/.lake/build/bin/docspec"))
 }
 
 fn adr() -> String {
@@ -100,26 +92,8 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
         .map(|value| json!({"present":value.is_some(),"value":value}))
         .collect();
     for (name, profile) in [("metadata", Profile::Metadata), ("adr", Profile::Adr)] {
-        let mut child = reference()
-            .args(["eval", name])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("build the Lean reference with make formal before cargo test");
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&serde_json::to_vec(&inputs).unwrap())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let expected: Vec<Vec<Value>> = serde_json::from_slice(&output.stdout).unwrap();
+        let expected: Vec<Vec<Value>> =
+            crate::test_lean::evaluate_args("docs", &["eval", name], &inputs);
         assert_eq!(cases.len(), expected.len());
         for (doc, rules) in cases.iter().zip(expected) {
             let expected: Vec<_> = rules

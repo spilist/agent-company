@@ -30,4 +30,5 @@ Repository documentation uses awiki's path-based identity and a short summary be
 ## Gardening
 
 Follow the [gardening guide](Gardening.md) when retrieval is difficult or a document needs better naming, ownership, or connections.
-Run `make format-docs` and `make verify` after changes.
+For ordinary prose edits, run `make format-docs` and `make docs-verify` during iteration.
+When changing executable examples, consumed metadata, formal rules or implementation, also run the affected boundary checks; the final integrated candidate still runs `make verify`.

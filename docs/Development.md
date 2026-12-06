@@ -60,7 +60,12 @@ The [structure view](../web/Structure.md) renders the company vocabulary as stan
 
 The root `Makefile` composes repository verification.
 Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
+Use `make docs-verify` for ordinary prose iteration; it checks document profiles, relations and awiki without rebuilding the browser or running unrelated models.
+Consumed metadata and executable examples also require their affected checks.
+Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `make verify` checks proof builds, generated freshness, the bounded TLA+ journal model, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+Generated freshness is checked there once per formal domain; correspondence tests retain an independent Lean evaluator because code generation itself is not proved.
+The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
 ## Writing work

@@ -1,8 +1,4 @@
 use super::*;
-use std::{
-    io::Write,
-    process::{Command, Stdio},
-};
 
 fn design() -> Draft {
     Draft {
@@ -40,16 +36,6 @@ fn actual_markdown_boundary_rejects_missing_or_disguised_comparison_evidence() {
 
 #[test]
 fn generated_admission_matches_lean_across_flags_and_alternative_boundaries() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let generator = root.join("crates/ac-cli/src/issues/spec/.lake/build/bin/issuespec");
-    assert!(
-        Command::new(&generator)
-            .arg("check-generated")
-            .current_dir(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
     let mut facts = Vec::new();
     for flags in 0..128 {
         for alternatives in 0..4 {
@@ -65,21 +51,7 @@ fn generated_admission_matches_lean_across_flags_and_alternative_boundaries() {
             });
         }
     }
-    let mut process = Command::new(generator)
-        .arg("eval")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    process
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&serde_json::to_vec(&facts).unwrap())
-        .unwrap();
-    let output = process.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let expected: Vec<bool> = serde_json::from_slice(&output.stdout).unwrap();
+    let expected: Vec<bool> = crate::test_lean::evaluate("issues", &facts);
     assert_eq!(
         expected,
         facts
