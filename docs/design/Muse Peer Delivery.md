@@ -39,7 +39,44 @@ A successful process exit alone is insufficient: validate the structured respons
 A rejected, timed-out, malformed or lost result cannot be guessed as delivered or definitely unsent.
 Retain uncertainty before the one external effect and never automatically resend after a possible submission, even if the adapter or controller restarts.
 A late receiver acknowledgement may reconcile uncertainty through existing rules; a retry requires explicit non-submission and permanent sender-quiescence evidence.
-A duplicate notification must not cause duplicate work after the receiver sees the same already-received delivery ID.
+A duplicate notification is a distinct admission in the observed provider; a prompt to deduplicate is not a fence on arbitrary external work.
+Ac-owned effects must recheck current authority and the existing task generation at their effect boundary; uncertain external effects remain uncertain.
+
+## Isolated increment and production gate
+
+The first increment is delivery to an already-running interactive Muse process in an isolated local test workspace.
+It does not transfer a real event or legacy trigger, does not spawn a noninteractive run, and does not claim a shared execution-mode fence is implemented.
+The existing authorized noninteractive path remains selectable; before the same real occurrence can enter both modes, both must atomically acquire the same durable occurrence and generation ownership, including concurrent admission and uncertain-effect recovery.
+Distinct occurrences remain independently eligible.
+If a legacy writer or mode cannot participate in that fence, quiesce and reconcile it before reassignment, or leave the new route unavailable.
+
+A process UUID is not a process incarnation: an observed Muse restart kept the UUID, changed the PID, and accepted an old-target send.
+Record the host identity, boot and process start identity, provider session, tmux server and pane, executable digest, provider build and adapter version as enrollment evidence.
+An effect-boundary mechanism must either bind the actual send to that incarnation or prevent reassignment until every old sender and in-flight request is quiescent.
+A preflight check or a receipt checked after sending can detect a race but cannot undo it.
+Until one of those mechanisms is demonstrated, ac-to-Muse production delivery is unavailable rather than silently falling back to UUID-only sending.
+The provider launcher can update or re-execute another binary: pin and verify the actual sender and target build, reject drift, bound subprocess duration and output, and retain ambiguous effects.
+
+The shared controller must atomically own at most one unresolved admission per provider process incarnation across all conversations, ac session aliases and execution modes.
+Identity enrollment must reject or reconcile aliases that name the same incarnation; per-thread locks alone do not provide this boundary.
+The admission backlog is bounded to one unresolved provider notification for the incarnation; additional source messages stay durable in their own conversations and display the blocker.
+Among eligible conversations, select the next after a persisted round-robin cursor in stable conversation-ID order, then take that conversation's oldest eligible occurrence by controller sequence; advance the cursor only after durable claim.
+An uncertain admission blocks all aliases for that incarnation until reconciled, so fairness applies only among eligible, unblocked conversations and does not manufacture permission to resend.
+A crash or lease expiry must not turn an unresolved effect into permission for a new sender; stale ownership is released only after explicit non-submission and sender quiescence or receiver acknowledgement, as applicable.
+The isolated prototype may examine how to provide these guarantees but may not promote an unverified fence into production.
+
+The existing workspace schema and already-open browsers are a separate compatibility boundary.
+The first prototype must keep new internal provider facts out of the existing public availability enum, using a compatible projection of the existing labels and provider-neutral acceptance wording.
+Before any incompatible projection or schema is deployed, specify version negotiation or an old-client-compatible projection and exercise an old authenticated tab through upgrade, reconnect and rollback.
+Old binaries must not operate on an incompatible upgraded store; retain the existing schema gate and explicit reconciliation on rollback.
+
+The consumer journey is the [input visibility contract](<Input Delivery Visibility.md>): the old work result remains separate from the specific latest input's waiting, accepted, read and separately posted reply states.
+An accepted notification, busy observation or queued item is not a reply or evidence of completed work.
+Exercise the completed-task/new-comment case, reload and desktop and mobile views against the exact provider path before deployment.
+
+A bounded isolated prototype and its independent specification review may proceed before actual ac-to-Muse delivery has been demonstrated.
+Actual delivery, identity, delayed old sender, recovery and installed consumer evidence are promotion requirements, not prerequisites for writing the prototype.
+No legacy cutover is implied by the prototype.
 
 ## Blocking questions before implementation release
 
@@ -47,9 +84,17 @@ A duplicate notification must not cause duplicate work after the receiver sees t
    A point-in-time registry lookup or historical `route_facts` alone does not fence a resumed session or reused PID.
 2. Establish how provider queue admission interacts with a pending approval, an active turn, session shutdown, process crash and reconnect, including whether an accepted message can be lost, replayed or redirected.
    The recorded approval and busy probes stop before eventual completion.
-3. Define schema, old-client compatibility, adapter selection, permissions and receipt semantics concretely; prove the shared transition rules and check concurrency at the real database and provider boundaries.
+3. Define schema, old-client compatibility, adapter selection, permissions and receipt semantics concretely; derive finite ownership and transition rules from Lean and check concurrent claims at the real database and provider boundaries.
+   Exercise duplicate aliases, round-robin selection, an uncertain owner and recovery without automatically releasing its fence.
 4. Demonstrate actual ac input → adapter → receiver `read` → `received` → useful reply in the same real Muse session and pane, with no parent wake, using a new isolated workspace and no production mutation.
    Include duplicate events, unread drafts, approval races, provider replacement, lost send response, safe stop and recovery.
 5. Exercise a different provider through the same core before claiming the adapter interface is generally reusable; OpenCode and Claude remain unqualified here.
 
 The existing services and legacy triggers remain active; no provider is migrated and no scheduler is retired by this proposal.
+
+
+## Evidence and independent review
+
+The retained local probe manifest `muse-peer-probe-manifest.json` has SHA-256 `aa9484456d9b606abb16e214bc5b32d1aee14c8bc10284e5e76aee60149c4c8d` and binds 22 files in the private `provider-runtime-20261206` evidence directory.
+The manifest and all 22 file hashes were checked before this revision; the evidence covers the recorded local experiments, not a production adapter.
+The [independent review record](<reviews/Muse Peer Delivery Specification.md>) preserves the original blocks and their dispositions.
