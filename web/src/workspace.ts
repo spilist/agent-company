@@ -66,7 +66,6 @@ export function isFrameCurrent(data: Workspace, thread: Thread, frame: Frame): b
   const objects = new Set([...taskIds, ...missionIds, ...tasks.flatMap(t => [t.id, t.mission])]);
   const recorded = Date.parse(frame.recorded_at);
   if (!Number.isFinite(recorded)) return false;
-  // Equal timestamps do not establish that the interpretation considered the change.
   return data.journal.entries.filter(e => objects.has(e.receipt.object)).every(e => Date.parse(e.receipt.recorded_at) < recorded);
 }
 export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
