@@ -19,7 +19,10 @@ The selected approach keeps the workspace model while adapting the dashboard's a
 ## Verification
 
 Use the same realistic existing-thread fixture at desktop and 390px mobile widths, with a completed task, latest-input status, reply, open conversation and composer.
-Compare screenshots and actual visible bounds against the local dashboard reference, including scrolled card, status, conversation, input and image attachment.
-Exercise overview, working and evidence views, dragging and saved position, keyboard navigation, long labels, unconfirmed submissions, offline status and file navigation with the existing browser suite.
+Compare screenshots and actual visible bounds against the local dashboard reference, including scrolled card, title, status, selection, conversation, input and image attachment; count visible conversations in the same populated board before and after.
+At narrow and short viewports, combine attachments and an unconfirmed-submission notice, and check focus, pane bounds and scroll reachability while the composer changes height.
+The conversation pane and notice must reserve the actual dock height rather than a fixed estimate.
+Exercise overview, working and evidence views, dragging and previously saved positions, keyboard navigation, long labels, unconfirmed submissions, offline status and file navigation with the existing browser suite.
+Check that prior saved note positions remain within the board and do not newly overlap after any geometry change.
 Do not create a new user message merely to inspect the installed real thread.
 Readability in a browser emulator is not human acceptance or physical-device qualification.
