@@ -12,7 +12,7 @@ Unsupported or unverified combinations remain unavailable or pending with a visi
 Adapters report observations and effects but cannot grant authority, change routing or claim that the receiver read a message on its behalf.
 The same occurrence has one fenced owner across modes; changing mode cannot implicitly replay an uncertain effect or create a second invocation.
 Preserve provider-native behavior where it matters, and reuse common contracts and existing libraries across adapters.
-Muse Code and future adapters have not been investigated or qualified by this draft.
+Muse Code has only the bounded local observations below; its adapter and future providers are not qualified by this draft.
 
 ## Execution and triggers
 
@@ -79,3 +79,16 @@ After the operator clarified the multi-provider requirement, the parent added pr
 Both independent contexts passed that direction for investigation only; they requested precise idle/busy semantics, adapter observation authority, versioned capability evidence and cross-mode occurrence fencing.
 The parent incorporated those corrections in `c4e21c1` and this draft; none of these reviews approves an implementation, a live cutover or an unqualified provider combination.
 The intent review did not audit provider internals or installed services; the state review did not audit SSH internals, provider internals or live installations.
+
+## First local Muse observation
+
+On December 6, Muse Code `1.4.25-R9361.1` ran in a separate local tmux server with an isolated temporary workspace and the deterministic echo provider.
+A unique marker submitted to the empty composer appeared in both the user input and echo response, with the same pane process before and after.
+The probe disabled shell and non-shell writes, disabled the session log, used an explicitly trusted empty test workspace, and stopped its own tmux server after the observation.
+It did not call ac delivery, use SSH, exercise a real model, inspect concurrent human input or establish an adapter contract.
+An initial isolated launch stopped at the workspace trust question and was terminated without accepting it; a second launch failed because its temporary output root conflicted with the workspace.
+The successful attempt used a separate temporary root.
+
+The binary's offline MSP schema describes `turn/start` with different dispositions for already-running turns, and `session/read` without loading or attaching.
+Its `attach --stdio` help states that an absent host can be started, so it cannot be assumed to preserve an already-running session merely because attachment succeeds.
+These are interface observations, not verified delivery, idempotency, process identity or recovery guarantees.
