@@ -56,6 +56,7 @@ Relative links and images must resolve to exposed entries, raw HTML is escaped, 
 Reconnecting an unchanged cached Markdown document rebinds only the viewer ID in its already-sanitized image URLs, retaining source bytes, digest, paths and observed versions.
 Source views retain exact UTF-8 text with line numbers and include frontmatter; text over 1 MiB or invalid UTF-8 offers byte download.
 Raster images, audio and video use native elements; PDFs use a new browser tab, with byte download available when a viewer is absent.
+Images retain their natural width up to the pane width and scroll vertically, so a tall screenshot remains readable.
 HTML, SVG and unknown formats are attachment downloads with a restrictive CSP preserved by the common response middleware.
 
 The file pane retains the mounted originating conversation, disclosure state, scroll position and focus.
