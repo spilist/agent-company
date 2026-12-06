@@ -22,11 +22,13 @@ The send receipt reports `verified_linux_registered_process` and exact target se
 
 ## Queue observation
 
-Three further isolated echo probes used the pinned local Muse binary and private temporary XDG and tmux state.
+Four further isolated echo probes used the pinned local Muse binary and private temporary XDG and tmux state.
 The first did not submit its initial composer draft and therefore did not establish a busy-turn case; the second showed a queued notification but stopped before observing its removal.
 In the third, the first turn was active when the peer notification was accepted; after a longer wait, the same session transcript recorded an `inbox_item_drained` event whose message ID and inbox item ID matched its earlier admission and whose target was a later run.
-The provider's `session-message list --json` returned the same session-only list before, during and after; it did not expose the notification's queue state in this probe.
-The retained [private evidence](<reviews/Muse Peer Delivery Specification.md>) binds all three probes, including the unsuccessful first attempt.
+A fourth probe stopped its isolated tmux server after acceptance, resumed the same provider UUID with a different PID, and still showed that notification queued 50 seconds after resumption; no drain event for it appeared in the captured transcript.
+This is an observed window, not proof of eventual delivery, permanent loss or general restart behavior.
+The provider's `session-message list --json` returned the same session-only list before, during and after; it did not expose the notification's queue state in these probes.
+The retained [private evidence](<reviews/Muse Peer Delivery Specification.md>) binds all four probes, including the unsuccessful first attempt.
 This single local log observation suggests a way to correlate queue removal, but does not establish log completeness, durability, authentication, behavior after restart or receiver comprehension.
 In particular, it is not yet an authoritative release signal for the shared admission slot.
 
@@ -116,5 +118,6 @@ The existing services and legacy triggers remain active; no provider is migrated
 
 The retained local probe manifest `muse-peer-probe-manifest.json` has SHA-256 `aa9484456d9b606abb16e214bc5b32d1aee14c8bc10284e5e76aee60149c4c8d` and binds 22 files in the private `provider-runtime-20261206` evidence directory.
 The manifest and all 22 file hashes were checked before this revision; the evidence covers the recorded local experiments, not a production adapter.
-The additional queue probes are bound by `muse-queue-probe-manifest-v2.json`, SHA-256 `01710bb361b7b52abd5fd48325863c69f0d151e83bc82b13835cc0945020b749`, covering 36 files and the exact binary hash.
+The additional queue probes are bound by `muse-queue-probe-manifest-v3.json`, SHA-256 `0dc191496caf602d46b2ecc2ab04dd4ebb2d9a9a982744f2ebe4f3f8909a00f5`, covering 50 files and a recorded binary hash.
+That hash does not independently attest which bytes executed during the probes.
 The [independent review record](<reviews/Muse Peer Delivery Specification.md>) preserves the original blocks and their dispositions.
