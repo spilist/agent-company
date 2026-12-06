@@ -1,13 +1,39 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import InputStatus from './InputStatus.svelte';
+  import { inputStatus } from './input-status.ts';
   import { actorName, attention, needsAttention, isFrameCurrent, latestFrame, threadTitle, type Board, type Depth, type SavedSubmission, type Workspace } from './workspace.ts';
   let { data, board, depth, selected, open, compose, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
   let moved = false;
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
-  const height = $derived(Math.max(240, ...board.threads.map((t, i) => (positions[t.id]?.y ?? Math.floor(i / 2) * 234) + 224)));
+  const layout = $derived.by(() => {
+    const placed: Record<string, { x: number; y: number; height: number }> = {};
+    const occupied: { x: number; y: number; height: number }[] = [];
+    for (const thread of board.threads) {
+      const saved = positions[thread.id];
+      if (saved) { const item = { x: saved.x, y: saved.y, height: 216 }; placed[thread.id] = item; occupied.push(item); }
+    }
+    for (const [index, thread] of board.threads.entries()) {
+      if (placed[thread.id]) continue;
+      const status = inputStatus(data, thread);
+      const local = pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id;
+      const recent = data.comments.filter(c => c.thread === thread.id).at(-1);
+      const title = threadTitle(data, thread);
+      const hasDetail = !!latestFrame(data, thread) || (!!recent && recent.body.trim().replace(/\s+/g, ' ') !== title);
+      const height = local || status?.blocker || status?.conflict || status?.noConnector || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
+      const x = (index % 2) * 246; let y = 0;
+      while (true) {
+        const collisions = occupied.filter(other => x < other.x + 238 && x + 238 > other.x && y < other.y + other.height && y + height > other.y);
+        if (!collisions.length) break;
+        y = Math.max(...collisions.map(other => other.y + other.height + 12));
+      }
+      const item = { x, y, height }; placed[thread.id] = item; occupied.push(item);
+    }
+    return placed;
+  });
+  const height = $derived(Math.max(140, ...Object.values(layout).map(item => item.y + item.height + 8)));
   onMount(() => {
     try { positions = JSON.parse(localStorage.getItem(`ac.board.${board.key}`) ?? '{}'); } catch { /* @recovery Layout is disposable; sources stay on the board. */ }
     loaded = true;
@@ -18,7 +44,7 @@
     event.preventDefault();
     moved = false;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    drag = { id, x: event.clientX, y: event.clientY, startX: positions[id]?.x ?? (index % 2) * 246, startY: positions[id]?.y ?? Math.floor(index / 2) * 234 };
+    drag = { id, x: event.clientX, y: event.clientY, startX: layout[id]?.x ?? (index % 2) * 246, startY: layout[id]?.y ?? 0 };
   }
   function move(event: PointerEvent) {
     if (!drag) return;
@@ -35,24 +61,25 @@
       {@const frame = latestFrame(data, thread)}
       {@const title = threadTitle(data, thread)}
       {@const recent = data.comments.filter(c => c.thread === thread.id).at(-1)}
+      {@const item = layout[thread.id]}
       {@const current = frame && isFrameCurrent(data, thread, frame)}
       {@const status = attention(data, thread)}
       {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
-      <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${positions[thread.id]?.x ?? (index % 2) * 246}px`} style:top={`${positions[thread.id]?.y ?? Math.floor(index / 2) * 234}px`}>
-        <div class="note-top"><span class="status">{board.target.kind === 'task' && (data.comments.some(c => c.thread === thread.id && c.actor === 'commander') || (pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id)) && ['Complete', 'Cancelled', 'Ready for pickup', 'In progress', 'Waiting on a condition', 'Needs consumer assessment'].includes(status) ? `Work · ${status}` : status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: (positions[thread.id]?.x ?? (index % 2) * 246) === 0 ? 246 : 0, y: positions[thread.id]?.y ?? Math.floor(index / 2) * 234 }; }}>⠿</button>{/if}</div>
+      <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
+        <div class="note-top"><span class="status">{board.target.kind === 'task' && (data.comments.some(c => c.thread === thread.id && c.actor === 'commander') || (pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id)) && ['Complete', 'Cancelled', 'Ready for pickup', 'In progress', 'Waiting on a condition', 'Needs consumer assessment'].includes(status) ? `Work · ${status}` : status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: item.x === 0 ? 246 : 0, y: item.y }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{title}</h3>
           <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
-            {#if frame || (recent && !recent.body.trim().replace(/\s+/g, ' ').startsWith(title))}<p class="summary">{frame ? frame.summary : recent?.body}</p>{/if}
+            {#if frame || (recent && recent.body.trim().replace(/\s+/g, ' ') !== title)}<p class="summary">{frame ? frame.summary : recent?.body}</p>{/if}
             {#if frame}<p class="next"><span>{current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
           {/if}
           <div class="note-foot"><span>{actorName(data, thread.session)}</span><span>{thread.coverage.count} ↗</span></div>
         </button>
       </article>
     {/each}
-    {#if !board.threads.length}<button class="empty-board" onclick={() => compose(board)}><strong>'No conversations yet.'</strong><span>'Start a conversation on this board.'</span><span class="empty-action">Write a message ↗</span></button>{/if}
+    {#if !board.threads.length}<button class="empty-board" onclick={() => compose(board)}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
   </div>
 </section>
 
@@ -60,7 +87,7 @@
   .board { width: 558px; max-width: 100%; flex: 0 0 auto; padding: 10px 12px; border: 1px solid #ddd; background: #fff; }
   .board-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; }.kind { font-size: 11px; color: #777; }.board-heading h2 { margin: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: 18px; background: none; border: 0; padding: 2px 6px; }
   .board-line { margin: 6px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #ddd; color: #777; font-size: 12px; }.notes { position: relative; }
-  .note { position: absolute; width: 238px; height: 216px; padding: 8px 10px; background: #fff; border: 1px solid #ddd; overflow: hidden; }.chosen { outline: 2px solid #1c1c1c; outline-offset: 2px; }
+  .note { position: absolute; width: 238px; padding: 8px 10px; background: #fff; border: 1px solid #ddd; overflow: hidden; }.chosen { outline: 2px solid #1c1c1c; outline-offset: 2px; }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: #555; font-size: 12px; }.needs-attention .status { color: #b3261e; font-weight: 700; }.grip { border: 0; background: transparent; padding: 2px 4px; color: #666; cursor: grab; touch-action: none; }
   .note-content { display: flex; flex-direction: column; width: 100%; height: calc(100% - 22px); overflow: auto; padding: 0; background: transparent; border: 0; text-align: left; border-radius: 0; color: #1c1c1c; }.note-content:hover { background: #f6f8fc; }
   h3 { flex-shrink: 0; margin: 4px 0; font-size: 14px; line-height: 1.4; color: #1a4fa0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.summary { margin: 4px 0; font-size: 12px; line-height: 1.45; color: #555; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.affected { margin: 3px 0; font-size: 12px; color: #7a4a00; }.next { margin: 5px 0 0; font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: 11px; font-weight: 700; }.note-foot { display: flex; width: 100%; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 6px; font-size: 12px; color: #777; }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

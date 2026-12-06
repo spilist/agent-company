@@ -41,7 +41,7 @@
   </div>
 </aside>
 <style>
-  .pane { position: fixed; top: 56px; right: 12px; bottom: calc(var(--workspace-dock, 130px) + var(--workspace-notice, 0px) + 14px); width: 530px; max-width: calc(100vw - 24px); z-index: 20; background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 18px #0002; display: flex; flex-direction: column; color: #1c1c1c; }
+  .pane { position: fixed; top: 56px; right: 12px; bottom: calc(var(--workspace-dock, 130px) + 14px); width: 530px; max-width: calc(100vw - 24px); z-index: 20; background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 18px #0002; display: flex; flex-direction: column; color: #1c1c1c; }
   header { padding: 10px 16px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }.parent { margin: 0; font-size: 11px; color: #666; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.close { border: 0; background: none; font-size: 20px; padding: 0 6px; }
   h2 { font-size: 18px; line-height: 1.4; margin: 5px 16px; overflow-wrap: anywhere; }.owner { margin: 0 16px 8px; color: #666; font-size: 12px; }
   nav { display: flex; gap: 16px; margin: 0 16px; border-bottom: 1px solid #ddd; }nav button { border: 0; background: none; border-radius: 0; padding: 8px 0; font-size: 13px; color: #666; border-bottom: 2px solid transparent; }nav button.active { color: #1c1c1c; font-weight: 700; border-bottom-color: #1c1c1c; }
