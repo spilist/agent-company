@@ -9,6 +9,7 @@ The [candidate contract](<../Muse Peer Delivery.md>) retains the limited local o
 A bounded follow-up found that receiver acknowledgement cannot retire a still-active sender, a route A → B → A can revive an old actor and basis, and an accepted native queue entry may outlive both sender exit and separate message acknowledgement.
 The parent added explicit sender quiescence, source route and incarnation fencing at ac effects, and independent native queue resolution; the original blocks remain preserved.
 The intent reviewer passed `d841fb7` for an isolated prototype only, with old-client truthfulness retained as a production condition.
+The state reviewer passed the bounded native-queue correction at `9a64761` for the isolated prototype contract; the review did not establish an actual provider fence, queue observability, compatibility or production readiness.
 
 The state reviewer also requested a frozen probe digest; the candidate binds the verified 22-file manifest.
 The reviews support the local research direction only, not actual ac-to-Muse delivery, remote transport, production operation, a rollback drill or human acceptance.
