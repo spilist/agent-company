@@ -1,6 +1,6 @@
 import type { Basis, Journal, Task } from './journal.ts';
 
-export interface Session { id: string; engine: 'codex' | 'claude'; provider_session: string; label: string; registered_at: string }
+export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number }
 export interface Source { session: string; event: string; snapshot: string }
 export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[] }

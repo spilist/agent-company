@@ -294,3 +294,20 @@ test('finished tasks retain their result when their conversation has no assigned
     }
   } finally { await f.close(); }
 });
+
+test('registered provider identity is visible before a connector is observed', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'register', session: 'future-member', engine: 'future-cli2', provider_session: 'native-future-1', label: 'Future member' });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Company and connection' }).click();
+    const panel = page.getByLabel('Company and connection');
+    await panel.getByText('Registered sessions').click();
+    await expect(panel.getByText('Future member · future-cli2')).toBeVisible();
+    await expect(panel.getByText('native-future-1')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel.getByText('Future member · future-cli2')).toBeVisible();
+    await expect(panel.getByText('native-future-1')).toBeVisible();
+  } finally { await f.close(); }
+});

@@ -18,16 +18,9 @@ pub struct ClientRequest {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Engine {
-    Codex,
-    Claude,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
 pub struct Session {
     pub id: String,
-    pub engine: Engine,
+    pub engine: String,
     pub provider_session: String,
     pub label: String,
     pub registered_at: String,

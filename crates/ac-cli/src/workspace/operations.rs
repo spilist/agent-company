@@ -124,6 +124,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if ["controller", "commander"].contains(&session.as_str()) {
                 return Err("Session identity is reserved".into());
             }
+            if !super::provider_generated::provider_kind(engine) {
+                return Err(
+                    "Provider kind must be a lowercase ASCII identifier of 1 to 64 bytes".into(),
+                );
+            }
             nonblank(provider_session, "Provider session")?;
             nonblank(label, "Session label")?;
             let document = json!({"id":session,"engine":engine,"provider_session":provider_session,"label":label,"registered_at":at});

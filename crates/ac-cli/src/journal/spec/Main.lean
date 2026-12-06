@@ -3,12 +3,14 @@ import Workspace
 import Publication
 import Delivery
 import MachineFiles
+import Provider
 import Lean
 open AcJournal Lean
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
+  ("crates/ac-cli/src/workspace/provider_generated.rs", AcProvider.rustSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
   ("crates/ac-cli/src/workspace/files/generated.rs", AcMachineFiles.rustSource),
@@ -28,6 +30,12 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
+  | ["provider-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do return toJson (AcProvider.valid (← item.getStr?)))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["files-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

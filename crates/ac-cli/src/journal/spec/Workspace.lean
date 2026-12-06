@@ -159,7 +159,7 @@ def Action.operation (a : Action) : String :=
     out ++ (if c.isUpper && !out.isEmpty then ['_', c.toLower] else [c.toLower])) [])
 
 def Action.fields : Action → List (String × String)
-  | .register => [("session", "String"), ("engine", "super::types::Engine"), ("provider_session", "String"), ("label", "String")]
+  | .register => [("session", "String"), ("engine", "String"), ("provider_session", "String"), ("label", "String")]
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revoke => [("grant", "String"), ("reason", "String")]
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String")]
