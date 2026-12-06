@@ -184,10 +184,7 @@ fn poll(
         observed_at: at.into(),
     };
     db.execute("INSERT INTO workspace_connectors(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![actor,serde_json::to_string(&observation)?])?;
-    if matches!(
-        availability,
-        Availability::Question | Availability::Unavailable
-    ) {
+    if !super::generated::can_start(availability) {
         return Ok(json!({"send":false,"delivery":null}));
     }
     let view = project(db, Some(actor))?;

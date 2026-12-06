@@ -11,7 +11,7 @@ const HELP: &str =
        ac workspace delivery apply ENDPOINT CREDENTIAL_FILE REQUEST.json
 
 watch explicitly enrolls this credential's registered Codex session for local native delivery.
-It checks the matching loaded provider and leaves questions/unavailable sessions pending.
+It starts a turn on the matching loaded idle provider and leaves busy/question/unavailable input pending.
 It never resumes a session, changes its model, edits a composer, or answers an approval.
 Uncertain attempts never resend automatically, including after restart or a lost response.
 --once performs one provider observation and at most one notification submission.

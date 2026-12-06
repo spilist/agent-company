@@ -58,6 +58,7 @@ The bounded model checks one batch's crash, delayed sender, reassignment and rec
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
 [HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
-The direct-start change requires a fresh message delivered to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply without a parent queue-start intervention.
+The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.
+Retain the delivery ID, returned turn ID, unchanged receiver identity and reading, acknowledgement and reply observations.
 The earlier failed operating windows remain closed; this observation does not establish successor takeover or sustained company autonomy.
 The [operations guide](../../../../../web/Workspace.md) owns setup and recovery commands.

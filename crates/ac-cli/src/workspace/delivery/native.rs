@@ -122,7 +122,7 @@ impl Native {
         let detail = match availability {
             Availability::Idle => "The matching provider session is loaded and idle",
             Availability::Busy => {
-                "The matching provider session is active; the native queue owns turn ordering"
+                "The matching provider session is active; input remains pending until it is idle"
             }
             Availability::Question => {
                 "The provider is waiting for an approval or answer; input remains pending"
@@ -135,15 +135,11 @@ impl Native {
     }
 
     pub fn submit(&mut self, provider: &str, id: &str, text: &str) -> Result<String> {
-        let value = self.call("thread/queue/add",json!({"threadId":provider,"clientUserMessageId":id,"input":[{"type":"text","text":text,"text_elements":[]}]}))?;
-        let queued = &value["queuedSubmission"];
-        if queued["clientUserMessageId"] != id || queued["input"][0]["text"] != text {
-            return Err("Codex queue response did not identify the exact notification; submission outcome is uncertain".into());
-        }
-        let submission = queued["id"]
+        let value = self.call("turn/start",json!({"threadId":provider,"clientUserMessageId":id,"input":[{"type":"text","text":text,"text_elements":[]}]}))?;
+        let submission = value["turn"]["id"]
             .as_str()
             .filter(|id| !id.trim().is_empty())
-            .ok_or("Codex queue response omitted its submission identity")?;
+            .ok_or("Codex turn response omitted its identity; submission outcome is uncertain")?;
         Ok(submission.into())
     }
 }

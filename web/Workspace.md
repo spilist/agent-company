@@ -58,8 +58,9 @@ ac workspace delivery watch "$ENDPOINT" "$CREDENTIAL_FILE" unix:///absolute/path
 
 Use `--once` for one observation and at most one notification.
 The receiver reads the supplied ac command's result, then explicitly runs its `receipt_command` when present.
-The browser distinguishes pending input, provider queue acceptance, receiver acknowledgement, stale routing and uncertainty.
-An observed provider question remains pending; the connector never supplies its answer.
+The browser distinguishes pending input, provider submission acceptance, receiver acknowledgement, stale routing and uncertainty.
+The connector starts a turn on an observed idle session; busy, question and unavailable sessions remain pending for later polling.
+It never supplies an approval or question answer.
 Last-observed availability is timestamped and does not prove current liveness.
 
 For restart supervision, install the [delivery user-service template](../deploy/agent-company-delivery@.service) and create a private `~/.config/agent-company/delivery/SESSION.env` containing `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CODEX_ENDPOINT`.

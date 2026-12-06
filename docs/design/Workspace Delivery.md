@@ -17,22 +17,26 @@ The existing main role and installed legacy runtime are not rebound by this slic
 
 ## Transport choice
 
-Use the native Codex queue API with an explicit local Unix app-server endpoint and the registered provider session UUID.
+Use the existing orchestration's native `turn/start` path with an explicit local Unix app-server endpoint and the registered provider session UUID.
 Do not resolve a mutable display name, start a second conversation, resume an unloaded session, alter its model or permissions, or send terminal keystrokes.
 Require a matching, loaded thread at that endpoint before attempting delivery; unavailable authentication or an unsupported provider API is a pending condition.
 The adapter must query the provider over its native app-server protocol rather than infer availability from the terminal display.
 The endpoint carries JSON-RPC over WebSocket; use the maintained Tungstenite implementation for framing rather than inventing a socket protocol.
-Keep preflight and queue insertion on the same connection, and bound reads, message sizes, and timeouts.
+Keep preflight and turn submission on the same connection, and bound reads, message sizes, and timeouts.
+Only an observed idle session permits a new claim; busy, question and unavailable sessions retain their input for a later tool poll.
 
 The installed Codex 0.174.0 source at `9f2b87495bf979f6c1953cf00c98143981664914` exposes `thread/read`, `thread/queue/add`, and thread-scoped queued submissions.
 The queue implementation inserts a fresh queue row on every call; `clientUserMessageId` is payload metadata, not an idempotency constraint.
 Consequently an uncertain native submission must not be retried automatically.
-The native API may defer queued input until an active turn or question is resolved.
+The initial implementation used that queue for idle sessions too, but the [recovery attempt](<Conversation Pilot Recovery Qualification.md>) observed queued input remain unstarted after interruption.
+The direct-start correction follows `main_codex.py`'s existing `dispatch_comment` and `start_turn` operations instead of introducing a queue-restart supervisor.
+Already submitted or uncertain attempts retain their original state and are never converted into another direct submission.
 Provider acceptance alone does not prove that a model saw the message.
 The [initial native observations](evidence/2026-12-05-native-queue.json) preserve the isolated session identities and results; they do not qualify the ac adapter.
 
-Literal tmux input was considered and rejected for this slice because it can append to an occupied draft and can race a question or paste detector.
-A new noninteractive model process was rejected because it does not deliver to the same live conversation.
+Existing tmux/SSH and noninteractive execution remain usable mechanisms with different conversation and input boundaries.
+An actual tmux injection into the retained interactive receiver completed a source diagnosis in the same process; that observation is separate from the installed connector's fresh-message acceptance criterion.
+The local connector uses the native direct-start path to preserve the existing thread without editing its terminal composer.
 Building an interchangeable transport framework now would add an unqualified mechanism inventory; keep the local provider adapter small and explicit.
 
 ## Ownership and identity
@@ -64,7 +68,7 @@ The controller records `uncertain` before issuing one permission to perform exte
 That state means the native effect might or might not have happened, including a crash before the connector sends anything.
 A claim replay returns the retained record without permission to send again.
 The connector does not retry a claim whose HTTP result was lost, and restarting it never reuses a past permission.
-An acknowledged native queue result moves the attempt to `submitted` and records its provider submission ID.
+An acknowledged native result moves the attempt to `submitted` and records its provider turn ID; historical queue submission IDs remain unchanged.
 A result arriving after receiver acknowledgement or route closure records the native identity without undoing the stronger receipt or stale state.
 A late acceptance contradicting a retry assertion remains visible as a recovery conflict; it is not silently discarded.
 A timeout, process loss, ambiguous response, or controller restart preserves `uncertain`; absence from a transcript is not evidence of non-submission.
