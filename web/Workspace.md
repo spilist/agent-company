@@ -181,3 +181,5 @@ Agents use `revise` or `assign` when task criteria or ownership change; a new me
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.
 
 The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) specifies separate evidence-backed status for a conversation input and its linked work.
+
+The [visual language](<../docs/design/Workspace Visual Language.md>) follows the existing orchestration dashboard while retaining whiteboards and conversations.
