@@ -1,5 +1,6 @@
 The [recovery attempt](<Conversation Pilot Recovery.md>) installed generated CLI guidance and corrected the accounting/stop implementation, but again stopped before autonomous work or handoff.
-The accepted company outcome remains incomplete and the change remains a draft preview.
+At this boundary the accepted company outcome remained incomplete and the change remained a draft preview.
+The later [completion qualification](<Conversation Completion Qualification.md>) records a separate outcome after the direct-start repair; this failed recovery window remains unchanged.
 The [evidence index](evidence/2026-12-06-conversation-recovery.json) preserves this attempt separately from the [first failed pilot](<Conversation Workspace Qualification.md>).
 
 ## Delivered repair

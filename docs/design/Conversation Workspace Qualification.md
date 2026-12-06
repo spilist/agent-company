@@ -1,6 +1,7 @@
-The [conversation workspace](<Conversation Workspace Contract.md>) is installed as an inspectable preview with authenticated intake and actual local Codex receipt.
+This record preserves the first installed [conversation workspace](<Conversation Workspace Contract.md>) preview, with authenticated intake and actual local Codex receipt.
 The [frozen pilot](<Conversation Company Pilot.md>) did not establish continuing responsibility, and its model-turn guard used the wrong counting unit.
-The accepted company outcome remains incomplete; the change stays in a draft PR and the pilot receivers remain stopped.
+At this boundary the accepted company outcome remained incomplete; the change stayed in a draft PR and the pilot receivers were stopped.
+The later [completion qualification](<Conversation Completion Qualification.md>) records a separate successful handoff and continuing case without changing this failed result.
 The [evidence index](evidence/2026-12-06-conversation-workspace.json) identifies exact revisions, retained failures, private artifacts and transcript digests.
 
 ## Source and browser observations

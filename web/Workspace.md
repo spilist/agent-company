@@ -22,6 +22,7 @@ Select a board's plus button for a new conversation, or open a post-it to contin
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
+Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 **Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
@@ -72,7 +73,7 @@ A source-backed main commission can enroll a finite set of registered real sessi
 Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
 The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
 The [conversation contract](<../docs/design/Conversation Workspace Contract.md>) defines those commands and the bounded lifecycle envelope.
-The [installed qualification](<../docs/design/Conversation Workspace Qualification.md>) distinguishes the current preview from the unqualified autonomous continuation.
+The [installed qualification](<../docs/design/Conversation Completion Qualification.md>) records same-task successor takeover and an independently discovered repair under the surviving local main; arbitrary provider restart and sustained operation remain separate scope.
 
 An uncertain send never retries automatically.
 Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.
