@@ -1,3 +1,4 @@
+The [input visibility contract](<../Input Delivery Visibility.md>) defines the reviewed outcome.
 The independent implementation reviews blocked the first candidate and the parent repaired their findings before shipment.
 The reviewed source and verdicts remain distinct from installed behavior and human acceptance.
 

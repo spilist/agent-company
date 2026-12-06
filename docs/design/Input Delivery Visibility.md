@@ -67,4 +67,4 @@ Exercise desktop and mobile without clipped labels or reliance on hidden Work & 
 Inspect the real user's existing thread after installation without posting a new input; the visible old work and its preserved answer must remain unchanged.
 The user has not accepted a change merely because a technical observer saw it.
 
-The [independent specification review](<reviews/Input Delivery Visibility Specification.md>) preserves original verdicts and their dispositions.
+The [independent specification review](<reviews/Input Delivery Visibility Specification.md>) and [implementation review](<reviews/Input Delivery Visibility Implementation.md>) preserve original verdicts and their dispositions.
