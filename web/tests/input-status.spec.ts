@@ -28,6 +28,9 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await observed; await expect(note.locator('h3')).toHaveText('Observed wrong digest'); await check('Waiting to send');
     snapshot.delivery.attempts.push(attempt);
     await check('Notification accepted; not yet read');
+    snapshot.delivery.attempts.push({ ...attempt, id: 'same-time-later', phase: 'uncertain' });
+    await check('Delivery uncertain; inspect evidence');
+    snapshot.delivery.attempts.pop();
     attempt.phase = 'uncertain';
     await check('Delivery uncertain; inspect evidence');
     attempt.messages = [{ id: 'older', digest: 'older' }];
@@ -42,6 +45,12 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await observed; await expect(note.locator('h3')).toHaveText('Observed exact conflict'); await check('Delivery recovery conflict; inspect evidence');
     message.acknowledged_by.push('fixture-codex');
     await check('Read by fixture-codex');
+    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
+    thread.session = 'fixture-claude'; message.body = 'Observed reassigned receiver';
+    await observed; await expect(note.locator('h3')).toHaveText('Observed reassigned receiver'); await check('Waiting to send');
+    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
+    thread.session = 'fixture-codex'; message.body = 'Observed restored receiver';
+    await observed; await expect(note.locator('h3')).toHaveText('Observed restored receiver'); await check('Read by fixture-codex');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
       const bounds = await note.getByLabel('Latest input delivery').evaluate(el => {
