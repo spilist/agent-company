@@ -51,3 +51,5 @@ Compare actual Rust validation with independent Lean evaluation on representativ
 Qualify migration and restore with a copied schema-6 store and the actual old binary; retain before/after row comparisons and prove an attempted downgrade cannot serve the new database.
 The independent implementation reviews must examine existing stored-row compatibility, actual downgrade boundaries, and whether a malicious identifier can cross an execution or authority boundary.
 This candidate has no claimed installed result until separately integrated, deployed and observed.
+
+The [implementation review](<reviews/Provider Identity Implementation.md>) preserves the independent verdicts, repairs and bounded follow-ups.
