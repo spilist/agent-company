@@ -202,3 +202,38 @@ test('a rejected submission clears pending and reports the rejection while retai
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
   } finally { await f.close(); }
 });
+
+test('a new comment on accepted work is tracked separately from completion', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); await f.say(page, 'Initial standing instruction'); await f.enroll();
+    const earlier = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Isolated fixture' });
+    await f.deliver({ operation: 'received', delivery: earlier.delivery.id, digest: earlier.delivery.digest });
+    const opened = await f.apply('fixture-codex', { operation: 'open', title: 'Completed earlier work', body: 'Original task', requirements: 'Preserve the accepted result.', session: 'fixture-codex', consumer: 'commander' });
+    const thread = opened.result.object;
+    const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: f.thread(thread).basis.task!.expected });
+    const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: f.thread(thread).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
+    await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Accepted independently.' }] });
+    const card = page.locator(`[data-thread="${thread}"]`);
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await expect(card).toBeVisible(); await card.getByRole('button', { name: /^Open conversation:/ }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(card.locator('.status')).toHaveText('Work · Complete');
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
+    await check('Waiting to send');
+    const polled = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Isolated fixture' });
+    expect(polled.delivery.thread).toBe(thread);
+    await check('Delivery uncertain');
+    await f.deliver({ operation: 'record', delivery: polled.delivery.id, outcome: { kind: 'accepted', submission: 'fixture-native' } });
+    await check('Notification accepted; not yet read');
+    await f.deliver({ operation: 'received', delivery: polled.delivery.id, digest: polled.delivery.digest });
+    await check('Read by fixture-codex');
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
+    await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
+    await expect(card.locator('.status')).toHaveText('Work · Complete');
+    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 1000 }); await check('Read by fixture-codex'); }
+  } finally { await f.close(); }
+});
