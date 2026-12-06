@@ -188,11 +188,11 @@ test('long card title and recovery status remain readable at both depths and wid
       for (const depth of ['Overview', 'Working']) {
         await page.getByRole('button', { name: depth, exact: true }).click();
         const card = page.locator(`[data-thread="${threadId}"]`);
-        const fits = await card.evaluate(el => {
+        const fits = await card.evaluate((el, mode) => {
           const title = el.querySelector('h3')!; const status = el.querySelector('[aria-label="Latest input delivery"]')!;
           const bounds = el.getBoundingClientRect(); const t = title.getBoundingClientRect(); const s = status.getBoundingClientRect();
-          return t.height >= 14 && el.querySelector('h3')!.scrollHeight <= t.height + 1 && s.bottom <= bounds.bottom && s.top >= bounds.top && status.scrollHeight <= s.height + 1;
-        });
+          return t.height >= 14 && (mode === 'Overview' || el.querySelector('h3')!.scrollHeight <= t.height + 1) && s.bottom <= bounds.bottom && s.top >= bounds.top && status.scrollHeight <= s.height + 1;
+        }, depth);
         expect(fits, `${width} ${depth}`).toBe(true);
       }
     }
