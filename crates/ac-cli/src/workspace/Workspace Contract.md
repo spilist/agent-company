@@ -28,7 +28,8 @@ Both controller startup and administrative mutation refuse while another writer 
 
 The server binds to loopback and serves built assets only under `/agent-company`.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
-Authenticated non-browser clients may omit Origin; the server grants no CORS access and uses no ambient authentication cookie.
+Authenticated non-browser clients may omit Origin; the server grants no CORS access.
+General workspace APIs use no ambient authentication cookie; the [machine-file contract](<files/Files Contract.md>) defines a narrowly scoped, revocable cookie for native file GET/HEAD only.
 Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 

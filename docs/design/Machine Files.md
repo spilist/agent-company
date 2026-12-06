@@ -1,5 +1,6 @@
 The next workspace result is to open the report, screenshot and code behind real work, then return to its conversation on desktop and mobile.
-This is a proposed specification for the [machine-files roadmap](<../Roadmap.md#machine-files>), revised after two independent reviews and awaiting the state reviewer's bounded follow-up before runtime implementation.
+This specification for the [machine-files roadmap](<../Roadmap.md#machine-files>) was released for implementation after both independent bounded follow-up reviews passed the repaired subject `1fdfad06993f32c6b7cc35f36e3e1bf001d9a265`.
+The [implementation contract](<../../crates/ac-cli/src/workspace/files/Files Contract.md>) owns the runtime adapters and their remaining qualification boundaries.
 The original user approved the preceding assistant proposal; the operational delegation, this interpretation and any eventual technical assessment remain agent-authored.
 
 ## Consumer journey
@@ -165,8 +166,8 @@ The default application CSP is retained; any media-source allowance is limited t
 
 ## Observation and change
 
-The [Lean definition](../../crates/ac-cli/src/journal/spec/MachineFiles.lean) is the sole proposed source for the access conjunction, observation classification, metadata/content request distinction and existing-viewer lifecycle.
-It is not yet imported into the generator or runtime; implementation after review will extend the existing generator and add differential correspondence checks.
+The [Lean definition](../../crates/ac-cli/src/journal/spec/MachineFiles.lean) is the sole source for the access conjunction, observation classification, metadata/content request distinction and existing-viewer lifecycle.
+It is imported into the existing generator and runtime, with differential correspondence checks against the independent Lean evaluator.
 Filesystem operations, credential comparison, cookie handling and facts extracted from file descriptors remain unproved adapters requiring real boundary tests.
 
 An observed file version is an opaque token derived from the server/root epoch and descriptor metadata: device, inode, type, size and nanosecond modification/change times.
@@ -233,8 +234,8 @@ No runtime implementation, integration, deployment or GitHub merge is authorized
 The parent delivered and read the intent pass and state block for `0e4a40e6975c325e7b6abf229f0673a1bf825502`; those original judgments remain preserved in `reviews/design-intent.md`, `reviews/design-state.md` and `reviews/design-dispositions.json` under the milestone evidence directory.
 Fresh-Eye Satisfaction: parent-delegated.
 The parent classified P1 exposure, S1 confinement and S2 lifecycle as Act Before Ship, and bundled S3 request kinds, I1 navigation, I2 declared browser scope and the type/enumeration clarifications.
-This revision addresses them in their owning sections and Lean definition; the state reviewer's bounded repair judgment remains pending and no runtime release is claimed.
-The delegated Main reports the exact repair commit in ac and waits for that follow-up and parent disposition before implementing on the same task.
+The bounded intent and state follow-ups both passed the repair commit; the parent read both and released implementation on the same task.
+The original state block remains preserved, and the implementation release does not claim installed qualification or human acceptance.
 
 The ongoing work uses an ac interpretation, task, claim, wait, report and current frame with `main-codex` as technical consumer.
 Keep the original user source, assistant proposal, operational delegation, technical assessment and human acceptance separate.

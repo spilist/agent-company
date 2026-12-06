@@ -125,4 +125,85 @@ theorem close_then_renew :
     (viewStep .active .close).bind (fun s => viewStep s .renew) = none := by rfl
 theorem activation_progress : viewStep .reserved .activate = some .active := by rfl
 
+def bools : List Bool := [false, true]
+def accesses : List Access := bools.flatMap fun a => bools.flatMap fun e =>
+  bools.flatMap fun p => bools.flatMap fun h => bools.map fun s => ⟨a,e,p,h,s⟩
+def allAccess : Access := ⟨true,true,true,true,true⟩
+def observations : List Observation := [.unavailable, .missing, .changed, .observed]
+def versions : List ExpectedVersion := [.absent, .invalid, .different, .matching]
+def requests : List Request := [.metadata] ++ versions.map Request.content
+def viewStates : List ViewState := [.absent, .reserved, .active]
+def viewActions : List ViewAction := [.activate, .renew, .close]
+
+def Observation.name : Observation → String
+  | .unavailable => "Unavailable" | .missing => "Missing" | .changed => "Changed" | .observed => "Observed"
+def ExpectedVersion.name : ExpectedVersion → String
+  | .absent => "Absent" | .invalid => "Invalid" | .different => "Different" | .matching => "Matching"
+def Request.rust : Request → String
+  | .metadata => "Request::Metadata"
+  | .content v => "Request::Content(ExpectedVersion::" ++ v.name ++ ")"
+def ViewState.name : ViewState → String
+  | .absent => "Absent" | .reserved => "Reserved" | .active => "Active"
+def ViewAction.name : ViewAction → String
+  | .activate => "Activate" | .renew => "Renew" | .close => "Close"
+
+def rustEnum (name : String) (variants : List String) : String :=
+  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
+  "#[serde(rename_all = \"snake_case\")]\npub enum " ++ name ++ " {\n" ++
+  String.join (variants.map fun v => "    " ++ v ++ ",\n") ++ "}\n\n"
+
+def readable : String :=
+  "File reads require authenticated access, an exposed entry, an allowed path, a handle confined to its original anchor, and a supported entry type.\n\n" ++
+  "| Request at a stable observation | Permitted | Returns bytes |\n|---|---|---|\n" ++
+  String.join (requests.map fun r => s!"| {r.rust} | {permitted allAccess .observed r} | {bytesReadable allAccess .observed r} |\n") ++
+  "\n| Existing viewer state | Operation | Result |\n|---|---|---|\n" ++
+  String.join (viewStates.flatMap fun s => viewActions.map fun a =>
+    "| " ++ s.name ++ " | " ++ a.name ++ " | " ++
+    ((viewStep s a).map ViewState.name).getD "Reject" ++ " |\n")
+
+def rustSource : String :=
+  "// Generated from journal/spec/MachineFiles.lean.\n" ++
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
+  "#[derive(Debug, Clone, Copy)]\npub struct Access {\n    pub authenticated: bool,\n    pub exposed_root: bool,\n    pub allowed_path: bool,\n    pub confined_handle: bool,\n    pub supported_entry: bool,\n}\n\n" ++
+  rustEnum "Observation" (observations.map Observation.name) ++
+  rustEnum "ExpectedVersion" (versions.map ExpectedVersion.name) ++
+  rustEnum "Request" ["Metadata", "Content(ExpectedVersion)"] ++
+  rustEnum "ViewState" (viewStates.map ViewState.name) ++
+  rustEnum "ViewAction" (viewActions.map ViewAction.name) ++
+  "#[rustfmt::skip]\npub fn accessible(a: Access) -> bool {\n    match (a.authenticated, a.exposed_root, a.allowed_path, a.confined_handle, a.supported_entry) {\n" ++
+  String.join (accesses.map fun a => s!"        ({a.authenticated}, {a.exposedRoot}, {a.allowedPath}, {a.confinedHandle}, {a.supportedEntry}) => {accessible a},\n") ++ "    }\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn observe(reachable: bool, present: bool, stable: bool) -> Observation {\n    match (reachable, present, stable) {\n" ++
+  String.join (bools.flatMap fun r => bools.flatMap fun p => bools.map fun s =>
+    s!"        ({r}, {p}, {s}) => Observation::{(observe r p s).name},\n") ++ "    }\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn permitted(a: Access, o: Observation, r: Request) -> bool {\n    accessible(a) && match (o, r) {\n" ++
+  String.join (observations.flatMap fun o => requests.map fun r =>
+    s!"        (Observation::{o.name}, {r.rust}) => {permitted allAccess o r},\n") ++ "    }\n}\n\n" ++
+  "pub fn bytes_readable(a: Access, o: Observation, r: Request) -> bool {\n    match r {\n        Request::Metadata => false,\n        Request::Content(_) => permitted(a, o, r),\n    }\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn view_step(s: ViewState, a: ViewAction) -> Option<ViewState> {\n    match (s, a) {\n" ++
+  String.join (viewStates.flatMap fun s => viewActions.map fun a =>
+    "        (ViewState::" ++ s.name ++ ", ViewAction::" ++ a.name ++ ") => " ++
+    ((viewStep s a).map fun n => "Some(ViewState::" ++ n.name ++ ")").getD "None" ++ ",\n") ++ "    }\n}\n\n" ++
+  "#[rustfmt::skip]\npub fn view_authorizes(s: ViewState) -> bool {\n    match s {\n" ++
+  String.join (viewStates.map fun s => s!"        ViewState::{s.name} => {viewAuthorizes s},\n") ++ "    }\n}\n"
+
+def evaluate (item : Lean.Json) : Except String Lean.Json := do
+  let kind ← item.getObjValAs? String "kind"
+  if kind == "read" then
+    let bits ← item.getObjValAs? Nat "bits"
+    let a : Access := ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4⟩
+    let o := observe (← item.getObjValAs? Bool "reachable")
+      (← item.getObjValAs? Bool "present") (← item.getObjValAs? Bool "stable")
+    let index ← item.getObjValAs? Nat "request"
+    let some r := requests[index]? | throw "unknown file request"
+    return Lean.Json.mkObj [("observation", Lean.toJson o.name.toLower),
+      ("permitted", Lean.toJson (permitted a o r)), ("bytes", Lean.toJson (bytesReadable a o r))]
+  else if kind == "view" then
+    let si ← item.getObjValAs? Nat "state"
+    let ai ← item.getObjValAs? Nat "action"
+    let some s := viewStates[si]? | throw "unknown viewer state"
+    let some a := viewActions[ai]? | throw "unknown viewer action"
+    return Lean.Json.mkObj [("next", (viewStep s a).map (Lean.toJson ∘ String.toLower ∘ ViewState.name) |>.getD Lean.Json.null),
+      ("authorizes", Lean.toJson (viewAuthorizes s))]
+  else throw "unknown file evaluation"
+
 end AcMachineFiles

@@ -16,9 +16,11 @@ export class Fixture {
   token = '';
   server: ChildProcess | null = null;
   serial = 0;
-  async start() {
+  filesConfig: string | undefined;
+  async start(configureFiles?: (directory: string) => Promise<unknown>) {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
+    if (configureFiles) { this.filesConfig = join(this.directory, 'files-config.json'); await writeFile(this.filesConfig, JSON.stringify(await configureFiles(this.directory))); }
     const socket = createServer();
     await new Promise<void>(done => socket.listen(0, '127.0.0.1', done));
     const address = socket.address();
@@ -33,7 +35,7 @@ export class Fixture {
     for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_FILES_CONFIG: this.filesConfig } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);

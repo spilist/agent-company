@@ -61,6 +61,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         root: root.canonicalize()?,
         origin: origin.into(),
     });
+    let file_config = std::env::var_os("AC_FILES_CONFIG").map(PathBuf::from);
+    let files = Arc::new(super::files::State::load(
+        root,
+        origin,
+        file_config.as_deref(),
+    )?);
     let api = Router::new()
         .route("/state", get(snapshot))
         .route("/commands", post(command))
@@ -77,6 +83,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .with_state(state);
     let app = Router::new()
         .nest("/agent-company/api", api)
+        .nest("/agent-company/api/files", super::files::router(files))
         .nest_service("/agent-company", ServeDir::new(assets))
         .layer(middleware::from_fn(headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -102,11 +109,7 @@ async fn authenticate(
     mut request: HttpRequest<Body>,
     next: Next,
 ) -> Response {
-    let bearer = request
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
+    let bearer = super::credentials::bearer(request.headers());
     let Some(actor) = bearer.and_then(|token| super::credentials::authenticate(&app.root, token))
     else {
         return (
@@ -115,11 +118,7 @@ async fn authenticate(
         )
             .into_response();
     };
-    let origin = request
-        .headers()
-        .get("origin")
-        .and_then(|v| v.to_str().ok());
-    if request.headers().contains_key("origin") && origin != Some(app.origin.as_str()) {
+    if !same_origin(&app.origin, request.headers()) {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({"error":"The browser origin must match the configured workspace origin."})),
@@ -128,6 +127,11 @@ async fn authenticate(
     }
     request.extensions_mut().insert(Actor(actor));
     next.run(request).await
+}
+
+pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
+    !headers.contains_key("origin")
+        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
 async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
@@ -143,7 +147,9 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         ),
     ] {
-        headers.insert(name, HeaderValue::from_static(value));
+        if name != "content-security-policy" || !headers.contains_key(name) {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
     }
     response
 }
