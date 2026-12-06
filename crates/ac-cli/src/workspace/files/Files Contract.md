@@ -11,6 +11,7 @@ Every authenticated workspace actor shares the configured audience.
 The [operations guide](../../../../../web/Workspace.md#read-machine-files) owns the configuration example and restart procedure.
 
 Each exposure retains its original directory anchor; exact files permit only their configured basename and never expose their parent.
+An exact-file exposure rejects any replacement that is not a regular file before returning metadata or starting directory enumeration.
 Linux `openat2` resolves the complete path beneath that anchor with no symlinks or magic links.
 Path-only handles are classified before opening bytes, so devices and FIFOs cannot cause open-time effects.
 Dot-prefixed components, traversal and absolute content paths are rejected; unsupported entries can appear as disabled directory entries.
@@ -43,19 +44,23 @@ Activate and renew update an existing record under the same mutex as close; neit
 Disconnect advances the browser generation and stops content loads before closing known IDs.
 Late inactive reservations cannot activate, and late Set-Cookie responses cannot restore a removed server record.
 Public IDs awaiting confirmed closure survive tab reload in session storage; no cookie or credential is stored there by the file client.
-An uncertain close remains visibly unconfirmed until idempotent close succeeds or a new controller epoch is observed.
+Known viewer IDs remain pending until an explicit close acknowledgment, including after a controller restart.
+Root observations are ordered and fenced against disconnect and newer reservation/activation/renewal receipts; a late response cannot forget a close obligation or replace current session state.
+An uncertain close remains visibly unconfirmed until idempotent close succeeds.
 This fences newly admitted requests; a response admitted before close and bytes already delivered remain distinct.
 
 ## Rendering and navigation
 
 Markdown uses parser-event rewriting and sanitization with the existing renderer libraries.
 Relative links and images must resolve to exposed entries, raw HTML is escaped, remote images are blocked, and only explicit HTTP(S) external links are offered.
+Reconnecting an unchanged cached Markdown document rebinds only the viewer ID in its already-sanitized image URLs, retaining source bytes, digest, paths and observed versions.
 Source views retain exact UTF-8 text with line numbers and include frontmatter; text over 1 MiB or invalid UTF-8 offers byte download.
 Raster images, audio and video use native elements; PDFs use a new browser tab, with byte download available when a viewer is absent.
 HTML, SVG and unknown formats are attachment downloads with a restrictive CSP preserved by the common response middleware.
 
 The file pane retains the mounted originating conversation, disclosure state, scroll position and focus.
 Root changes and browser history traverse file references without replacing that conversation.
+The configured host remains visible on both desktop and mobile.
 Directory pages and text remain last-observed view state while offline; visible polling and reconnect inspect metadata, and Changed requires explicit loading of the current version.
 The browser suite declares full Chromium desktop and Pixel 7 touch emulation at 390px; it does not establish physical mobile behavior.
 Installed HTTPS and original-work consumer observations remain separate from isolated fixture qualification.

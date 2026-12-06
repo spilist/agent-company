@@ -19,16 +19,17 @@
   const root = $derived(roots?.roots.find(r => r.id === selection.root));
   const key = (ref: FileRef) => JSON.stringify([ref.root, ref.path]);
   function message(cause: unknown) { return cause instanceof Error ? cause.message : String(cause); }
+  function superseded(cause: unknown) { return cause instanceof FileError && cause.code === 'superseded'; }
   function remember() { if (currentKey) { view.scroll = body?.scrollTop ?? 0; cache.set(currentKey, view); } }
   async function choose(ref: FileRef) {
-    remember(); currentKey = key(ref); ++generation; busy = false;
+    remember(); currentKey = key(ref); const turn = ++generation; busy = false;
     view = cache.get(currentKey) ?? empty(); source = false;
-    await tick(); if (body) body.scrollTop = view.scroll;
+    await tick(); if (turn !== generation) return; if (body) body.scrollTop = view.scroll;
     heading?.focus({ preventScroll: true });
-    if (!roots && online) { try { roots = await files.roots(); } catch (cause) { view.message = message(cause); } }
+    if (!roots && online) { try { const exposed = await files.roots(); if (turn !== generation) return; roots = exposed; } catch (cause) { if (turn === generation && !superseded(cause)) view.message = message(cause); return; } }
     if (!ref.root) return;
     if (!view.entry) await load(); else await inspect();
-    if (ref.anchor) { await tick(); document.getElementById(`file-${ref.anchor}`)?.scrollIntoView({ block: 'start' }); }
+    if (ref.anchor && key(ref) === currentKey) { await tick(); document.getElementById(`file-${ref.anchor}`)?.scrollIntoView({ block: 'start' }); }
   }
   async function load() {
     if (!online || !selection.root) return;
@@ -48,7 +49,7 @@
       if (turn !== generation) return;
       view = { entry: listing?.entry ?? entry, listing, text, url, scroll: 0, changed: false, message: notice };
       cache.set(currentKey, view); await tick(); if (body) body.scrollTop = 0;
-    } catch (cause) { if (turn === generation) { view.message = message(cause); if (cause instanceof FileError && cause.code === 'changed') view.changed = true; if (cause instanceof FileError && cause.code === 'authentication') view.url = ''; } }
+    } catch (cause) { if (turn === generation && !superseded(cause)) { view.message = message(cause); if (cause instanceof FileError && cause.code === 'changed') view.changed = true; if (cause instanceof FileError && cause.code === 'authentication') view.url = ''; } }
     finally { if (turn === generation) busy = false; }
   }
   async function inspect() {
@@ -61,9 +62,15 @@
       if (entry.version !== previous.version) view.changed = true;
       else {
         view.entry = entry;
-        if (!view.changed && entry.kind !== 'directory' && entry.kind !== 'unsupported') { const url = await files.bytes(entry); if (turn === generation) view.url = url; }
+        if (!view.changed && entry.kind !== 'directory' && entry.kind !== 'unsupported') {
+          const url = await files.bytes(entry);
+          if (turn === generation && !view.changed) {
+            if (view.text && url !== view.url) view.text = files.rebind(view.text, url);
+            view.url = url;
+          }
+        }
       }
-    } catch (cause) { if (turn === generation) { view.message = message(cause); if (cause instanceof FileError && cause.code === 'authentication') view.url = ''; } }
+    } catch (cause) { if (turn === generation && !superseded(cause)) { view.message = message(cause); if (cause instanceof FileError && cause.code === 'authentication') view.url = ''; } }
   }
   async function more() {
     if (!view.listing?.next || !online) return;
@@ -97,7 +104,7 @@
   <header><button onclick={close}>{origin ? 'Back to conversation' : 'Back to workspace'}</button><span>Files · {roots?.host ?? 'Host unavailable'}</span><button onclick={disconnect} disabled={!online}>Disconnect</button></header>
   <div class="file-toolbar">
     <label>Exposed root<select aria-label="Exposed root" value={selection.root} onchange={e => navigate({ root: e.currentTarget.value, path: '' })}><option value="">Choose a root</option>{#each roots?.roots ?? [] as exposed}<option value={exposed.id}>{exposed.label} · {exposed.id}</option>{/each}</select></label>
-    <button disabled={!online || busy} onclick={() => void (selection.root ? (view.entry ? inspect() : load()) : files.roots().then(r => roots = r))}>Refresh observation</button>
+    <button disabled={!online || busy} onclick={() => void (selection.root ? (view.entry ? inspect() : load()) : files.roots().then(r => roots = r).catch(cause => { if (!superseded(cause)) view.message = message(cause); }))}>Refresh observation</button>
   </div>
   <nav aria-label="File breadcrumb">{#if root}<button onclick={() => navigate({ root: root!.id, path: '' })}>{root.label}</button>{#if root.kind === 'directory'}{#each selection.path.split('/').filter(Boolean) as part, index}<span>/</span><button onclick={() => navigate({ root: root!.id, path: selection.path.split('/').slice(0, index + 1).join('/') })}>{part}</button>{/each}{/if}{/if}</nav>
   <h2 bind:this={heading!} tabindex="-1">{view.entry?.name ?? (selection.root ? 'Opening file…' : 'Choose an exposed root')}</h2>
@@ -141,5 +148,5 @@
   .entries { list-style: none; padding: 0; margin: 0 0 18px; }.entries button { display: flex; width: 100%; gap: 12px; align-items: center; justify-content: space-between; padding: 12px; text-align: left; border: 0; border-bottom: 1px solid #e3e8db; border-radius: 0; }.entries span { overflow-wrap: anywhere; }.entries small { color: #838d77; }
   .content-actions { display: flex; gap: 20px; align-items: center; margin-bottom: 20px; font-size: 12px; }.preview, video { display: block; max-width: 100%; max-height: 65vh; margin: auto; }audio { width: min(100%, 600px); }.pdf { display: inline-block; padding: 16px; border: 1px solid #b7c8a5; border-radius: 6px; }
   .source { margin: 0; overflow: auto; font: 12px/1.7 ui-monospace, monospace; tab-size: 4; }.line { display: flex; min-width: max-content; }.line-number { user-select: none; min-width: 4em; text-align: right; padding-right: 1em; color: #919a87; border-right: 1px solid #e4e8dc; margin-right: 1em; }.file-markdown { line-height: 1.75; overflow-wrap: anywhere; max-width: 1000px; margin: auto; }.file-markdown :global(img) { max-width: 100%; }.file-markdown :global(pre) { overflow: auto; padding: 16px; background: #eef1e7; }.file-markdown :global(table) { display: block; overflow: auto; border-collapse: collapse; }.file-markdown :global(td), .file-markdown :global(th) { padding: 8px; border: 1px solid #d6deca; }.digest { margin-top: 24px; }
-  @media (max-width: 650px) { .file-pane { inset: 54px 4px 4px; border-radius: 8px; }header { padding: 10px; gap: 6px; }header span { display: none; }.file-toolbar { padding: 10px; gap: 8px; align-items: end; }.file-toolbar button { font-size: 10px; max-width: 100px; }nav { padding: 0 10px; }h2 { margin: 8px 10px; font-size: 21px; }.file-body { padding: 12px; }.observation, .file-status, .loading { margin-left: 10px; margin-right: 10px; }.source { font-size: 11px; }.file-markdown { font-size: 13px; } }
+  @media (max-width: 650px) { .file-pane { inset: 54px 4px 4px; border-radius: 8px; }header { padding: 10px; gap: 6px; flex-wrap: wrap; }header span { display: block; flex-basis: 100%; order: 1; font-size: 10px; overflow-wrap: anywhere; }.file-toolbar { padding: 10px; gap: 8px; align-items: end; }.file-toolbar button { font-size: 10px; max-width: 100px; }nav { padding: 0 10px; }h2 { margin: 8px 10px; font-size: 21px; }.file-body { padding: 12px; }.observation, .file-status, .loading { margin-left: 10px; margin-right: 10px; }.source { font-size: 11px; }.file-markdown { font-size: 13px; } }
 </style>

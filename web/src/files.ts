@@ -17,6 +17,8 @@ export class FilesClient {
   private active: Receipt | null = null;
   private serial: Promise<unknown> = Promise.resolve();
   private known = new Set<string>();
+  private rootSequence = 0;
+  private epoch: string | null = null;
   constructor(private endpoint: string, private token: () => string, private status: (message: string) => void) {}
   restore() {
     try { this.known = new Set(JSON.parse(sessionStorage.getItem('ac.files.pending-close') ?? '[]')); }
@@ -38,13 +40,13 @@ export class FilesClient {
     return this.request<T>(route + (selection ? `?${new URLSearchParams(selection)}` : ''), this.token());
   }
   async roots(): Promise<FileRoots> {
+    const sequence = ++this.rootSequence; const generation = this.generation;
     const roots = await this.read<FileRoots>('roots');
-    for (const id of this.known) if (!id.startsWith(`${roots.epoch}-`)) this.known.delete(id);
-    if (this.active?.epoch !== roots.epoch) this.active = null;
-    this.save();
-    if (!this.known.size) this.status('');
+    if (sequence !== this.rootSequence || generation !== this.generation) throw new FileError('superseded', 'A newer file observation superseded this response.');
+    if (this.epoch !== roots.epoch) { ++this.generation; this.active = null; this.epoch = roots.epoch; }
     return roots;
   }
+  private observed(receipt: Receipt): Receipt { ++this.rootSequence; this.epoch = receipt.epoch; return receipt; }
   private async closeKnown(token: string) {
     const results = await Promise.allSettled([...this.known].map(async id => {
       await this.request<Receipt>('session', token, { action: 'close', id });
@@ -66,15 +68,16 @@ export class FilesClient {
       if (this.active && this.active.expires! > Date.now() + 60000) return this.active;
       if (this.active) {
         const receipt = await this.request<Receipt>('session', token, { action: 'renew', id: this.active.id });
-        live(); this.active = receipt; return receipt;
+        live(); this.active = this.observed(receipt); return receipt;
       }
       await this.closeKnown(token); live();
       if (this.known.size) throw new FileError('unconfirmed', 'Remote close unconfirmed. Reconnect to retry.');
       const reserved = await this.request<Receipt>('session', token, { action: 'reserve' });
       this.known.add(reserved.id); this.save();
       if (generation !== this.generation || token !== this.token()) { await this.closeKnown(token); live(); }
+      this.observed(reserved);
       const receipt = await this.request<Receipt>('session', token, { action: 'activate', id: reserved.id });
-      live(); this.active = receipt; return receipt;
+      live(); this.active = this.observed(receipt); return receipt;
     };
     const next = this.serial.then(run, run);
     this.serial = next.catch(() => {});
@@ -87,6 +90,19 @@ export class FilesClient {
   async bytes(entry: FileEntry): Promise<string> {
     const view = await this.session();
     return `${this.endpoint}/files/view/${view.id}/${encodeURIComponent(entry.reference.root)}?${new URLSearchParams({ path: entry.reference.path, version: entry.version })}`;
+  }
+  rebind(text: FileText, bytes: string): FileText {
+    if (!text.html) return text;
+    const prefix = new URL(`${this.endpoint}/files/view/`, location.href);
+    const id = new URL(bytes, location.href).pathname.slice(prefix.pathname.length).split('/')[0];
+    const template = document.createElement('template'); template.innerHTML = text.html;
+    for (const image of template.content.querySelectorAll('img[src]')) {
+      const url = new URL(image.getAttribute('src')!, location.href);
+      if (url.origin !== prefix.origin || !url.pathname.startsWith(prefix.pathname)) continue;
+      const path = url.pathname.slice(prefix.pathname.length); const separator = path.indexOf('/');
+      if (separator > 0) image.setAttribute('src', `${prefix.pathname}${id}${path.slice(separator)}${url.search}${url.hash}`);
+    }
+    return { ...text, html: template.innerHTML };
   }
 }
 

@@ -110,7 +110,8 @@ A late reservation response from an earlier local generation is discarded withou
 Activation/renewal is serialized within the live tab, while close may race with it and wins by removing the only record those operations can update.
 If activation/renewal commits first, close subsequently removes it; if close commits first, the late operation rejects the absent record.
 A delayed Set-Cookie response may still reach the browser after close, but that cookie cannot authorize a new GET, HEAD, Range or native PDF/media request without the removed server record.
-The tab reports remote revocation only after an explicit close acknowledgment for each known ID or a confirmed new controller boot epoch that invalidates them.
+The tab reports remote revocation only after an explicit close acknowledgment for each known ID.
+The implementation retains those IDs across boot-epoch observations and fences root responses against newer requests and session mutations; a delayed old-epoch response cannot erase a newer close obligation.
 An uncertain close is retried for the same ID; closing an absent ID is idempotent, since activate/renew cannot recreate it.
 An uncertain activation is safe to close because the reservation identity was known before dispatch; aborting a client request alone is never treated as server cancellation.
 If close cannot be confirmed, show **Remote close unconfirmed**, retain the IDs for reconciliation on reconnect, and do not treat a possibly superseded expiry as confirmed.
@@ -159,6 +160,7 @@ Markdown links are transformed as parser events, then sanitized with the existin
 Relative paths resolve against the document's original directory, then must map to an explicit exact-file exposure or remain within a directory exposure; normalized in-root `..` may be resolved before the content API receives its validated component path.
 For an exact-file document, using its directory as the resolution base never exposes that directory or otherwise unexposed siblings.
 Relative images use the same authenticated, confined file routes; a symlink or root escape remains unavailable.
+After reconnect, cached rendered images receive the current viewer identity while preserving their original paths and observation tokens, document source and digest.
 Same-document anchors retain the document context, and links to another supported file navigate through the file pane.
 Only explicit HTTP(S) external links are offered, with noopener/noreferrer; remote images are not loaded implicitly.
 Raw HTML scripts, event handlers, forms, iframes, embedded objects and active styles cannot survive rendering, and raw HTML/SVG files are download-only.

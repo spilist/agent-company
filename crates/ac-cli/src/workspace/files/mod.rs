@@ -172,6 +172,9 @@ impl State {
             root.basename.as_deref().unwrap_or(&reference.path),
         )?;
         let metadata = file.metadata().map_err(Error::io)?;
+        if root.basename.is_some() && !metadata.is_file() {
+            return Err(Error::unsupported());
+        }
         let absolute = self.absolute(reference)?;
         let kind = kind(&absolute, &metadata);
         let version = self.version(reference, &metadata);

@@ -254,6 +254,47 @@ fn file_http_requires_versions_and_scope_and_reuses_native_range() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn exact_file_replaced_by_a_directory_exposes_no_metadata_or_listing() {
+    let w = fixture();
+    let credential = token(&w);
+    let original = w.directory.path().join("original.md");
+    let entry = get(&w, "entry?root=report", &credential);
+    assert_eq!(entry["kind"], "markdown");
+    let (id, cookie) = activated(&w, &credential);
+    std::fs::rename(&original, w.directory.path().join("old-report.md")).unwrap();
+    std::fs::create_dir(&original).unwrap();
+    std::fs::write(original.join("private-child.txt"), "PRIVATE-SENTINEL").unwrap();
+    for route in ["entry?root=report", "list?root=report"] {
+        let mut response = agent()
+            .get(format!("{}/api/files/{route}", w.endpoint))
+            .header("authorization", format!("Bearer {credential}"))
+            .call()
+            .unwrap();
+        assert_eq!(response.status(), 415);
+        let body: Value = response.body_mut().read_json().unwrap();
+        assert_eq!(body["code"], "unsupported");
+        assert!(body.get("scanned").is_none());
+        assert!(body.get("entries").is_none());
+    }
+    let response = agent()
+        .get(format!("{}/api/files/resolve", w.endpoint))
+        .query("reference", original.to_str().unwrap())
+        .header("authorization", format!("Bearer {credential}"))
+        .call()
+        .unwrap();
+    assert_eq!(response.status(), 415);
+    let url = format!(
+        "{}/api/files/view/{id}/report?version={}",
+        w.endpoint,
+        entry["version"].as_str().unwrap()
+    );
+    for method in ["GET", "HEAD"] {
+        assert_eq!(ranged(method, &url, &cookie).status(), 415);
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn file_http_moved_directory_discards_cursor_and_rejects_later_reads() {
     let w = fixture();
     let credential = token(&w);

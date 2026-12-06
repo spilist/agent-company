@@ -1,5 +1,5 @@
 import { test, expect, devices, type Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
 import { fileFixture } from './files-fixture.ts';
@@ -31,6 +31,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'files: mobile touch 
       await expect(opener).toHaveCount(1); await opener.scrollIntoViewIfNeeded();
       const scroll = await page.locator('.pane-body').evaluate(el => el.scrollTop);
       await opener.click(); await expect(page.locator('.file-markdown')).toContainText('Original fixture report');
+      await expect(page.getByText('Files · Browser fixture host', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Show source', exact: true }).click(); await expect(page.locator('.source')).toContainText('# Original fixture report');
       await page.getByRole('button', { name: 'Show rendered Markdown', exact: true }).click();
       await page.getByRole('link', { name: 'Private sibling', exact: true }).click(); await expect(page.getByText('This linked file is unavailable or outside the exposed roots.')).toBeVisible();
@@ -86,6 +87,48 @@ for (const mobile of [false, true]) test.describe(mobile ? 'files: mobile touch 
       expect(await page.locator('.task details').evaluate((el: HTMLDetailsElement) => el.open)).toBe(true);
       expect(ranges.some(url => url.includes('seek.webm'))).toBe(true); expect(ranges.some(url => url.includes('seek.wav'))).toBe(true); expect(errors).toEqual([]);
       await info.attach('browser-scope', { body: JSON.stringify({ engine: await page.context().browser()!.version(), mobile, viewport: page.viewportSize(), ranges }), contentType: 'application/json' });
+    } finally { await f.close(); }
+  });
+  test('Markdown images rebind after reconnect without replacing the observed document', async ({ page }) => {
+    const f = new Fixture();
+    const reconnect = async () => {
+      await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await page.getByRole('button', { name: 'Reconnect', exact: true }).first().click();
+      await page.locator('.file-login').getByLabel('Access key').fill(f.token);
+      await page.locator('.file-login').getByRole('button', { name: 'Reconnect', exact: true }).click();
+      await expect(page.getByText('Offline · showing the last observation.')).toHaveCount(0);
+    };
+    try {
+      await f.start(fileFixture); await f.connect(page); await page.getByRole('button', { name: 'Files', exact: true }).click();
+      await select(page, 'relative.md');
+      const image = page.locator('.file-markdown img');
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+      const oldImage = await image.getAttribute('src');
+      const oldDownload = await page.getByRole('link', { name: 'Download bytes', exact: true }).getAttribute('href');
+      const version = await page.locator('.observation span[title]').getAttribute('title');
+      const digest = await page.locator('.digest').textContent();
+      await reconnect();
+      await expect(page.getByRole('link', { name: 'Download bytes', exact: true })).not.toHaveAttribute('href', oldDownload!);
+      await page.getByRole('button', { name: 'Show source', exact: true }).click();
+      await page.getByRole('button', { name: 'Show rendered Markdown', exact: true }).click();
+      await expect(image).not.toHaveAttribute('src', oldImage!);
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+      expect(new URL((await image.getAttribute('src'))!, f.origin).search).toBe(new URL(oldImage!, f.origin).search);
+      await expect(page.locator('.observation span[title]')).toHaveAttribute('title', version!);
+      await expect(page.locator('.digest')).toHaveText(digest!);
+      const selectedImage = await image.getAttribute('src');
+      await page.getByLabel('Exposed root', { exact: true }).selectOption('picture');
+      await expect(page.locator('img.preview')).toBeVisible();
+      await reconnect();
+      await page.goBack();
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+      await expect(image).not.toHaveAttribute('src', selectedImage!);
+      await writeFile(join(f.directory, 'source/relative.md'), '# Changed document\n\n![Local](image.png)');
+      await reconnect();
+      await expect(page.getByText('Changed since this observation.')).toBeVisible();
+      await expect(page.locator('.file-markdown')).toContainText('Relative report');
+      await expect(page.locator('.file-markdown')).not.toContainText('Changed document');
+      await expect(page.locator('.digest')).toHaveText(digest!);
     } finally { await f.close(); }
   });
 });
@@ -173,4 +216,44 @@ test('a delayed inspection renewal cannot replace the newly selected file URL', 
     await expect(page.locator('img.preview')).toHaveAttribute('src', expected!);
     releaseEntry();
   } finally { releaseRenew?.(); releaseEntry?.(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+});
+
+test('a stale roots response cannot forget a viewer activated after controller restart', async ({ page, context }) => {
+  const f = new Fixture(); let release!: () => void; let held!: () => void; let delivered!: () => void;
+  const holding = new Promise<void>(done => held = done); const resume = new Promise<void>(done => release = done);
+  const completed = new Promise<void>(done => delivered = done); let delay = true;
+  const activated: string[] = []; const closed: string[] = [];
+  try {
+    await f.start(fileFixture); await f.connect(page);
+    await page.route('**/api/files/session', async route => {
+      const command = route.request().postDataJSON(); const response = await route.fetch(); const receipt = await response.json();
+      if (command.action === 'activate' && response.ok()) activated.push(receipt.id);
+      if (command.action === 'close' && response.ok()) closed.push(command.id);
+      await route.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await page.getByLabel('Exposed root', { exact: true }).selectOption('picture');
+    await expect(page.locator('img.preview')).toBeVisible();
+    await page.route('**/api/files/roots', async route => {
+      const response = await route.fetch();
+      if (delay) { delay = false; held(); await resume; await route.fulfill({ response }); delivered(); }
+      else await route.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Refresh observation', exact: true }).click(); await holding;
+    await f.stop();
+    await writeFile(f.filesConfig!, JSON.stringify({ ...JSON.parse(await readFile(f.filesConfig!, 'utf8')), host: 'Restarted fixture host' }));
+    await f.restart(); await select(page, 'image.png');
+    await expect(page.locator('img.preview')).toHaveAttribute('src', /\/source\?path=image.png/);
+    const current = activated.at(-1)!; expect(current).not.toBe(activated[0]);
+    const url = `${f.origin}${await page.locator('img.preview').getAttribute('src')}`;
+    release(); await completed;
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await expect(page.getByText('Files · Restarted fixture host', { exact: true })).toBeVisible();
+    const retained = await page.evaluate(id => JSON.parse(sessionStorage.getItem('ac.files.pending-close')!).includes(id), current);
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('ac.files.pending-close')!).length)).toBe(0);
+    const statuses = [];
+    for (const method of ['GET', 'HEAD']) statuses.push((await context.request.fetch(url, { method, headers: { Range: 'bytes=0-10' } })).status());
+    expect({ retained, closed: closed.includes(current), statuses }).toEqual({ retained: true, closed: true, statuses: [401, 401] });
+  } finally { release?.(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
 });
