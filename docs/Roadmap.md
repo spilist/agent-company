@@ -29,7 +29,9 @@ The [live workspace](../web/Workspace.md) adds native request and comment intake
 Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
 The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions from general conversations, complete message coverage, original-grant recovery and visible invalidation after new input, requirements or file changes.
 The [workspace delivery contract](<design/Workspace Delivery.md>) now has an [installed local Codex qualification](<design/Workspace Delivery Qualification.md>) for autonomous content reads and receipts, with uncertainty and routing fences.
-Extend a concrete receiver or lifecycle boundary next; add MCP only for a demonstrated consumer need.
+The [conversation workspace](<design/Conversation Completion Qualification.md>) now has an actual local Codex observation from ordinary input through claimed work, same-task successor takeover and an independently discovered repair under standing responsibility.
+The earlier [pilot](<design/Conversation Workspace Qualification.md>) and [recovery attempt](<design/Conversation Pilot Recovery Qualification.md>) remain failed windows; the later [direct-start correction](<design/Workspace Delivery Qualification.md#direct-start-correction>) reused the established native path.
+Extend this bounded result to sustained operation and provider recovery, measure aggregate coordination cost, and add MCP only for a demonstrated consumer need.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.

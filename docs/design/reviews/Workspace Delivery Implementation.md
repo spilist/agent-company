@@ -1,6 +1,21 @@
 Two independent contexts reviewed the local Codex delivery implementation before installation.
 Both passed source readiness while explicitly leaving CI, cutover and installed receipt observations to the [qualification record](<../Workspace Delivery Qualification.md>).
 
+## Direct-start correction
+
+Fresh-Eye Satisfaction: parent-delegated.
+Fresh contexts `/root/direct_start_state` and `/root/direct_start_intent` passed specification `b5130d8a884cbc29daf59228c90a48dc1b2dd2fc` and bounded implementation follow-ups on `d762e70b4782c562759aff4c98edebfbea68fce1`.
+The state lens required actual claim-boundary enforcement beyond the four-value Lean proof; the parent treated this as Act Before Ship and the process fixtures now retain nonidle input, require direct-start identity, and preserve uncertainty after rejection or a lost response.
+The intent lens requested the stronger criterion of connector delivery with no parent wake or steering after fresh input; the parent classified it Bundle Anyway and updated the owning contract.
+Both implementation passes inspected the three correspondence and eight process-test results, and excluded live installed acceptance, provider internals and broader lifecycle claims.
+Installed source `ab8e9f6` differs only by moving the new availability test after existing cases, preserving the reviewed runtime and exact prior independent-comparison bodies.
+The [qualification record](<../Workspace Delivery Qualification.md#direct-start-correction>) and its retained evidence own the subsequent installed result.
+Both bounded outcome follow-ups passed the specific installed criterion at `ab8e9f66b740725f5fc5aafc56b9c50a2ea24716`: fresh input, the same receiver, actual read and acknowledgement, and a useful workspace reply.
+The state reviewer independently compared previous delivery records and projected objects, including the unresolved submitted attempt, and requested indexing the retained preservation baselines; the parent classified that addition Bundle Anyway.
+The intent reviewer verified all 23 final artifact hashes and resolved the input-creation provenance question from the retained tool record and timestamped connector journal: connector startup preceded the new message, and later parent calls only observed.
+The reviewed evidence index has SHA-256 `a0777375feefb173b39c9fa80132f8164040ae4bf354ee157dd678dc679cf45d`.
+The state pass excludes a complete SQL-cell audit, while the intent pass excludes detailed preservation-baseline contents; both exclude provider internals, successor takeover, sustained autonomy, SSH integration and human acceptance.
+
 ## Reviewed subject
 
 The retrievable subject is commit `ebe3a772fa1d7947c232644ccc1a18750da0701b`, compared with base `622f29a00c8da8b31b5803481dba00b3b7c218e0`.

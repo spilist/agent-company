@@ -1,4 +1,4 @@
-Local Codex delivery turns persisted workspace input into a native queue notification and a separate authenticated receipt.
+Local Codex delivery turns persisted workspace input into a turn on the existing idle native session and a separate authenticated receipt.
 The [design](<../../../../../docs/design/Workspace Delivery.md>) records alternatives and the [specification review](<../../../../../docs/design/reviews/Workspace Delivery Specification.md>) retains the original blocks and repair passes.
 The [Lean definition](../../journal/spec/Delivery.lean) generates transition and batch-exclusion predicates; `ac workspace rules` renders their reference.
 
@@ -13,10 +13,16 @@ Old notifications expose that distinction and must not execute an already acknow
 
 The local connector uses its private session credential and an explicit Unix endpoint.
 It queries the exact registered provider identity, loaded status and native authentication observation over WebSocket, then submits through the same connection.
+Only an observed idle provider permits a new claim; busy, question and unavailable states retain the input for a later tool poll without invoking a model.
+The connector uses the existing orchestration's direct `turn/start` path with the enrolled thread ID and stable delivery ID, and retains the returned turn ID.
+This starts an already loaded session; it does not recreate or resume one.
 It uses Tungstenite 0.30.0 with bounded frames, messages and request timeouts.
-Native queue insertion is not idempotent, so an uncertain send is never repeated automatically.
+Native submission is not assumed idempotent, so an uncertain send is never repeated automatically.
+Old queue submissions and uncertain attempts retain their original state and are never converted into a second direct submission.
 The connector does not resume a session, alter its model, answer a question, edit a composer or open the workspace database.
 Its last observation and timestamp are evidence of a check, not proof of current liveness.
+Observation and native input are not atomic; the provider owns input ordering if another caller starts a turn in between.
+The adapter neither invokes approval-response operations nor treats provider acceptance as a receiver's receipt.
 
 ## Reading and recovery
 
@@ -47,8 +53,12 @@ The controller retains its existing writer lock and commits delivery decisions t
 Restore the consistent prior store and matching release when rolling back a schema upgrade.
 
 Exhaustive differential checks compare all transition and batch-exclusion inputs with Lean.
+The availability predicate is also generated and compared across all four observations.
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
 [HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
+The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.
+Retain the delivery ID, returned turn ID, unchanged receiver identity and reading, acknowledgement and reply observations.
+The earlier failed operating windows remain closed; this observation does not establish successor takeover or sustained company autonomy.
 The [operations guide](../../../../../web/Workspace.md) owns setup and recovery commands.

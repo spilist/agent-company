@@ -5,7 +5,7 @@ use super::{
 use crate::storage;
 use axum::{
     Json, Router,
-    body::Body,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Extension, Query, State},
     http::{HeaderValue, Request as HttpRequest, StatusCode, Uri},
     middleware::{self, Next},
@@ -67,6 +67,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/delivery", post(delivery))
         .route("/delivery/{id}", get(delivery_read))
         .route("/wiki/{id}", get(document))
+        .route(
+            "/images",
+            post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
+        )
+        .route("/images/{id}", get(image_read))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state);
@@ -135,7 +140,7 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
         ("x-frame-options", "DENY"),
         (
             "content-security-policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -202,6 +207,33 @@ async fn document(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> ApiResult {
     blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
+}
+
+async fn image_upload(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    bytes: Bytes,
+) -> ApiResult {
+    blocking(move || super::images::upload(&app.root, &actor.0, &bytes)).await
+}
+
+async fn image_read(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    match tokio::task::spawn_blocking(move || {
+        super::images::read(&app.root, &id).map_err(|e| e.to_string())
+    })
+    .await
+    {
+        Ok(Ok((mime, bytes))) => ([("content-type", mime)], bytes).into_response(),
+        Ok(Err(error)) => (StatusCode::CONFLICT, Json(json!({"error":error}))).into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error":"Image read unavailable"})),
+        )
+            .into_response(),
+    }
 }
 
 async fn delivery(

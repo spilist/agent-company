@@ -18,25 +18,7 @@ pub fn json_call(
     route: &str,
     request: Option<&Value>,
 ) -> Result<Value> {
-    let uri: axum::http::Uri = endpoint.parse()?;
-    if endpoint.contains(['@', '#', '?'])
-        || uri.authority().is_none()
-        || uri.path().trim_end_matches('/') != "/agent-company"
-        || !(uri.scheme_str() == Some("https")
-            || (uri.scheme_str() == Some("http")
-                && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
-    {
-        return Err("Endpoint must be HTTPS or loopback HTTP ending in /agent-company, without credentials, query or fragment".into());
-    }
-    let token = fs::read_to_string(credential)?;
-    let authorization = format!("Bearer {}", token.trim());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into();
-    let url = format!("{}/api/{route}", endpoint.trim_end_matches('/'));
+    let (agent, url, authorization) = connection(endpoint, credential, route)?;
     let response = match request {
         Some(request) => agent
             .post(&url)
@@ -71,4 +53,61 @@ pub fn json_call(
         .into());
     }
     Ok(value)
+}
+
+fn connection(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+) -> Result<(ureq::Agent, String, String)> {
+    let uri: axum::http::Uri = endpoint.parse()?;
+    if endpoint.contains(['@', '#', '?'])
+        || uri.authority().is_none()
+        || uri.path().trim_end_matches('/') != "/agent-company"
+        || !(uri.scheme_str() == Some("https")
+            || (uri.scheme_str() == Some("http")
+                && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+    {
+        return Err("Endpoint must be HTTPS or loopback HTTP ending in /agent-company, without credentials, query or fragment".into());
+    }
+    let token = fs::read_to_string(credential)?;
+    let authorization = format!("Bearer {}", token.trim());
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let url = format!("{}/api/{route}", endpoint.trim_end_matches('/'));
+    Ok((agent, url, authorization))
+}
+
+pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Result<()> {
+    use std::io::Write;
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Image identity must be its SHA-256 digest".into());
+    }
+    let (agent, url, authorization) = connection(endpoint, credential, &format!("images/{id}"))?;
+    let mut response = agent
+        .get(&url)
+        .header("authorization", &authorization)
+        .call()?;
+    if !response.status().is_success() {
+        return Err("The authenticated image could not be read".into());
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(super::images::LIMIT as u64)
+        .read_to_vec()?;
+    if crate::storage::digest(&bytes) != id {
+        return Err("Image content does not match its identity".into());
+    }
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(output)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    Ok(())
 }

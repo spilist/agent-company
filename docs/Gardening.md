@@ -16,6 +16,6 @@ Adapted into English from [AK's Wiki gardening rules](https://wiki.g15e.com/page
 
 1. Reproduce the reader's starting point and question.
 2. Inspect sources and inbound links; repair names, links, or content within delegated authority.
-3. Follow the repaired route and run `make format-docs` and `make verify`.
+3. Follow the repaired route and run `make format-docs` and `make docs-verify`; follow [documentation verification](Documentation.md#gardening) for executable or integrated changes.
 
 Use the pinned `awiki links`, `path`, `suggest`, and `avg-shortest-path` commands with `-root . -recursive` to investigate.

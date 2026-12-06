@@ -97,6 +97,78 @@ pub struct GrantView {
 pub enum Authority {
     Commander,
     Grant { id: String },
+    Commission { id: String, generation: u64 },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Commission {
+    pub id: String,
+    pub role: String,
+    pub sessions: Vec<String>,
+    pub scope: Scope,
+    pub capabilities: Vec<Capability>,
+    pub source: Source,
+    pub reason: String,
+    pub issuer: String,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommissionView {
+    #[serde(flatten)]
+    pub commission: Commission,
+    pub generation: u64,
+    pub session: Option<String>,
+    pub revoked_at: Option<String>,
+    pub revocation_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Attention {
+    Owner,
+    Main,
+    Commander,
+    None,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Frame {
+    pub id: String,
+    pub thread: String,
+    pub actor: String,
+    pub basis: super::wiki::Basis,
+    pub title: String,
+    pub summary: String,
+    pub next: String,
+    pub attention: Attention,
+    pub links: Vec<Target>,
+    pub evidence: Vec<crate::journal::Evidence>,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Question {
+    pub id: String,
+    pub thread: String,
+    pub actor: String,
+    pub basis: super::wiki::Basis,
+    pub response_basis: super::wiki::Basis,
+    pub body: String,
+    pub options: Vec<String>,
+    pub respondent: String,
+    pub affects: Vec<Target>,
+    pub supersedes: Option<String>,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct QuestionView {
+    #[serde(flatten)]
+    pub question: Question,
+    pub answer: Option<String>,
+    pub superseded_by: Option<String>,
+    pub current: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -106,6 +178,7 @@ pub struct Thread {
     pub revision: u64,
     pub generation: u64,
     pub session: Option<String>,
+    pub route_role: Option<String>,
     pub coverage: super::wiki::Coverage,
     pub basis: super::wiki::Basis,
 }
@@ -120,6 +193,7 @@ pub struct Comment {
     pub recorded_at: String,
     pub source: Source,
     pub acknowledged_by: Vec<String>,
+    pub images: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -129,6 +203,10 @@ pub struct View {
     pub journal: Journal,
     pub sessions: Vec<Session>,
     pub grants: Vec<GrantView>,
+    pub commissions: Vec<CommissionView>,
+    pub frames: Vec<Frame>,
+    pub questions: Vec<QuestionView>,
+    pub interpretations: Vec<serde_json::Value>,
     pub threads: Vec<Thread>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,

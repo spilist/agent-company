@@ -1,6 +1,32 @@
-This record qualifies the local Codex connector against the [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>).
+This record retains the original local queue qualification and the later direct-start correction against the [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>).
 It separates synthetic protocol fixtures, an actual interactive receiver, preserved-store restoration and installed observations.
 The [retained evidence index](evidence/2026-12-05-workspace-delivery.json) identifies exact attempts, provider items, immutable transcript snapshot, terminal processes and private artifacts.
+
+## Direct-start correction
+
+Source `ab8e9f66b740725f5fc5aafc56b9c50a2ea24716` is installed with the existing workspace assets and schema 6; every prior SQL cell matched across activation.
+It follows the existing orchestration's explicit `turn/start` operation instead of treating idle queue admission as execution.
+The [direct-start evidence index](evidence/2026-12-06-direct-native-delivery.json) retains the exact source, process identities, input, delivery, native turn, parent observation calls and visible reply.
+
+First, literal tmux input into the existing receiver completed a bounded source diagnosis in the same client and provider processes.
+The immediate Enter arrived before composer submission; after observing an idle provider, empty queue and the exact input still displayed, the operator sent Enter alone.
+That terminal observation is independent of the subsequent connector acceptance case.
+
+After installing the correction and enrolling the existing connector, `main-codex` posted one fresh ordinary conversation to `conversation-main-b`.
+The parent performed only read-only observation between message creation and the receiver's reply.
+The connector started native turn `01a248fb-c411-79f3-859e-5e83fe3c8ca3` in the same provider UUID, provider PID `2548824` and interactive client PID `2548837`.
+Native history contains exactly one user message with delivery client ID `delivery-b04d3938a8f600e042dfaf94abb77c18` in that completed turn.
+The receiver read the selected input, acknowledged it, checked the actual deployed binary digest and verification evidence, and posted its own substantive reply to the workspace.
+The reply was observed about 54 seconds after input creation; this is one observation, not a productivity comparison.
+Actual HTTPS browser readback at 1440px and 390px showed that reply, valid TLS, no page errors or overflow, and HTTP 401 without authentication.
+The receiver's connector remains active for assigned conversations; the earlier pilot commissions remain revoked and their closed records are unchanged.
+
+Full verification passed 71 Rust tests, 15 browser scenarios, Lean generation and the existing TLA+ and structural checks.
+The actual protocol fixture requires `turn/start`, checks thread and delivery identities, leaves all three nonidle observations unclaimed, and starts once after idle; lost responses and rejection after an idle observation remain uncertain without resubmission.
+The first integrated run exposed a position-dependent Nose identity for an unchanged, already-reviewed independent-enumeration finding; appending the new test preserved the old case locations without changing any baseline or exception.
+The [bounded review](<reviews/Workspace Delivery Implementation.md#direct-start-correction>) records the specification and implementation judgments separately from this installed observation.
+Main replacement, claimed-work takeover, sustained autonomy, Claude/SSH production adapters and human acceptance remain unqualified by this correction.
+The remaining sections preserve the original queue-release observations and their exact test counts.
 
 ## Observed source behavior
 

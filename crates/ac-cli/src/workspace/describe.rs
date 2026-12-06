@@ -1,0 +1,39 @@
+use super::{Result, generated};
+use serde_json::{Value, json};
+
+pub fn describe(names: &[&str]) -> Result<Value> {
+    let commands: Vec<Value> = serde_json::from_str(generated::COMMAND_DESCRIPTIONS)?;
+    let selected = names
+        .iter()
+        .map(|name| {
+            commands
+                .iter()
+                .find(|command| command["operation"] == *name)
+                .cloned()
+                .ok_or_else(|| {
+                    format!("Unknown workspace operation {name}; run ac workspace describe")
+                })
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(json!({
+        "operations": commands.iter().map(|command| &command["operation"]).collect::<Vec<_>>(),
+        "commands": selected,
+        "request": {
+            "key": "Choose one stable request identity. Persist the exact request before sending; replay identical bytes/key after an uncertain response.",
+            "command": "Set operation to its listed wire name and supply its fields. Do not include actor. The credential determines identity; this guide grants no authority."
+        },
+        "values": {
+            "scalars": "String is a JSON string; u64 is a nonnegative integer; bool is true or false. Vec<T> is an array of T. Option<T> accepts null or T; nullable fields can be omitted.",
+            "basis": "Copy the selected thread.basis from the latest authenticated show response, unchanged. Reread after changing messages, context or task state.",
+            "expected": "Copy thread.basis.task.expected for this task; do not substitute the full conversation basis.",
+            "source": "Copy a preserved user source {session,event,snapshot} from the conversation or applicable creation grant/commission. An assistant-authored operational message is not a new human source.",
+            "evidence": "An array of {reference: string, observation: string}. Retain real observations, not a proposed action or invented result.",
+            "target": "Copy a snapshot thread.target. links and affects are arrays of those target objects; an empty array is valid when no other target is affected.",
+            "attention": "Use owner, main, commander or none for the frame's attention owner; this does not grant authority.",
+            "mission": "For a new interpretation set mission and mission_revision to null. For work, copy the existing mission ID and its latest revisions entry's revision.",
+            "session": "Use a registered workspace session ID. Null follows main for new conversations/work; it does not identify a provider UUID.",
+            "receipts": "Successful interpret/work returns result.object. take/report returns result.key (the sortie/report identity). A receipt is not consumer acceptance.",
+            "advanced": "Composite review/adoption objects follow the colocated wiki contract. describe exposes generated command fields and guards, not a complete JSON Schema or a substitute for current authority checks."
+        }
+    }))
+}

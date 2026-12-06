@@ -32,14 +32,7 @@ pub enum Command {
     },
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Availability {
-    Idle,
-    Busy,
-    Question,
-    Unavailable,
-}
+pub use super::generated::Availability;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

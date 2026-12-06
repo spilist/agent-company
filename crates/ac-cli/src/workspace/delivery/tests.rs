@@ -1,4 +1,4 @@
-use super::generated::{Action, Facts, Phase, step};
+use super::generated::{Action, Availability, Facts, Phase, can_start, step};
 use serde_json::{Value, json};
 
 #[test]
@@ -63,6 +63,24 @@ fn generated_batch_exclusion_matches_lean_for_receipt_and_recovery_facts() {
         crate::test_lean::evaluate_operation::<_, Vec<bool>>(
             "journal",
             "delivery-blocks-eval",
+            &cases
+        )
+    );
+}
+
+#[test]
+fn generated_native_start_eligibility_matches_lean() {
+    let cases = [
+        Availability::Idle,
+        Availability::Busy,
+        Availability::Question,
+        Availability::Unavailable,
+    ];
+    assert_eq!(
+        cases.map(can_start).to_vec(),
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>(
+            "journal",
+            "delivery-availability-eval",
             &cases
         )
     );

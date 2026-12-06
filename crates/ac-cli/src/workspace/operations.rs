@@ -16,12 +16,18 @@ use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let capability = match request.command {
-        Command::Open { .. } | Command::Discuss { .. } => Capability::Create,
+        Command::Open { .. }
+        | Command::Discuss { .. }
+        | Command::Interpret { .. }
+        | Command::Work { .. } => Capability::Create,
         Command::Take { .. } | Command::Report { .. } | Command::Wait { .. } => Capability::Work,
         Command::Context { .. }
         | Command::Assign { .. }
         | Command::Revise { .. }
-        | Command::Cancel { .. } => Capability::Manage,
+        | Command::Cancel { .. }
+        | Command::Frame { .. }
+        | Command::Question { .. }
+        | Command::Reconcile { .. } => Capability::Manage,
         Command::Assess { .. } => Capability::Assess,
         Command::Publish { .. } | Command::Dispose { .. } => Capability::Publish,
         _ => return Ok((request.actor == "commander").then_some(Authority::Commander)),
@@ -76,6 +82,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
+    super::lifecycle::authority(db, request, &mut facts)?;
+    super::conversation::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), facts) {
         return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
     }
@@ -92,6 +100,15 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         )?)?)
     };
     match &request.command {
+        Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
+            super::lifecycle::execute(db, root, request, at)
+        }
+        Command::Frame { .. }
+        | Command::Question { .. }
+        | Command::Answer { .. }
+        | Command::Interpret { .. }
+        | Command::Work { .. }
+        | Command::Reconcile { .. } => super::conversation::execute(db, root, request, at),
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }
@@ -132,18 +149,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let task = format!("{key}-task");
             let message = append_comment(db, request, &task, body, at)?;
             // A delegated author's message is not relabeled as a user message.
-            let source =
-                match decision_authority(db, request)?.ok_or("Missing creation authority")? {
-                    Authority::Commander => message,
-                    Authority::Grant { id } => {
-                        journal::store::load::<Grant>(
-                            db,
-                            "SELECT document FROM workspace_grants WHERE id=?1",
-                            &id,
-                        )?
-                        .source
-                    }
-                };
+            let source = authority::source(
+                db,
+                &decision_authority(db, request)?.ok_or("Missing creation authority")?,
+            )?
+            .unwrap_or(message);
             run(
                 "-mission",
                 JournalCommand::Mission {
@@ -164,13 +174,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     reference: None,
                 },
             )?;
-            threads::route(db, &task, session.as_deref())?;
+            threads::initial_route(db, &task, session.as_deref())?;
             Ok(result)
         }
         Command::Discuss {
             target,
             body,
             session,
+            images,
         } => {
             threads::validate_target(db, target)?;
             if let Some(session) = session {
@@ -178,7 +189,15 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             }
             let thread = format!("{key}-thread");
             db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,?2,?3,1,1,?4)",params![thread,target.key(),serde_json::to_string(target)?,session])?;
-            append_comment(db, request, &thread, body, at)?;
+            threads::initial_route(db, &thread, session.as_deref())?;
+            append_with_images(
+                db,
+                request,
+                &thread,
+                body,
+                images.as_deref().unwrap_or(&[]),
+                at,
+            )?;
             Ok(json!({"thread":thread}))
         }
         Command::Context {
@@ -187,8 +206,19 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             target,
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
-        Command::Comment { thread, body } => {
-            append_comment(db, request, thread, body, at)?;
+        Command::Comment {
+            thread,
+            body,
+            images,
+        } => {
+            append_with_images(
+                db,
+                request,
+                thread,
+                body,
+                images.as_deref().unwrap_or(&[]),
+                at,
+            )?;
             Ok(json!({"thread":thread,"comment":request.key}))
         }
         Command::Acknowledge { thread, comment } => {
@@ -345,13 +375,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         }
     }
 }
-fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
+pub(super) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     if consumer != "commander" {
         store::load_session(db, consumer)?;
     }
     Ok(())
 }
-fn authority_text(db: &Connection, request: &Request) -> Result<String> {
+pub(super) fn authority_text(db: &Connection, request: &Request) -> Result<String> {
     Ok(format!(
         "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
         serde_json::to_string(&decision_authority(db, request)?)?
@@ -364,14 +394,31 @@ pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
     Ok(())
 }
 
-fn append_comment(
+pub(super) fn append_comment(
     db: &Connection,
     request: &Request,
     thread: &str,
     body: &str,
     at: &str,
 ) -> Result<Source> {
-    nonblank(body, "Message")?;
+    append_with_images(db, request, thread, body, &[], at)
+}
+
+fn append_with_images(
+    db: &Connection,
+    request: &Request,
+    thread: &str,
+    body: &str,
+    images: &[String],
+    at: &str,
+) -> Result<Source> {
+    if images.is_empty() || !body.is_empty() {
+        nonblank(body, "Message")?;
+    }
+    let mut content = super::images::content(db, images)?;
+    if !body.is_empty() {
+        content.insert(0, json!({"type":"text","text":body}));
+    }
     let event = Event {
         id: request.key.clone(),
         timestamp: at.into(),
@@ -383,7 +430,7 @@ fn append_comment(
         }
         .into(),
         origin: "ac.workspace".into(),
-        content: vec![json!({"type":"text","text":body})],
+        content,
         record: json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body}),
     };
     let encoded = serde_json::to_string(&event)?;

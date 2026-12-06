@@ -1,8 +1,12 @@
 mod authority;
 mod client;
+mod conversation;
 mod credentials;
 mod delivery;
+mod describe;
 mod generated;
+mod images;
+mod lifecycle;
 mod operations;
 mod server;
 mod store;
@@ -22,10 +26,12 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace rules
+       ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace delivery --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
@@ -35,6 +41,8 @@ ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 Retry identical keys and input after an uncertain response.
+describe lists wire operation names or their generated fields and value guidance.
+It is read-only, requires no credentials or checkout, and grants no authority.
 
 key is explicit filesystem-owner credential bootstrap. SESSION must be registered.
 Keep credentials in private files, not URLs or request documents.
@@ -71,7 +79,13 @@ pub fn run(args: &[String]) -> Result<()> {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["rules"] => print!("{}\n{}\n{}", generated::RULES, wiki::RULES, delivery::RULES),
+        ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["delivery", tail @ ..] => delivery::run(tail)?,
+        ["image", endpoint, credential, id, output] => {
+            client::image(endpoint, Path::new(credential), id, Path::new(output))?;
+            println!("Saved verified image to {output}");
+        }
+
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?

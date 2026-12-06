@@ -1,0 +1,294 @@
+use super::Workspace;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::{fs, os::unix::fs::PermissionsExt};
+
+fn start(w: &Workspace) -> String {
+    let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
+    w.apply("bind-a", "worker-a", binding(0, "worker-a"));
+    thread
+}
+fn binding(generation: u64, session: &str) -> Value {
+    json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
+}
+fn thread(w: &Workspace, id: &str) -> Value {
+    w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id)
+        .unwrap()
+        .clone()
+}
+fn frame(w: &Workspace, id: &str) -> Value {
+    json!({"operation":"frame","thread":id,"basis":thread(w,id)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]})
+}
+fn interpret(w: &Workspace, id: &str) -> Value {
+    json!({"operation":"interpret","thread":id,"basis":thread(w,id)["basis"],"mission":null,"mission_revision":null,"title":"First use works","intent":"Make the actual conversation journey usable without per-case operator dispatch.","source":w.show()["comments"][0]["source"],"reason":"Interpret the preserved standing intent"})
+}
+fn work(w: &Workspace, id: &str, mission: &str) -> Value {
+    json!({"operation":"work","thread":id,"basis":thread(w,id)["basis"],"mission":mission,"mission_revision":1,"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","session":null})
+}
+fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
+    json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
+}
+
+fn create_work(w: &Workspace, main: &str) -> (String, String) {
+    let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = w.apply("work", "worker-a", work(w, main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (mission, task)
+}
+
+#[test]
+fn installed_command_descriptions_construct_authenticated_requests_without_a_checkout() {
+    let w = Workspace::new();
+    start(&w);
+    let describe = super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "describe", "bind", "revoke_commission"])
+            .current_dir(w.directory.path())
+            .output()
+            .unwrap(),
+    );
+    let from_guide = |description: &Value, values: Value| {
+        let mut command = serde_json::Map::new();
+        command.insert("operation".into(), description["operation"].clone());
+        for name in description["fields"].as_object().unwrap().keys() {
+            command.insert(name.clone(), values.get(name).unwrap().clone());
+        }
+        Value::Object(command)
+    };
+    let bind = from_guide(&describe["commands"][0], binding(1, "worker-b"));
+    let mut incomplete = bind.clone();
+    incomplete.as_object_mut().unwrap().remove("generation");
+    w.reject("missing-generation", "worker-b", incomplete);
+    w.apply("described-bind", "worker-b", bind);
+    assert_eq!(w.show()["commissions"][0]["session"], "worker-b");
+    let revoke = from_guide(
+        &describe["commands"][1],
+        json!({"commission":"commission","reason":"The described operation still requires commander authority."}),
+    );
+    let mut wrong_name = revoke.clone();
+    wrong_name["operation"] = json!("revokecommission");
+    w.reject("wrong-wire-name", "commander", wrong_name);
+    w.reject("description-is-not-authority", "worker-b", revoke.clone());
+    w.apply("described-revoke", "commander", revoke);
+    assert!(!w.show()["commissions"][0]["revoked_at"].is_null());
+    let unknown = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "describe", "not_an_operation"])
+        .current_dir(w.directory.path())
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success());
+    assert!(unknown.stdout.is_empty());
+}
+
+#[test]
+fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_remain_independent() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let other=w.apply("sibling","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate discussion under the same parent","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert!(w.show()["journal"]["tasks"].as_array().unwrap().is_empty());
+    let original = w.show()["comments"][0].clone();
+    w.apply("frame-a", "worker-a", frame(&w, &main));
+    w.apply("frame-b", "worker-a", frame(&w, &other));
+    let sibling = thread(&w, &other)["basis"].clone();
+    let (mission, task) = create_work(&w, &main);
+    assert_eq!(thread(&w, &task)["route_role"], "main");
+    let stale = frame(&w, &main);
+    w.apply("correction","commander",json!({"operation":"comment","thread":main,"body":"Only installation, not the whole onboarding journey."}));
+    w.reject("stale-frame", "worker-a", stale);
+    assert_eq!(thread(&w, &other)["basis"], sibling);
+    let mut correction = interpret(&w, &main);
+    correction["mission"] = json!(mission);
+    correction["mission_revision"] = json!(1);
+    correction["intent"] = json!("Installation only");
+    correction["source"] = w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "correction")
+        .unwrap()["source"]
+        .clone();
+    w.apply("correct-goal", "worker-a", correction);
+    assert_eq!(w.show()["comments"][0], original);
+    assert_eq!(
+        w.show()["journal"]["missions"][0]["revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["revision"], 2);
+    assert_eq!(w.show()["interpretations"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_routes() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let fixed=w.apply("fixed","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"This explicitly addresses A, not the main role.","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
+    let (_, task) = create_work(&w, &main);
+    let picked=w.apply("take-a","worker-a",json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
+    let old = thread(&w, &task)["basis"]["task"]["expected"].clone();
+    let replacement = w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    assert_eq!(
+        w.apply("bind-b", "worker-b", binding(1, "worker-b")),
+        replacement
+    );
+    w.reject("delayed-bind", "worker-a", binding(1, "worker-a"));
+    assert_eq!(thread(&w, &main)["session"], "worker-b");
+    assert_eq!(thread(&w, &fixed)["session"], "worker-a");
+    assert_eq!(thread(&w, &fixed)["route_role"], Value::Null);
+    w.reject("old-authority", "worker-a", frame(&w, &main));
+    w.apply("reconstruct", "worker-b", frame(&w, &main));
+    w.apply("fence-sortie","worker-b",json!({"operation":"revise","task":task,"expected":old,"title":"Repair the observed journey","requirements":"Reconcile previous work before taking its next step.","consumer":"worker-b","reason":"Read old sortie and effect records after main replacement"}));
+    w.reject("late-report","worker-a",json!({"operation":"report","task":task,"expected":old,"sortie":picked["result"]["key"],"summary":"A delayed old report","evidence":[{"reference":"fixture","observation":"Old report is no longer current"}]}));
+    let next=w.apply("take-b","worker-b",json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
+    assert_eq!(next["authority"]["kind"], "commission");
+    assert_eq!(next["authority"]["generation"], 2);
+    assert_eq!(
+        w.show()["journal"]["tasks"][0]["sorties"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    w.apply("revoke","commander",json!({"operation":"revoke_commission","commission":"commission","reason":"The standing envelope is withdrawn"}));
+    w.reject("revoked-frame", "worker-b", frame(&w, &main));
+    w.reject("revoked-bind", "worker-a", binding(2, "worker-a"));
+    assert_eq!(thread(&w, &main)["session"], Value::Null);
+}
+
+#[test]
+fn a_question_binds_actor_origin_and_exact_prefix_without_invalidating_other_threads() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let q = w.apply("question", "worker-a", question(&w, &main, "worker-b"))["result"].clone();
+    let response = json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"});
+    w.reject("wrong-person", "commander", response.clone());
+    w.apply("other-input","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"An unrelated thread","session":null}));
+    w.apply("answer", "worker-b", response.clone());
+    w.apply("answer", "worker-b", response);
+    let view = w.show();
+    let answer = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "answer")
+        .unwrap();
+    assert_eq!(answer["actor"], "worker-b");
+    let mut fabricated = interpret(&w, &main);
+    fabricated["source"] = answer["source"].clone();
+    w.reject("agent-as-human", "worker-a", fabricated);
+    let q = w.apply(
+        "next-question",
+        "worker-a",
+        question(&w, &main, "commander"),
+    )["result"]
+        .clone();
+    w.apply(
+        "new-input",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Wait, there is a new constraint."}),
+    );
+    w.reject("stale-answer","commander",json!({"operation":"answer","thread":main,"question":"next-question","basis":q["response_basis"],"body":"Whole first use"}));
+    let mut repaired = question(&w, &main, "commander");
+    repaired["supersedes"] = json!("next-question");
+    w.apply("revised-question", "worker-a", repaired);
+    let view = w.show();
+    assert_eq!(view["questions"][1]["superseded_by"], "revised-question");
+    assert_eq!(view["questions"][2]["current"], true);
+}
+
+#[test]
+fn a_successor_reconciles_both_fileless_and_written_publications_using_original_authority() {
+    for (written, returning) in [(false, false), (true, false), (false, true), (true, true)] {
+        let w = Workspace::new();
+        let main = start(&w);
+        let propose = |w: &Workspace| json!({"operation":"propose","thread":main,"basis":thread(w,&main)["basis"],"title":"Standing responsibility","markdown":"The source and current scope remain explicit.","critique":{"required":0,"reason":"Routine fixture conclusion","exception":null}});
+        w.apply("proposal-a", "worker-a", propose(&w));
+        let p = w.show()["wiki"]["proposals"][0].clone();
+        let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        if written {
+            db.execute_batch("CREATE TRIGGER interrupt_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT,'qualification interruption'); END;").unwrap();
+        } else {
+            fs::create_dir(w.store.join("wiki")).unwrap();
+            fs::set_permissions(w.store.join("wiki"), fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        w.reject("publish-a","worker-a",json!({"operation":"publish","thread":main,"proposal":"proposal-a","digest":p["digest"]}));
+        let pending = w.show()["wiki"]["publications"][0].clone();
+        assert_eq!(pending["state"], "pending");
+        let path = w.store.join(pending["path"].as_str().unwrap());
+        let bytes = fs::read(&path).ok();
+        assert_eq!(bytes.is_some(), written);
+        if written {
+            db.execute_batch("DROP TRIGGER interrupt_adoption;")
+                .unwrap();
+        } else {
+            fs::set_permissions(w.store.join("wiki"), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        w.apply("replacement", "worker-b", binding(1, "worker-b"));
+        let successor = if returning {
+            w.apply("returning-owner", "worker-a", binding(2, "worker-a"));
+            "worker-a"
+        } else {
+            "worker-b"
+        };
+        let resolution=w.apply("reconcile",successor,json!({"operation":"reconcile","thread":main,"publication":"publish-a","reason":"Resolve using its original binding, even if the original actor has since returned under a new generation"}));
+        assert_eq!(resolution["result"]["state"], "superseded");
+        assert_eq!(fs::read(&path).ok(), bytes);
+        assert_eq!(
+            w.show()["wiki"]["publications"][0]["authority"],
+            json!({"kind":"commission","id":"commission","generation":1})
+        );
+        w.apply("proposal-b", successor, propose(&w));
+        let p = w.stored_proposal("proposal-b");
+        w.apply("publish-b",successor,json!({"operation":"publish","thread":main,"proposal":"proposal-b","digest":p["digest"]}));
+        assert_eq!(w.show()["wiki"]["publications"][1]["state"], "published");
+    }
+}
+
+#[test]
+fn concurrent_bindings_have_one_winner_and_replay_does_not_advance_its_generation() {
+    use std::process::Stdio;
+    let mut w = Workspace::new();
+    start(&w);
+    let command = binding(1, "worker-b");
+    let mut first = w.command("race-one", "worker-b", command.clone());
+    let mut second = w.command("race-two", "worker-b", command.clone());
+    let first = first
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let second = second
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let results = [
+        first.wait_with_output().unwrap(),
+        second.wait_with_output().unwrap(),
+    ];
+    assert_eq!(results.iter().filter(|r| r.status.success()).count(), 1);
+    let winner = if results[0].status.success() {
+        "race-one"
+    } else {
+        "race-two"
+    };
+    let receipt: Value =
+        serde_json::from_slice(&results.iter().find(|r| r.status.success()).unwrap().stdout)
+            .unwrap();
+    w.stop();
+    w.start();
+    assert_eq!(w.apply(winner, "worker-b", command), receipt);
+    assert_eq!(w.show()["commissions"][0]["generation"], 2);
+}

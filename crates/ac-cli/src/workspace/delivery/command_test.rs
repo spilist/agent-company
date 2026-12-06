@@ -251,18 +251,24 @@ mod native {
     };
     use tungstenite::Message;
 
+    #[derive(Clone, Copy)]
+    enum Reply {
+        Accept,
+        Drop,
+        Reject,
+    }
+
     fn endpoint(
         w: &Workspace,
-        connections: usize,
-        status: Value,
-        drop_result: bool,
+        statuses: Vec<Value>,
+        reply: Reply,
     ) -> (String, Arc<AtomicUsize>, thread::JoinHandle<()>) {
         let path = w.directory.path().join("codex.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let count = Arc::new(AtomicUsize::new(0));
         let observed = count.clone();
         let handle = thread::spawn(move || {
-            for _ in 0..connections {
+            for status in statuses {
                 let (stream, _) = listener.accept().unwrap();
                 stream
                     .set_read_timeout(Some(std::time::Duration::from_secs(10)))
@@ -280,12 +286,27 @@ mod native {
                             json!({"thread":{"id":"fixture-worker-a","status":status}})
                         }
                         "account/read" => json!({"requiresOpenaiAuth":false,"account":null}),
-                        "thread/queue/add" => {
+                        "turn/start" => {
                             let n = observed.fetch_add(1, Ordering::SeqCst) + 1;
-                            if drop_result {
-                                break;
+                            assert_eq!(request["params"]["threadId"], "fixture-worker-a");
+                            let delivery =
+                                request["params"]["clientUserMessageId"].as_str().unwrap();
+                            assert!(delivery.starts_with("delivery-"));
+                            assert!(
+                                request["params"]["input"][0]["text"]
+                                    .as_str()
+                                    .unwrap()
+                                    .starts_with(&format!("Agent Company delivery {delivery}."))
+                            );
+                            match reply {
+                                Reply::Drop => break,
+                                Reply::Reject => {
+                                    socket.send(Message::Text(json!({"id":request["id"],"error":{"code":-32600,"message":"The observed idle state changed before submission"}}).to_string().into())).unwrap();
+                                    continue;
+                                }
+                                Reply::Accept => {}
                             }
-                            json!({"queuedSubmission":{"id":format!("native-{n}"),"input":request["params"]["input"],"clientUserMessageId":request["params"]["clientUserMessageId"]}})
+                            json!({"turn":{"id":format!("native-{n}"),"status":"inProgress","items":[]}})
                         }
                         other => panic!("Unexpected native operation {other}"),
                     };
@@ -318,7 +339,7 @@ mod native {
     fn delivery_provider_acceptance_with_lost_response_does_not_repeat_after_restart() {
         let mut w = Workspace::new();
         w.open();
-        let (endpoint, count, native) = endpoint(&w, 2, json!({"type":"idle"}), true);
+        let (endpoint, count, native) = endpoint(&w, vec![json!({"type":"idle"}); 2], Reply::Drop);
         let first = watch(&w, &endpoint);
         assert_eq!(first["result"]["delivery"]["phase"], "uncertain");
         assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -363,7 +384,7 @@ mod native {
         assert!(String::from_utf8(headers).unwrap().contains("200 OK"));
         drop(stream);
         assert_eq!(w.show()["delivery"]["attempts"][0]["phase"], "uncertain");
-        let (endpoint, count, native) = endpoint(&w, 1, json!({"type":"idle"}), false);
+        let (endpoint, count, native) = endpoint(&w, vec![json!({"type":"idle"})], Reply::Accept);
         assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
         native.join().unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 0);
@@ -371,24 +392,49 @@ mod native {
     }
 
     #[test]
-    fn delivery_pending_question_remains_unanswered_and_unclaimed() {
+    fn delivery_nonidle_input_is_unclaimed_and_starts_once_after_becoming_idle() {
         let w = Workspace::new();
         w.open();
         let (endpoint, count, native) = endpoint(
             &w,
-            1,
-            json!({"type":"active","activeFlags":["waitingOnUserInput"]}),
-            false,
+            vec![
+                json!({"type":"active","activeFlags":["waitingOnUserInput"]}),
+                json!({"type":"active","activeFlags":[]}),
+                json!({"type":"notLoaded"}),
+                json!({"type":"idle"}),
+                json!({"type":"idle"}),
+            ],
+            Reply::Accept,
         );
+        for availability in ["question", "busy", "unavailable"] {
+            assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
+            assert_eq!(count.load(Ordering::SeqCst), 0);
+            let view = w.show();
+            assert_eq!(view["delivery"]["attempts"], json!([]));
+            assert_eq!(
+                view["delivery"]["connectors"][0]["availability"],
+                availability
+            );
+            assert_eq!(view["delivery"]["pending"][0]["count"], 1);
+        }
+        let submitted = watch(&w, &endpoint);
+        assert_eq!(submitted["result"]["delivery"]["phase"], "submitted");
+        assert_eq!(submitted["result"]["delivery"]["native_id"], "native-1");
         assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
         native.join().unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 0);
-        let view = w.show();
-        assert_eq!(view["delivery"]["attempts"], json!([]));
-        assert_eq!(
-            view["delivery"]["connectors"][0]["availability"],
-            "question"
-        );
-        assert_eq!(view["delivery"]["pending"][0]["count"], 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn delivery_rejection_after_idle_does_not_resubmit_the_uncertain_attempt() {
+        let w = Workspace::new();
+        w.open();
+        let (endpoint, count, native) =
+            endpoint(&w, vec![json!({"type":"idle"}); 2], Reply::Reject);
+        let first = watch(&w, &endpoint);
+        assert_eq!(first["result"]["delivery"]["phase"], "uncertain");
+        assert_eq!(watch(&w, &endpoint)["result"]["send"], false);
+        native.join().unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }

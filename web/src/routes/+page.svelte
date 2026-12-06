@@ -1,276 +1,168 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import TaskBoard from '../TaskBoard.svelte';
-  import { can, threadTitle, type Submission, type Workspace } from '../workspace.ts';
-  import Discussion from '../Discussion.svelte';
-  import NewDiscussion from '../NewDiscussion.svelte';
-  import Delegation from '../Delegation.svelte';
+  import Whiteboard from '../Whiteboard.svelte';
+  import ThreadPane from '../ThreadPane.svelte';
+  import Composer from '../Composer.svelte';
+  import { actorName, needsAttention, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type Submission, type Target, type Workspace } from '../workspace.ts';
 
+  interface SavedSubmission { input: Submission; actor: string; draft: string | null }
   let data = $state<Workspace | null>(null);
   let token = $state('');
   let connected = $state(false);
   let busy = $state(false);
+  let loaded = $state(false);
   let error = $state('');
   let connectionError = $state('');
-  let observation: AbortController | undefined;
   let updated = $state('');
-  let title = $state('');
-  let body = $state('');
-  let requirements = $state('');
-  let session = $state('');
-  let consumer = $state('commander');
-  let pending = $state<Submission | null>(null);
   let selected = $state('');
-  let showNew = $state(false);
-  let loaded = $state(false);
-  const storageKey = 'ac.workspace.draft';
+  let target = $state<Target>({ kind: 'main' });
+  let depth = $state<Depth>('working');
+  let search = $state('');
+  let mine = $state(false);
+  let pending = $state<SavedSubmission | null>(null);
+  let showCompany = $state(false);
+  let observation: AbortController | undefined;
+  let refreshing = false;
+  const imageCache = new Map<string, Promise<string>>();
+  const imageUrls = new Set<string>();
   const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
-  const tasks = $derived(data?.journal.tasks ?? []);
-  const reviewCount = $derived(tasks.filter(t => t.state.phase === 'reported').length);
-  const selectedTask = $derived(tasks.find(t => t.id === selected));
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
+  const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
+  const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
+  const allBoards = $derived(data ? boards(data, target) : []);
+  const attentionCount = $derived(data?.threads.filter(t => needsAttention(data!, t)).length ?? 0);
+  const visible = $derived(allBoards.map(board => ({ ...board, threads: board.threads.filter(t => {
+    if (mine && !needsAttention(data!, t)) return false;
+    const query = search.trim().toLowerCase();
+    return !query || `${board.title} ${threadTitle(data!, t)} ${data!.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`.toLowerCase().includes(query);
+  }) })).filter(b => b.threads.length || (!search && !mine && (b.key === 'main' || b.key === targetKey(target)))));
+  const omitted = $derived((data?.threads.length ?? 0) - visible.reduce((n, b) => n + b.threads.length, 0));
+  const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
+  const mainObservation = $derived(data?.delivery.connectors.find(c => c.session === main?.session));
 
+  function loadPending(actor: string): SavedSubmission | null {
+    try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
+    catch { error = 'A saved submission could not be decoded. Its original record is retained.'; return null; }
+  }
   async function refresh() {
-    if (!token) return;
-    observation?.abort();
-    const controller = new AbortController();
-    observation = controller;
+    if (!token || refreshing) return;
+    refreshing = true;
+    const controller = new AbortController(); observation = controller;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       if (!response.ok) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const snapshot: Workspace = await response.json();
       if (controller.signal.aborted) return;
-      data = snapshot;
-      connected = true;
-      connectionError = '';
-      updated = new Date().toLocaleTimeString();
-      if (!session && data!.sessions.length) session = data!.sessions[0].id;
-      if (!selected && data!.threads.length) selected = data!.threads[0].id;
+      if (snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      data = snapshot; connected = true; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (cause) {
       if (controller.signal.aborted) return;
-      connected = false;
-      connectionError = cause instanceof Error ? cause.message : String(cause);
-    }
+      connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
+    } finally { refreshing = false; }
   }
-
-  async function connect() {
-    error = '';
-    sessionStorage.setItem('ac.workspace.access', token);
-    await refresh();
-  }
-
+  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
+  function disconnect() { observation?.abort(); data = null; token = ''; connected = false; pending = null; sessionStorage.removeItem('ac.workspace.access'); }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
-    if (pending || busy) return false;
-    pending = { key, command };
-    localStorage.setItem(`ac.workspace.pending.${pending.key}`, JSON.stringify(pending));
+    if (pending || busy || !connected || !data) return false;
+    pending = { input: { key, command }, actor: data.actor, draft: ['comment', 'discuss'].includes(String(command.operation)) ? `ac.compose.${context}` : null };
+    localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
     return await retry();
   }
-
   async function retry() {
-    if (!pending || busy) return false;
-    busy = true;
-    error = '';
+    if (!pending || busy || pending.actor !== data?.actor) return false;
+    busy = true; error = '';
+    const submission = pending;
     try {
-      const response = await fetch(`${endpoint}/commands`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(pending), signal: AbortSignal.timeout(15000),
-      });
+      const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) {
-        if (response.status === 409 || response.status === 400 || response.status === 422) {
-          localStorage.removeItem(`ac.workspace.pending.${pending.key}`);
-          pending = savedSubmission();
-        }
-        throw new Error(result.error ?? 'The operation was rejected. Refresh and review the current state.');
+        if ([400, 409, 422].includes(response.status)) { localStorage.removeItem(`ac.pending.actor.${submission.actor}`); pending = null; await refresh(); }
+        throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
       }
-      if (pending.command.operation === 'open') {
-        selected = result.result.object;
-        title = ''; body = ''; requirements = ''; showNew = false;
+      if (submission.draft) {
+        const draft = JSON.parse(localStorage.getItem(submission.draft) ?? '{}');
+        if (draft.body === submission.input.command.body && JSON.stringify((draft.images ?? []).map((i: ImageRef) => i.id)) === JSON.stringify(submission.input.command.images ?? [])) localStorage.removeItem(submission.draft);
       }
-      if (pending.command.operation === 'discuss') selected = result.result.thread;
-      localStorage.removeItem(`ac.workspace.pending.${pending.key}`);
-      pending = savedSubmission();
+      if (submission.input.command.operation === 'discuss') selected = result.result.thread;
+      localStorage.removeItem(`ac.pending.actor.${submission.actor}`); pending = null;
       await refresh();
       return true;
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
-      return false;
-    } finally { busy = false; }
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); return false; }
+    finally { busy = false; }
   }
-
   async function download(id: string, title: string) {
     try {
       const response = await fetch(`${endpoint}/wiki/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? 'The verified Markdown is unavailable.');
       const url = URL.createObjectURL(new Blob([result.content], { type: 'text/markdown;charset=utf-8' }));
-      const link = document.createElement('a'); link.href = url; link.download = `${title}.md`; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const link = document.createElement('a'); link.href = url; link.download = `${title}.md`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
   }
-
-  function savedSubmission(): Submission | null {
-    const key = Object.keys(localStorage).sort().find(key => key.startsWith('ac.workspace.pending.'));
-    return key ? JSON.parse(localStorage.getItem(key)!) : null;
+  function loadImage(id: string): Promise<string> {
+    if (!imageCache.has(id)) imageCache.set(id, (async () => {
+      const response = await fetch(`${endpoint}/images/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error('Attached image unavailable');
+      const url = URL.createObjectURL(await response.blob()); imageUrls.add(url); return url;
+    })().catch(e => { imageCache.delete(id); throw e; }));
+    return imageCache.get(id)!;
   }
-
+  async function upload(file: File): Promise<ImageRef> {
+    if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
+    const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file, signal: AbortSignal.timeout(30000) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
+    return result;
+  }
+  function compose(board: Board) { selected = ''; target = board.target; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus()); }
+  function open(id: string) { selected = id; const thread = data?.threads.find(t => t.id === id); if (thread) target = thread.target; }
+  function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
+  function visit(destination: Target) { target = destination; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+  function focusGoal(id: string) { visit({ kind: 'mission', id }); }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    try {
-      const draft = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
-      title = draft.title ?? ''; body = draft.body ?? ''; requirements = draft.requirements ?? ''; session = draft.session ?? ''; consumer = draft.consumer ?? 'commander';
-      pending = savedSubmission();
-    } catch { error = 'A saved draft could not be read.'; }
-    loaded = true;
-    void refresh();
+    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    loaded = true; void refresh();
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    window.addEventListener('online', wake);
-    document.addEventListener('visibilitychange', wake);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); };
+    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
+    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
-
-  $effect(() => {
-    if (loaded) localStorage.setItem(storageKey, JSON.stringify({ title, body, requirements, session, consumer }));
-  });
+  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ selected, target, depth })); });
 </script>
 
-<svelte:head><title>Workspace · Agent Company</title><meta name="description" content="Shared requests, session work, evidence and consumer review." /></svelte:head>
-
+<svelte:head><title>Company in conversation · AC</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
+<svelte:window onkeydown={e => { if (e.key === 'Escape') { close(); showCompany = false; } }} />
 <div class="shell">
-  <header>
-    <a class="wordmark" href={resolve('/')}>AC <span>AGENT COMPANY</span></a>
-    <div class="connection"><span class:online={connected} class="dot"></span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Not connected'}{#if data}<button class="disconnect" onclick={() => { observation?.abort(); data = null; token = ''; connected = false; sessionStorage.removeItem('ac.workspace.access'); }}>Disconnect</button>{/if}</div>
-  </header>
-  <main>
-    <div class="heading">
-      <div><p class="eyebrow">SHARED WORKSPACE</p><h1>Intent into outcomes.</h1><p class="subhead">Requests, work and the evidence you need to decide.</p></div>
-      {#if data && can(data, 'create')}<button class="primary" onclick={() => showNew = !showNew}>{showNew ? 'Close request form' : 'New request'}</button>{/if}
-    </div>
-    {#if !data}
-      <section class="connect panel">
-        <h2>Connect to the workspace</h2>
-        <p>Use your commander or registered session credential.</p>
-        <form onsubmit={event => { event.preventDefault(); void connect(); }}>
-          <label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label>
-          <button class="primary" type="submit" disabled={!loaded}>Connect</button>
-        </form>
-      </section>
-    {:else}
-      <div class="overview" aria-label="Workspace summary">
-        <div><strong>{reviewCount}</strong><span>await consumer assessment</span></div>
-        <div><strong>{tasks.filter(t => ['ready', 'running', 'waiting'].includes(t.state.phase)).length}</strong><span>in progress or queued</span></div>
-        <div><strong>{data.sessions.length}</strong><span>registered sessions</span></div>
-        <p>Sessions pick up assigned requests through their inbox. A registration does not indicate that a session is online.</p>
-      </div>
-      <p class="muted">Connected as {data.sessions.find(s => s.id === data?.actor)?.label ?? data.actor}</p>
-      {#if can(data, 'create') && (showNew || !tasks.length)}
-        <section class="panel request">
-          <h2>What should happen?</h2>
-          <form onsubmit={event => { event.preventDefault(); void send({ operation: 'open', title, body, requirements, session: session || null, consumer }); }}>
-            <label>Title<input bind:value={title} maxlength="200" required placeholder="A short name for the outcome" /></label>
-            <label>Your request<textarea bind:value={body} rows="4" required placeholder="Your original words will be preserved." maxlength="65536"></textarea></label>
-            <label>Acceptance criteria<textarea bind:value={requirements} rows="3" required placeholder="What will you observe when this is done?" maxlength="65536"></textarea></label>
-            <div class="form-bottom"><label>Assigned session<select bind:value={session}><option value="">Unassigned</option>{#each data.sessions as member}<option value={member.id}>{member.label} · {member.engine}</option>{/each}</select></label>
-            <label>Named consumer<select bind:value={consumer}><option value="commander">Commander</option>{#each data.sessions as member}<option value={member.id}>{member.label}</option>{/each}</select></label>
-            <button class="primary" disabled={busy || !!pending || !connected}>Submit request</button></div>
-            {#if !data.sessions.length}<p>Register an existing Codex or Claude session with the local controller to receive work.</p>{/if}
-          </form>
-        </section>
-      {/if}
-      {#if can(data, 'create')}<NewDiscussion {data} {send} disabled={busy || !!pending || !connected} />{/if}
-      {#if data.threads.length}
-        <div class="work">
-          <nav class="requests panel" aria-label="Requests">
-            <h2>Conversations <span>{data.threads.length}</span></h2>
-            {#each data.threads as thread (thread.id)}
-              {@const task = tasks.find(t => t.id === thread.id)}
-              <button class:chosen={thread.id === selected} onclick={() => selected = thread.id} aria-current={thread.id === selected ? 'true' : undefined}>
-                <span class="task-title">{threadTitle(data, thread)}</span>
-                <span class:review={task?.state.phase === 'reported'}>{task ? task.state.phase === 'reported' ? 'Needs consumer assessment' : task.state.phase === 'ready' ? 'Ready for pickup' : task.state.phase === 'accepted' ? 'Complete' : task.state.phase : thread.target.kind} · {thread.session ? 'Assigned' : 'Unassigned'}</span>
-              </button>
-            {/each}
-          </nav>
-          {#if selectedTask}{#key selectedTask.id}<TaskBoard {download} {data} task={selectedTask} {send} disabled={busy || !!pending || !connected} />{/key}{:else if selectedThread}{#key selectedThread.id}<Discussion {download} {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} />{/key}{/if}
-        </div>
-      {/if}
-      <Delegation {data} {send} disabled={busy || !!pending || !connected} />
-    {/if}
-    {#if error || connectionError}<div class="notice error" role="alert">{error || connectionError}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}</div>{/if}
-    {#if pending}<div class="notice" role="status">A submission has no confirmed receipt. Your original input is saved.<button disabled={busy} onclick={() => void retry()}>Retry saved submission</button></div>{/if}
-  </main>
-  <footer><span>One shared record. Explicit acceptance.</span><span>Agent Company · Local workspace</span></footer>
+  <header class="topbar"><a class="wordmark" href={resolve('/')}>ac<span>company in conversation</span></a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
+  {#if !data}
+    <main class="welcome"><p class="eyebrow">A PLACE FOR WHAT COMES NEXT</p><h1>Big intentions.<br />One conversation.</h1><p class="welcome-copy">Bring an idea, a problem, or a direction.<br />Work takes shape on a shared whiteboard.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
+  {:else}
+    <main class="workspace">
+      <section class="goals" aria-label="Goals and commitments"><span class="eyebrow">THE BIG PICTURE</span><div class="goal-list">{#if !data.journal.missions.length}<p>Your first goal can start with a message to main.</p>{/if}{#each data.journal.missions as mission (mission.id)}<button onclick={() => focusGoal(mission.id)}><span class="goal-dot"></span>{mission.revisions.at(-1)?.title}<span>↗</span></button>{/each}</div></section>
+      <div class="intro"><div><p class="eyebrow">OUR WORK, TAKING SHAPE</p><h1>Room to think. Space to move.</h1></div><p>Every note is a conversation.<br />Open one, or start somewhere new.</p></div>
+      <div class="toolbar"><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
+      {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+      <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
+      <div class="canvas-note"><span>Shared intent. Visible responsibility.</span><span>Drag a note's handle to arrange your working view.</span></div>
+    </main>
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
+    <div class="composer-dock">{#key context}<Composer {context} title={contextTitle} target={selectedThread?.target ?? target} thread={selectedThread?.id ?? null} {send} disabled={busy || !!pending || !connected} {upload} newConversation={() => { if (selectedThread) target = selectedThread.target; selected = ''; }} />{/key}</div>
+    {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}{#if mainObservation}<p class="muted">Last observed {mainObservation.availability} at {new Date(mainObservation.observed_at).toLocaleString()}. This observation does not prove current availability.</p>{/if}<details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
+  {/if}
+  {#if error || connectionError || pending}<div class="notice" role="status">{#if pending}<p>A message has no confirmed receipt. Your original input is saved.</p><button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/if}
 </div>
 
 <style>
-  :global(*) { box-sizing: border-box; }
-  :global(body) { margin: 0; background: #f5f3ed; color: #203831; font-family: ui-sans-serif, system-ui, sans-serif; }
-  :global(button), :global(input), :global(textarea), :global(select) { font: inherit; }
-  :global(button) { cursor: pointer; border: 1px solid #bdc9c0; border-radius: 7px; background: #fffefa; color: #244a3d; padding: 10px 15px; }
-  :global(button:hover) { background: #eaf0e8; }
-  :global(button:disabled) { opacity: .5; cursor: default; }
-  :global(button.primary) { background: #265c48; color: white; border-color: #265c48; }
-  :global(button.primary:hover) { background: #164633; }
-  :global(a) { color: #28604c; text-underline-offset: 3px; }
-  :global(:focus-visible) { outline: 3px solid #ba872b; outline-offset: 3px; }
-  :global(label) { display: grid; gap: 7px; font-size: .86rem; font-weight: 600; }
-  :global(input), :global(textarea), :global(select) { width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid #cbd2ca; border-radius: 6px; color: #203831; background: #fffefa; }
-  :global(textarea) { resize: vertical; line-height: 1.55; }
-  :global(form) { display: grid; gap: 18px; }
-  :global(h2) { font-size: 1.15rem; font-weight: 650; margin: 0 0 20px; }
-  :global(h3) { font-size: .9rem; margin: 22px 0 9px; }
-  :global(.panel) { border: 1px solid #d7ddd4; border-radius: 10px; background: #fcfbf7; padding: 25px; min-width: 0; }
-  :global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
-  :global(.muted) { color: #6b796f; font-size: .85rem; }
-  .shell { max-width: 1380px; margin: 0 auto; padding: 0 44px; }
-  header { height: 86px; border-bottom: 1px solid #d7ddd4; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-  .wordmark { font-size: 1.55rem; font-weight: 750; text-decoration: none; display: flex; gap: 14px; align-items: center; }
-  .wordmark span { font-size: .7rem; letter-spacing: .17em; }
-  .connection { display: flex; gap: 8px; align-items: center; font-size: .75rem; color: #67776d; }
-  .disconnect { padding: 4px 7px; font-size: .7rem; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #b88b46; flex: 0 0 7px; }
-  .dot.online { background: #4d8a61; }
-  .heading { margin: 44px 0 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-  .eyebrow { font-size: .7rem; letter-spacing: .16em; font-weight: 700; color: #73816f; }
-  h1 { font-family: ui-serif, Georgia, serif; font-weight: 500; font-size: clamp(2rem, 4vw, 2.8rem); margin: 10px 0; letter-spacing: -.025em; }
-  .subhead { color: #6b796f; margin: 0; font-size: .9rem; }
-  .connect { max-width: 510px; margin-bottom: 80px; }
-  .connect p { line-height: 1.6; color: #6b796f; }
-  .overview { display: flex; gap: 40px; padding: 22px 0 30px; border-top: 1px solid #d7ddd4; }
-  .overview > div { display: grid; gap: 4px; min-width: 105px; }
-  .overview strong { font-size: 1.8rem; font-weight: 500; }
-  .overview span { font-size: .76rem; color: #6b796f; }
-  .overview p { margin: 0 0 0 auto; align-self: center; max-width: 310px; font-size: .78rem; line-height: 1.6; color: #73816f; }
-  .request { margin-bottom: 28px; }
-  .form-bottom { display: flex; gap: 20px; justify-content: space-between; align-items: end; }
-  .form-bottom label { flex: 1; max-width: 420px; }
-  .work { display: grid; grid-template-columns: 285px minmax(0,1fr); gap: 24px; align-items: start; }
-  .requests { padding: 20px 12px; }
-  .requests h2 { display: flex; justify-content: space-between; padding: 0 10px; font-size: .9rem; }
-  .requests h2 span { color: #73816f; }
-  .requests button { width: 100%; text-align: left; display: grid; gap: 10px; border-color: transparent; background: transparent; padding: 16px 12px; }
-  .requests button.chosen { background: #edf1e8; border-color: #d6dfd0; }
-  .requests button span { font-size: .75rem; color: #6b796f; }
-  .requests button .task-title { font-size: .9rem; color: #284136; font-weight: 600; overflow-wrap: anywhere; }
-  .requests .review { color: #a16c15; }
-  .notice { position: sticky; bottom: 20px; padding: 15px 18px; background: #fcf2d8; border: 1px solid #d3b879; border-radius: 8px; margin-top: 22px; font-size: .85rem; display: flex; gap: 14px; align-items: center; justify-content: space-between; }
-  .error { background: #f9ece4; border-color: #d2a98c; }
-  footer { display: flex; justify-content: space-between; gap: 20px; margin: 55px 0 24px; font-size: .7rem; color: #7e887d; }
-  @media (max-width: 760px) {
-    .shell { padding: 0 18px; }
-    header { height: 72px; }
-    .wordmark span { display: none; }
-    .heading { margin: 28px 0 24px; align-items: start; flex-direction: column; }
-    .overview { gap: 22px; flex-wrap: wrap; }
-    .overview > div { min-width: 70px; }
-    .overview p { max-width: none; margin: 0; }
-    .work { grid-template-columns: 1fr; gap: 16px; }
-    .requests { max-height: 300px; overflow: auto; }
-    .form-bottom { flex-direction: column; align-items: stretch; }
-    .form-bottom label { max-width: none; }
-    :global(.panel) { padding: 20px; }
-    footer { flex-direction: column; gap: 8px; }
-    .notice { flex-direction: column; align-items: stretch; }
-  }
+  :global(*) { box-sizing: border-box; }:global(body) { margin: 0; background: #f2f3eb; color: #3e4b35; font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }:global(button), :global(input), :global(textarea) { font: inherit; }:global(button) { cursor: pointer; color: #4c6341; background: #fffef7; border: 1px solid #cbd3bf; padding: 9px 13px; border-radius: 6px; }:global(button:hover) { background: #e9efdf; }:global(button:disabled) { opacity: .45; cursor: default; }:global(input), :global(textarea) { width: 100%; min-width: 0; color: #3f5035; background: #fffef9; border: 1px solid #d7ddcb; border-radius: 6px; padding: 10px 12px; }:global(label) { display: grid; gap: 8px; font-size: 11px; }:global(a) { color: #4f7244; text-underline-offset: 3px; }:global(:focus-visible) { outline: 2px solid #809a65; outline-offset: 3px; }:global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }:global(.muted) { color: #87907b; font-size: 11px; line-height: 1.65; }:global(.primary) { background: #4e6c40; color: #fff; border: 0; }:global(code) { overflow-wrap: anywhere; }
+  .topbar { height: 64px; padding: 0 32px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #dce1d1; background: #fafbf4ee; position: sticky; top: 0; z-index: 25; }.wordmark { display: flex; align-items: center; gap: 17px; font: italic 35px Georgia, serif; letter-spacing: -.07em; text-decoration: none; color: #48613b; }.wordmark span { font: 10px ui-sans-serif, sans-serif; letter-spacing: .09em; color: #89947d; }.connection { display: flex; align-items: center; gap: 8px; color: #909a83; font-size: 9px; }.connection button { background: none; border: 0; font-size: 25px; padding: 5px; margin-left: 8px; }.dot { width: 5px; height: 5px; background: #b79e62; border-radius: 50%; }.dot.online { background: #87a16d; }
+  .workspace { padding: 0 32px 185px; }.goals { min-height: 78px; padding: 17px 0; display: flex; gap: 26px; align-items: center; border-bottom: 1px solid #dce1d1; }.eyebrow { font-size: 8px; letter-spacing: .16em; color: #8b977e; font-weight: 650; white-space: nowrap; }.goal-list { display: flex; gap: 12px; overflow-x: auto; align-items: center; min-width: 0; padding: 3px; }.goal-list > p { color: #99a38c; font-size: 11px; }.goal-list button { display: flex; align-items: center; gap: 8px; font-size: 10px; white-space: nowrap; padding: 8px 11px; background: #f8faef; border-color: #d9e0cb; }.goal-list button > span:last-child { color: #a0ad90; margin-left: 12px; }.goal-dot { width: 5px; height: 5px; border: 1px solid #879e70; border-radius: 50%; }
+  .intro { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin: 32px 0 25px; }.intro h1 { font: 31px/1.3 Georgia, serif; margin: 10px 0 0; color: #47553c; letter-spacing: -.025em; }.intro > p { color: #9aa38c; font-size: 10px; line-height: 1.8; margin: 0; }.toolbar { display: flex; gap: 16px; align-items: center; padding-bottom: 20px; }.view-switch { display: flex; padding: 3px; border: 1px solid #d5ddc7; background: #e9eddc; border-radius: 7px; }.view-switch button { border: 0; background: transparent; color: #8d987e; font-size: 10px; padding: 7px 13px; }.view-switch button.active { color: #4f6642; background: #fffef6; box-shadow: 0 1px 3px #4f633315; }.attention-filter { display: flex; gap: 12px; border: 0; background: none; color: #919c80; font-size: 10px; }.attention-filter span { border-radius: 9px; background: #e3e9d5; min-width: 19px; padding: 1px 5px; font-size: 9px; }.attention-filter.active { background: #f5e7c5; color: #876733; }.search { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 22px; color: #a3ad94; }.search input { width: 170px; font-size: 10px; background: transparent; border: 0; padding: 6px; }.scope { font-size: 10px; color: #909b80; margin-top: -7px; }.scope button { font-size: 10px; padding: 3px 7px; background: none; border: 0; text-decoration: underline; }.main-wait { font-size: 10px; color: #9b865c; background: #f4eedc; padding: 10px 13px; border-radius: 5px; margin: 0 0 20px; }
+  .canvas { display: flex; flex-wrap: wrap; align-items: start; gap: 24px; padding: 8px 0 26px; min-height: 360px; background-image: radial-gradient(#c9d1bc 0.7px, transparent 0.7px); background-size: 18px 18px; background-position: 7px 6px; }.canvas-note { display: flex; justify-content: space-between; color: #a0aa92; font-size: 8px; margin-top: 15px; }.empty-search { font-size: 12px; color: #8a967b; padding: 30px; }.composer-dock { position: fixed; bottom: 16px; left: 0; right: 0; display: flex; justify-content: center; z-index: 30; pointer-events: none; }.composer-dock :global(form) { pointer-events: auto; }
+  .welcome { max-width: 710px; margin: 80px auto; padding: 0 30px; }.welcome h1 { font: 64px/1.15 Georgia, serif; color: #536348; letter-spacing: -.04em; margin: 24px 0; }.welcome-copy { color: #99a38b; line-height: 1.9; font-size: 14px; }.connect { display: flex; gap: 12px; align-items: end; max-width: 430px; margin-top: 38px; }.connect label { flex: 1; }.connect button { height: 40px; padding: 0 22px; }
+  .company-panel { position: fixed; right: 18px; top: 76px; width: 350px; max-width: calc(100vw - 36px); max-height: calc(100vh - 240px); overflow: auto; z-index: 26; border: 1px solid #cbd5be; border-radius: 9px; background: #fffff8; box-shadow: 0 8px 30px #3f503322; padding: 24px; } .company-panel h2 { font: 23px Georgia, serif; margin-top: 0; }.company-panel h3 { font-size: 12px; margin-top: 22px; }.company-panel > p { font-size: 12px; }.company-panel details { font-size: 10px; margin: 22px 0; }.company-panel summary { cursor: pointer; }.panel-close { float: right; border: 0; padding: 0 4px; background: none; font-size: 20px; }
+  .notice { position: fixed; bottom: 153px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); z-index: 35; padding: 12px 16px; background: #fff1d2; border: 1px solid #d2ba82; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; box-shadow: 0 4px 16px #5f51251a; }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: 10px; flex-shrink: 0; }
+  @media (max-width: 650px) { .topbar { height: 50px; padding: 0 16px; }.wordmark { font-size: 29px; gap: 10px; }.wordmark span { font-size: 8px; letter-spacing: .02em; }.connection { font-size: 8px; gap: 5px; }.connection button { margin-left: 0; padding: 3px; font-size: 22px; }.workspace { padding: 0 16px 185px; }.goals { display: block; padding: 13px 0; }.goal-list { margin-top: 6px; }.goal-list > p { font-size: 10px; margin: 0; }.intro { margin: 22px 0; }.intro h1 { font-size: 25px; }.intro > p { display: none; }.toolbar { flex-wrap: wrap; gap: 10px; padding-bottom: 12px; }.view-switch button { padding: 7px 10px; font-size: 9px; }.attention-filter { padding: 6px; gap: 6px; font-size: 9px; }.search { width: 100%; margin: 0; font-size: 20px; border-bottom: 1px solid #dce2ce; }.search input { width: 100%; padding: 9px; }.canvas { gap: 20px; }.canvas-note span:last-child { display: none; }.composer-dock { bottom: 8px; }.notice { bottom: 165px; flex-wrap: wrap; }.welcome { margin: 65px auto; }.welcome h1 { font-size: 48px; }.connect { flex-wrap: wrap; }.connection > span:nth-child(2) { max-width: 115px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; } }
 </style>

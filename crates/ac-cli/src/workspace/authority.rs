@@ -21,13 +21,53 @@ pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
 fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Capability) -> bool {
     generated::granted(
         grant.grant.session == actor,
-        match &grant.grant.scope {
-            Scope::Company => true,
-            Scope::Target { key } => target == Some(key.as_str()),
-        },
+        scope_matches(&grant.grant.scope, target),
         grant.grant.capabilities.contains(&capability),
         grant.revoked_at.is_some(),
     )
+}
+
+pub fn scope_matches(scope: &Scope, target: Option<&str>) -> bool {
+    match scope {
+        Scope::Company => true,
+        Scope::Target { key } => target == Some(key.as_str()),
+    }
+}
+
+pub fn validate_scope(db: &Connection, scope: &Scope) -> Result<()> {
+    if let Scope::Target { key } = scope {
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE target_key=?1)",
+            [key],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err("Authority scope must identify an existing stable target".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn source(db: &Connection, authority: &Authority) -> Result<Option<journal::Source>> {
+    match authority {
+        Authority::Commander => Ok(None),
+        Authority::Grant { id } => Ok(Some(
+            journal::store::load::<Grant>(
+                db,
+                "SELECT document FROM workspace_grants WHERE id=?1",
+                id,
+            )?
+            .source,
+        )),
+        Authority::Commission { id, .. } => Ok(Some(
+            journal::store::load::<Commission>(
+                db,
+                "SELECT document FROM workspace_commissions WHERE id=?1",
+                id,
+            )?
+            .source,
+        )),
+    }
 }
 
 pub fn find(
@@ -38,6 +78,15 @@ pub fn find(
 ) -> Result<Option<Authority>> {
     if actor == "commander" {
         return Ok(Some(Authority::Commander));
+    }
+    if let Some(c) = super::lifecycle::all(db)?
+        .iter()
+        .find(|c| super::lifecycle::matches(c, actor, target, capability, c.generation))
+    {
+        return Ok(Some(Authority::Commission {
+            id: c.commission.id.clone(),
+            generation: c.generation,
+        }));
     }
     Ok(grants(db)?
         .iter()
@@ -59,6 +108,12 @@ pub fn valid(
         Authority::Grant { id } => Ok(grants(db)?
             .iter()
             .any(|g| g.grant.id == *id && matches(g, actor, Some(target), capability))),
+        Authority::Commission { id, generation } => {
+            Ok(super::lifecycle::all(db)?.iter().any(|c| {
+                c.commission.id == *id
+                    && super::lifecycle::matches(c, actor, Some(target), capability, *generation)
+            }))
+        }
     }
 }
 
@@ -82,16 +137,7 @@ pub fn execute(
             if capabilities.is_empty() {
                 return Err("A grant must name its capabilities".into());
             }
-            if let Scope::Target { key } = scope {
-                let exists: bool = db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE target_key=?1)",
-                    [key],
-                    |r| r.get(0),
-                )?;
-                if !exists {
-                    return Err("Grant scope must identify an existing stable target".into());
-                }
-            }
+            validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let grant = Grant {
                 id: request.key.clone(),

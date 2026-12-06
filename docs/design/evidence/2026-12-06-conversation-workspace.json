@@ -1,0 +1,328 @@
+{
+  "schema": "ac.conversation-workspace.qualification.v1",
+  "status": "installed_preview; autonomous_promotion_blocked; draft_pr",
+  "source_revision": "976757f97080f43d0d5a2f84e516bbc5482928b6",
+  "preview_revision": "df7ab91310e7116209c79454fab8e03c054636ac",
+  "source_ci": "https://github.com/spilist/agent-company/actions/runs/47581592904",
+  "url": "https://ceal-dev-linux.tailb7cd23.ts.net/agent-company/",
+  "source_intent": {
+    "session": "01a23be2-ac17-7cf2-8a20-3ef188441a93",
+    "event": "msg_01a24847-ce27-7243-af45-d2aadf72e0f8",
+    "snapshot": "a5653167696d59d0bd8002ff71f834073cfec2b31a8de2018324bb806a6b0fde"
+  },
+  "pilot": {
+    "observed_stop": {
+      "at": 1796513547.9557734,
+      "elapsed_seconds": 112.12865567207336,
+      "totals": {
+        "input_tokens": 1026347,
+        "cached_input_tokens": 922624,
+        "output_tokens": 8436,
+        "model_calls": 31
+      },
+      "receiver_provider_turns": 3,
+      "actors": {
+        "parent": {
+          "input_tokens": 281368,
+          "cached_input_tokens": 265728,
+          "output_tokens": 1625,
+          "provider_turns": 0,
+          "model_calls": 7
+        },
+        "intent-reviewer": {
+          "input_tokens": 0,
+          "cached_input_tokens": 0,
+          "output_tokens": 0,
+          "provider_turns": 0,
+          "model_calls": 0
+        },
+        "state-reviewer": {
+          "input_tokens": 0,
+          "cached_input_tokens": 0,
+          "output_tokens": 0,
+          "provider_turns": 0,
+          "model_calls": 0
+        },
+        "conversation-main-a": {
+          "input_tokens": 419725,
+          "cached_input_tokens": 366976,
+          "output_tokens": 4075,
+          "provider_turns": 2,
+          "model_calls": 13
+        },
+        "conversation-main-b": {
+          "input_tokens": 325254,
+          "cached_input_tokens": 289920,
+          "output_tokens": 2736,
+          "provider_turns": 1,
+          "model_calls": 11
+        }
+      },
+      "counting": "The sixteen-turn limit counts native provider task_started turns, including setup turns in this window. Tool continuations are additionally reported as model calls. Input (including cached input) and output limits aggregate parent, both receivers and both reviewers during this window. Preparation before this baseline is separate.",
+      "reason": "aggregate input-token limit"
+    },
+    "counting_defect": "Guard enforced native task_started events, not the frozen sixteen receiver model turns. Raw logs contain 24 receiver model-call increments; the sixteenth is recorded below. This is not a compliant completed pilot.",
+    "sixteenth_receiver_model_call": {
+      "at": "2026-12-05T23:31:39.500Z",
+      "actor": "conversation-main-b"
+    },
+    "accepted_outcomes": 0,
+    "human_interventions": 0,
+    "handoff_observed": false,
+    "continuing_case_observed": false,
+    "human_acceptance": false,
+    "receivers_resumed_after_stop": false,
+    "commission_revoked": true,
+    "connectors_disabled": true
+  },
+  "preparation": {
+    "elapsed_seconds": 4440.716117620468,
+    "actors": {
+      "parent": {
+        "tokens": {
+          "input_tokens": 24907420,
+          "cached_input_tokens": 24394624,
+          "output_tokens": 155793
+        },
+        "model_calls": 178,
+        "native_turns": 0,
+        "tool_calls": {
+          "list_agents": 3,
+          "new_context": 3,
+          "read_file": 5,
+          "request_user_input_async": 0,
+          "sleep": 0,
+          "list_files_by_prefix": 3,
+          "append_to_file": 0,
+          "list_windows": 0,
+          "followup_task": 6,
+          "write_file": 2,
+          "list_items": 4,
+          "exec": 135,
+          "spawn_agent": 4,
+          "send_message": 3
+        },
+        "exec_command_invocations": 229
+      },
+      "intent-reviewer": {
+        "tokens": {
+          "input_tokens": 1955913,
+          "cached_input_tokens": 1881984,
+          "output_tokens": 11953
+        },
+        "model_calls": 28,
+        "native_turns": 3,
+        "tool_calls": {
+          "send_message": 6,
+          "exec": 19
+        },
+        "exec_command_invocations": 26
+      },
+      "state-reviewer": {
+        "tokens": {
+          "input_tokens": 1687183,
+          "cached_input_tokens": 1597952,
+          "output_tokens": 9390
+        },
+        "model_calls": 23,
+        "native_turns": 3,
+        "tool_calls": {
+          "send_message": 6,
+          "exec": 13
+        },
+        "exec_command_invocations": 24
+      },
+      "conversation-main-a": {
+        "tokens": {
+          "input_tokens": 15743,
+          "cached_input_tokens": 0,
+          "output_tokens": 10
+        },
+        "model_calls": 1,
+        "native_turns": 1,
+        "tool_calls": {},
+        "exec_command_invocations": 0
+      },
+      "conversation-main-b": {
+        "tokens": {
+          "input_tokens": 15739,
+          "cached_input_tokens": 0,
+          "output_tokens": 10
+        },
+        "model_calls": 1,
+        "native_turns": 1,
+        "tool_calls": {},
+        "exec_command_invocations": 0
+      },
+      "conversation_spec_intent": {
+        "tokens": {
+          "input_tokens": 270490,
+          "cached_input_tokens": 240512,
+          "output_tokens": 5515
+        },
+        "model_calls": 8,
+        "native_turns": 2,
+        "tool_calls": {
+          "send_message": 1,
+          "exec": 5
+        },
+        "exec_command_invocations": 13
+      },
+      "conversation_spec_state": {
+        "tokens": {
+          "input_tokens": 579428,
+          "cached_input_tokens": 529152,
+          "output_tokens": 7634
+        },
+        "model_calls": 13,
+        "native_turns": 2,
+        "tool_calls": {
+          "exec": 11
+        },
+        "exec_command_invocations": 22
+      }
+    },
+    "total_tokens": {
+      "input_tokens": 29431916,
+      "cached_input_tokens": 28644224,
+      "output_tokens": 190305
+    },
+    "model_calls": 252
+  },
+  "unknown": [
+    "operator active time",
+    "model active time",
+    "monetary cost",
+    "matched baseline performance",
+    "productivity factor"
+  ],
+  "maintained_diff": "51 files changed, 2901 insertions(+), 1099 deletions(-)",
+  "transcripts": {
+    "parent": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/04/rollout-2026-12-04T19-24-28-01a23be2-ac17-7cf2-8a20-3ef188441a93_01a24095-7d5d-7d63-a0f8-ff61afdef563.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/parent.jsonl",
+      "sha256": "403ddd0715195896ae2a7bff6b9312745ae6f9b9f2c0a41802d6c6561ab55a8f"
+    },
+    "intent-reviewer": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T08-02-51-01a24872-29fa-7d80-b710-3957c3ca8297.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/intent-reviewer.jsonl",
+      "sha256": "ac70922b6e5ce7004d82092036db0161fdbcfed26221a637e5881cbd099ad0b7"
+    },
+    "state-reviewer": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T08-03-00-01a24872-4def-78d3-a793-6bced833ae2d.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/state-reviewer.jsonl",
+      "sha256": "6b46a775b36c37240015ce2b8426065f66612245bac8340cc7254280da0f5d35"
+    },
+    "conversation-main-a": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T08-17-53-01a2487f-efd8-7462-9990-666996d95e5f.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/conversation-main-a.jsonl",
+      "sha256": "65885a4a00e714a4fed850b548e8524a078c7142df6cbb1f3a71bd975549bc1c"
+    },
+    "conversation-main-b": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T08-17-53-01a2487f-f072-79e3-a7c2-ead0ec46d1da.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/conversation-main-b.jsonl",
+      "sha256": "9b9fe42c62f8be44ad508756c6a414a4ac8ce3a6184951c48a672c043d9a0650"
+    },
+    "conversation_spec_intent": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T07-26-12-01a24850-9ec7-76d2-964f-fe3a8085c9b5.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/conversation_spec_intent.jsonl",
+      "sha256": "a6f5b0057504af2715b2ad4b566a59a0b994917a7871513ce33ca7f7a1d239da"
+    },
+    "conversation_spec_state": {
+      "source": "/home/hwidong/.codex/sessions/2026/12/06/rollout-2026-12-06T07-26-20-01a24850-bb36-7e90-9c5f-44c6f293f4b9.jsonl",
+      "snapshot": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/conversation_spec_state.jsonl",
+      "sha256": "d0c96d61e18954ddbe38f2ce886a793a24d4e683ede49f54ee2802aa392d87d5"
+    }
+  },
+  "artifacts": {
+    "source/ac-conversation-draft-control-final.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/source/ac-conversation-draft-control-final.json",
+      "sha256": "03a365ae7776c0e2145d8d15a4380312a5e4004848cecfca36ce1bcac28c141e"
+    },
+    "source/ac-conversation-draft-control-test.log": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/source/ac-conversation-draft-control-test.log",
+      "sha256": "a3af84d36d7afc2c2cfe2789b4b5d33ad1b8ab50ea1dade0c088e8c7012247f3"
+    },
+    "source/ac-conversation-fact-probes.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/source/ac-conversation-fact-probes.json",
+      "sha256": "97f24ca81869811b25fb6cfbd179538e7630c33f7d3d01d0a4adbd5fb472306e"
+    },
+    "source/ac-conversation-complete-restore.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/source/ac-conversation-complete-restore.json",
+      "sha256": "4a114628637fb33cbc7c14eece832989eebe9a4db5bafb1613a5fc141bc334bd"
+    },
+    "source/candidate-ci.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/source/candidate-ci.json",
+      "sha256": "47763bdeb2fa674d4b76746f58b15b792c64bc17dd3c8c3c75d0b8ebfde81b15"
+    },
+    "installed/initial.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/installed/initial.json",
+      "sha256": "80f91309619d288c4f05c17062a92172931a557760ef2c0f08acd2d8341466f8"
+    },
+    "installed/intake.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/installed/intake.json",
+      "sha256": "c38aa98afb7319001d580d9109b8e1cd7b2e948583a14e05903378bc3f3dbfe0"
+    },
+    "installed/final.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/installed/final.json",
+      "sha256": "9b2283cc86a33a872cc94de6551b7833f18519604131a66c6f1fe87a7f3a3593"
+    },
+    "installed/final-1440.png": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/installed/final-1440.png",
+      "sha256": "fae670f2008b9f542871f6a6743231f1f6472b40b8f92f73620c0cdc7a818e89"
+    },
+    "installed/final-390.png": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/installed/final-390.png",
+      "sha256": "91bbfe06c38bbbb060e0f04ade0787264472043f9c6031b66047aa65c24b972f"
+    },
+    "pilot/budget-baseline.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/pilot/budget-baseline.json",
+      "sha256": "f2db8f499d37a98d918f0bdc418efd41552aa01fb64f890ffa85a388555f38aa"
+    },
+    "pilot/budget-stop.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/pilot/budget-stop.json",
+      "sha256": "1e7c2d4ed22981230bbb3485dc321deb440021111f69269c9cc18bfabbb2c7d1"
+    },
+    "pilot/stopped-state.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/pilot/stopped-state.json",
+      "sha256": "f117f827a50dfbc7b6baf731721f1638895114d7f9dfa013cd8b36fed6c15ddd"
+    },
+    "closure/closed-state.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/closure/closed-state.json",
+      "sha256": "5634d86db61a81ab7649cbe9ba414e7a07b430bba3b86ff8574e93faa6f68477"
+    },
+    "closure/preview-update/release.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/closure/preview-update/release.json",
+      "sha256": "cb7006eb8f91b211bf980944bdec62bf3ec6de047f3679e377bfad64bdd9eddb"
+    },
+    "retained/accounting.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/accounting.json",
+      "sha256": "fd786eadc2966807a3fb9e7ef3c0515dd8873fd94c52c712dc07c33184a5d36b"
+    },
+    "retained/ac-conversation-pilot-guard.py": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-pilot-guard.py",
+      "sha256": "bf70cf916ff02f81d70aef8c55bcd845dbbb456712eb96368a0b01781a107348"
+    },
+    "retained/ac-conversation-deployment.json": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-deployment.json",
+      "sha256": "97dafeee4a88bc655490e86c82b1fc1a79bfa4853bf4bc7f2e84bc76db84e7cb"
+    },
+    "retained/ac-conversation-deployment.log": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-deployment.log",
+      "sha256": "ad1459c5a566a2a16eb1164c5eda3d2e496c68435d4a6a91fe69c3fde7fd5cea"
+    },
+    "retained/ac-conversation-terminal-negative.log": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-terminal-negative.log",
+      "sha256": "4a40234f5f4dbc02925f005cf1a503d94f18be19f24cb7aa143a40462119ce46"
+    },
+    "retained/ac-conversation-terminal-web.log": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-terminal-web.log",
+      "sha256": "9c1657667adc97f83667bd5f548131bf8fd34a11c69edc24a3a0ff53e140116c"
+    },
+    "retained/ac-conversation-final-browser.mjs": {
+      "path": "/home/hwidong/.local/share/agent-company/evidence/conversation-company-20261206/retained/ac-conversation-final-browser.mjs",
+      "sha256": "217073d85ccfb3b243f8fd4530dd3e8d18e848b0db972ea01591013612782cd0"
+    }
+  },
+  "readme": "Raw transcripts, backups and screenshots remain private local artifacts; this index contains no credential values. Parent repair of the independently discovered status defect occurred after STOP and is not a receiver pilot outcome."
+}

@@ -14,14 +14,28 @@ pub fn evaluate_operation<T: Serialize, R: DeserializeOwned>(
     operation: &str,
     cases: &T,
 ) -> R {
+    evaluate_args(domain, &[operation], cases)
+}
+
+pub fn evaluate_args<T: Serialize, R: DeserializeOwned>(
+    domain: &str,
+    arguments: &[&str],
+    cases: &T,
+) -> R {
+    let binary = match domain {
+        "docs" => "docspec".to_owned(),
+        "issues" => "issuespec".to_owned(),
+        _ => format!("{domain}spec"),
+    };
     let executable = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("src/{domain}/spec/.lake/build/bin/{domain}spec"));
-    let mut child = Command::new(executable)
-        .arg(operation)
+        .join(format!("src/{domain}/spec/.lake/build/bin/{binary}"));
+    let mut child = Command::new(&executable)
+        .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap_or_else(|error| panic!("{}: {error}", executable.display()));
     child
         .stdin
         .take()

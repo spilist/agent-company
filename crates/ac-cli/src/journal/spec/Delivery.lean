@@ -2,6 +2,21 @@ import Lean
 
 namespace AcDelivery
 
+inductive Availability where
+  | idle | busy | question | unavailable
+  deriving Repr, DecidableEq, BEq
+
+def availabilities : List Availability := [.idle, .busy, .question, .unavailable]
+
+def canStart (availability : Availability) : Bool := availability == .idle
+
+theorem only_observed_idle_can_start (availability : Availability) :
+    canStart availability = true ↔ availability = .idle := by
+  cases availability <;> decide
+
+def Availability.name : Availability → String
+  | .idle => "Idle" | .busy => "Busy" | .question => "Question" | .unavailable => "Unavailable"
+
 inductive Phase where
   | pending | uncertain | submitted | received | stale | retryable
   deriving Repr, DecidableEq, BEq
@@ -97,7 +112,7 @@ def facts (i r o e q : Bool) : Guard → Bool
   | .quiescent => q
 
 def readable : String :=
-  "A new native attempt requires the intended authenticated identity and current routing. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
+  "A new native attempt requires the intended authenticated identity, current routing and an observed idle provider. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
 def rustEnum (name : String) (variants : List String) : String :=
   "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
@@ -107,6 +122,10 @@ def rustEnum (name : String) (variants : List String) : String :=
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
+  rustEnum "Availability" (availabilities.map Availability.name) ++
+  "pub fn can_start(availability: Availability) -> bool {\n    match availability {\n" ++
+  String.join (availabilities.map fun a => s!"        Availability::{a.name} => {canStart a},\n") ++
+  "    }\n}\n\n" ++
   rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
   "#[derive(Default)]\npub struct Facts {\n" ++
   String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++

@@ -1,0 +1,24 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import TargetLinks from './TargetLinks.svelte';
+  import { actorName, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  let { data, question, send, disabled, visit }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  let answer = $state('');
+  let loaded = $state(false);
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, answer); });
+  async function respond(body: string) { if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body }) && answer === body) answer = ''; }
+</script>
+<section class="question" aria-label="Decision in this conversation">
+  {#if question.answer}<p class="muted">Response recorded · this question is closed.</p>
+  {:else if question.superseded_by}<p class="muted">A later question replaces this one.</p>
+  {:else if !question.current}<p class="stale" role="status">New input changed this question's context. Continue the conversation while its owner updates the choice.</p>
+  {:else if question.respondent !== data.actor}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
+  {:else}
+    <p class="eyebrow">YOUR DECISION</p>
+    <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respond(option)}>{option}</button>{/each}</div>
+    <form onsubmit={e => { e.preventDefault(); void respond(answer); }}><label>Your answer<textarea rows="2" bind:value={answer} placeholder="Or explain it in your own words…" required></textarea></label><button disabled={disabled || !answer.trim()}>Send answer ↗</button></form>
+  {/if}
+  {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
+</section>
+<style>.question { padding: 15px; border: 1px solid #d8bf8c; border-radius: 7px; background: #fff5d9; margin-top: 12px; }.options { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }.options button { text-align: left; font-size: 12px; }form { display: grid; gap: 10px; margin-top: 14px; }form button { justify-self: end; font-size: 11px; }.eyebrow { font-size: 9px; letter-spacing: .14em; color: #887249; }.stale { font-size: 12px; line-height: 1.6; color: #866137; margin: 0; }</style>

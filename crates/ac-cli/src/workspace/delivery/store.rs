@@ -184,10 +184,7 @@ fn poll(
         observed_at: at.into(),
     };
     db.execute("INSERT INTO workspace_connectors(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![actor,serde_json::to_string(&observation)?])?;
-    if matches!(
-        availability,
-        Availability::Question | Availability::Unavailable
-    ) {
+    if !super::generated::can_start(availability) {
         return Ok(json!({"send":false,"delivery":null}));
     }
     let view = project(db, Some(actor))?;
@@ -352,11 +349,11 @@ pub fn read(root: &Path, actor: &str, id: &str) -> Result<Value> {
         return Err("Only the intended session reads its delivery batch".into());
     }
     let mut comments = vec![];
-    let rows = tx.prepare("SELECT id,actor,body,digest,recorded_at FROM workspace_comments WHERE thread=?1 ORDER BY sequence")?
-        .query_map([&attempt.delivery.thread],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?
+    let rows = tx.prepare("SELECT id,actor,body,digest,recorded_at,source FROM workspace_comments WHERE thread=?1 ORDER BY sequence")?
+        .query_map([&attempt.delivery.thread],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, actor, body, digest, recorded_at) in rows {
-        comments.push(json!({"selected":attempt.delivery.messages.iter().any(|m|m.id==id&&m.digest==digest),"id":id,"actor":actor,"body":body,"recorded_at":recorded_at,"source":{"session":"ac.workspace","event":id,"snapshot":digest}}));
+    for (id, actor, body, digest, recorded_at, source) in rows {
+        comments.push(json!({"selected":attempt.delivery.messages.iter().any(|m|m.id==id&&m.digest==digest),"id":id,"actor":actor,"body":body,"images":crate::workspace::images::from_source(&source)?,"recorded_at":recorded_at,"source":{"session":"ac.workspace","event":id,"snapshot":digest}}));
     }
     let thread = threads::all(&tx, None)?
         .into_iter()
