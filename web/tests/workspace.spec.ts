@@ -299,15 +299,21 @@ test('registered provider identity is visible before a connector is observed', a
   const f = new Fixture();
   try {
     await f.start();
-    await f.apply('commander', { operation: 'register', session: 'future-member', engine: 'future-cli2', provider_session: 'native-future-1', label: 'Future member' });
+    const kind = `a${'b'.repeat(63)}`;
+    const label = `Member${'x'.repeat(90)}`;
+    await f.apply('commander', { operation: 'register', session: 'future-member', engine: kind, provider_session: 'native-future-1', label });
     await f.connect(page);
     await page.getByRole('button', { name: 'Company and connection' }).click();
-    const panel = page.getByLabel('Company and connection');
+    const panel = page.getByRole('complementary', { name: 'Company and connection' });
     await panel.getByText('Registered sessions').click();
-    await expect(panel.getByText('Future member · future-cli2')).toBeVisible();
+    const row = panel.getByText(`${label} · ${kind}`);
+    await expect(row).toBeVisible();
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(panel.getByText('native-future-1')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(panel.getByText('Future member · future-cli2')).toBeVisible();
+    await expect(row).toBeVisible();
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(panel.getByText('native-future-1')).toBeVisible();
   } finally { await f.close(); }
 });

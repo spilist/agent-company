@@ -19,7 +19,8 @@ Existing `codex` and `claude` values and their exact JSON representation are unc
 Each kind is an opaque identifier, not an executable path, CLI argument, host, adapter selection, authority grant or network destination.
 It is case-sensitive and cannot contain whitespace, slashes, shell metacharacters or Unicode confusables.
 
-Lean defines the canonical validator and executable Rust is generated from it, including the length and character rules; proof covers accepted syntax and rejected empty, separator and invalid-character cases.
+Lean defines the canonical character classes, transition table and length bound, from which executable Rust is generated.
+Proof establishes the length bound and rejection of any invalid character, plus representative empty, separator and accepted cases; broader correspondence is tested against an independent Lean evaluator.
 The Rust deserializer or common registration boundary applies it consistently to new requests while existing persisted JSON and receipts remain readable.
 The TypeScript session projection treats the field as a string and renders it as text, not HTML.
 The existing Company and connection panel shows registered sessions with their label, provider kind and provider session identity, including newly registered sessions without a connector observation.
