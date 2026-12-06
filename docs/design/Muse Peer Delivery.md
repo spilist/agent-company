@@ -32,7 +32,7 @@ This manual action is an observation, not a safe automated wake policy or proof 
 These are observed windows, not proof of eventual delivery, permanent loss or general restart behavior.
 The provider's `session-message list --json` returned the same session-only list before, during and after; it did not expose the notification's queue state in these probes.
 The retained [private evidence](<reviews/Muse Peer Delivery Specification.md>) binds all five probes, including the unsuccessful first attempt.
-This single local log observation suggests a way to correlate queue removal, but does not establish log completeness, durability, authentication, behavior after restart or receiver comprehension.
+These local log observations suggest a way to correlate queue removal, but does not establish log completeness, durability, authentication, behavior after restart or receiver comprehension.
 In particular, it is not yet an authoritative release signal for the shared admission slot.
 
 ## Shared ownership and adapter boundary
