@@ -31,7 +31,9 @@ This slice does not replace durable session IDs, introduce execution modes, or d
 
 A transaction upgrades journal schema 6 to 7 before any new-kind registration can be accepted.
 The migration preserves existing database rows and immutable receipts; no old row is re-encoded merely to change the schema number.
-Current schema-6 binaries must reject schema 7 at their normal startup and read boundaries before interpreting records; verify this with the exact previous installed binary against an isolated migrated store containing a `muse` session.
+The previous schema-6 controller startup, workspace and journal snapshots, and transactional writers reject schema 7; verify these routes with the exact previous installed binary against an isolated migrated store containing a `muse` session.
+The previous standalone `workspace key` can still open a schema-7 store and read an existing session without a schema check.
+Do not run old standalone tools on the upgraded store; schema version alone does not fence all old readers or key creation.
 Before any controlled installation, stop writers and retain a consistent full-store backup and matching prior release.
 Rollback to that release is safe with the backup only after explicitly preserving and reconciling every later write; never silently overwrite later work with the pre-migration backup.
 If later work cannot be reconciled, leave rollback blocked and use the current release or a separately reviewed forward repair.
