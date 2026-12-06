@@ -6,6 +6,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+}
+
 fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
     match session {
         None => Ok(root.join("commander.key")),
@@ -70,4 +77,12 @@ pub fn authenticate(root: &Path, token: &str) -> Option<String> {
         return None;
     }
     Some(session.unwrap_or("commander").into())
+}
+
+pub fn matches_digest(root: &Path, actor: &str, digest: &str) -> bool {
+    let session = (actor != "commander").then_some(actor);
+    path(root, session)
+        .ok()
+        .and_then(|p| fs::read(p).ok())
+        .is_some_and(|bytes| storage::digest(&bytes) == digest)
 }

@@ -90,16 +90,24 @@ test('ordinary text and images become distinct post-its, source-linked work and 
 
 test('a lost text receipt replays once after reload and drafts survive disconnect and context changes', async ({ page }) => {
   test.setTimeout(45000);
-  const f = new Fixture();
+  const f = new Fixture(); const submissions: unknown[] = [];
+  page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
     await f.start(); await f.connect(page);
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeVisible();
+    await page.getByRole('button', { name: 'Company and connection', exact: true }).click();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
     await page.reload();
     await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
+    expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
     expect(f.show().threads).toHaveLength(1); expect(f.show().comments).toHaveLength(1); expect(f.show().journal.tasks).toHaveLength(0);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();

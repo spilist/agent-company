@@ -2,6 +2,7 @@ import Emit
 import Workspace
 import Publication
 import Delivery
+import MachineFiles
 import Lean
 open AcJournal Lean
 
@@ -10,6 +11,7 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
+  ("crates/ac-cli/src/workspace/files/generated.rs", AcMachineFiles.rustSource),
   ("crates/ac-cli/src/journal/spec/DeliveryRules.tla", AcDelivery.tlaSource),
   ("crates/ac-cli/src/journal/spec/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/JournalRules.tla", tlaSource)]
@@ -26,6 +28,12 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
+  | ["files-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM AcMachineFiles.evaluate)
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["delivery-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

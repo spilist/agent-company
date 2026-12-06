@@ -54,8 +54,13 @@ impl Workspace {
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
         let origin = self.endpoint.trim_end_matches("/agent-company");
+        let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
+        let files = self.directory.path().join("files.json");
+        if files.exists() {
+            server.env("AC_FILES_CONFIG", files);
+        }
         self.server = Some(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
+            server
                 .args(["workspace", "serve"])
                 .arg(&self.store)
                 .arg(assets)
@@ -151,6 +156,9 @@ impl Workspace {
         assert_eq!(before["threads"], after["threads"]);
     }
 }
+
+#[path = "files/http_test.rs"]
+mod file_tests;
 
 #[test]
 fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_review() {

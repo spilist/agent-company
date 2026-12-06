@@ -4,6 +4,8 @@
   import Whiteboard from '../Whiteboard.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import Composer from '../Composer.svelte';
+  import FilePane from '../FilePane.svelte';
+  import { FilesClient, fileSelection, type FileRef } from '../files.ts';
   import { actorName, needsAttention, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type Submission, type Target, type Workspace } from '../workspace.ts';
 
   interface SavedSubmission { input: Submission; actor: string; draft: string | null }
@@ -22,11 +24,19 @@
   let mine = $state(false);
   let pending = $state<SavedSubmission | null>(null);
   let showCompany = $state(false);
+  let needsLogin = $state(false);
+  let fileLogin = $state(false);
+  let fileTarget = $state<FileRef | null>(null);
+  let fileOrigin = $state(false);
+  let fileStatus = $state('');
+  let fileObservation = $state(0);
+  let fileFocus: HTMLElement | null = null;
   let observation: AbortController | undefined;
   let refreshing = false;
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
+  const files = new FilesClient(endpoint, () => token, message => fileStatus = message);
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
@@ -54,15 +64,31 @@
       if (!response.ok) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const snapshot: Workspace = await response.json();
       if (controller.signal.aborted) return;
-      if (snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
-      data = snapshot; connected = true; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      data = snapshot; connected = true; needsLogin = false; fileLogin = false; ++fileObservation; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { refreshing = false; }
   }
-  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
-  function disconnect() { observation?.abort(); data = null; token = ''; connected = false; pending = null; sessionStorage.removeItem('ac.workspace.access'); }
+  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await files.reconnect(); await refresh(); }
+  async function disconnect() {
+    observation?.abort(); connected = false; needsLogin = true; showCompany = false;
+    const closing = files.disconnect();
+    token = ''; sessionStorage.removeItem('ac.workspace.access');
+    await closing;
+  }
+  function openFile(reference: FileRef) {
+    if (!fileTarget) { fileOrigin = !!selectedThread; fileFocus = document.activeElement as HTMLElement; }
+    const url = new URL(location.href); url.searchParams.set('file_root', reference.root); url.searchParams.set('file_path', reference.path);
+    if (reference.anchor) url.searchParams.set('file_anchor', reference.anchor); else url.searchParams.delete('file_anchor');
+    history.pushState({ ...history.state }, '', url); fileTarget = reference;
+  }
+  function closeFiles(push = true) {
+    fileTarget = null;
+    if (push) { const url = new URL(location.href); for (const key of ['file_root', 'file_path', 'file_anchor']) url.searchParams.delete(key); history.pushState({ ...history.state }, '', url); }
+    requestAnimationFrame(() => fileFocus?.focus({ preventScroll: true }));
+  }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (pending || busy || !connected || !data) return false;
     pending = { input: { key, command }, actor: data.actor, draft: ['comment', 'discuss'].includes(String(command.operation)) ? `ac.compose.${context}` : null };
@@ -123,40 +149,51 @@
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    files.restore(); fileTarget = fileSelection(new URL(location.href));
+    const pop = () => { const ref = fileSelection(new URL(location.href)); if (ref) fileTarget = ref; else closeFiles(false); };
+    window.addEventListener('popstate', pop);
     loaded = true; void refresh();
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { observation?.abort(); window.removeEventListener('popstate', pop); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ selected, target, depth })); });
 </script>
 
 <svelte:head><title>Company in conversation · AC</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-<svelte:window onkeydown={e => { if (e.key === 'Escape') { close(); showCompany = false; } }} />
-<div class="shell">
+<svelte:window onkeydown={e => { if (e.key === 'Escape') { if (fileTarget) closeFiles(); else { close(); showCompany = false; } } }} />
+<div class="shell" inert={!!fileTarget}>
   <header class="topbar"><a class="wordmark" href={resolve('/')}>ac<span>company in conversation</span></a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
-  {#if !data}
+  {#if needsLogin || !data}
     <main class="welcome"><p class="eyebrow">A PLACE FOR WHAT COMES NEXT</p><h1>Big intentions.<br />One conversation.</h1><p class="welcome-copy">Bring an idea, a problem, or a direction.<br />Work takes shape on a shared whiteboard.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
-  {:else}
+  {/if}
+  {#if data}
+    <div hidden={needsLogin}>
     <main class="workspace">
       <section class="goals" aria-label="Goals and commitments"><span class="eyebrow">THE BIG PICTURE</span><div class="goal-list">{#if !data.journal.missions.length}<p>Your first goal can start with a message to main.</p>{/if}{#each data.journal.missions as mission (mission.id)}<button onclick={() => focusGoal(mission.id)}><span class="goal-dot"></span>{mission.revisions.at(-1)?.title}<span>↗</span></button>{/each}</div></section>
       <div class="intro"><div><p class="eyebrow">OUR WORK, TAKING SHAPE</p><h1>Room to think. Space to move.</h1></div><p>Every note is a conversation.<br />Open one, or start somewhere new.</p></div>
-      <div class="toolbar"><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      <div class="toolbar"><button onclick={() => openFile({ root: '', path: '' })}>Files</button><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
       <div class="canvas-note"><span>Shared intent. Visible responsibility.</span><span>Drag a note's handle to arrange your working view.</span></div>
     </main>
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} {files} {openFile} />{/key}{/if}
     <div class="composer-dock">{#key context}<Composer {context} title={contextTitle} target={selectedThread?.target ?? target} thread={selectedThread?.id ?? null} {send} disabled={busy || !!pending || !connected} {upload} newConversation={() => { if (selectedThread) target = selectedThread.target; selected = ''; }} />{/key}</div>
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}{#if mainObservation}<p class="muted">Last observed {mainObservation.availability} at {new Date(mainObservation.observed_at).toLocaleString()}. This observation does not prove current availability.</p>{/if}<details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
+    </div>
   {/if}
   {#if error || connectionError || pending}<div class="notice" role="status">{#if pending}<p>A message has no confirmed receipt. Your original input is saved.</p><button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/if}
 </div>
+{#if fileTarget}<FilePane {files} selection={fileTarget} online={connected} observation={fileObservation} origin={fileOrigin} navigate={openFile} close={closeFiles} disconnect={() => void disconnect()} reconnect={() => { if (token) void files.reconnect().then(refresh); else fileLogin = true; }} />{/if}
+{#if fileLogin}<form class="file-login" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} required /></label><button>Reconnect</button><button type="button" onclick={() => fileLogin = false}>Cancel</button>{#if connectionError}<p>{connectionError}</p>{/if}</form>{/if}
+{#if fileStatus}<div class="file-session-status" role="status">{fileStatus}</div>{/if}
 
 <style>
   :global(*) { box-sizing: border-box; }:global(body) { margin: 0; background: #f2f3eb; color: #3e4b35; font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }:global(button), :global(input), :global(textarea) { font: inherit; }:global(button) { cursor: pointer; color: #4c6341; background: #fffef7; border: 1px solid #cbd3bf; padding: 9px 13px; border-radius: 6px; }:global(button:hover) { background: #e9efdf; }:global(button:disabled) { opacity: .45; cursor: default; }:global(input), :global(textarea) { width: 100%; min-width: 0; color: #3f5035; background: #fffef9; border: 1px solid #d7ddcb; border-radius: 6px; padding: 10px 12px; }:global(label) { display: grid; gap: 8px; font-size: 11px; }:global(a) { color: #4f7244; text-underline-offset: 3px; }:global(:focus-visible) { outline: 2px solid #809a65; outline-offset: 3px; }:global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }:global(.muted) { color: #87907b; font-size: 11px; line-height: 1.65; }:global(.primary) { background: #4e6c40; color: #fff; border: 0; }:global(code) { overflow-wrap: anywhere; }
+  .file-login { position: fixed; z-index: 70; top: 30%; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 32px)); padding: 24px; border: 1px solid #cbd3bf; border-radius: 8px; background: #fffef9; box-shadow: 0 0 0 100vmax #27352170; }.file-login button { margin-top: 12px; }
+  .file-session-status { position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 12px; z-index: 60; background: #fff1d2; border: 1px solid #c7a65f; font-size: 12px; }
   .topbar { height: 64px; padding: 0 32px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #dce1d1; background: #fafbf4ee; position: sticky; top: 0; z-index: 25; }.wordmark { display: flex; align-items: center; gap: 17px; font: italic 35px Georgia, serif; letter-spacing: -.07em; text-decoration: none; color: #48613b; }.wordmark span { font: 10px ui-sans-serif, sans-serif; letter-spacing: .09em; color: #89947d; }.connection { display: flex; align-items: center; gap: 8px; color: #909a83; font-size: 9px; }.connection button { background: none; border: 0; font-size: 25px; padding: 5px; margin-left: 8px; }.dot { width: 5px; height: 5px; background: #b79e62; border-radius: 50%; }.dot.online { background: #87a16d; }
   .workspace { padding: 0 32px 185px; }.goals { min-height: 78px; padding: 17px 0; display: flex; gap: 26px; align-items: center; border-bottom: 1px solid #dce1d1; }.eyebrow { font-size: 8px; letter-spacing: .16em; color: #8b977e; font-weight: 650; white-space: nowrap; }.goal-list { display: flex; gap: 12px; overflow-x: auto; align-items: center; min-width: 0; padding: 3px; }.goal-list > p { color: #99a38c; font-size: 11px; }.goal-list button { display: flex; align-items: center; gap: 8px; font-size: 10px; white-space: nowrap; padding: 8px 11px; background: #f8faef; border-color: #d9e0cb; }.goal-list button > span:last-child { color: #a0ad90; margin-left: 12px; }.goal-dot { width: 5px; height: 5px; border: 1px solid #879e70; border-radius: 50%; }
   .intro { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin: 32px 0 25px; }.intro h1 { font: 31px/1.3 Georgia, serif; margin: 10px 0 0; color: #47553c; letter-spacing: -.025em; }.intro > p { color: #9aa38c; font-size: 10px; line-height: 1.8; margin: 0; }.toolbar { display: flex; gap: 16px; align-items: center; padding-bottom: 20px; }.view-switch { display: flex; padding: 3px; border: 1px solid #d5ddc7; background: #e9eddc; border-radius: 7px; }.view-switch button { border: 0; background: transparent; color: #8d987e; font-size: 10px; padding: 7px 13px; }.view-switch button.active { color: #4f6642; background: #fffef6; box-shadow: 0 1px 3px #4f633315; }.attention-filter { display: flex; gap: 12px; border: 0; background: none; color: #919c80; font-size: 10px; }.attention-filter span { border-radius: 9px; background: #e3e9d5; min-width: 19px; padding: 1px 5px; font-size: 9px; }.attention-filter.active { background: #f5e7c5; color: #876733; }.search { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 22px; color: #a3ad94; }.search input { width: 170px; font-size: 10px; background: transparent; border: 0; padding: 6px; }.scope { font-size: 10px; color: #909b80; margin-top: -7px; }.scope button { font-size: 10px; padding: 3px 7px; background: none; border: 0; text-decoration: underline; }.main-wait { font-size: 10px; color: #9b865c; background: #f4eedc; padding: 10px 13px; border-radius: 5px; margin: 0 0 20px; }
