@@ -10,6 +10,9 @@ Ordinary browser and CLI mutations use the same HTTP boundary.
 The CLI disables redirects, distinguishes service unavailability, rejection and uncertain response, and never falls back to direct database mutation.
 Retry the identical key and typed payload after an uncertain response; changed input with an existing key is rejected.
 A completed receipt records a historical effect, not authorization for a new effect.
+`describe [OPERATION...]` is a read-only installed command that lists wire names or selected command fields and required authority facts, derived from the same Lean action definition as the executable enum.
+Its concise value guidance identifies current snapshot bases, preserved source and receipt identities without requiring a checkout or source-code search.
+Unknown operations fail; descriptions neither grant authority nor claim a complete JSON Schema for nested review objects.
 
 The commander credential remains in `commander.key`.
 `ac workspace key STORE [SESSION]` explicitly bootstraps a private credential for the commander or an already registered session.

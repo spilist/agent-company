@@ -88,3 +88,6 @@ The original accepted journey and continuing responsibility remain required work
 Before another separately frozen experiment, the parent must correct the guard to count the chosen model unit and reduce demonstrated startup/context-reading and waiting overhead; the failed window remains part of the result.
 A future bounded experiment still needs actual source-to-result execution, claimed-work handoff and a genuinely new eligible input under the same standing goal.
 Claude production delivery, SSH, arbitrary provider/host lifecycle, legacy-trigger retirement, human acceptance and productivity claims remain unqualified.
+
+The operator subsequently requested another attempt; the separately frozen [recovery protocol](<Conversation Pilot Recovery.md>) owns its changed preparation and primary-response accounting, including correction of the earlier cumulative-notification timestamp.
+That follow-up does not replace this first window or its failed observations.

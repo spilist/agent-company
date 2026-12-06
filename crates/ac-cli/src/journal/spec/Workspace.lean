@@ -154,6 +154,10 @@ def Guard.name : Guard → String
 def Capability.name : Capability → String
   | .create => "Create" | .work => "Work" | .manage => "Manage" | .assess => "Assess" | .publish => "Publish"
 
+def Action.operation (a : Action) : String :=
+  String.ofList (a.name.toList.foldl (fun out c =>
+    out ++ (if c.isUpper && !out.isEmpty then ['_', c.toLower] else [c.toLower])) [])
+
 def Action.fields : Action → List (String × String)
   | .register => [("session", "String"), ("engine", "super::types::Engine"), ("provider_session", "String"), ("label", "String")]
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
@@ -184,6 +188,11 @@ def Action.fields : Action → List (String × String)
   | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
 
+def commandDescriptions : Lean.Json := Lean.Json.arr (actions.map fun a => Lean.Json.mkObj [
+  ("operation", Lean.toJson a.operation),
+  ("fields", Lean.Json.mkObj (a.fields.map fun (name, type) => (name, Lean.toJson type))),
+  ("required_facts", Lean.toJson ("authenticated" :: (required a).map Guard.name))]).toArray
+
 def rustCommands : String :=
   "#[derive(Debug, serde::Deserialize, serde::Serialize)]\n" ++
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
@@ -203,12 +212,13 @@ def rustCommands : String :=
 def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
-  String.join (actions.map fun a => "| " ++ a.name.toLower ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
+  String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
   "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested.\n"
 
 def rustSource : String :=
   "// Generated from journal/spec/Workspace.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
+  "pub const COMMAND_DESCRIPTIONS: &str = " ++ (Lean.Json.str commandDescriptions.compress).compress ++ ";\n\n" ++
   "#[derive(Clone, Copy)]\npub enum Action {\n" ++
   String.join (actions.map fun a => "    " ++ a.name ++ ",\n") ++ "}\n\n" ++
   "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]\npub enum Capability {\n" ++

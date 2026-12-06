@@ -37,6 +37,7 @@ Ordinary commands use the same authenticated server as the browser:
 ac workspace apply "$ENDPOINT" "$CREDENTIAL_FILE" request.json
 ac workspace show "$ENDPOINT" "$CREDENTIAL_FILE"
 ac workspace inbox "$ENDPOINT" "$CREDENTIAL_FILE" main-codex 30
+ac workspace describe bind interpret work frame take revise report comment
 ```
 
 The endpoint includes `/agent-company`; request JSON contains `key` and `command`, without an actor field.

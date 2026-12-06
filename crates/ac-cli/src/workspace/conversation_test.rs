@@ -47,6 +47,50 @@ fn create_work(w: &Workspace, main: &str) -> (String, String) {
 }
 
 #[test]
+fn installed_command_descriptions_construct_authenticated_requests_without_a_checkout() {
+    let w = Workspace::new();
+    start(&w);
+    let describe = super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "describe", "bind", "revoke_commission"])
+            .current_dir(w.directory.path())
+            .output()
+            .unwrap(),
+    );
+    let from_guide = |description: &Value, values: Value| {
+        let mut command = serde_json::Map::new();
+        command.insert("operation".into(), description["operation"].clone());
+        for name in description["fields"].as_object().unwrap().keys() {
+            command.insert(name.clone(), values.get(name).unwrap().clone());
+        }
+        Value::Object(command)
+    };
+    let bind = from_guide(&describe["commands"][0], binding(1, "worker-b"));
+    let mut incomplete = bind.clone();
+    incomplete.as_object_mut().unwrap().remove("generation");
+    w.reject("missing-generation", "worker-b", incomplete);
+    w.apply("described-bind", "worker-b", bind);
+    assert_eq!(w.show()["commissions"][0]["session"], "worker-b");
+    let revoke = from_guide(
+        &describe["commands"][1],
+        json!({"commission":"commission","reason":"The described operation still requires commander authority."}),
+    );
+    let mut wrong_name = revoke.clone();
+    wrong_name["operation"] = json!("revokecommission");
+    w.reject("wrong-wire-name", "commander", wrong_name);
+    w.reject("description-is-not-authority", "worker-b", revoke.clone());
+    w.apply("described-revoke", "commander", revoke);
+    assert!(!w.show()["commissions"][0]["revoked_at"].is_null());
+    let unknown = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "describe", "not_an_operation"])
+        .current_dir(w.directory.path())
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success());
+    assert!(unknown.stdout.is_empty());
+}
+
+#[test]
 fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_remain_independent() {
     let w = Workspace::new();
     let main = start(&w);
