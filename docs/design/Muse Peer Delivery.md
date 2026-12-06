@@ -68,6 +68,8 @@ An uncertain admission blocks all aliases for that incarnation until reconciled,
 A crash or lease expiry must not turn an unresolved effect into permission for a new sender.
 A receiver acknowledgement establishes its read assertion but does not establish that a previously permitted sender or request has stopped.
 Keep the incarnation send slot fenced until that sender and any in-flight request have completed or are proven quiescent, even when the batch is already acknowledged; any retry additionally requires explicit non-submission.
+Separately track a provider-accepted notification until authoritative provider evidence identifies it as removed from the native queue, or the old target and its queue are retired and reconciled.
+A separate batch acknowledgement or sender exit does not establish queue removal, particularly when acknowledgement precedes acceptance; absent that evidence, the incarnation remains blocked and later input stays durable and waiting.
 The isolated prototype may examine how to provide these guarantees but may not promote an unverified fence into production.
 
 The existing workspace schema and already-open browsers are a separate compatibility boundary.
