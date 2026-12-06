@@ -438,3 +438,27 @@ mod native {
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }
+
+#[test]
+fn new_provider_registration_cannot_claim_codex_delivery() {
+    let w = Workspace::new();
+    w.apply("register-future", "commander", json!({"operation":"register","session":"future","engine":"future-cli2","provider_session":"future-native","label":"Future"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("future")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let before = w.show()["delivery"].clone();
+    reject(
+        &w,
+        "future-poll",
+        "future",
+        json!({"operation":"poll","provider_session":"future-native","availability":"idle","detail":"unsupported fixture"}),
+    );
+    assert_eq!(w.show()["delivery"], before);
+}

@@ -6,7 +6,7 @@
       "owner": "Workspace contract maintainers"
     },
     {
-      "family_id": "c32b9da499e2a4a8",
+      "family_id": "30a278fbab8466bb",
       "reason": "These enum match arms independently select a capability, assemble current-basis facts, and dispatch execution. The repeated tokens name command variants; the detector finds zero shared whole lines and no shared behavior. Combining these distinct responsibilities would mix authority decisions with effects. Command shapes remain generated from Lean.",
       "owner": "Workspace contract maintainers"
     },

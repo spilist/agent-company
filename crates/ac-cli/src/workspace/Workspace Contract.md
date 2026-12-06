@@ -132,3 +132,12 @@ They reject duplicate review contexts, insufficient perspectives, unexplained ex
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
 The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
+
+## Provider identity
+
+Registered sessions carry a provider kind as an opaque identifier, not an adapter, execution path or authority.
+The [provider definition](../journal/spec/Provider.lean) generates its syntax predicate, checked by independent Lean evaluation.
+The commander may register an unknown syntactically valid kind; registration does not enable delivery or prove a provider is running.
+The existing delivery connector remains Codex-only and rejects other kinds before claiming input.
+Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
+Rollback to an older release and backup requires preservation and reconciliation of later work.

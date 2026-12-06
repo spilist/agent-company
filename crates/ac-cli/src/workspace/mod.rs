@@ -9,6 +9,7 @@ mod generated;
 mod images;
 mod lifecycle;
 mod operations;
+mod provider_generated;
 mod server;
 mod store;
 mod threads;

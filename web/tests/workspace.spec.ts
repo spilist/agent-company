@@ -294,3 +294,26 @@ test('finished tasks retain their result when their conversation has no assigned
     }
   } finally { await f.close(); }
 });
+
+test('registered provider identity is visible before a connector is observed', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const kind = `a${'b'.repeat(63)}`;
+    const label = `Member${'x'.repeat(90)}`;
+    await f.apply('commander', { operation: 'register', session: 'future-member', engine: kind, provider_session: 'native-future-1', label });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Company and connection' }).click();
+    const panel = page.getByRole('complementary', { name: 'Company and connection' });
+    await panel.getByText('Registered sessions').click();
+    const row = panel.getByText(`${label} · ${kind}`);
+    await expect(row).toBeVisible();
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(panel.getByText('native-future-1')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(row).toBeVisible();
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(panel.getByText('native-future-1')).toBeVisible();
+  } finally { await f.close(); }
+});

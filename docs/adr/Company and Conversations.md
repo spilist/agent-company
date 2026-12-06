@@ -46,8 +46,10 @@ Assign the operations officer to main manually and deliver its comments automati
 Role display and agent context use the same assignment record; absent sessions leave messages pending.
 Use claim generations to reject completion from a previous owner after reassignment.
 
-Main must work with both Codex and Claude Code running as interactive CLI sessions.
-All members use real CLI sessions on their hosts; delivery must reach an already-running session and start a new turn without operator input.
+All members use interactive CLI sessions on their hosts by default; eligible idle sessions must receive input and start a new turn without operator input.
+Busy, question, draft and unavailable states remain pending unless a qualified provider policy safely handles them, preserving that provider’s turn semantics.
+The shared runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider-specific adapters; an authorized actor can also select noninteractive execution.
+The [runtime migration draft](<../design/Interactive Runtime Migration.md>) distinguishes the target architecture from qualified provider and transport combinations.
 Use existing local or SSH terminal control and provider integration where suitable, preserving the assigned session and its terminal.
 CLI is the initial ac interface; MCP is optional and does not own the wake lifecycle.
 Ac owns comment delivery, scheduled work, watch events, and their installation and recovery, reusing host facilities for execution.
