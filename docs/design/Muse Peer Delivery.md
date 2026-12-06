@@ -67,7 +67,8 @@ A crash or lease expiry must not turn an unresolved effect into permission for a
 The isolated prototype may examine how to provide these guarantees but may not promote an unverified fence into production.
 
 The existing workspace schema and already-open browsers are a separate compatibility boundary.
-The first prototype must keep new internal provider facts out of the existing public availability enum, using a compatible projection of the existing labels and provider-neutral acceptance wording.
+The first prototype must keep new internal provider facts out of the existing public availability enum and use provider-neutral acceptance wording.
+Do not map queueability to a fabricated idle, busy, question or unavailable observation; omit an unrepresentable connector observation or use an explicitly neutral compatible projection, without claiming liveness.
 Before any incompatible projection or schema is deployed, specify version negotiation or an old-client-compatible projection and exercise an old authenticated tab through upgrade, reconnect and rollback.
 Old binaries must not operate on an incompatible upgraded store; retain the existing schema gate and explicit reconciliation on rollback.
 
