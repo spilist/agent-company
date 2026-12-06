@@ -14,3 +14,10 @@ The state reviewer passed the bounded native-queue correction at `9a64761` for t
 The state reviewer also requested a frozen probe digest; the candidate binds the verified 22-file manifest.
 The reviews support the local research direction only, not actual ac-to-Muse delivery, remote transport, production operation, a rollback drill or human acceptance.
 The parent has not treated the revised prose as resolving the empirical provider fence; delivery remains unavailable until the contract's promotion evidence exists.
+
+
+At `e4293f3`, both independent lenses passed the bounded local queue observation: an admitted message ID and inbox item ID matched a later drain record in one echo session.
+They verified all 36 retained artifact hashes; the result did not establish durable or authoritative queue state, receiver comprehension or production safety.
+At `d96b183`, both lenses passed the bounded restart observation: the same UUID resumed under a different PID, and the admitted notification remained visibly queued after the recorded wait.
+They verified all 50 artifact hashes and found no drain in the captured transcript; this does not establish eventual delivery or general restart behavior.
+Neither review independently attested the binary bytes at execution or performed a production operation.
