@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, attention, needsAttention, isFrameCurrent, latestFrame, threadTitle, type Board, type Depth, type Workspace } from './workspace.ts';
-  let { data, board, depth, selected, open, compose }: { data: Workspace; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
+  import InputStatus from './InputStatus.svelte';
+  import { actorName, attention, needsAttention, isFrameCurrent, latestFrame, threadTitle, type Board, type Depth, type SavedSubmission, type Workspace } from './workspace.ts';
+  let { data, board, depth, selected, open, compose, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
   let moved = false;
@@ -36,9 +37,10 @@
       {@const status = attention(data, thread)}
       {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
       <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${positions[thread.id]?.x ?? (index % 2) * 246}px`} style:top={`${positions[thread.id]?.y ?? Math.floor(index / 2) * 234}px`}>
-        <div class="note-top"><span class="status">{status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: (positions[thread.id]?.x ?? (index % 2) * 246) === 0 ? 246 : 0, y: positions[thread.id]?.y ?? Math.floor(index / 2) * 234 }; }}>⠿</button>{/if}</div>
+        <div class="note-top"><span class="status">{board.target.kind === 'task' && (data.comments.some(c => c.thread === thread.id && c.actor === 'commander') || (pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id)) && ['Complete', 'Cancelled', 'Ready for pickup', 'In progress', 'Waiting on a condition', 'Needs consumer assessment'].includes(status) ? `Work · ${status}` : status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: (positions[thread.id]?.x ?? (index % 2) * 246) === 0 ? 246 : 0, y: positions[thread.id]?.y ?? Math.floor(index / 2) * 234 }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{threadTitle(data, thread)}</h3>
+          <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
             <p class="summary">{frame ? frame.summary : data.comments.filter(c => c.thread === thread.id).at(-1)?.body || 'Work is linked here. Continue the conversation in this space.'}</p>
@@ -66,7 +68,7 @@
   .note-top { display: flex; justify-content: space-between; align-items: center; height: 22px; }
   .status { color: #796a37; font-size: 9px; letter-spacing: .025em; }.needs-attention .status { color: #8c3e25; font-weight: 750; }
   .grip { border: 0; background: transparent; padding: 2px 4px; color: #8b8166; cursor: grab; touch-action: none; }
-  .note-content { display: flex; flex-direction: column; width: 100%; height: calc(100% - 22px); padding: 0; background: transparent; border: 0; text-align: left; border-radius: 0; color: #343d30; }
+  .note-content { display: flex; flex-direction: column; width: 100%; height: calc(100% - 22px); overflow: auto; padding: 0; background: transparent; border: 0; text-align: left; border-radius: 0; color: #343d30; }
   .note-content:hover { background: transparent; }
   h3 { margin: 7px 0 8px; font-size: 15px; line-height: 1.4; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .summary { margin: 0; font-size: 11px; line-height: 1.6; color: #66664e; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -74,6 +76,6 @@
   .next { margin: 10px 0 0; font-size: 10px; color: #696c52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: 8px; letter-spacing: .04em; font-weight: 700; }
   .note-foot { display: flex; width: 100%; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 8px; font-size: 9px; color: #7a7b62; }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty-board { width: 100%; min-height: 210px; border: 1px dashed #cbd3c3; background: #fffdf566; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; color: #7c8475; font-size: 12px; }.empty-board strong { color: #53634e; font-weight: 500; }.empty-mark { font: 40px Georgia, serif; height: 28px; color: #a8b09a; }.empty-action { margin-top: 10px; font-size: 10px; color: #4c6c4c; }
-  .overview { width: 340px; }.overview .notes { display: grid; gap: 12px; padding-bottom: 8px; }.overview .note { position: static; width: 100%; height: 112px; }.overview h3 { font-size: 13px; margin: 3px 0; }.overview .board-line span:last-child { display: none; }
-  @media (max-width: 650px) { .board { width: 100%; padding: 16px; }.notes { display: grid; gap: 16px; height: auto !important; padding-bottom: 8px; }.note { position: static; width: 100%; height: 212px; }.grip { display: none; }.board-line span:last-child { display: none; }.overview .note { height: 112px; } }
+  .overview { width: 340px; }.overview .notes { display: grid; gap: 12px; padding-bottom: 8px; }.overview .note { position: static; width: 100%; height: 160px; }.overview h3 { font-size: 13px; margin: 3px 0; }.overview .board-line span:last-child { display: none; }
+  @media (max-width: 650px) { .board { width: 100%; padding: 16px; }.notes { display: grid; gap: 16px; height: auto !important; padding-bottom: 8px; }.note { position: static; width: 100%; height: 212px; }.grip { display: none; }.board-line span:last-child { display: none; }.overview .note { height: 160px; } }
 </style>

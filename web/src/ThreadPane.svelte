@@ -3,11 +3,12 @@
   import FileLink from './FileLink.svelte';
   import type { FilesClient, FileRef } from './files.ts';
   import Conversation from './Conversation.svelte';
+  import InputStatus from './InputStatus.svelte';
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, isFrameCurrent, latestFrame, parentTitle, phaseName, safeLink, threadTitle, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { data, thread, send, disabled, download, loadImage, close, open, visit, files, openFile }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; files: FilesClient; openFile: (reference: FileRef) => void } = $props();
+  import { actorName, isFrameCurrent, latestFrame, parentTitle, phaseName, safeLink, threadTitle, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  let { data, thread, connected, pending, busy, send, disabled, download, loadImage, close, open, visit, files, openFile }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; files: FilesClient; openFile: (reference: FileRef) => void } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
@@ -26,6 +27,7 @@
   <div class="pane-body">
     {#if mode === 'conversation'}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
+      <InputStatus {data} {thread} {connected} {pending} {busy} evidence={() => mode = 'evidence'} />
       <Conversation {data} {thread} {send} {disabled} {loadImage} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
     {:else}
