@@ -40,7 +40,9 @@ A rejected, timed-out, malformed or lost result cannot be guessed as delivered o
 Retain uncertainty before the one external effect and never automatically resend after a possible submission, even if the adapter or controller restarts.
 A late receiver acknowledgement may reconcile uncertainty through existing rules; a retry requires explicit non-submission and permanent sender-quiescence evidence.
 A duplicate notification is a distinct admission in the observed provider; a prompt to deduplicate is not a fence on arbitrary external work.
-Ac-owned effects must recheck current authority and the existing task generation at their effect boundary; uncertain external effects remain uncertain.
+Ac-owned effects must recheck current authority, the existing task generation and the source delivery's route and incarnation generation at their effect boundary.
+An unchanged conversation basis or a return to the same actor after A → B → A does not make an old delivery current.
+Uncertain external effects remain uncertain.
 
 ## Isolated increment and production gate
 
@@ -63,7 +65,9 @@ Identity enrollment must reject or reconcile aliases that name the same incarnat
 The admission backlog is bounded to one unresolved provider notification for the incarnation; additional source messages stay durable in their own conversations and display the blocker.
 Among eligible conversations, select the next after a persisted round-robin cursor in stable conversation-ID order, then take that conversation's oldest eligible occurrence by controller sequence; advance the cursor only after durable claim.
 An uncertain admission blocks all aliases for that incarnation until reconciled, so fairness applies only among eligible, unblocked conversations and does not manufacture permission to resend.
-A crash or lease expiry must not turn an unresolved effect into permission for a new sender; stale ownership is released only after explicit non-submission and sender quiescence or receiver acknowledgement, as applicable.
+A crash or lease expiry must not turn an unresolved effect into permission for a new sender.
+A receiver acknowledgement establishes its read assertion but does not establish that a previously permitted sender or request has stopped.
+Keep the incarnation send slot fenced until that sender and any in-flight request have completed or are proven quiescent, even when the batch is already acknowledged; any retry additionally requires explicit non-submission.
 The isolated prototype may examine how to provide these guarantees but may not promote an unverified fence into production.
 
 The existing workspace schema and already-open browsers are a separate compatibility boundary.
@@ -87,7 +91,8 @@ No legacy cutover is implied by the prototype.
 2. Establish how provider queue admission interacts with a pending approval, an active turn, session shutdown, process crash and reconnect, including whether an accepted message can be lost, replayed or redirected.
    The recorded approval and busy probes stop before eventual completion.
 3. Define schema, old-client compatibility, adapter selection, permissions and receipt semantics concretely; derive finite ownership and transition rules from Lean and check concurrent claims at the real database and provider boundaries.
-   Exercise duplicate aliases, round-robin selection, an uncertain owner and recovery without automatically releasing its fence.
+   Exercise duplicate aliases, round-robin selection, an uncertain owner, acknowledgement before delayed send, and recovery without automatically releasing its fence.
+   Delay a receiver across A → B → A routing and reject its stale ac effect even if actor and conversation basis match again.
 4. Demonstrate actual ac input → adapter → receiver `read` → `received` → useful reply in the same real Muse session and pane, with no parent wake, using a new isolated workspace and no production mutation.
    Include duplicate events, unread drafts, approval races, provider replacement, lost send response, safe stop and recovery.
 5. Exercise a different provider through the same core before claiming the adapter interface is generally reusable; OpenCode and Claude remain unqualified here.
