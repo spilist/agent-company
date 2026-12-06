@@ -39,13 +39,13 @@
 </section>
 
 <style>
-  .delivery { border-top: 1px solid #dce2d8; margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
-  .attempt { margin-top: 16px; padding: 14px; background: #f5f7f3; border-radius: 8px; }
+  .delivery { border-top: 1px solid #ddd; margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
+  .attempt { margin-top: 16px; padding: 8px 0; border-top: 1px solid #eee; }
   .status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   p { margin: 8px 0; }
-  .problem { color: #8d411d; }
+  .problem { color: #b3261e; }
   summary { cursor: pointer; }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
   dd { margin: 0; }
-  dt { color: #64705c; }
+  dt { color: #666; }
 </style>

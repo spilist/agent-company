@@ -16,5 +16,5 @@
 {/if}
 <style>
   .file-link { font-size: 11px; padding: 5px 9px; margin: 7px 0; display: block; }
-  .file-unavailable { font-size: 10px; display: block; color: #867b61; }
+  .file-unavailable { font-size: 10px; display: block; color: #666; }
 </style>

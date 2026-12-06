@@ -1,0 +1,117 @@
+import { test, expect } from '@playwright/test';
+import { Fixture } from './workspace-fixture.ts';
+
+test('saved boards and the conversation remain readable around a changing dock', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const first = await f.say(page, 'First original conversation and its status');
+    await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
+    const second = await f.say(page, 'Second original conversation and its status');
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await page.evaluate(([a, b]) => localStorage.setItem('ac.board.main', JSON.stringify({ [a]: { x: 0, y: 0 }, [b]: { x: 246, y: 0 } })), [first, second]);
+    await page.reload();
+    const firstCard = page.locator(`[data-thread="${first}"]`); const secondCard = page.locator(`[data-thread="${second}"]`);
+    await expect(firstCard).toHaveAttribute('style', /left: 0px; top: 0px/);
+    await expect(secondCard).toHaveAttribute('style', /left: 246px; top: 0px/);
+    const geometry = async () => {
+      const a = await firstCard.boundingBox(); const b = await secondCard.boundingBox();
+      expect(a).not.toBeNull(); expect(b).not.toBeNull();
+      expect(a!.x + a!.width <= b!.x || b!.x + b!.width <= a!.x || a!.y + a!.height <= b!.y || b!.y + b!.height <= a!.y).toBe(true);
+      for (const card of [firstCard, secondCard]) {
+        const result = await card.evaluate(el => {
+          const card = el.getBoundingClientRect(); const board = el.closest('.board')!.getBoundingClientRect();
+          const title = el.querySelector('h3')!.getBoundingClientRect(); const status = el.querySelector('[aria-label="Latest input delivery"]')!.getBoundingClientRect();
+          return card.left >= board.left && card.right <= board.right && title.width > 0 && title.height > 0 && status.top >= card.top && status.bottom <= card.bottom;
+        });
+        expect(result).toBe(true);
+      }
+    };
+    await page.setViewportSize({ width: 1100, height: 900 }); await geometry();
+    await page.screenshot({ path: info.outputPath('working-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 600 }); await geometry();
+    await firstCard.getByRole('button', { name: /^Open conversation:/ }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await expect(pane.getByLabel('Latest input delivery')).toBeVisible();
+    await page.getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') });
+    await expect(page.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
+    await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
+    const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.fill('Unconfirmed input with attachment');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const notice = page.getByRole('status').filter({ hasText: 'no confirmed receipt' }); await expect(notice).toBeVisible();
+    await expect.poll(async () => {
+      const a = await pane.boundingBox(); const n = await notice.boundingBox(); const dock = await page.getByRole('form', { name: 'Message composer' }).boundingBox();
+      return !!a && !!n && !!dock && a.height > 100 && a.y + a.height <= n.y && n.y + n.height <= dock.y;
+    }).toBe(true);
+    await message.focus(); await expect(message).toBeFocused();
+    await pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true }).scrollIntoViewIfNeeded();
+    await expect(pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('conversation-mobile-short.png') });
+  } finally { await f.close(); }
+});
+
+test('long and prefix-sharing messages retain their meaningful content on the board', async ({ page }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const first = await f.say(page, `Start ${'alpha '.repeat(10)}CRITICAL RESTRICTION ${'omega '.repeat(15)}`);
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    const firstCard = page.locator(`[data-thread="${first}"]`);
+    const summary = firstCard.locator('.summary'); await expect(summary).toContainText('CRITICAL RESTRICTION');
+    const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('CRITICAL RESTRICTION'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'CRITICAL RESTRICTION'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
+    expect(visibleTail).toBe(true); await page.screenshot({ path: info.outputPath('long-message-card.png') });
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(firstCard.locator('h3')).toContainText('CRITICAL RESTRICTION');
+    await page.getByRole('button', { name: 'Working', exact: true }).click();
+    await page.getByRole('button', { name: /^Start a conversation on Main/ }).click();
+    const second = await f.say(page, 'Hello');
+    await f.say(page, 'Hello, this is a distinct new instruction');
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await expect(page.locator(`[data-thread="${second}"] .summary`)).toHaveText('Hello, this is a distinct new instruction');
+  } finally { await f.close(); }
+});
+
+test('the pane and its controls stay reachable with eight saved attachments on a short viewport', async ({ page }, info) => {
+  test.setTimeout(45000); const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); const id = await f.say(page, 'Original short viewport message');
+    await page.evaluate(thread => localStorage.setItem(`ac.compose.thread.${thread}`, JSON.stringify({ body: 'Saved draft', images: Array.from({ length: 8 }, (_, i) => ({ id: `fixture-${i}`, mime: 'image/png', size: 1 })) })), id);
+    await page.reload(); await expect(page.getByRole('button', { name: 'Remove attached image' })).toHaveCount(8);
+    await page.setViewportSize({ width: 390, height: 400 });
+    await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    const body = pane.locator('.pane-body'); const dock = page.locator('.composer-dock');
+    await expect.poll(async () => {
+      const p = await pane.boundingBox(); const b = await body.boundingBox(); const d = await dock.boundingBox();
+      return !!p && !!b && !!d && b.height >= 30 && b.y >= p.y && b.y + b.height <= p.y + p.height && p.y + p.height <= d.y;
+    }).toBe(true);
+    const inputStatus = pane.getByLabel('Latest input delivery'); await inputStatus.scrollIntoViewIfNeeded();
+    const usable = await inputStatus.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); return r.height > 0 && !!hit && el.contains(hit); });
+    expect(usable).toBe(true);
+    await page.screenshot({ path: info.outputPath('eight-attachments-400.png') });
+    const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.focus(); await expect(message).toBeFocused();
+    const inputUsable = await message.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + Math.min(10, r.height / 2)); return r.height > 0 && !!hit && (hit === el || el.contains(hit)); });
+    expect(inputUsable).toBe(true); await page.screenshot({ path: info.outputPath('eight-attachments-input-focus.png') });
+    await page.getByRole('button', { name: 'Close conversation' }).focus(); await expect(page.getByRole('button', { name: 'Close conversation' })).toBeFocused();
+  } finally { await f.close(); }
+});
+
+test('a populated board compacts ordinary notes around saved positions without overlap', async ({ page }, info) => {
+  test.setTimeout(45000); const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); const first = await f.say(page, 'Saved first conversation');
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    for (let i = 2; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Conversation ${i}`, session: null });
+    await expect(page.locator('[data-thread]')).toHaveCount(8);
+    await page.evaluate(id => localStorage.setItem('ac.board.main', JSON.stringify({ [id]: { x: 0, y: 0 } })), first);
+    await page.reload(); await page.setViewportSize({ width: 1100, height: 900 });
+    const cards = page.locator('[data-thread]'); await expect(cards).toHaveCount(8);
+    await expect(page.locator(`[data-thread="${first}"]`)).toHaveAttribute('style', /left: 0px; top: 0px; height: 216px/);
+    const geometry = await cards.evaluateAll(items => items.map(el => { const r=el.getBoundingClientRect(); return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, height:r.height }; }));
+    expect(geometry.some((a, i) => geometry.slice(i + 1).some(b => a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y))).toBe(false);
+    expect(geometry.filter(item => item.height < 216).length).toBeGreaterThan(0);
+    await page.screenshot({ path: info.outputPath('populated-desktop.png') });
+  } finally { await f.close(); }
+});
