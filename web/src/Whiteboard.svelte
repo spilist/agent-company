@@ -60,7 +60,10 @@
     {#each board.threads as thread, index (thread.id)}
       {@const frame = latestFrame(data, thread)}
       {@const title = threadTitle(data, thread)}
-      {@const recent = data.comments.filter(c => c.thread === thread.id).at(-1)}
+      {@const messages = data.comments.filter(c => c.thread === thread.id)}
+      {@const recent = messages.at(-1)}
+      {@const normalized = recent?.body.trim().replace(/\s+/g, ' ') ?? ''}
+      {@const preview = messages.length === 1 && normalized.startsWith(title) && normalized !== title ? `…${normalized.slice(title.length)}` : recent?.body}
       {@const item = layout[thread.id]}
       {@const current = frame && isFrameCurrent(data, thread, frame)}
       {@const status = attention(data, thread)}
@@ -72,7 +75,7 @@
           <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
-            {#if frame || (recent && recent.body.trim().replace(/\s+/g, ' ') !== title)}<p class="summary">{frame ? frame.summary : recent?.body}</p>{/if}
+            {#if frame || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
             {#if frame}<p class="next"><span>{current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
           {/if}
           <div class="note-foot"><span>{actorName(data, thread.session)}</span><span>{thread.coverage.count} ↗</span></div>

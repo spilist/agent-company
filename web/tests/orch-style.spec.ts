@@ -58,7 +58,9 @@ test('long and prefix-sharing messages retain their meaningful content on the bo
     const first = await f.say(page, `A long initial instruction ${'with detail '.repeat(12)}END OF FIRST MESSAGE`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
     const firstCard = page.locator(`[data-thread="${first}"]`);
-    await expect(firstCard.locator('.summary')).toContainText('END OF FIRST MESSAGE');
+    const summary = firstCard.locator('.summary'); await expect(summary).toContainText('END OF FIRST MESSAGE');
+    const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('END OF FIRST MESSAGE'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'END OF FIRST MESSAGE'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
+    expect(visibleTail).toBe(true);
     await page.getByRole('button', { name: /^Start a conversation on Main/ }).click();
     const second = await f.say(page, 'Hello');
     await f.say(page, 'Hello, this is a distinct new instruction');
