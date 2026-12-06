@@ -5,7 +5,7 @@ The [evidence index](evidence/2026-12-06-conversation-recovery.json) preserves t
 ## Delivered repair
 
 Revision `a4b1eb89bb710c91b090649ab817fb6c683571ad` adds `ac workspace describe` with operation names, wire fields and authority requirements generated from the same Lean definition as command deserialization.
-Its authenticated boundary test constructs commands from the installed guide outside the checkout and rejects wrong wire names, missing required fields and absent authority.
+Its authenticated boundary test constructs commands from the checkout-built binary's guide outside the checkout and rejects wrong wire names, missing required fields and absent authority.
 Full verification passed with 69 Rust tests and 15 browser scenarios, including the formal, generated, document and configured structural checks; [CI run 47587464576](https://github.com/spilist/agent-company/actions/runs/47587464576) passed for that exact revision.
 The installed binary's digest and nine-operation guide match the retained release and launch preflight.
 
@@ -41,7 +41,7 @@ The aggregate input-token guard latched STOP at `00:41:06.522Z`, 129.185 seconds
 The completed-response account contains 1,007,751 input tokens, including 976,128 cached tokens, and 4,216 output tokens.
 There were twelve parent responses and seven completed receiver responses across three native receiver turns.
 The parent consumed 604,361 input tokens, about 60 percent of the window, while diagnosing startup and checking state.
-Both receiver turns were interrupted with unresolved inference tails, so seven completed responses is not a certified total invocation count.
+Both receiver turns active at STOP were interrupted with unresolved inference tails, so seven completed responses is not a certified total invocation count.
 The token overshoot and unknown tails make the window non-compliant; neither is rounded away.
 Later retained receiver transcripts show no additional completed-response usage after confirmed cessation.
 
