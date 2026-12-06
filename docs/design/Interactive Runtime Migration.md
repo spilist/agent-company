@@ -1,6 +1,15 @@
-Interactive CLI sessions on hosts are the default execution substrate for both main and delegated work; explicit noninteractive execution remains available when appropriate.
+Interactive CLI sessions on hosts are the default execution substrate for all members and delegated work; authorized noninteractive execution remains freely selectable when appropriate.
 This draft translates the operator's December 6 correction into a migration boundary for the [operating coverage map](<../Operating Coverage.md>).
 It is a proposal for review, not an installed adapter or authorization to retire any legacy writer.
+
+## Shared core and provider adapters
+
+The company runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider adapters rather than making one provider the company model.
+The shared core owns member and work identity, event occurrences, authority, routing generations, delivery state, uncertainty and evidence; adapters own provider-specific session and process discovery, readiness, input admission, lifecycle and receipt observations.
+Host and tmux/SSH transport are distinct from provider behavior and must compose with adapters without assuming that every provider exposes the same native APIs.
+Adapters declare supported capabilities and their evidence: unsupported or unverified combinations remain unavailable or pending, rather than silently selecting another provider, transport or execution mode.
+Preserve provider-native behavior where it matters, and reuse common contracts and existing libraries across adapters.
+Muse Code and future adapters have not been investigated or qualified by this draft.
 
 ## Execution and triggers
 
@@ -15,7 +24,7 @@ Creation, enrollment, human reconnection, provider exit, restart and identity re
 ## Existing boundaries
 
 The inspected legacy source at `86d01ca05abb70f00c1029c936d405012d4d34e8` has different paths rather than one universal tick.
-`seats/run.sh` invokes `codex exec` for a carrier attempt; `bin/main-watch.sh` repeatedly collects distinct watcher events; `bin/side_wake.py` locates an interactive pane locally or through SSH and sends a notification after screen checks.
+`seats/run.sh` has separate `codex exec`, `opencode run` and other carrier branches for an attempt; `bin/main-watch.sh` repeatedly collects distinct watcher events; `bin/side_wake.py` locates an interactive pane locally or through SSH and sends a notification after screen checks.
 These observations concern source paths, not a complete audit of all installed triggers or their current authority.
 Current ac delivery already submits a direct native turn to an enrolled local Codex provider and retains a durable batch and uncertainty; its [contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) does not implement tmux transport or Claude delivery.
 The [live CLI observations](<Live CLI Delivery Qualification.md>) establish separate local Codex and Claude interactive turns, and an SSH input arrival without an authenticated remote model response.
