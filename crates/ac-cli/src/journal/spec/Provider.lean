@@ -2,11 +2,14 @@ import Lean
 namespace AcProvider
 
 def maxLength : Nat := 64
+def startState : Nat := 0
+def acceptState : Nat := 1
+def invalidCategory : Nat := 0
 
 def category (n : Nat) : Nat :=
   if 97 ≤ n && n ≤ 122 then 1
   else if 48 ≤ n && n ≤ 57 then 2
-  else if n == 45 then 3 else 0
+  else if n == 45 then 3 else invalidCategory
 
 def advance (state cat : Nat) : Nat :=
   match state, cat with
@@ -16,7 +19,7 @@ def advance (state cat : Nat) : Nat :=
   | _, _ => 3
 
 def valid (s : String) : Bool :=
-  s.length ≤ maxLength && s.toList.foldl (fun state c => advance state (category c.toNat)) 0 == 1
+  s.length ≤ maxLength && s.toList.foldl (fun state c => advance state (category c.toNat)) startState == acceptState
 
 theorem valid_length_bound (s : String) (h : valid s = true) : s.length ≤ maxLength := by
   simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -44,7 +47,7 @@ theorem invalid_character_rejects (s : String) (pre post : List Char) (c : Char)
     valid s = false := by
   simp only [valid, hs, List.foldl_append, List.foldl_cons]
   rw [hc, invalid_category_kills, dead_stays_dead]
-  simp
+  simp [acceptState]
 
 theorem empty_invalid : valid "" = false := by decide
 theorem one_letter_valid : valid "a" = true := by decide
@@ -59,9 +62,9 @@ def rustSource : String :=
   String.join ((List.range 4).map fun state => "    [" ++ String.intercalate ", " ((List.range 4).map (toString ∘ advance state)) ++ "],\n") ++
   "];\n\n#[rustfmt::skip]\npub fn provider_kind(value: &str) -> bool {\n" ++
   "    if value.len() > MAX_LENGTH { return false; }\n" ++
-  "    let mut state = 0usize;\n" ++
+  "    let mut state = " ++ toString startState ++ "usize;\n" ++
   "    for byte in value.bytes() {\n" ++
-  "        let category = CATEGORY.get(byte as usize).copied().unwrap_or(0);\n" ++
+  "        let category = CATEGORY.get(byte as usize).copied().unwrap_or(" ++ toString invalidCategory ++ ");\n" ++
   "        state = TRANSITION[state][category as usize] as usize;\n" ++
-  "    }\n    state == 1\n}\n"
+  "    }\n    state == " ++ toString acceptState ++ "\n}\n"
 end AcProvider
