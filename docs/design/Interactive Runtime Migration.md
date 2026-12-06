@@ -59,3 +59,23 @@ If that ordering cannot be established, leave the old path active and the new on
 Select the exact trigger and host from an installed-state audit before implementation.
 The test must identify one event and receiver, demonstrate a substantive result in the same provider session and process, and show that a repeated tick does not invoke or submit it again.
 Retain failure, disconnection and rollback observations with the old and new owners.
+
+## Current adapter gap
+
+The current workspace `Engine` type accepts only Codex and Claude, and the delivery store and client require Codex.
+The existing native connector can therefore supply evidence for that one local combination, but it is not yet the shared multi-provider runtime described above.
+The local `muse --help` identifies an interactive TUI, noninteractive `exec` and session interfaces; that help output does not establish their delivery, security or recovery behavior.
+The inspected legacy runner also has an OpenCode execution branch, but that branch does not establish an interactive ac adapter.
+Audit actual provider interfaces and versions before defining or implementing capability and lifecycle contracts.
+
+## Direction review
+
+Two independent contexts reviewed retrievable draft `4959bf429fc83f35576b7ffc0c9e5ff77e5cd064`.
+The intent review blocked release to implementation because noninteractive execution was overconstrained and the first scenario and session lifecycle lacked concrete evidence.
+The state review blocked release because composer races, target incarnation and old/new writer overlap lacked explicit safety boundaries.
+The parent incorporated these findings in `73b4da50d18559d9799b8342535aa729f58bc732`; both reviewers passed the repaired direction for further audit, preserving their original blocks.
+
+After the operator clarified the multi-provider requirement, the parent added provider adapters in `3e469a710b43714a4044601c71029be11c5c4bf6`.
+Both independent contexts passed that direction for investigation only; they requested precise idle/busy semantics, adapter observation authority, versioned capability evidence and cross-mode occurrence fencing.
+The parent incorporated those corrections in `c4e21c1` and this draft; none of these reviews approves an implementation, a live cutover or an unqualified provider combination.
+The intent review did not audit provider internals or installed services; the state review did not audit SSH internals, provider internals or live installations.
