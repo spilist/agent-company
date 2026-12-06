@@ -67,7 +67,7 @@
       {@const wordBreak = rawPrefix.lastIndexOf(' ')}
       {@const titlePrefix = rawPrefix.length < title.length && wordBreak >= 12 ? rawPrefix.slice(0, wordBreak) : rawPrefix}
       {@const continuation = !frame && messages.length === 1 && normalized.startsWith(title) && normalized.length > titlePrefix.length}
-      {@const shortTitle = continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
+      {@const shortTitle = depth !== 'overview' && continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
       {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : recent?.body}
       {@const item = layout[thread.id]}
       {@const current = frame && isFrameCurrent(data, thread, frame)}
