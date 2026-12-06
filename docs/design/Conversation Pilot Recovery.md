@@ -43,7 +43,8 @@ Malformed accounting, lost provider identity or unavailable required observation
 Actual invocation totals after interruption determine compliance, including in-flight overshoot and unresolved tails; excess or unknown invocations remain non-compliant rather than rounded away.
 Stop polling and interrupt active receiver turns at a limit, then observe that they ceased.
 This remains supervised qualification, not a hard real-time billing scheduler.
-Latch STOP before injecting an exit or releasing a successor; the tool-owned waiter must check that latch before any takeover mutation when stop and exit coincide.
+Before injecting an exit or releasing a successor, evaluate all stop conditions and latch STOP if any is met; proceed only while STOP remains clear.
+The tool-owned waiter checks that latch before any takeover mutation when stop and exit coincide.
 
 The parent may inject one controlled exit only after a real task claim and current reconstruction frame exist, the initial receiver finishes its turn, and its connector is stopped with no queued or in-progress turn remaining.
 The initial receiver finishes that claim turn before the injection so deliberately cutting an unaccounted inference is not required by the handoff observation.
