@@ -102,12 +102,13 @@
     if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
     busy = true; error = '';
     const submission = pending;
+    let rejectedCurrent = false;
     const current = () => data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) {
-        if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { pending = null; await refresh(); } }
+        if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { rejectedCurrent = true; pending = null; await refresh(); } }
         throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
       }
       if (submission.draft) {
@@ -119,7 +120,7 @@
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) { pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true; await refresh(); }
       return true;
-    } catch (cause) { if (current()) error = cause instanceof Error ? cause.message : String(cause); return false; }
+    } catch (cause) { if (current() || (rejectedCurrent && data?.actor === submission.actor)) error = cause instanceof Error ? cause.message : String(cause); return false; }
     finally { busy = false; }
   }
   async function download(id: string, title: string) {

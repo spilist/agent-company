@@ -21,11 +21,11 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Waiting to send');
     let observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    snapshot.delivery.attempts.push({ ...attempt, id: 'stale', generation: thread.generation + 1 });
-    await observed; await check('Waiting to send');
+    snapshot.delivery.attempts.push({ ...attempt, id: 'stale', generation: thread.generation + 1 }); message.body = 'Observed stale generation';
+    await observed; await expect(note.locator('h3')).toHaveText('Observed stale generation'); await check('Waiting to send');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    snapshot.delivery.attempts.push({ ...attempt, id: 'wrong-digest', messages: [{ id: message.id, digest: 'other' }] });
-    await observed; await check('Waiting to send');
+    snapshot.delivery.attempts.push({ ...attempt, id: 'wrong-digest', messages: [{ id: message.id, digest: 'other' }] }); message.body = 'Observed wrong digest';
+    await observed; await expect(note.locator('h3')).toHaveText('Observed wrong digest'); await check('Waiting to send');
     snapshot.delivery.attempts.push(attempt);
     await check('Notification accepted; not yet read');
     attempt.phase = 'uncertain';
@@ -38,8 +38,8 @@ test('latest input updates on both surfaces and does not inherit another attempt
     snapshot.delivery.pending = [];
     await check('Delivery recovery conflict; inspect evidence');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    attempt.messages = [{ id: message.id, digest: message.source.snapshot }];
-    await observed; await check('Delivery recovery conflict; inspect evidence');
+    attempt.messages = [{ id: message.id, digest: message.source.snapshot }]; message.body = 'Observed exact conflict';
+    await observed; await expect(note.locator('h3')).toHaveText('Observed exact conflict'); await check('Delivery recovery conflict; inspect evidence');
     message.acknowledged_by.push('fixture-codex');
     await check('Read by fixture-codex');
     for (const width of [1440, 390]) {
@@ -187,5 +187,18 @@ test('long card title and recovery status remain readable at both depths and wid
         expect(fits, `${width} ${depth}`).toBe(true);
       }
     }
+  } finally { await f.close(); }
+});
+
+test('a rejected submission clears pending and reports the rejection while retaining the draft', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); await f.say(page, 'Existing message');
+    await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Fixture rejected this input' } }), { times: 1 });
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the rejected draft');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(page.getByText('Fixture rejected this input')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep the rejected draft');
+    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
   } finally { await f.close(); }
 });
