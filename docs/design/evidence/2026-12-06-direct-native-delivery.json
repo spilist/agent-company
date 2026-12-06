@@ -1,0 +1,118 @@
+{
+  "schema": "ac.qualification/v1",
+  "subject": "ab8e9f66b740725f5fc5aafc56b9c50a2ea24716",
+  "implementation_review": "d762e70b4782c562759aff4c98edebfbea68fce1",
+  "test_order_only_delta": "ab8e9f66b740725f5fc5aafc56b9c50a2ea24716",
+  "private_root": "~/.local/share/agent-company/evidence/known-transport-20261206",
+  "outcome": {
+    "thread": "ws-known-transport-input-20261206-thread",
+    "delivery": "delivery-b04d3938a8f600e042dfaf94abb77c18",
+    "native_turn": "01a248fb-c411-79f3-859e-5e83fe3c8ca3",
+    "provider_session": "01a2487f-f072-79e3-a7c2-ead0ec46d1da",
+    "same_provider_pid": 2548824,
+    "same_client_pid": 2548837,
+    "elapsed_seconds_to_observed_reply": 54.48004722595215,
+    "parent_wake_after_input": false,
+    "result": "Fresh input, native turn, explicit receiver read/ack and useful workspace reply observed; no new task required for this conversation."
+  },
+  "limitations": [
+    "Local already-loaded Codex only",
+    "No successor takeover, sustained autonomy, legacy retirement, SSH adapter or human acceptance qualification",
+    "Elapsed observation is not a productivity comparison",
+    "Old pilots and uncertain submissions remain unchanged"
+  ],
+  "artifacts": [
+    {
+      "path": "tmux-result.json",
+      "sha256": "4e80a06e36dd64df7a8a42c4e571fafee79e33d89d5f7c9ad1630b9da0838d06"
+    },
+    {
+      "path": "receiver-diagnosis.md",
+      "sha256": "deb1f3d397bc347c6b53dc37259ae0cc4226b6bdfbd9af8b478de47939148228"
+    },
+    {
+      "path": "deployment/release.json",
+      "sha256": "28683b85482f48e95c3bad6b5e5bc672158ad6135fa5c02bcbb93182f55dc0e2"
+    },
+    {
+      "path": "workspace-case.json",
+      "sha256": "5fc96c7598116bee2e44bf76c23137a8dffc9e47ecf1538b0f2c4fde49f701f0"
+    },
+    {
+      "path": "workspace-input.request.json",
+      "sha256": "212d85c17c3d8f894ef786cbfd6aab434b89c6b24aad09e58b9f499ede0e98d0"
+    },
+    {
+      "path": "workspace-input.receipt.json",
+      "sha256": "789546703ff1977dc820a55036796f75af059d4dfc6f141d79e8f52c73408c8f"
+    },
+    {
+      "path": "workspace-result.json",
+      "sha256": "1832c5a46629850f32e530605cd23faccf8526fa0dfb8cfb870ad14258dacdeb"
+    },
+    {
+      "path": "native-correlation.json",
+      "sha256": "ca260e3402f3e6b6908e517db796996eef027a2a7cd922e5177ecfaafc880423"
+    },
+    {
+      "path": "native-turns.json",
+      "sha256": "b1e8ea009b64a04eeb39ac136a91496967bdfa983721cdc3a5b0a42cdda16c74"
+    },
+    {
+      "path": "parent-observation-window.json",
+      "sha256": "da33a42881cd94b2c021ffd1bf0527828f0c15dfd336847817a1016d53bd3d8e"
+    },
+    {
+      "path": "connector.json",
+      "sha256": "c5b83cf993199ed454bf015d8e4cc4852d3e2c7ad4491f317cc53182aed99098"
+    },
+    {
+      "path": "connector-journal.log",
+      "sha256": "b062faf914c01abffdf0bea43392ac11e95f9082a1ec4b1bfedd69908f396097"
+    },
+    {
+      "path": "verify.log",
+      "sha256": "b510fb00661b2d7629ac31d3e49e3a98f5ec80f14b731bb75587e17dcdc300d3"
+    },
+    {
+      "path": "verify-final.log",
+      "sha256": "d654280502482997fb37144e7002647cdeff4526df8ad4f8d2301b2d10aa6174"
+    },
+    {
+      "path": "delivery-tests.log",
+      "sha256": "d05bb3378cebcb1a7bc1eecae16657393ddb5794751e1fd9e32bcc40e0006c58"
+    },
+    {
+      "path": "installed/closed.json",
+      "sha256": "b8a438532a36c9ec6bc76835789b13a647648950508ada6b1db435e6c1be56a3"
+    },
+    {
+      "path": "installed/closed-1440.png",
+      "sha256": "e7e406e5af94606319785799a1fd2f794acda8fc632cd551664bade65809b4d0"
+    },
+    {
+      "path": "installed/closed-390.png",
+      "sha256": "c701cd03d7b0dd4b59aa025c8cb78e5abe7a46f73cde282b1de5c98f9e83a847"
+    },
+    {
+      "path": "input-creation-call.json",
+      "sha256": "553b9eeeaa29af9d8b8769e102faf7512f50292c5fc170aae60ba6c1112da330"
+    },
+    {
+      "path": "connector-timestamped-journal.json",
+      "sha256": "84ccfea6e8a3a1208d853aa0fa8fb82c370aaca93b2739ac53cabc46616163d9"
+    },
+    {
+      "path": "deployment/journal-before.sqlite3",
+      "sha256": "8eb704cc2d2abd7a7de6eeb23af7835a39cbb217617730d523ff53d9a08c7b0c"
+    },
+    {
+      "path": "before-adapter-case.json",
+      "sha256": "730b5634cfc88f40d8632c46ec8a4790a09a4c8508b1c723bfd73d323db47379"
+    },
+    {
+      "path": "native-before-workspace-input.json",
+      "sha256": "2d4ec765a4dc7d0c429a78f5db80453487fa374fbd371b46513dbfb10c08b85b"
+    }
+  ]
+}
