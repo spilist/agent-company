@@ -1,6 +1,7 @@
 The next workspace result is to open the report, screenshot and code behind real work, then return to its conversation on desktop and mobile.
 This specification for the [machine-files roadmap](<../Roadmap.md#machine-files>) was released for implementation after both independent bounded follow-up reviews passed the repaired subject `1fdfad06993f32c6b7cc35f36e3e1bf001d9a265`.
 The [implementation contract](<../../crates/ac-cli/src/workspace/files/Files Contract.md>) owns the runtime adapters and their remaining qualification boundaries.
+The [installed qualification](<Machine Files Qualification.md>) records the original-work journey, native browser observations, repairs and measured effort.
 The original user approved the preceding assistant proposal; the operational delegation, this interpretation and any eventual technical assessment remain agent-authored.
 
 ## Consumer journey

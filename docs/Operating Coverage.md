@@ -39,7 +39,7 @@ Each actual migration must add its exact source revision, caller, state, install
 | Feedback, daily use and maintenance; Kody 10, 13 | Feedback ledger, daily report, performance and gardening owners | Actual delegated ac self-development, independent findings, technical assessment and adopted evidence | One real shared flow qualified; recurring feedback classification and review remain manual |
 | Evaluation and limited promotion | Product feedback, prior DSPy/GEPA proposal | No evaluation pipeline | Deferred until observed cases justify it; protect policy and holdouts from optimization |
 | Machine and CI budgets, model cost | Legacy CPU/memory/seat/CI owners | Hosted CI and manual tool runs | Not migrated; measure operator wait and contention before choosing policy |
-| Machine files and terminal views | Later accepted web requirements | Shared workspace; no filesystem browser or terminal renderer | Explicitly deferred behind intent repair; wake ownership remains required independently |
+| Machine files and terminal views | Later accepted web requirements | [Read-only machine files](<design/Machine Files Qualification.md>) open original reports, screenshots, source and native media through the existing controller | One Linux host and declared Chromium desktop/mobile-emulation flow qualified; physical mobile, other hosts, writes and terminal rendering remain outside scope |
 
 ## Migration decision rule
 
@@ -50,7 +50,7 @@ Unknown installation state stays unknown; an absent log line is not shutdown evi
 
 ## Next consumer outcome
 
-Follow [intent restoration](<design/Intent Restoration.md>) before machine-file browsing.
+The [intent-restoration](<design/Intent Restoration.md>) and [machine-file](<design/Machine Files Qualification.md>) results connect source-backed work to readable original artifacts in the workspace.
 The [delegated workspace qualification](<design/Delegated Workspace Qualification.md>) records one actual improvement from preserved request through delegated verification, independent critique, technical assessment and an adopted conclusion.
 The [workspace delivery qualification](<design/Workspace Delivery Qualification.md>) now records autonomous local Codex delivery and receipt, including busy/draft/question observations and uncertain-send recovery checks.
 The [completion qualification](<design/Conversation Completion Qualification.md>) records actual local same-task takeover and a newly discovered repair chosen by the surviving main, with independent installed verification.

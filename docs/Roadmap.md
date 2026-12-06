@@ -45,16 +45,17 @@ Migrate the existing watch loops, cron jobs, hooks, and services with explicit o
 
 ## Machine files
 
-The proposed [first file-browser specification](<design/Machine Files.md>) fixes the consumer flow, exposed roots, observation meaning and qualification boundary before implementation.
+The [read-only machine browser](<design/Machine Files Qualification.md>) is installed for one Linux host, with the original report → screenshot → source → conversation journey observed on desktop and mobile emulation.
+The [specification](<design/Machine Files.md>) and [runtime contract](<../crates/ac-cli/src/workspace/files/Files Contract.md>) own exposure, native browser authority and observation meaning.
 Choose a machine and exposed root, navigate its directory tree, and open files directly in the web workspace.
 Use browser-native display and playback, with additional renderers for selected formats such as Markdown.
 Keep Markdown source and rendered views connected to the original file, with relative links and assets resolved in that filesystem context.
 Offer opening or downloading formats the browser cannot display.
 
-Start with one host and read-only browsing; load directory contents as needed and preserve navigation position.
+Retain read-only browsing, load directory contents as needed and preserve navigation position when extending the qualified host boundary.
 Show the host, path, and observed version, and handle changed files and disconnected hosts explicitly.
 Keep active file content isolated from the application context and reuse established renderers.
-Verify large directories, native playback, relative links, and reconnect behavior before extending to other hosts.
+The initial qualification covers bounded large-directory work, native playback, relative links and reconnect; qualify physical mobile browsers and other hosts separately before extending those claims.
 
 ## Terminal integration
 
