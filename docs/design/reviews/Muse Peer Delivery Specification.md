@@ -6,6 +6,10 @@ The [candidate contract](<../Muse Peer Delivery.md>) retains the limited local o
 | `4e6f686d2abfec1f20ef5dcb35a8b348bec0e570` | `/root/muse_peer_intent`: original journey and scope | block | Separate the new message from completed work, fence interactive and noninteractive ownership, bind actual sender and target bytes, and permit isolated prototyping before requiring production evidence. Act Before Ship: the revised candidate names these boundaries and links the implemented input-visibility contract. |
 | `4e6f686d2abfec1f20ef5dcb35a8b348bec0e570` | `/root/muse_peer_state`: identity and failure ordering | block | A reused provider UUID fails to fence a process incarnation; per-thread claims do not bound a shared process queue or aliases; old tabs and arbitrary external effects are not fenced by a new schema or a prompt. Act Before Ship: require effect-boundary incarnation protection or quiescence, incarnation-wide ownership, compatible old-client projection and effect-time authority checks. |
 
+A bounded follow-up found that receiver acknowledgement cannot retire a still-active sender, a route A → B → A can revive an old actor and basis, and an accepted native queue entry may outlive both sender exit and separate message acknowledgement.
+The parent added explicit sender quiescence, source route and incarnation fencing at ac effects, and independent native queue resolution; the original blocks remain preserved.
+The intent reviewer passed `d841fb7` for an isolated prototype only, with old-client truthfulness retained as a production condition.
+
 The state reviewer also requested a frozen probe digest; the candidate binds the verified 22-file manifest.
 The reviews support the local research direction only, not actual ac-to-Muse delivery, remote transport, production operation, a rollback drill or human acceptance.
 The parent has not treated the revised prose as resolving the empirical provider fence; delivery remains unavailable until the contract's promotion evidence exists.
