@@ -52,7 +52,8 @@ If a legacy writer or mode cannot participate in that fence, quiesce and reconci
 
 A process UUID is not a process incarnation: an observed Muse restart kept the UUID, changed the PID, and accepted an old-target send.
 Record the host identity, boot and process start identity, provider session, tmux server and pane, executable digest, provider build and adapter version as enrollment evidence.
-An effect-boundary mechanism must either bind the actual send to that incarnation or prevent reassignment until every old sender and in-flight request is quiescent.
+An effect-boundary mechanism must either bind the actual send to that incarnation or prevent every replacement and resumption of the target, including human or provider-initiated restart, until every old sender and in-flight request is quiescent.
+A controller route lock alone cannot prevent an independently restarted provider from reusing its UUID.
 A preflight check or a receipt checked after sending can detect a race but cannot undo it.
 Until one of those mechanisms is demonstrated, ac-to-Muse production delivery is unavailable rather than silently falling back to UUID-only sending.
 The provider launcher can update or re-execute another binary: pin and verify the actual sender and target build, reject drift, bound subprocess duration and output, and retain ambiguous effects.
