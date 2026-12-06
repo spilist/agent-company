@@ -21,3 +21,7 @@ They verified all 36 retained artifact hashes; the result did not establish dura
 At `d96b183`, both lenses passed the bounded restart observation: the same UUID resumed under a different PID, and the admitted notification remained visibly queued after the recorded wait.
 They verified all 50 artifact hashes and found no drain in the captured transcript; this does not establish eventual delivery or general restart behavior.
 Neither review independently attested the binary bytes at execution or performed a production operation.
+
+At `1611097`, both lenses passed the V5 observation: after a separate manual input to the resumed session, the transcript records the prior accepted item's matching drain into that new input's run.
+The echo response was to the manual input; it does not establish that the prior message was understood, and this is not evidence for an automatic wake policy.
+They matched all 65 artifact hashes and recommended the wording correction in `611820f`.
