@@ -46,7 +46,8 @@ Assign the operations officer to main manually and deliver its comments automati
 Role display and agent context use the same assignment record; absent sessions leave messages pending.
 Use claim generations to reject completion from a previous owner after reassignment.
 
-All members use interactive CLI sessions on their hosts by default; delivery must reach the selected already-running session and start a new turn without operator input.
+All members use interactive CLI sessions on their hosts by default; eligible idle sessions must receive input and start a new turn without operator input.
+Busy, question, draft and unavailable states remain pending unless a qualified provider policy safely handles them, preserving that provider’s turn semantics.
 The shared runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider-specific adapters; an authorized actor can also select noninteractive execution.
 The [runtime migration draft](<../design/Interactive Runtime Migration.md>) distinguishes the target architecture from qualified provider and transport combinations.
 Use existing local or SSH terminal control and provider integration where suitable, preserving the assigned session and its terminal.

@@ -7,13 +7,17 @@ It is a proposal for review, not an installed adapter or authorization to retire
 The company runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider adapters rather than making one provider the company model.
 The shared core owns member and work identity, event occurrences, authority, routing generations, delivery state, uncertainty and evidence; adapters own provider-specific session and process discovery, readiness, input admission, lifecycle and receipt observations.
 Host and tmux/SSH transport are distinct from provider behavior and must compose with adapters without assuming that every provider exposes the same native APIs.
-Adapters declare supported capabilities and their evidence: unsupported or unverified combinations remain unavailable or pending, rather than silently selecting another provider, transport or execution mode.
+Adapters declare supported capabilities and their evidence for the exact adapter and provider versions, execution mode, host and transport; material changes require requalification.
+Unsupported or unverified combinations remain unavailable or pending with a visible reason, rather than silently selecting another provider, transport or execution mode.
+Adapters report observations and effects but cannot grant authority, change routing or claim that the receiver read a message on its behalf.
+The same occurrence has one fenced owner across modes; changing mode cannot implicitly replay an uncertain effect or create a second invocation.
 Preserve provider-native behavior where it matters, and reuse common contracts and existing libraries across adapters.
 Muse Code and future adapters have not been investigated or qualified by this draft.
 
 ## Execution and triggers
 
-A member has an explicitly identified provider session on a host in a tmux pane, with its own authority, workspace assignment and durable work history.
+An interactive member has an explicitly identified provider session on a host in a tmux pane, with its own authority, workspace assignment and durable work history.
+Noninteractive execution has its own identity and need not have a tmux pane.
 A trigger records an occurrence and delivers the relevant input to that existing session; it does not implicitly create a new model invocation on each tick.
 An authorized actor may select noninteractive execution for appropriate work without a new approval requirement; it retains its own execution identity, authority, result and uncertainty.
 The two modes can coexist, but neither implies the other has received or completed work.
@@ -26,7 +30,7 @@ Creation, enrollment, human reconnection, provider exit, restart and identity re
 The inspected legacy source at `86d01ca05abb70f00c1029c936d405012d4d34e8` has different paths rather than one universal tick.
 `seats/run.sh` has separate `codex exec`, `opencode run` and other carrier branches for an attempt; `bin/main-watch.sh` repeatedly collects distinct watcher events; `bin/side_wake.py` locates an interactive pane locally or through SSH and sends a notification after screen checks.
 These observations concern source paths, not a complete audit of all installed triggers or their current authority.
-Current ac delivery already submits a direct native turn to an enrolled local Codex provider and retains a durable batch and uncertainty; its [contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) does not implement tmux transport or Claude delivery.
+Current ac delivery already submits a direct native turn to an enrolled local Codex provider and retains a durable batch and uncertainty; its client and server currently require Codex and must be generalized through a reviewed migration, its [contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) does not implement tmux transport or Claude delivery.
 The [live CLI observations](<Live CLI Delivery Qualification.md>) establish separate local Codex and Claude interactive turns, and an SSH input arrival without an authenticated remote model response.
 They do not establish installed ac delivery over SSH.
 
