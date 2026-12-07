@@ -276,14 +276,10 @@ impl Workspace {
     fn empty() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let store = directory.path().join("store");
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let endpoint = format!("http://{address}/agent-company");
         Self {
             directory,
             store,
-            endpoint,
+            endpoint: String::new(),
             server: None,
         }
     }
@@ -306,6 +302,13 @@ impl Workspace {
         fixture
     }
     fn start(&mut self) {
+        // Keep other fixtures from selecting this port until this server binds it.
+        static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _start = START.lock().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        self.endpoint = format!("http://{address}/agent-company");
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
