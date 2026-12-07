@@ -67,13 +67,17 @@ The log keeps its original `codex-inputs.sqlite3` name and columns so hook gener
 At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
 This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
+It reports the source path and its length when read; event-level identity and digests remain with the archive, which does not yet import Claude Code transcripts.
 For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
 For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, local command rows and system-submitted notifications are excluded; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
-When a session starts or is cleared, the hook instead reports the latest other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three earlier sessions by identity, input count and age.
+When a session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
+It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin input.
+Codex exec and subagent threads, and Claude transcripts with only other prompts, are headless; any other or unreadable source is unknown.
+Without an interactive session it offers the latest unknown one, then the latest of any kind, and the emitted text states which rule applied.
+The provider's record is an observation of how a session was started, not proof that a person wrote its inputs or that it is the session the person means.
 That report includes the previous source's last assistant message as an unverified claim and presents everything as earlier work rather than instructions for the new session.
-The latest session is chosen by capture order alone, so a headless or review run in the checkout can precede the session a person was driving; the listed earlier sessions and the input log remain the way to find it.
-The emitted text states that selection limit, and the fullest report stays below Claude Code's 10,000-character hook context limit.
+The fullest report stays below Claude Code's 10,000-character hook context limit.
 When no predecessor is found, sessions still without a checkout are counted as unknown, not treated as absent.
 Only a regular file is read as a source, and lines that are not JSON are skipped.
 A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.

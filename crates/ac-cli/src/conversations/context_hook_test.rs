@@ -121,7 +121,7 @@ fn refuses_source_when_selected_head_changes_during_read() {
     fs::write(&second, input("newer", "user")).unwrap();
     let db = bind(&codex, &first);
     let result = checked_source(&codex, "s", |path| {
-        let rows = codex_tail(&tail_records(path)?);
+        let rows = codex_tail(&tail_records(path)?.0);
         db.execute(
             "UPDATE threads SET rollout_path=?1 WHERE id='s'",
             [second.to_str().unwrap()],
@@ -141,7 +141,7 @@ fn limits_source_read_and_excludes_initial_partial_record() {
     file.write_all(b"\n").unwrap();
     file.write_all(input("visible", "user").as_bytes()).unwrap();
     assert_eq!(
-        codex_tail(&tail_records(&log).unwrap()).inputs,
+        codex_tail(&tail_records(&log).unwrap().0).inputs,
         [("visible".into(), "user")]
     );
 }
@@ -532,8 +532,14 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
     handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"c", "transcript_path":transcript.to_str().unwrap(), "prompt":"claude task"}), Provider::Claude, &env).unwrap();
     let out = start(Provider::Codex, "next", "clear", &env);
     assert!(out.contains("claude session c, last input 0 minutes ago"));
+    assert!(out.contains(&format!(
+        "claude.jsonl, {} bytes long when read",
+        fs::metadata(&transcript).unwrap().len()
+    )));
     assert!(out.contains("selection unverified): claude task"));
-    assert!(out.contains("Earlier session here: codex s, 1 captured inputs, last 10 minutes ago"));
+    assert!(out.contains(
+        "Other session here: codex s (kind not examined), 1 captured inputs, last 10 minutes ago"
+    ));
     env.checkout = "/elsewhere";
     assert!(!start(Provider::Codex, "next", "startup", &env).contains("task"));
 }
@@ -611,9 +617,9 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
     )
     .unwrap();
     assert!(out.contains("codex session s, last input at an unknown time"));
-    assert!(out.contains("may be a headless or review run"));
+    assert!(out.contains("not recorded as headless; none shows interactive use"));
     assert!(out.contains("selection unverified): 11 가"));
-    assert_eq!(out.matches("Earlier session here").count(), 3);
+    assert_eq!(out.matches("Other session here").count(), 3);
     assert!(out.chars().count() < 9_000, "{}", out.chars().count());
     let unknown: Vec<String> = db
         .prepare("SELECT DISTINCT session FROM input_event WHERE checkout IS NULL")
@@ -627,4 +633,62 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
         tail_records(tmp.path()).is_err(),
         "only a regular file is a source"
     );
+}
+
+#[test]
+fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
+    let tmp = tempdir().unwrap();
+    let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
+    fs::create_dir_all(&codex).unwrap();
+    let threads = Connection::open(codex.join("state_5.sqlite")).unwrap();
+    threads.execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT, source TEXT); INSERT INTO threads VALUES ('typed', '', '', 'cli'), ('exec', '', '', 'exec'), ('child', '', '', '{\"subagent\":\"review\"}'), ('app', '', '', 'vscode')").unwrap();
+    let print = tmp.path().join("print.jsonl");
+    fs::write(
+        &print,
+        claude(
+            "user",
+            "a",
+            "",
+            json!("review this"),
+            json!({"rowSource":"local", "promptSource":"sdk"}),
+        ),
+    )
+    .unwrap();
+    let env = env(&state, &codex);
+    let submit = |provider, session: &str| {
+        handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":session, "transcript_path":print.to_str().unwrap(), "prompt":session}), provider, &env).unwrap();
+    };
+    let start = || {
+        handle(
+            &json!({"hook_event_name":"SessionStart", "source":"startup", "session_id":"new"}),
+            Provider::Claude,
+            &env,
+        )
+        .unwrap()
+    };
+    for session in ["exec", "child"] {
+        submit(Provider::Codex, session);
+    }
+    submit(Provider::Claude, "print");
+    let out = start();
+    assert!(out.contains("is claude session print,"), "{out}");
+    assert!(out.contains("although it and the other 2 most recent ones are recorded as headless"));
+    submit(Provider::Codex, "app");
+    submit(Provider::Codex, "exec");
+    let out = start();
+    assert!(out.contains("is codex session app,"), "{out}");
+    assert!(out.contains("the latest of the 4 most recent sessions here not recorded as headless"));
+    submit(Provider::Codex, "typed");
+    for session in ["app", "exec", "child"] {
+        submit(Provider::Codex, session);
+    }
+    submit(Provider::Claude, "print");
+    let out = start();
+    assert!(out.contains("is codex session typed,"), "{out}");
+    assert!(out.contains("Active codex source unavailable"));
+    assert!(out.contains("whose provider records interactive use"));
+    assert!(out.contains("Other session here: claude print (headless), 2 captured inputs"));
+    assert!(out.contains("Other session here: codex child (headless), 2 captured inputs"));
+    assert!(out.contains("Other session here: codex exec (headless), 3 captured inputs"));
+    assert!(!out.contains("codex app ("));
 }

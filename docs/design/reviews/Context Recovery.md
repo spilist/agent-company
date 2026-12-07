@@ -69,3 +69,6 @@ Its findings and dispositions:
 
 That reviewer did not read the document changes, real Codex rollouts, or a rewound Claude transcript; the rewind path rests on its unit test.
 The repairs were not sent for another review: each follows the reviewer's stated smallest change and is covered by the hook tests and repository verification.
+
+After the person trusted the changed Codex definition, the deferred predecessor finding was reopened on new evidence: Codex's thread state does record whether a thread came from the terminal client, exec or a subagent.
+The hook now prefers the latest session whose provider records interactive use and states the rule it applied; this follow-up, the observed source length and the generation retention bound were verified by tests and the real store, without another independent review.
