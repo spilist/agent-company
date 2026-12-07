@@ -13,6 +13,8 @@ ac --help
 make company-view
 ```
 
+`make bootstrap` installs the repository pre-commit hook; `make hooks` installs it separately. The hook rejects commits that change the root `AGENTS.md`. It preserves an existing `core.hooksPath` instead of replacing it; integrate the hook there if one is already configured. Git permits deliberate bypass with `--no-verify`, so this is a local guard rather than a server-side policy.
+
 `make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
 Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
