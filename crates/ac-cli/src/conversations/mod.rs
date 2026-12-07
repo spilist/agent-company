@@ -1,6 +1,6 @@
 mod archive_verify;
 mod codex;
-mod codex_hook;
+mod context_hook;
 mod generated;
 mod lineage;
 mod reader;
@@ -15,7 +15,7 @@ use std::{
 };
 
 pub(crate) use codex::decode as decode_record;
-pub(crate) use codex_hook::same_source;
+pub(crate) use context_hook::same_source;
 pub(crate) use reader::exact_index;
 pub use reader::{history, read};
 pub use store::{import_codex, select_codex};
@@ -76,7 +76,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations codex-hook\n       ac conversations codex-inputs SESSION [AFTER_ID]\n       ac conversations codex-input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve Codex user messages and read their selected or historical context.
 
@@ -85,9 +85,10 @@ const HELP: &str = "Preserve Codex user messages and read their selected or hist
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
   export        Print Markdown; --history includes excluded messages.
-  codex-hook    Read a Codex hook event from stdin and preserve or recover recent inputs.
-  codex-inputs  Read captured input history in pages; selected-lineage membership is unknown.
-  codex-input   Read one captured input in character-offset chunks, without inferring membership.
+  context-hook  Read a Codex or Claude Code hook event from stdin; preserve the input, or recover
+                recent inputs after compaction, resume or a new session in the same checkout.
+  inputs        Read captured input history in pages; selected-lineage membership is unknown.
+  input         Read one captured input in character-offset chunks, without inferring membership.
 
 STORE is a persistent directory outside the source checkout. SESSION is the provider's
 thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
@@ -113,13 +114,13 @@ pub fn run(args: &[String]) -> Result<()> {
             let receipts = import_codex(Path::new(root), &paths)?;
             deliver_receipt(&receipts)?;
         }
-        ["codex-hook"] => codex_hook::run()?,
-        ["codex-hook-version"] => println!("2"),
-        ["codex-inputs", session] => codex_hook::read_inputs(session, 0)?,
-        ["codex-inputs", session, after] => codex_hook::read_inputs(session, after.parse()?)?,
-        ["codex-input", session, id] => codex_hook::read_input(session, id.parse()?, 0)?,
-        ["codex-input", session, id, offset] => {
-            codex_hook::read_input(session, id.parse()?, offset.parse()?)?
+        ["context-hook", provider] => context_hook::run(provider)?,
+        ["context-hook-version"] => println!("3"),
+        ["inputs", session] => context_hook::read_inputs(session, 0)?,
+        ["inputs", session, after] => context_hook::read_inputs(session, after.parse()?)?,
+        ["input", session, id] => context_hook::read_input(session, id.parse()?, 0)?,
+        ["input", session, id, offset] => {
+            context_hook::read_input(session, id.parse()?, offset.parse()?)?
         }
         ["select-codex", root, expected, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();

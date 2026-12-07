@@ -1,4 +1,4 @@
-The local Codex recovery hook now preserves submitted inputs and restores bounded, provenance-labeled context after compaction or resume.
+The local recovery hook now preserves inputs submitted to Codex and Claude Code, restores bounded, provenance-labeled context after compaction or resume, and hands the latest session in a checkout to a new session of either CLI.
 The [review record](<reviews/Context Recovery.md>) retains the initial blocks, exact reviewed subjects and bounded follow-up verdicts.
 
 ## Actual provider observations
@@ -16,6 +16,25 @@ On a separate Git fixture with intentionally stale source fingerprints, Codex th
 The compact and resume hooks completed, each with the marker and an explicit prior-build label in their output.
 A separate stale-input observation recorded the message once and exposed the warning in the hook event; terminal display of that warning was not established.
 
+## Cross-provider handoff
+
+On 2026-12-08 the first Claude Code session in this checkout started after a long Codex session with no hook support.
+It recovered the pending work only by manually reading the Codex rollout and the input log, which is the cost this change removes.
+
+The following observations used an isolated fixture checkout containing the candidate hook, Claude Code 2.1.337 and Codex CLI 0.174.0, each started in print or exec mode.
+Codex ran with saved project trust for the fixture and per-invocation hook trust; it did not use persisted trust of the changed hook definition.
+
+- Claude session `8bc52a65-e9ee-47a6-989b-21c9ece09291` submitted a marker; the log recorded its provider, checkout, transcript path and time.
+- A new Claude session then reported that predecessor and its last assistant message, but not the marker input: print-mode prompts carry a local row source, which the first candidate excluded together with local command rows. After the repair, new session `177a23f4-fdc4-4bb0-a48c-171d65b73936` reported the marker from the predecessor's source.
+- Resuming the first Claude session produced the resume recovery text. Compacting it produced a compact-matched hook result, and the following turn named the marker from before the compaction boundary.
+- New Codex session `01a252c9-2d90-7442-a008-405829042113` reported the earlier Claude session, its marker and paused step, and its own marker prompt was captured as a Codex row for the fixture checkout.
+- New Claude session `42383a42-b97f-44ad-9d38-8a8fa4a6ad90` then reported that Codex session as the latest predecessor, with the marker from its input and the content of its last assistant message.
+
+In each case the receiving model described the excerpts as unverified records of earlier work and did not act on them.
+These are single observations with small transcripts and model-reported context.
+They do not establish an interactive terminal handoff, a rewound Claude conversation in an actual session, Claude transcripts beyond the 8 MiB tail, persisted Codex trust of the changed definition, or that a person found the restored context sufficient.
+The fixture also showed the selection limit directly: every headless run became the latest predecessor for the next one.
+
 ## State and operational limits
 
 Two simultaneous same-source builds completed and selected one generation; the hook checks the executable digest and source fingerprints in the selected generation.
@@ -27,6 +46,7 @@ The workspace service and its two configured Codex delivery services were active
 An idle observation is not evidence of sustained useful work, provider recovery, or completion of the next operational milestone.
 
 The local source excerpts do not establish selected lineage or unfinished responsibility.
+Sessions captured before the provider columns existed have an unknown checkout and are counted, not offered, at a new session; this includes the Codex session that preceded the first Claude session here.
 The input log has unknown selection, and the workspace and journal remain the owners of current assignments, receipts and task status.
 The new project-hook definitions need user trust, and a missing or incompatible verified executable explicitly leaves capture or recovery uncertain.
 The separate observations do not establish model comprehension, arbitrary mid-effect failure recovery, provider-wide compatibility, human acceptance or a productivity improvement.

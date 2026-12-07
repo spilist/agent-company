@@ -1,4 +1,6 @@
 #!/bin/sh
+# Usage: context-hook.sh [codex|claude]; the hook event arrives on standard input.
+provider=${1:-codex}
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$root" || exit 2
 target=$(readlink .tools/context-current 2>/dev/null || :)
@@ -18,15 +20,21 @@ if [ -z "$name" ] || [ ! -x "$generation/ac-context" ] || ! hash_check "$generat
   exit 0
 fi
 if ! hash_check "$generation/source.manifest"; then
-  if [ "$("$generation/ac-context" conversations codex-hook-version 2>/dev/null || :)" != 2 ]; then
+  if [ "$("$generation/ac-context" conversations context-hook-version 2>/dev/null || :)" != 3 ]; then
     printf '%s\n' '{"systemMessage":"The last verified context hook cannot report a stale build; input and recovery may be incomplete. Run make context-hook-build."}'
     exit 0
   fi
-  if output=$(AC_CONTEXT_SOURCE_STALE=1 "$generation/ac-context" conversations codex-hook 2>/dev/null); then
+  if output=$(AC_CONTEXT_SOURCE_STALE=1 "$generation/ac-context" conversations context-hook "$provider" 2>/dev/null); then
     printf '%s\n' "$output"
   else
     printf '%s\n' '{"systemMessage":"The last verified context hook failed while sources have changed; this input may not be captured. Run make context-hook-build."}'
   fi
   exit 0
 fi
-exec "$generation/ac-context" conversations codex-hook
+if [ "$provider" = claude ]; then
+  # Claude Code discards a prompt whose hook exits 2; report the failure and let the input proceed.
+  "$generation/ac-context" conversations context-hook claude && exit 0
+  printf '%s\n' '{"systemMessage":"Agent Company context hook failed; this input may not be captured."}'
+  exit 0
+fi
+exec "$generation/ac-context" conversations context-hook "$provider"

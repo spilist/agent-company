@@ -33,8 +33,9 @@ The [conversation workspace](<design/Conversation Completion Qualification.md>) 
 The earlier [pilot](<design/Conversation Workspace Qualification.md>) and [recovery attempt](<design/Conversation Pilot Recovery Qualification.md>) remain failed windows; the later [direct-start correction](<design/Workspace Delivery Qualification.md#direct-start-correction>) reused the established native path.
 Extend this bounded result to sustained operation and provider recovery, measure aggregate coordination cost, and add MCP only for a demonstrated consumer need.
 The [session recovery design](<design/Session Recovery.md>) and [long-session scaling work](<design/Conversation Scaling.md>) record the current recovery boundary, measurements and remaining work.
-The checkout hook captures Codex input and supports compact/resume recovery; it does not yet transfer context across Claude and Codex sessions or activate recovery for a separately running Main.
-Next qualify provider-independent handoff and input preservation for both CLIs, including compact, resume and a new session, with exact source identity and long-session resource costs.
+The checkout hook captures Codex and Claude Code input, supports compact/resume recovery for both, and gives a new session of either CLI the latest other session in the same checkout; the [qualification](<design/Context Recovery Qualification.md#cross-provider-handoff>) records the observed bounds.
+It does not yet distinguish a person's session from headless runs in the same checkout, hand off across checkouts or machines, or activate recovery for a separately running Main.
+Next observe an interactive handoff that a person accepts, then address predecessor selection, exact source identity and long-session resource costs.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
