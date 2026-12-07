@@ -1,4 +1,5 @@
 mod archive_verify;
+mod claude;
 mod codex;
 mod context_hook;
 mod generated;
@@ -18,7 +19,7 @@ pub(crate) use codex::decode as decode_record;
 pub(crate) use context_hook::same_source;
 pub(crate) use reader::exact_index;
 pub use reader::{history, read};
-pub use store::{import_codex, select_codex};
+pub use store::{import_claude, import_codex, select_codex};
 pub use view::markdown;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -76,11 +77,13 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
-const HELP: &str = "Preserve Codex user messages and read their selected or historical context.
+const HELP: &str = "Preserve Codex and Claude Code messages and read their selected or historical context.
 
   import-codex   Archive explicit logs and print snapshot receipts; leave the selected head unchanged.
+  import-claude  Archive Claude Code transcripts the same way; their rewound branches are not
+                 selected, so views of such a session report archive membership as unknown.
   select-codex   Import and select the supplied head with its retained-history ancestors atomically.
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
@@ -106,13 +109,17 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"]
         | [
-            "import-codex" | "select-codex" | "show" | "history" | "export",
+            "import-codex" | "import-claude" | "select-codex" | "show" | "history" | "export",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{HELP}"),
         ["import-codex", root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let receipts = import_codex(Path::new(root), &paths)?;
             deliver_receipt(&receipts)?;
+        }
+        ["import-claude", root, paths @ ..] if !paths.is_empty() => {
+            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
+            deliver_receipt(&import_claude(Path::new(root), &paths)?)?;
         }
         ["context-hook", provider] => context_hook::run(provider)?,
         ["context-hook-version"] => println!("3"),

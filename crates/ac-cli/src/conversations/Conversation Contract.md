@@ -1,4 +1,4 @@
-Conversation import preserves explicit Codex log snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
+Conversation import preserves explicit Codex log and Claude Code transcript snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
 [Development](../../../../docs/Development.md) owns the commands; [state ownership](<../../../../docs/adr/State Ownership.md>) distinguishes original conversations from authored knowledge.
 
 ## Contract and proof boundary
@@ -18,6 +18,13 @@ The [adapter](codex.rs) reads a stable snapshot and retains every user-role mess
 Provenance distinguishes operator input, harness context, and unknown attribution; missing attribution does not discard text or grant authority.
 Original content blocks and provider payloads are retained without trimming, translation, or merging messages that happen to have the same text.
 Other provider records remain in the archived source; external attachments are references, not copied attachment bytes.
+
+The [Claude Code adapter](claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
+It receives main-thread prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
+A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
+Tool-result rows, sidechain rows and rows the CLI wrote itself, such as meta, local command, compaction-summary and notification rows, are not received and remain only in the archived source.
+The last exclusion is deliberate while journal source admission accepts any user-role event: receiving those rows would let CLI-written text be named as a person's source.
+`import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
 Changed consumed prefixes require investigation; malformed complete records fail the import.
@@ -57,7 +64,7 @@ Existing message references remain `(session, event ID)`; use the history reader
 Context views report their range and total size; Markdown fences preserve literal content as a reading aid, while JSON retains the original content blocks.
 CLI and future MCP adapters share the domain operations rather than implementing their own storage rules.
 Selection currently supports uncompressed paginated sources for edits within one thread, with recognizable original rollout filenames.
-Foreign-thread ancestry, legacy rollback interpretation, compressed logs, live capture, source discovery, processing assignments, and MCP remain outside this adapter.
+Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude Code branch selection and subagent transcripts, live capture, source discovery, processing assignments, and MCP remain outside these adapters.
 
 ## Context hook recovery
 
@@ -67,7 +74,7 @@ The log keeps its original `codex-inputs.sqlite3` name and columns so hook gener
 At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
 This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
-It reports the source path and its length when read; event-level identity and digests remain with the archive, which does not yet import Claude Code transcripts.
+It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
 For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
 For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, local command rows and system-submitted notifications are excluded; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.

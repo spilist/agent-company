@@ -59,6 +59,10 @@ Every prompt pays the first row, because the wrapper re-hashes the sources and e
 The retained hook generations had reached 27 directories and 630 MiB within two days of source edits; builds now remove generations older than seven days, which the dated fixture exercised and which has removed nothing here yet.
 These are single observations, not cold-cache or sustained measurements, and say nothing about provider-side cost of the added context.
 
+The archive's Claude Code adapter imported this checkout's first Claude session transcript, 1,741,049 bytes, into an isolated store in 0.22 seconds with 19 MiB maximum RSS.
+Its view held the two typed prompts with user origin and the assistant's visible messages, each with its transcript row identity and snapshot digest; a compacted print-mode fixture session imported with unknown-origin prompts.
+The live store was not written.
+
 The running interactive Claude session loaded the new project hooks without a restart, and Claude Code then submitted two subagent task notifications through the prompt hook.
 They were captured as inputs of that session; recovery excludes such rows from source excerpts, so they appear only in the unmatched count and the input log.
 

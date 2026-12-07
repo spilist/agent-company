@@ -20,12 +20,38 @@ pub struct RecordPosition {
     pub rollback: bool,
 }
 
+/// What one complete source record contributes to its snapshot.
+pub struct Parsed {
+    pub session: Option<String>,
+    pub event: Option<Event>,
+    pub rollback: bool,
+}
+
 impl Snapshot {
     pub fn read(path: &Path) -> Result<Self> {
+        Self::read_with(path, "Codex log", |record| {
+            let session = (record["type"] == "session_meta")
+                .then(|| required(&record["payload"], "id").map(str::to_owned))
+                .transpose()?;
+            Ok(Parsed {
+                session,
+                event: decode(record)?,
+                rollback: record["type"] == "event_msg"
+                    && record["payload"]["type"] == "thread_rolled_back",
+            })
+        })
+    }
+
+    /// Reads a stable JSONL snapshot; `parse` supplies the provider's identity and events.
+    pub fn read_with(
+        path: &Path,
+        name: &str,
+        parse: impl Fn(&Value) -> Result<Parsed>,
+    ) -> Result<Self> {
         let mut source = File::open(path)?;
         let before = source.metadata()?;
         if !before.is_file() {
-            return Err("a Codex log must be a regular file".into());
+            return Err(format!("a {name} must be a regular file").into());
         }
         let mut bytes = Vec::new();
         source.read_to_end(&mut bytes)?;
@@ -54,30 +80,29 @@ impl Snapshot {
                     );
                 }
             };
-            if record["type"] == "session_meta" {
-                let id = required(&record["payload"], "id")?;
-                if session.as_ref().is_some_and(|previous| previous != id) {
-                    return Err("a Codex log must contain only one session identity".into());
+            let parsed = parse(&record)
+                .map_err(|error| format!("{}:{}: {error}", path.display(), index + 1))?;
+            if let Some(id) = parsed.session {
+                if session.as_ref().is_some_and(|previous| *previous != id) {
+                    return Err(format!("a {name} must contain only one session identity").into());
                 }
-                session = Some(id.to_owned());
-                if index == 0 {
-                    metadata = Some(record["payload"].clone());
-                }
+                session = Some(id);
             }
-            if let Some(event) = decode(&record)
-                .map_err(|error| format!("{}:{}: {error}", path.display(), index + 1))?
-            {
+            if index == 0 && record["type"] == "session_meta" {
+                metadata = Some(record["payload"].clone());
+            }
+            if let Some(event) = parsed.event {
                 events.push((index + 1, event));
             }
             consumed += line.len();
             records.push(RecordPosition {
                 ordinal: record.get("ordinal").and_then(Value::as_u64),
                 end: consumed,
-                rollback: record["type"] == "event_msg"
-                    && record["payload"]["type"] == "thread_rolled_back",
+                rollback: parsed.rollback,
             });
         }
-        let session = session.ok_or("Codex log has no complete session_meta record")?;
+        let session =
+            session.ok_or_else(|| format!("{name} has no complete session identity record"))?;
         Ok(Self {
             path: path.canonicalize()?.to_string_lossy().into_owned(),
             digest: digest(&bytes),
@@ -91,7 +116,7 @@ impl Snapshot {
     }
 }
 
-fn required<'a>(object: &'a Value, name: &str) -> Result<&'a str> {
+pub(super) fn required<'a>(object: &'a Value, name: &str) -> Result<&'a str> {
     object[name]
         .as_str()
         .filter(|text| !text.is_empty())

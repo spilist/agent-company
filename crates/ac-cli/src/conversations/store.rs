@@ -27,6 +27,15 @@ pub fn select_codex(
     })
 }
 
+/// Preserves Claude Code transcripts; selecting among rewound branches is not yet supported.
+pub fn import_claude(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
+    let snapshots = paths
+        .iter()
+        .map(|path| super::claude::read(path))
+        .collect::<Result<Vec<_>>>()?;
+    ingest(root, &snapshots, None)
+}
+
 fn read_snapshots(paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
     if paths.is_empty() {
         return Err("select at least one Codex log".into());

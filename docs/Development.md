@@ -51,6 +51,7 @@ ac issues template design > /tmp/decision-draft.md
 ```
 
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
+`ac conversations import-claude STORE TRANSCRIPT...` archives Claude Code transcripts beside Codex logs.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
