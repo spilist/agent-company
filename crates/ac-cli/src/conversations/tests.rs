@@ -390,7 +390,46 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         [json!({"type": "text", "text": "ok"})]
     );
     assert!(markdown(&view).contains("which?"));
-    rows.push(claude_row("user", "abcdefghi", json!("next"), json!({})));
+    let journal = Connection::open_in_memory().unwrap();
+    let cite = |event: &str| {
+        let source = crate::journal::Source {
+            session: "claude-session".into(),
+            event: event.into(),
+            snapshot: receipt[0].snapshot.clone(),
+        };
+        crate::journal::intent::preserved(&journal, &store, &source)
+    };
+    assert_eq!(cite("a").unwrap().0.id, "a");
+    assert!(
+        cite("abc").is_err(),
+        "an unknown-origin prompt is not a person's source"
+    );
+    assert!(cite("abcde").is_err());
+    // Some CLI versions write command, interrupt and teammate rows without any marker.
+    rows.push(claude_row(
+        "user",
+        "abcdefghijk",
+        json!("[Request interrupted by user]"),
+        json!({}),
+    ));
+    rows.push(claude_row(
+        "user",
+        "abcdefghijkl",
+        json!("<command-name>/compact</command-name>"),
+        json!({"origin": {"kind": "human"}}),
+    ));
+    rows.push(claude_row(
+        "assistant",
+        "abcdefghijklm",
+        json!([{"type": "text", "text": "API Error"}]),
+        json!({"isApiErrorMessage": true}),
+    ));
+    rows.push(claude_row(
+        "user",
+        "abcdefghi",
+        json!("next"),
+        json!({"origin": {"kind": "human"}, "promptSource": "queued"}),
+    ));
     write_rows(&log, &rows);
     let extended = import_claude(&store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((extended[0].inserted, extended[0].replayed), (1, 4));

@@ -79,7 +79,7 @@ fn verified_event(
         }
         original
     };
-    if event.role != "user" || event.id != source.event {
+    if !conversations::citable(&event) || event.id != source.event {
         return Err("Source must identify a preserved user-role event".into());
     }
     Ok(event)
@@ -128,7 +128,7 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
     events.sort_by_key(|(line, _)| *line);
     let index = events
         .iter()
-        .position(|(_, event)| event.id == source.event && event.role == "user")
+        .position(|(_, event)| event.id == source.event && conversations::citable(event))
         .ok_or("The source must identify a preserved user event in the specified snapshot.")?;
     events.truncate(index + 3);
     let after = events

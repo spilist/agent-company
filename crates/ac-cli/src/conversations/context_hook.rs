@@ -259,13 +259,20 @@ fn session_kind(env: &Env, provider: &str, session: &str, source: Option<&str>) 
             _ => "unknown",
         };
     }
-    let Some((tail, _)) = source.and_then(|path| tail_records(Path::new(path)).ok()) else {
+    // The session being left is often still being written; one changed read is retried.
+    let read = |path: &str| tail_records(Path::new(path)).ok();
+    let Some((tail, _)) = source.and_then(|path| read(path).or_else(|| read(path))) else {
         return "unknown";
     };
-    let inputs = claude_tail(&tail).inputs;
-    if inputs.iter().any(|(_, origin)| *origin == "user") {
+    // Notifications can fill the tail after the person's last prompt; the terminal entry point
+    // still shows how the session was started.
+    let terminal = |row: &Value| {
+        row["isSidechain"] != true
+            && (row["origin"]["kind"] == "human" || row["entrypoint"] == "cli")
+    };
+    if tail.iter().any(terminal) {
         "interactive"
-    } else if inputs.is_empty() {
+    } else if claude_tail(&tail).inputs.is_empty() {
         "unknown"
     } else {
         "headless"
@@ -654,8 +661,7 @@ fn claude_tail(records: &[Value]) -> Tail {
         if row["type"] != "user"
             || row["isMeta"] == true
             || row["isCompactSummary"] == true
-            || (!row["rowSource"].is_null() && row["promptSource"].is_null())
-            || row["promptSource"] == "system"
+            || matches!(row["promptSource"].as_str(), None | Some("system"))
             || found.len() == RECENT
         {
             continue;

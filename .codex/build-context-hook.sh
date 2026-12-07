@@ -39,5 +39,5 @@ tmp=".tools/.context-current-$$"
 ln -s "context-generations/${generation##*/}" "$tmp"
 mv -Tf "$tmp" .tools/context-current
 # In-flight hooks finish within seconds and sessions cite a generation in recovery text for a while;
-# week-old generations other than the selected one serve neither.
-find .tools/context-generations -mindepth 1 -maxdepth 1 -name 'gen.*' -mtime +7 ! -name "${generation##*/}" -exec chmod -R u+w {} + -exec rm -r {} +
+# week-old generations other than the selected one and its predecessor serve neither.
+find .tools/context-generations -mindepth 1 -maxdepth 1 -type d -name 'gen.*' -mtime +7 ! -name "${generation##*/}" ! -name "${current_name:-.}" -exec chmod -R u+w {} + -exec rm -r {} + || echo 'Old hook generations were not removed.' >&2

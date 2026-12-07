@@ -378,7 +378,7 @@ fn claude_recovery_follows_the_selected_branch_and_excludes_harness_rows() {
     let tmp = tempdir().unwrap();
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let log = tmp.path().join("claude.jsonl");
-    let human = json!({"origin":{"kind":"human"}});
+    let human = json!({"origin":{"kind":"human"}, "promptSource":"typed"});
     fs::write(
         &log,
         "{\"type\":\"mode\"}\n".to_owned()
@@ -491,7 +491,7 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
             "a",
             "",
             json!("claude task"),
-            json!({"origin":{"kind":"human"}}),
+            json!({"origin":{"kind":"human"}, "promptSource":"typed"}),
         ),
     )
     .unwrap();
@@ -685,6 +685,15 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
     submit(Provider::Claude, "print");
     let out = start();
     assert!(out.contains("is codex session typed,"), "{out}");
+    let terminal = tmp.path().join("terminal.jsonl");
+    fs::write(
+        &terminal,
+        json!({"type":"attachment", "uuid":"n", "entrypoint":"cli"}).to_string() + "\n",
+    )
+    .unwrap();
+    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"terminal", "transcript_path":terminal.to_str().unwrap(), "prompt":"typed long ago"}), Provider::Claude, &env).unwrap();
+    submit(Provider::Codex, "exec");
+    assert!(start().contains("is claude session terminal,"));
     assert!(out.contains("Active codex source unavailable"));
     assert!(out.contains("whose provider records interactive use"));
     assert!(out.contains("Other session here: claude print (headless), 2 captured inputs"));

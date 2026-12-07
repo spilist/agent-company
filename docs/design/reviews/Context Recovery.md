@@ -72,3 +72,28 @@ The repairs were not sent for another review: each follows the reviewer's stated
 
 After the person trusted the changed Codex definition, the deferred predecessor finding was reopened on new evidence: Codex's thread state does record whether a thread came from the terminal client, exec or a subagent.
 The hook now prefers the latest session whose provider records interactive use and states the rule it applied; this follow-up, the observed source length and the generation retention bound were verified by tests and the real store, without another independent review.
+
+## Predecessor selection and Claude archive
+
+Two further fresh read-only reviewers examined commits `97b9fd4` and `a9cd7d6`.
+Fresh-Eye Satisfaction: parent-delegated for both.
+
+The selection reviewer passed `97b9fd4` after re-implementing the classifier over about 19,700 real Claude transcripts and exercising the deletion line in a fixture.
+
+- Two long interactive transcripts were classed unknown because only notifications followed the last prompt within the tail. Act Before Ship: a terminal entry point or human-origin row anywhere in the tail now shows interactive use, and a changed read is retried once.
+- Deletion could remove the generation selected until that build. Act Before Ship: the predecessor is kept, only directories are matched, and a failed removal no longer fails the build.
+- The test lacked a Claude interactive case. Bundle Anyway: added. A committed test of the deletion line is Valid but Defer, since the build script needs a compiler run; it was exercised by hand in dated fixtures.
+- An interactive session older than 12 captured sessions is not found, and the worst start cost was 1.30 s. Valid but Defer: the text states the bound; revisit when a real checkout shows it.
+- A Codex terminal thread can be driven by automation. Over-Worry for now: the contract and emitted text already say the record is not proof of a person.
+
+The evidence reviewer blocked `a9cd7d6` after running the adapter on a real 1.39 GB transcript: 186 rows written by older CLI versions without any marker were received as citable user events.
+
+- Act Before Ship: the adapter and the hook's reader now receive only rows marked as submitted prompts, so two human-origin command rows without the mark are also left in the source.
+- The test encoded the gap. Act Before Ship: it now holds unmarked interrupt and command rows and asserts journal citation.
+- Unknown-origin prompts were admissible as a person's source. Act Before Ship for Claude Code events: journal admission requires user origin for them; the Codex migration remains with the session-recovery design.
+- The attestation path cannot read a Claude snapshot. Valid but Defer: it fails closed, and the contract states it.
+- Synthetic API-error rows were received as assistant messages. Bundle Anyway: excluded.
+- Codex error text changed without a test. Over-Worry: nothing matches the old text.
+
+That reviewer did not read the store internals, lineage, views or the older half of the transcripts; image and mixed tool-result rows were absent from its sample.
+The repairs were verified by tests and repository verification, without another independent review.

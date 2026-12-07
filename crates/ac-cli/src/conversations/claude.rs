@@ -5,6 +5,14 @@ use super::{
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Whether journal admission may cite the event as a person's source. Codex events keep the
+/// role-only rule until their origin migration; a Claude Code event needs a recorded human origin.
+pub fn citable(event: &Event) -> bool {
+    let row = &event.record["payload"];
+    event.role == "user"
+        && (event.origin == "user" || !(row["uuid"].is_string() && row["sessionId"].is_string()))
+}
+
 /// Reads a Claude Code transcript; rows outside the main thread stay in the archived source only.
 pub fn read(path: &Path) -> Result<Snapshot> {
     Snapshot::read_with(path, "Claude Code transcript", |record| {
@@ -27,17 +35,20 @@ fn decode(record: &Value) -> Result<Option<Event>> {
         _ => return Err("message content must be text or an array".into()),
     };
     let has = |kind: &str| blocks.iter().any(|block| block["type"] == kind);
+    if record["isApiErrorMessage"] == true {
+        return Ok(None);
+    }
     let (kind, origin, content) = if !assistant {
         // Tool results travel as user-role rows; like Codex tool outputs they are not messages.
         if blocks.iter().all(|block| block["type"] == "tool_result") {
             return Ok(None);
         }
-        // Journal source admission still accepts any user-role event, so rows the CLI wrote itself
-        // (meta, command, compaction-summary and notification rows) are not received as messages.
+        // Only a row the CLI marks as a submitted prompt is received. Rows it wrote itself (meta,
+        // command, interrupt, compaction-summary, teammate and notification rows) carry no such
+        // mark in some versions, so absence of the mark cannot be read as a person's prompt.
         if record["isMeta"] == true
             || record["isCompactSummary"] == true
-            || record["promptSource"] == "system"
-            || (!record["rowSource"].is_null() && record["promptSource"].is_null())
+            || matches!(record["promptSource"].as_str(), None | Some("system"))
         {
             return Ok(None);
         }

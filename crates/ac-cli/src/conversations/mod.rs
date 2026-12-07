@@ -15,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) use claude::citable;
 pub(crate) use codex::decode as decode_record;
 pub(crate) use context_hook::same_source;
 pub(crate) use reader::exact_index;

@@ -20,10 +20,12 @@ Original content blocks and provider payloads are retained without trimming, tra
 Other provider records remain in the archived source; external attachments are references, not copied attachment bytes.
 
 The [Claude Code adapter](claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
-It receives main-thread prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
+It receives main-thread rows the CLI marks as submitted prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
 A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
-Tool-result rows, sidechain rows and rows the CLI wrote itself, such as meta, local command, compaction-summary and notification rows, are not received and remain only in the archived source.
-The last exclusion is deliberate while journal source admission accepts any user-role event: receiving those rows would let CLI-written text be named as a person's source.
+Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
+Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
+Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
+The exact-record attestation path reads only Codex snapshots and rejects a Claude Code source.
 `import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
@@ -76,10 +78,10 @@ This log is a recovery aid; it does not import or select a conversation snapshot
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
 It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
 For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
-For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, local command rows and system-submitted notifications are excluded; ancestry that leaves the inspected tail is not followed.
+For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries and every row without a submitted-prompt mark are excluded; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
 When a session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
-It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin input.
+It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin row or a terminal entry point.
 Codex exec and subagent threads, and Claude transcripts with only other prompts, are headless; any other or unreadable source is unknown.
 Without an interactive session it offers the latest unknown one, then the latest of any kind, and the emitted text states which rule applied.
 The provider's record is an observation of how a session was started, not proof that a person wrote its inputs or that it is the session the person means.
