@@ -38,6 +38,8 @@ The fixture also showed the selection limit directly: every headless run became 
 After the review repairs, a startup event run by hand against the real store in this checkout named the preceding Codex session `01a23be2-ac17-7cf2-8a20-3ef188441a93`.
 Its 3,852-character report carried nine source inputs from that session's final turns and its closing assistant message, which is what the first Claude session had assembled by hand.
 That run was a direct hook invocation, not a session start by either CLI in this checkout.
+The running interactive Claude session loaded the new project hooks without a restart, and Claude Code then submitted two subagent task notifications through the prompt hook.
+They were captured as inputs of that session; recovery excludes such rows from source excerpts, so they appear only in the unmatched count and the input log.
 
 ## State and operational limits
 
