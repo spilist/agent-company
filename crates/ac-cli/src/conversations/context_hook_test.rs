@@ -302,14 +302,18 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .output()
             .unwrap()
     };
-    assert_eq!(failing("codex").status.code(), Some(2));
-    let claude = failing("claude");
-    assert!(claude.status.success());
-    assert!(
-        String::from_utf8(claude.stdout)
-            .unwrap()
-            .contains("may not be captured")
-    );
+    for provider in ["codex", "claude"] {
+        let failed = failing(provider);
+        assert!(
+            failed.status.success(),
+            "a failure must not block the prompt"
+        );
+        assert!(
+            String::from_utf8(failed.stdout)
+                .unwrap()
+                .contains("may not be captured")
+        );
+    }
     assert!(!root.join("target/debug/ac").exists());
     fs::remove_file(root.join("captured-marker")).unwrap();
     fs::write(root.join("source"), "changed").unwrap();
@@ -415,9 +419,16 @@ fn claude_recovery_follows_the_selected_branch_and_excludes_harness_rows() {
                 json!({"rowSource":"local", "promptSource":"sdk"}),
             )
             + &claude(
+                "user",
+                "notice",
+                "second",
+                json!("EXCLUDED task notification"),
+                json!({"rowSource":"recorded", "promptSource":"system"}),
+            )
+            + &claude(
                 "assistant",
                 "reply",
-                "second",
+                "notice",
                 json!([{"type":"text","text":"test added"}]),
                 json!({}),
             )
@@ -550,4 +561,70 @@ fn store_upgrade_keeps_earlier_rows_and_earlier_writers() {
         )
         .unwrap();
     assert_eq!(row, ("codex".into(), None));
+}
+
+#[test]
+fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
+    let tmp = tempdir().unwrap();
+    let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
+    let rollout = tmp.path().join("rollout.jsonl");
+    let long = "가".repeat(5_000);
+    let assistant = json!({"type":"response_item", "payload":{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":long}]}});
+    let mut log = "not json\n".to_owned();
+    for i in 0..12 {
+        log += &input(&format!("{i} {long}"), "user");
+    }
+    fs::write(&rollout, log + &assistant.to_string() + "\n").unwrap();
+    fs::create_dir_all(&codex).unwrap();
+    let threads = Connection::open(codex.join("state_5.sqlite")).unwrap();
+    threads
+        .execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT)")
+        .unwrap();
+    threads
+        .execute(
+            "INSERT INTO threads VALUES ('s', ?1, '/checkout'), ('other', '', '/elsewhere')",
+            [rollout.to_str().unwrap()],
+        )
+        .unwrap();
+    let db = open_store(&state).unwrap();
+    for session in ["s", "other", "lost", "one", "two", "three"] {
+        db.execute(
+            "INSERT INTO input_event(session, turn, text) VALUES (?1, 't', 'old')",
+            [session],
+        )
+        .unwrap();
+    }
+    db.execute(
+        "UPDATE input_event SET checkout='/checkout' WHERE session IN ('one', 'two', 'three')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO input_event(session, turn, text) VALUES ('s', 't', 'latest')",
+        [],
+    )
+    .unwrap();
+    let out = handle(
+        &json!({"hook_event_name":"SessionStart", "source":"startup", "session_id":"new"}),
+        Provider::Claude,
+        &env(&state, &codex),
+    )
+    .unwrap();
+    assert!(out.contains("codex session s, last input at an unknown time"));
+    assert!(out.contains("may be a headless or review run"));
+    assert!(out.contains("selection unverified): 11 가"));
+    assert_eq!(out.matches("Earlier session here").count(), 3);
+    assert!(out.chars().count() < 9_000, "{}", out.chars().count());
+    let unknown: Vec<String> = db
+        .prepare("SELECT DISTINCT session FROM input_event WHERE checkout IS NULL")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(unknown, ["lost"]);
+    assert!(
+        tail_records(tmp.path()).is_err(),
+        "only a regular file is a source"
+    );
 }

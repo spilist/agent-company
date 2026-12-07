@@ -31,10 +31,7 @@ if ! hash_check "$generation/source.manifest"; then
   fi
   exit 0
 fi
-if [ "$provider" = claude ]; then
-  # Claude Code discards a prompt whose hook exits 2; report the failure and let the input proceed.
-  "$generation/ac-context" conversations context-hook claude && exit 0
-  printf '%s\n' '{"systemMessage":"Agent Company context hook failed; this input may not be captured."}'
-  exit 0
-fi
-exec "$generation/ac-context" conversations context-hook "$provider"
+# A failed hook must not block or discard the prompt: Claude Code discards a prompt whose hook exits 2.
+"$generation/ac-context" conversations context-hook "$provider" && exit 0
+printf '%s\n' '{"systemMessage":"Agent Company context hook failed; this input may not be captured."}'
+exit 0

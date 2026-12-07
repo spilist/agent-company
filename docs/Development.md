@@ -102,6 +102,7 @@ Run `make context-hook-build` after changes to the CLI; bootstrap and `make veri
 On Linux, builds serialize with `flock` and atomically select one generation.
 The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
+A hook that fails while running is reported the same way in both CLIs.
 Old generations remain available to in-flight hooks and are not automatically deleted.
 The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
 A session of either CLI that was already running may need to be restarted or resumed to load a changed hook configuration.

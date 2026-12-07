@@ -35,6 +35,10 @@ These are single observations with small transcripts and model-reported context.
 They do not establish an interactive terminal handoff, a rewound Claude conversation in an actual session, Claude transcripts beyond the 8 MiB tail, persisted Codex trust of the changed definition, or that a person found the restored context sufficient.
 The fixture also showed the selection limit directly: every headless run became the latest predecessor for the next one.
 
+After the review repairs, a startup event run by hand against the real store in this checkout named the preceding Codex session `01a23be2-ac17-7cf2-8a20-3ef188441a93`.
+Its 3,852-character report carried nine source inputs from that session's final turns and its closing assistant message, which is what the first Claude session had assembled by hand.
+That run was a direct hook invocation, not a session start by either CLI in this checkout.
+
 ## State and operational limits
 
 Two simultaneous same-source builds completed and selected one generation; the hook checks the executable digest and source fingerprints in the selected generation.
@@ -46,7 +50,7 @@ The workspace service and its two configured Codex delivery services were active
 An idle observation is not evidence of sustained useful work, provider recovery, or completion of the next operational milestone.
 
 The local source excerpts do not establish selected lineage or unfinished responsibility.
-Sessions captured before the provider columns existed have an unknown checkout and are counted, not offered, at a new session; this includes the Codex session that preceded the first Claude session here.
+Sessions captured before the provider columns existed take their checkout from Codex's thread state at the next new session; one whose thread cannot be read stays unknown and is counted, not offered.
 The input log has unknown selection, and the workspace and journal remain the owners of current assignments, receipts and task status.
 The new project-hook definitions need user trust, and a missing or incompatible verified executable explicitly leaves capture or recovery uncertain.
 The separate observations do not establish model comprehension, arbitrary mid-effect failure recovery, provider-wide compatibility, human acceptance or a productivity improvement.

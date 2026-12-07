@@ -42,3 +42,30 @@ These passes do not establish model comprehension, complete unfinished-work reco
 Both reviewers passed [the bounded v2 context aid](../evidence/2026-12-07-context-recovery-v2-review.tar), SHA-256 `5b949f48f0679f91065e33e3527669c11dd75fa46f203688ffa90bc1dcee2d8d`.
 It labels native user provenance separately from human authorship and rejects incompatible stale protocol versions.
 The wrapper itself resolves its root from its own path; the checkout's hook entry still uses Git and is not qualified for an unrelated or nested repository.
+
+## Cross-provider handoff
+
+Two fresh read-only reviewers examined commit `ce15315`, which generalized the hook to Claude Code and added new-session handoff.
+Fresh-Eye Satisfaction: parent-delegated for both; neither ran the test suite, and neither drove an interactive session of either CLI.
+
+The intent and first-use reviewer blocked narrowly: nothing unsafe, but the first real handoff in this checkout delivered only a count of sessions with an unknown checkout, although Codex's thread state records the working directory of those sessions.
+Act Before Ship: at a new session, rows without a checkout take it from Codex's thread state; the repaired hook then offered the actual preceding Codex session from the real store.
+It also found that the emitted text did not say the predecessor is chosen by capture order, while 13 of the 14 earlier sessions were headless probes.
+Act Before Ship: the text now states that limit and points to the listed earlier sessions; preferring a person-driven session is Valid but Defer, because Codex exposes no such signal at capture and the roadmap owns predecessor selection.
+Bundle Anyway: the directive to use the predecessor now applies when the request continues earlier work, which also covers a deliberate clear and an old predecessor.
+Valid but Defer: an interactive round trip in this checkout, including persisted Codex trust of the changed definition, needs the person at both terminals; the roadmap names it as the next observation.
+The reviewer did not read the earlier review history, the Codex origin classifier, or the state and failure orderings.
+
+The state and failure-ordering reviewer passed, after exercising the candidate and two retained earlier generations against a throwaway store: in-place upgrade, 60 concurrent mixed writers per round, the compaction boundary walk and reads of a transcript under append all held.
+Its findings and dispositions:
+
+- A hook error on Codex still blocked the prompt, on a surface this change widened. Act Before Ship: both providers now report the failure and let the input proceed, and an upgraded store is opened without a write transaction.
+- Claude rows carrying subagent task notifications were emitted as source inputs. Act Before Ship: rows whose prompt source is the system are excluded.
+- The fullest handoff exceeded 10,000 characters, which Claude Code may replace with a file preview. Act Before Ship: shorter excerpts, with a test bounding the fullest case below 9,000 characters.
+- A stored source path was opened without checking its type, and one malformed line discarded the whole tail. Bundle Anyway: only a regular file is read and unparseable lines are skipped.
+- The unknown-checkout line never disappeared. Act Before Ship: it appears only when no predecessor is found.
+- A stale checkout whose last build speaks protocol 2 stops Codex capture until rebuilt. Over-Worry: the wrapper already reports it with the rebuild command, and a second protocol path would need its own qualification.
+- An observed path is printed without escaping. Over-Worry: the path comes from the provider's own state.
+
+That reviewer did not read the document changes, real Codex rollouts, or a rewound Claude transcript; the rewind path rests on its unit test.
+The repairs were not sent for another review: each follows the reviewer's stated smallest change and is covered by the hook tests and repository verification.

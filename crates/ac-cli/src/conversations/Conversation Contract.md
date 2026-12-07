@@ -64,16 +64,19 @@ Foreign-thread ancestry, legacy rollback interpretation, compressed logs, live c
 The optional `context-hook codex|claude` records submitted prompt text from either CLI in one separate local SQLite input log, including multiple submissions with the same turn ID.
 Each new row also records its provider, the checkout the hook ran in, the provider transcript path when the event supplies one, and the capture time.
 The log keeps its original `codex-inputs.sqlite3` name and columns so hook generations built before this change keep writing to it; their rows are Codex inputs with an unknown checkout, source and time.
+At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
 This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
 For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
-For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries and local command rows are excluded; ancestry that leaves the inspected tail is not followed.
+For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, local command rows and system-submitted notifications are excluded; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
 When a session starts or is cleared, the hook instead reports the latest other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three earlier sessions by identity, input count and age.
 That report includes the previous source's last assistant message as an unverified claim and presents everything as earlier work rather than instructions for the new session.
 The latest session is chosen by capture order alone, so a headless or review run in the checkout can precede the session a person was driving; the listed earlier sessions and the input log remain the way to find it.
-Sessions captured without a checkout are counted as unknown, not treated as absent.
-A Claude Code hook failure is reported without blocking the prompt, because that CLI discards a prompt whose hook exits with status 2.
+The emitted text states that selection limit, and the fullest report stays below Claude Code's 10,000-character hook context limit.
+When no predecessor is found, sessions still without a checkout are counted as unknown, not treated as absent.
+Only a regular file is read as a source, and lines that are not JSON are skipped.
+A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.
 Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
 The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
 `ac conversations inputs SESSION [AFTER_ID]` reads the separate input log as bounded excerpt pages with stable row IDs and unknown selection, without inferring authority or completion.
