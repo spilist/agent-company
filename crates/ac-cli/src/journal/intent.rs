@@ -7,6 +7,84 @@ use std::{fs, path::Path};
 
 type Context = (Event, Vec<Event>, Vec<Event>);
 
+// The attestation path must not materialize an entire conversation under the writer lock.
+// Larger snapshots are explicitly unavailable until a separately qualified streaming path exists.
+pub fn bounded_event(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Event> {
+    verified_event(db, root, source, Some(8 * 1024 * 1024))
+}
+
+pub fn streaming_event(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Event> {
+    verified_event(db, root, source, None)
+}
+
+fn verified_event(
+    db: &rusqlite::Connection,
+    root: &Path,
+    source: &Source,
+    limit: Option<u64>,
+) -> Result<Event> {
+    const EVENT_LIMIT: i64 = 1024 * 1024;
+    if source.snapshot.len() != 64 || !source.snapshot.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Source snapshot must be its SHA-256 digest".into());
+    }
+    let event: Event = if source.session == "ac.workspace" {
+        let (encoded, digest): (Option<String>, String) = db.query_row(
+            "SELECT CASE WHEN octet_length(source) <= ?2 THEN source END, digest FROM workspace_comments WHERE id = ?1",
+            rusqlite::params![source.event, EVENT_LIMIT], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let encoded = encoded.ok_or("Source event exceeds the attestation limit")?;
+        if digest != source.snapshot || storage::digest(encoded.as_bytes()) != digest {
+            return Err("Native request source must match its preserved digest".into());
+        }
+        serde_json::from_str(&encoded)?
+    } else {
+        let mut archive = storage::read_database(&root.join("conversations.sqlite3"))?;
+        let transaction = archive.transaction()?;
+        let version: u32 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if !matches!(version, 1 | 2) {
+            return Err("Unsupported conversation schema".into());
+        }
+        let sequence: i64 = transaction.query_row(
+            "SELECT sequence FROM events WHERE session_id=?1 AND event_id=?2",
+            rusqlite::params![source.session, source.event],
+            |row| row.get(0),
+        )?;
+        let line: i64 = if conversations::exact_index(&transaction)? {
+            transaction.query_row(
+                "SELECT line FROM occurrences INDEXED BY occurrence_exact_source WHERE event_sequence=?1 AND snapshot=?2 LIMIT 1",
+                rusqlite::params![sequence,source.snapshot], |row| row.get(0))?
+        } else {
+            let mut query = transaction.prepare("SELECT CASE WHEN octet_length(snapshot)=64 THEN snapshot END, line FROM occurrences INDEXED BY event_sources WHERE event_sequence=?1 LIMIT 33")?;
+            let matches = query
+                .query_map([sequence], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            matches.into_iter().find(|(snapshot,_)| snapshot.as_deref() == Some(&source.snapshot))
+                .map(|(_,line)| line).ok_or("Snapshot occurrence not found within the bounded lookup; source membership is unknown")?
+        };
+        let encoded: Option<String> = transaction.query_row("SELECT CASE WHEN octet_length(event_json) <= ?2 THEN event_json END FROM events WHERE sequence=?1",
+            rusqlite::params![sequence,EVENT_LIMIT], |row| row.get(0))?;
+        let indexed: Event =
+            serde_json::from_str(&encoded.ok_or("Source event exceeds the attestation limit")?)?;
+        drop(transaction);
+        drop(archive);
+        let path = root
+            .join("sources")
+            .join(format!("{}.jsonl", source.snapshot));
+        let original =
+            super::source_record::verify(&path, &source.snapshot, &source.session, line, limit)?;
+        if original != indexed {
+            return Err("Indexed event does not match its preserved source record".into());
+        }
+        original
+    };
+    if event.role != "user" || event.id != source.event {
+        return Err("Source must identify a preserved user-role event".into());
+    }
+    Ok(event)
+}
+
 pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Context> {
     if source.snapshot.len() != 64 || !source.snapshot.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Source snapshot must be its SHA-256 digest".into());

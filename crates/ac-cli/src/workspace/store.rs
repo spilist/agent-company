@@ -21,6 +21,11 @@ pub fn initialize(root: &Path) -> Result<()> {
 }
 
 pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
+    if matches!(request.command, Command::AttestSource { .. })
+        && boundary != "authenticated_workspace"
+    {
+        return Err("Source attestation requires the authenticated commander credential".into());
+    }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
@@ -71,7 +76,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version != journal::store::SCHEMA_VERSION {
-        return Err("Workspace requires journal schema 7; start its server or apply a workspace request first".into());
+        return Err("Workspace requires journal schema 8; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;

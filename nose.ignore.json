@@ -1,17 +1,17 @@
 {
   "ignores": [
     {
-      "family_id": "6c1efef199667eb5",
+      "family_id": "6e5dfec9a582fdbd",
       "reason": "Keep the independent workspace-authority and delivery-transition differential cases separate. The matching tokens are Boolean fact enumeration scaffolding; the detector finds zero shared whole source lines. Their fields, state spaces and evaluated contracts differ. Sharing their construction would couple distinct formal boundaries without removing shared behavior.",
       "owner": "Workspace contract maintainers"
     },
     {
-      "family_id": "30a278fbab8466bb",
+      "family_id": "84d2e6077849d786",
       "reason": "These enum match arms independently select a capability, assemble current-basis facts, and dispatch execution. The repeated tokens name command variants; the detector finds zero shared whole lines and no shared behavior. Combining these distinct responsibilities would mix authority decisions with effects. Command shapes remain generated from Lean.",
       "owner": "Workspace contract maintainers"
     },
     {
-      "family_id": "3e14a0892a293c63",
+      "family_id": "2ab78425c0ecb467",
       "reason": "These SQLite row decoders read different schemas into a typed comment and a thread tuple. Their matching tokens are positional row.get calls with zero shared whole lines. A shared decoder would couple independent column layouts without sharing domain behavior.",
       "owner": "Workspace contract maintainers"
     }

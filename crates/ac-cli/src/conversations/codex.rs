@@ -98,7 +98,7 @@ fn required<'a>(object: &'a Value, name: &str) -> Result<&'a str> {
         .ok_or_else(|| format!("missing or empty {name}").into())
 }
 
-fn decode(record: &Value) -> Result<Option<Event>> {
+pub(crate) fn decode(record: &Value) -> Result<Option<Event>> {
     if record["type"] != "response_item" {
         return Ok(None);
     }
@@ -150,7 +150,7 @@ fn decode(record: &Value) -> Result<Option<Event>> {
     }))
 }
 
-fn origin(payload: &Value) -> &'static str {
+pub(super) fn origin(payload: &Value) -> &'static str {
     if payload["role"] == "assistant" {
         return "assistant";
     }

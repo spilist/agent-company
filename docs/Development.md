@@ -3,7 +3,7 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 ## Setup
 
-Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum and Java 11 or newer available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum, Linux `flock` and Java 11 or newer available:
 
 ```sh
 make bootstrap
@@ -94,3 +94,18 @@ Cargo-deny checks the locked dependency graph with all features enabled against 
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
 Run it through `make web-verify`, which first produces the generated company input and Svelte build.
 The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.
+
+Codex sessions in this checkout can use `.codex/hooks.json` to retain submitted prompt text in the local user state directory and read recent inputs from the active Codex rollout after compaction or resume.
+Its project entry command resolves this checkout through Git and is not a hook installation for separate session directories or nested repositories.
+Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
+On Linux, builds serialize with `flock` and atomically select one generation.
+The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
+An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
+Old generations remain available to in-flight hooks and are not automatically deleted.
+The project hooks must be trusted in Codex before they run; a running session may need to be resumed to load a changed hook configuration.
+The hook store only covers submissions captured after activation, not all historical input.
+The compact hook reads at most the last 8 MiB of the observed rollout and compares at most 12 retained inputs; the source may refer to an ancestor after a prompt edit.
+It reports gaps and does not inject unmatched stored text as current instructions.
+Use `ac conversations codex-inputs SESSION [AFTER_ID]` to inspect captured excerpts and follow the returned cursor; each page leaves selected membership unknown.
+Read a complete entry with `ac conversations codex-input SESSION ID [OFFSET]` and follow `next_offset_chars`.
+This input log does not replace the conversation archive's explicit snapshot import or selection.

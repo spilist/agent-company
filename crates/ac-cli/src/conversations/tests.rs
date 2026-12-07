@@ -225,6 +225,25 @@ fn malformed_complete_record_and_damaged_snapshot_are_never_acknowledged() {
     assert_eq!(counts(&store), (1, 1, 1));
 }
 
+#[cfg(unix)]
+#[test]
+fn replay_preserves_archived_symlink_compatibility() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    let log = directory.path().join("source.jsonl");
+    write_log(&log, &[message(1, "user", "same input")]);
+    let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let original = store
+        .join("sources")
+        .join(format!("{}.jsonl", first[0].snapshot));
+    let target = directory.path().join("backed-up.jsonl");
+    fs::rename(&original, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &original).unwrap();
+    let replay = import_codex(&store, &[log]).unwrap();
+    assert_eq!((replay[0].inserted, replay[0].replayed), (0, 1));
+    assert!(original.is_symlink());
+}
+
 #[test]
 fn concurrent_imports_share_one_original_and_complete_receipts() {
     let directory = tempfile::tempdir().unwrap();

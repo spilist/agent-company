@@ -2,6 +2,23 @@ use super::{Conversation, Entry, Event, Result, Source};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::{collections::HashSet, path::Path};
 
+pub(crate) fn exact_index(db: &Connection) -> Result<bool> {
+    let definition: Option<String> = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='index' AND name='occurrence_exact_source'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match definition.as_deref() {
+        None => Ok(false),
+        Some("CREATE INDEX occurrence_exact_source ON occurrences(event_sequence, snapshot)") => {
+            Ok(true)
+        }
+        Some(_) => Err("Conversation occurrence index has an unexpected definition".into()),
+    }
+}
+
 pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
     read_view(root, session, around, false)
 }

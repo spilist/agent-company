@@ -33,6 +33,32 @@ pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
+pub fn open_regular(
+    path: &Path,
+    follow_symlink: bool,
+) -> Result<fs::File, Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    let file = {
+        use rustix::fs::{Mode, OFlags};
+        let mut flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        if !follow_symlink {
+            flags |= OFlags::NOFOLLOW;
+        }
+        fs::File::from(rustix::fs::open(path, flags, Mode::empty())?)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let file = {
+        if !follow_symlink && path.is_symlink() {
+            return Err("Preserved source is a symlink".into());
+        }
+        fs::File::open(path)?
+    };
+    if !file.metadata()?.is_file() {
+        return Err("Preserved source must be a regular file".into());
+    }
+    Ok(file)
+}
+
 /// Every journal/workspace writer holds this descriptor until all recovery ends.
 pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> {
     create_directory(root)?;

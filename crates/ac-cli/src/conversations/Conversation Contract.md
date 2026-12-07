@@ -24,6 +24,11 @@ Changed consumed prefixes require investigation; malformed complete records fail
 Source selection is explicit and preserves each full snapshot, including history excluded from the selected conversation.
 
 Snapshot files are published before the transaction; events, occurrences, source heads, and receipts commit together under the [schema](schema.sql).
+Existing archived files are checked through a fixed-size buffer; exact replay compares all original bytes, and continuation also checks the prior full digest and committed prefix.
+Replay supports a symlink to a regular archived target as before; a changed target, damaged source or incomplete committed prefix is rejected.
+On Linux the archived target is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
+The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
+The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining full-snapshot import, storage and verification costs.
 A failed transaction may leave an unreferenced snapshot, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
 
@@ -53,3 +58,18 @@ Context views report their range and total size; Markdown fences preserve litera
 CLI and future MCP adapters share the domain operations rather than implementing their own storage rules.
 Selection currently supports uncompressed paginated sources for edits within one thread, with recognizable original rollout filenames.
 Foreign-thread ancestry, legacy rollback interpretation, compressed logs, live capture, source discovery, processing assignments, and MCP remain outside this adapter.
+
+## Codex hook recovery
+
+The optional `codex-hook` records submitted prompt text in a separate local SQLite input log, including multiple submissions with the same turn ID.
+This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
+After compaction or resume, the hook reads at most the last 8 MiB of the observed active rollout, checks that the source and its registered path did not change during the read, and labels user or unknown provenance.
+It excludes harness and mixed-provenance text from its excerpts.
+Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
+The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
+`ac conversations codex-inputs SESSION [AFTER_ID]` reads the separate input log as bounded excerpt pages with stable row IDs and unknown selection, without inferring authority or completion.
+`ac conversations codex-input SESSION ID [OFFSET]` retrieves original text in bounded character-offset chunks, preserving even long entries without hiding a page cursor.
+The hook does not determine whether an input was answered or whether a task is complete.
+The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
+The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
+The [qualification record](<../../../../docs/design/Context Recovery Qualification.md>) distinguishes actual compact, resume and prompt-edit observations from remaining sustained-operation work.

@@ -32,6 +32,7 @@ fn generated_authority_matches_lean_across_each_fact_and_pair() {
         (Action::Interpret, "Interpret"),
         (Action::Work, "Work"),
         (Action::Reconcile, "Reconcile"),
+        (Action::AttestSource, "AttestSource"),
     ];
     let mut masks = std::collections::BTreeSet::from([0, 262143]);
     for i in 0..18 {
