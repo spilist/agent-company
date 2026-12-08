@@ -47,3 +47,17 @@ A reading for each subject in its own request would need a request per subject p
 - The checks for this host are host configuration; a tracked, installable manifest for them is part of the unfinished installation work.
 - Every report is kept as a request; a reporter whose summaries change every minute adds about 1,440 rows a day, and nothing prunes them.
 - No legacy line is stopped by this change, so the legacy loop still wakes main for the same conditions.
+
+## Qualification
+
+On 2026-12-08 release `69c2e8c` was installed on the workspace after a stopped-writer backup at `backups/before-readings-20261208T090428Z`.
+The store moved from schema 9 to 10 with the integrity check passing and the row counts of requests, comments, threads, sessions, holds and acknowledgements unchanged, and all four connectors resumed.
+
+A reporter registered as `narnia-legacy-orch-watch` runs nine checks every minute from a host file outside this repository.
+The checks read the legacy runtime's state files, `systemctl` and `git` without writing: main branch CI, pull requests waiting on main, CI queue and review waits, the development deployment, seat runners, owned systemd units, remote synchronization, the checkout's branch and the age of the last tick.
+Its first report listed eight rows as fine and one as needing attention, two pull requests waiting on main, the same two the legacy state named at that moment.
+The report added no comment and no delivery.
+
+This is one report set from one host, read by the reviewer through `ac workspace show`.
+The commander has not yet judged the line on the page, no row has yet changed level or gone stale on the installed workspace, and the checks have not been compared with the legacy lines over time.
+The legacy loop was not changed.
