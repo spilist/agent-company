@@ -9,7 +9,7 @@ mod generated;
 mod images;
 mod lifecycle;
 mod operations;
-mod provider_generated;
+mod provider;
 mod readings;
 mod server;
 mod source_inventory;
@@ -191,5 +191,8 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
+mod model_tests;
+
 #[cfg(test)]
 mod tests;

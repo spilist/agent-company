@@ -68,7 +68,10 @@ Run `make generate` after changing Lean contracts, `make rules` to read the deri
 Use `make docs-verify` for ordinary prose iteration; it checks document profiles, relations and awiki without rebuilding the browser or running unrelated models.
 Consumed metadata and executable examples also require their affected checks.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
-`make verify` checks proof builds, generated freshness, the bounded TLA+ journal model, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+`make test D=slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
+A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
+`model_tests.rs` compares generated Rust with the Lean evaluator, `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
+`make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
 Generated freshness is checked there once per formal domain; correspondence tests retain an independent Lean evaluator because code generation itself is not proved.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.

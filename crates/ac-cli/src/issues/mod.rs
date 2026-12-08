@@ -206,4 +206,7 @@ fn submit(store: &str, repo: &str, number: Option<&str>, path: &str) -> Result<(
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests;

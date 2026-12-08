@@ -95,7 +95,7 @@ The availability predicate is also generated and compared across all four observ
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
 A process test drives the terminal connector through stand-in `ssh` and `tmux` commands: a draft leaves input pending, an empty prompt receives one bracketed paste and a separate Enter with the target quoted through the remote shell, and an unacknowledged batch is not typed again.
-[HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
+[HTTP and native-protocol process tests](../command_test/delivery.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
 The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.
 Retain the delivery ID, returned turn ID, unchanged receiver identity and reading, acknowledgement and reply observations.

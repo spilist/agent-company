@@ -1,6 +1,6 @@
-use super::{
+use super::super::{
     codex::Snapshot,
-    generated, history, import_codex, read, select_codex,
+    history, import_codex, read, select_codex,
     test_support::{counts, message},
 };
 use rusqlite::Connection;
@@ -9,7 +9,6 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Arc, Barrier},
 };
 
@@ -296,51 +295,4 @@ fn selection_reports_an_unfinished_tail_and_includes_it_only_after_completion() 
         .unwrap();
     select_codex(&store, Some(&first.head), &[root]).unwrap();
     assert_eq!(ids(&store), ["message-1"]);
-}
-
-#[test]
-fn generated_selection_and_range_predicates_match_lean_at_numeric_boundaries() {
-    let mut cases = Vec::new();
-    let mut expected = Vec::new();
-    for selected in [false, true] {
-        for matches in [false, true] {
-            cases.push(json!({"check": "head", "selected": selected, "expected": matches}));
-            expected.push(json!(format!(
-                "{:?}",
-                generated::classify_head(selected, matches)
-            )));
-        }
-    }
-    for start in [0, 1, 2, u64::MAX - 1, u64::MAX] {
-        for stop in [0, 1, 2, u64::MAX - 1, u64::MAX] {
-            cases.push(json!({"check": "retained", "ordinal": start, "stop": stop}));
-            expected.push(json!(generated::before_cut(start, stop)));
-            for available in [0, 1, 2, u64::MAX - 1, u64::MAX] {
-                cases.push(
-                    json!({"check": "range", "start": start, "stop": stop, "available": available}),
-                );
-                expected.push(json!(generated::valid_range(start, stop, available)));
-            }
-        }
-    }
-    let executable = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/conversations/spec/.lake/build/bin/conversationspec");
-    let mut command = Command::new(executable)
-        .arg("eval")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    command
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(serde_json::to_string(&cases).unwrap().as_bytes())
-        .unwrap();
-    let result = command.wait_with_output().unwrap();
-    assert!(result.status.success());
-    assert_eq!(
-        serde_json::from_slice::<Vec<Value>>(&result.stdout).unwrap(),
-        expected
-    );
 }

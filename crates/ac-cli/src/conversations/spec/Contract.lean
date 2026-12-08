@@ -160,6 +160,7 @@ def RangeCheck.rust : RangeCheck → String
 def cases : List (Bool × Bool) := [(false, false), (false, true), (true, false), (true, true)]
 
 def rustSource : String :=
+  "// Generated from conversations/spec/Contract.lean.\n" ++
   "#[derive(Debug, PartialEq, Eq)]\npub enum Disposition {\n    Insert,\n    Replay,\n    Conflict,\n}\n\n" ++
   "pub fn classify(present: bool, identical: bool) -> Disposition {\n    match (present, identical) {\n" ++
   String.join (cases.map fun (present, identical) =>

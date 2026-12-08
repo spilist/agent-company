@@ -1,5 +1,7 @@
+mod generated;
+
 use super::Result;
-use crate::{journal::source_origin_generated, storage};
+use crate::storage;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -95,8 +97,8 @@ fn page(db: &Connection, cursor: Option<&str>) -> Result<Value> {
         entries.push(
             json!({"rowid":last,"id":id,"revoked":revoked,"session":session,"generation":generation,"source":source,
             "source_coverage":coverage,
-            "human_origin":source_origin_generated::classify(false, false),
-            "eligible_on_inventory_evidence":source_origin_generated::permits_human_source(false, false)}),
+            "human_origin":generated::classify(false, false),
+            "eligible_on_inventory_evidence":generated::permits_human_source(false, false)}),
         );
     }
     let next = if more {
@@ -112,61 +114,7 @@ fn page(db: &Connection, cursor: Option<&str>) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod model_tests;
 
-    #[test]
-    fn pages_preserve_unknowns_and_reach_later_records() {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE workspace_grants(id TEXT, revoked_at TEXT, document TEXT, session TEXT); CREATE TABLE workspace_commissions(id TEXT, revoked_at TEXT, document TEXT, session TEXT, generation INTEGER);").unwrap();
-        for n in 0..34 {
-            let source = if n == 1 {
-                "x".repeat(70_000)
-            } else {
-                "small".into()
-            };
-            let doc = if n == 2 {
-                json!({"source": 7}).to_string()
-            } else {
-                json!({"source":{"session":source,"event":"e","snapshot":"s"}}).to_string()
-            };
-            db.execute(
-                "INSERT INTO workspace_grants VALUES (?1,NULL,?2,'example')",
-                params![format!("g{n}"), doc],
-            )
-            .unwrap();
-        }
-        let first = page(&db, None).unwrap();
-        assert_eq!(first["entries"].as_array().unwrap().len(), 32);
-        assert_eq!(first["entries"][1]["source_coverage"], "unknown");
-        assert_eq!(first["entries"][2]["source_coverage"], "unknown");
-        assert_eq!(first["entries"][0]["human_origin"], "unknown");
-        let second = page(&db, first["next_cursor"].as_str()).unwrap();
-        assert_eq!(second["entries"].as_array().unwrap().len(), 2);
-        assert_eq!(second["entries"][1]["id"], "g33");
-        assert_eq!(second["next_cursor"], "commissions:0");
-        assert!(page(&db, Some("grants:-1")).is_err());
-    }
-
-    #[test]
-    fn source_origin_decisions_match_the_lean_contract() {
-        let mut cases = Vec::new();
-        let mut actual = Vec::new();
-        for human in [false, true] {
-            for internal in [false, true] {
-                cases.push(json!({"human":human,"internal":internal}));
-                actual.push(
-                    json!({"origin":source_origin_generated::classify(human, internal),
-                    "permitted":source_origin_generated::permits_human_source(human, internal)}),
-                );
-            }
-        }
-        let expected: Vec<Value> =
-            crate::test_lean::evaluate_operation("journal", "source-origin-eval", &cases);
-        assert_eq!(actual, expected);
-        assert_eq!(actual[1]["origin"], "internal");
-        assert_eq!(actual[2]["permitted"], true);
-        assert_eq!(actual[3]["origin"], "conflict");
-        assert_eq!(actual[3]["permitted"], false);
-    }
-}
+#[cfg(test)]
+mod tests;

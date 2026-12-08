@@ -1,5 +1,4 @@
 import Lean
-import Emit
 
 namespace AcSlots
 
@@ -166,7 +165,7 @@ def readable : String :=
 def rustBool (value : Bool) : String := if value then "true" else "false"
 
 def rustSource : String :=
-  "// Generated from journal/spec/Slots.lean.\n" ++
+  "// Generated from slots/spec/Slots.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n" ++
   s!"pub const DEFAULT_SLOTS: u64 = {defaultSlots};\npub const MAXIMUM_SLOTS: u64 = {maximumSlots};\n" ++
   s!"pub const DEFAULT_HOURS: u64 = {defaultHours};\npub const MAXIMUM_HOURS: u64 = {maximumHours};\n\n" ++
@@ -198,7 +197,7 @@ def rustSource : String :=
   "        .filter_map(|(index, &(held, lapsed, same))| Some((rank(held, lapsed, same)?, index)))\n" ++
   "        .min()\n        .map(|(_, index)| index)\n}\n"
 
-open AcJournal (tlaBool)
+def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 
 /-- Every deadline and clock value the bounded model reaches. -/
 def modelTimes : List Nat := List.range 9

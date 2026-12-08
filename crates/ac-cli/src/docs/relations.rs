@@ -435,4 +435,7 @@ fn attributes(text: &str) -> Result<Attributes, String> {
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests;

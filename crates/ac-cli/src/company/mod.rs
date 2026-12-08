@@ -1,6 +1,8 @@
 //! Read-only projections of the authored company vocabulary.
 mod generated;
 #[cfg(test)]
+mod model_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::storage::digest;

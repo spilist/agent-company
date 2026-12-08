@@ -43,6 +43,7 @@ def designTemplate : String :=
 def noteTemplate : String := s!"---\n{noteKey}: {noteValue}\n---\n\n" ++ designBody
 
 def rustSource : String :=
+  "// Generated from issues/spec/Contract.lean and Emit.lean.\n" ++
   "use super::Facts;\n\n" ++
   s!"pub const COMPARISON_COLUMNS: &[&str] = {strings comparisonColumns};\n" ++
   s!"pub const PRACTICE_SECTION: &str = {quoted practiceSection};\n" ++

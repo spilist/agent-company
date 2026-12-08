@@ -1,3 +1,4 @@
+// Generated from conversations/spec/Contract.lean.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Disposition {
     Insert,

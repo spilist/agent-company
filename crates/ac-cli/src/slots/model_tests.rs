@@ -32,6 +32,6 @@ fn emitted_slot_rules_match_lean() {
     }
     assert_eq!(
         results,
-        crate::test_lean::evaluate_operation::<_, Vec<Value>>("journal", "slots-eval", &cases)
+        crate::test_lean::evaluate_operation::<_, Vec<Value>>("slots", "slots-eval", &cases)
     );
 }

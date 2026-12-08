@@ -3,9 +3,9 @@ Work slots give each machine a fixed number of reusable working copies instead o
 
 ## Rules and proof
 
-[Slots.lean](../journal/spec/Slots.lean) defines which slot a claim takes, what a token may still do, how a renewal moves a deadline, and when a release may drop work.
+[Slots.lean](spec/Slots.lean) defines which slot a claim takes, what a token may still do, how a renewal moves a deadline, and when a release may drop work.
 It proves that a running claim is never taken, that an earlier token changes nothing, that the chosen slot is the earliest of the best preference, that nothing is chosen only when nothing can be claimed, and that renewing never shortens a claim.
-[Slots.tla](../journal/spec/Slots.tla) checks two agents and a clock against rule, lapse and renewal tables generated from Lean.
+[Slots.tla](spec/Slots.tla) checks two agents and a clock against rule, lapse and renewal [tables generated from Lean](spec/generated/SlotsRules.tla).
 A claim there is two steps, the record and then the emptying, with failure or disappearance between them.
 A claim that has not passed its deadline is still the slot's claim, finds only its own content, and never believes a later deadline than the record.
 Accepting a request without the current token, or emptying a slot before recording the claim, makes that check fail.
@@ -15,7 +15,8 @@ A holder that keeps writing after its claim lapsed can still disturb the next cl
 
 ## What is tested
 
-One differential test compares the emitted Rust rules with Lean.
+One [differential test](model_tests.rs) compares the emitted Rust rules with Lean.
+`make test D=slots` runs the proofs, the model and both kinds of test.
 Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, what a lapsed claim leaves, a change of repository, a damaged worktree or record, a failed preparation, and simultaneous claims from separate processes.
 They exercise how the command observes those facts and applies the rules, not the rules.
 The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findings and their dispositions.

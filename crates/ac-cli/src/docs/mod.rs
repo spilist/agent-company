@@ -362,4 +362,7 @@ fn known_keys(value: &Value, allowed: &[&str]) -> bool {
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests;

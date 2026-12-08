@@ -163,10 +163,10 @@ fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod test_support;
-
-#[cfg(test)]
-mod lineage_tests;

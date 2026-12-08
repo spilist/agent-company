@@ -1,3 +1,4 @@
+// Generated from docs/spec/Rules.lean, Relations.lean and Emit.lean.
 use super::relations::RelationEdge;
 use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};
 use serde_json::Value;

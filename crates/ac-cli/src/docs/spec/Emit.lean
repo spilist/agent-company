@@ -55,6 +55,7 @@ def relationRust : String :=
   "    edge.source == edge.target && relation_policy(&edge.kind).is_some_and(|(_, _, acyclic)| acyclic)\n}\n"
 
 def rustSource : String :=
+  "// Generated from docs/spec/Rules.lean, Relations.lean and Emit.lean.\n" ++
   "use super::relations::RelationEdge;\n" ++
   "use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};\n" ++
   "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust

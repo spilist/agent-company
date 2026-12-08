@@ -143,3 +143,6 @@ fn rollout_id(snapshot: &Snapshot) -> Option<String> {
     let (owner, rollout) = ids.split_once('_').unwrap_or((ids, ids));
     (owner == snapshot.session && !rollout.is_empty()).then(|| rollout.to_owned())
 }
+
+#[cfg(test)]
+mod tests;
