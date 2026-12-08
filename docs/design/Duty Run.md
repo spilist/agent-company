@@ -5,6 +5,7 @@ profile: design
 A [standing condition](<Board Conditions.md>) on the board can turn to needs attention and nobody is told; the legacy watch loop still tells main about each one.
 The commander decided on 2026-12-08 that main's first duty is conversation with the commander, that standing conditions do not wake a session, and that an event with no owner gets one noninteractive run that fixes it, hands it to an owner or raises it to main.
 This design is that run: what starts it, what it may do, how it is kept to one, and where its result is read.
+A one-time event with no owner is in scope only as a check that reports it; nothing else creates an occurrence, and the design adds no second intake.
 
 ## Existing practice
 
@@ -17,48 +18,65 @@ A noninteractive job there is a transient systemd unit with a unique name, a run
 Its periodic review refuses to start while another is running.
 Its retired launcher allowed one automatic repair per failure key and woke main on the second.
 Taken from it: once per occurrence of a condition, direct posting to a known owner, a uniquely named time-limited unit per run, one run at a time, one attempt then escalation, and the read-only invocation.
-Its pitfalls to avoid: lines that matched no kind were dropped silently, and a long-lived gate kept an outdated list of kinds.
+Not taken: its read-only invocation allows `gh api`, `cat` and `find` on any path and applies its credential denials only in one mode, so it does not confine what a run can read or send.
+Its pitfalls to avoid: lines that matched no kind went to a reject log that nobody read, 90 in seven days, and a long-lived gate kept an outdated list of kinds.
 
 ## Comparison
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| One read-only run per occurrence of an ownerless condition, with a known owner told directly and no run | Main hears only what a run could not place. The run investigates with the tools a person would use and writes a result on the board; it changes nothing on the host unless the check names a repair the operator wrote. Needs an owner field on a check, a run record and a unit template. | The legacy runtime has no runbook for three of its five standing conditions, so main investigated each by hand; its direct posting for red main shows that a known owner needs no intermediary. |
+| Decide and record each occurrence first, tell a known owner directly, and add one confined read-only run for ownerless occurrences once their count is known | Main hears only what could not be placed. The first step needs no provider and measures how many ownerless occurrences exist; the run is added with its confinement and its cost recorded. Needs an owner in the reporter's local check file, an occurrence record and later a unit template. | Of the 107 standing lines in seven days, 48 are red main, which has owners; at most 59 lines, fewer as occurrences, are ownerless. Three of the five legacy conditions have no runbook, so main investigated each by hand. |
 | A standing duty session that receives every condition change | Keeps context between events, but is a second main: it holds a seat, grows its context and can be busy when an event arrives. | The commander chose a single run over a standing session on 2026-12-08; the legacy side sessions are interactive and are not on duty. |
-| Deliver condition changes to main with a hold | No new mechanism: the existing hold batches them. Main still spends turns on events it usually only forwards. | Seven days of the legacy loop: 107 such lines reached main and none has a runbook that needs main's context. |
+| Deliver condition changes to main with a hold | No new mechanism: the existing hold batches them. Main still spends turns on events it usually only forwards, a few batches a day at the measured rate. | Seven days of the legacy loop; the hold already held three probe events and delivered one batch. |
 
 ## Smaller alternative
 
-Considered: no run at all; a condition names an owner in its check and a change to attention is posted to that owner's conversation, and an ownerless one is posted to main.
-Dropped as the whole answer because most host conditions here have no owning session, so they would all reach main again.
-Its first half is kept: a condition with an owner never starts a run.
+Considered: no run at all; a condition names an owner and a change is posted to that owner's conversation, and an ownerless one waits on the board and reaches main in a held batch.
+This is the first step of the recommendation, not a rejected design: it is built first and measured.
+It is not the whole answer because the commander decided that an ownerless event gets one run, and because three legacy conditions have no runbook and cost main an investigation each time.
+If the measured count of ownerless occurrences does not justify a provider run, the second step is not built and this alternative stays.
 
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| What a change of a condition does, from its previous and new level, whether it names an owner, whether this occurrence already had a run and whether a run is active: nothing, tell the owner, start a run, or wait | Lean | | |
-| What the end of a run does, from its outcome of fixed, handed over, raised, failed or timed out: record only, tell the owner, or tell main once | Lean | | |
-| At most one run per occurrence and one run at a time on a host, with reports and run ends arriving in any order and a run that vanishes | TLA+ | | |
-| How many runs may start in an hour before further occurrences are raised to main as saturated | Lean | | |
-| How many run records are kept for a condition | Lean | | |
-| Starting, observing and stopping the transient unit, and the provider invocation | Handwritten | Process and service-manager behavior is outside the model. | A process test with a stand-in service manager and a stand-in provider that succeeds, fails and outlives its limit. |
-| Reading the run's result from its output | Handwritten | The provider's output format is outside the model. | One recorded output of each outcome in a boundary test. |
+| What an occurrence is: it begins when a condition is first seen at attention, or has stayed unknown longer than a stated time, and ends when it is reported fine; a passage through unknown does not end it | Lean | | |
+| Who owns an occurrence: the owner named in the reporter's check file, unless that session is main, is gone or is unknown, in which case it has none | Lean | | |
+| What a change does, from the occurrence, its owner, whether it already had a run and whether a run is active: nothing, tell the owner once, show it waiting, or start a run | Lean | | |
+| What the end of a run does, from its outcome and the condition's level then: fixed while still at attention, failed, timed out and unreadable output raise to main once; handed over tells the owner; fixed and fine records only | Lean | | |
+| A condition that clears while its run is active: the run ends and its result is recorded without telling anyone | Lean | | |
+| One repair per condition until a person acknowledges it, however often the condition returns | Lean | | |
+| At most one run per occurrence and one run at a time on a host, with reports, run ends, a vanished run and a restarted controller in any order | TLA+ | | |
+| How many runs may start in an hour before further occurrences are raised to main as saturated, and how many run records a condition keeps | Lean | | |
+| Starting, observing and stopping the transient unit, its confinement, and the provider invocation | Handwritten | Process and service-manager behavior is outside the model. | A process test with a stand-in service manager and provider that succeeds, fails and outlives its limit, and a test on the host that a write outside scratch and a read of a credential path fail inside the unit. |
 
 ## Recommendation
 
-Build the single read-only run and the owner field together, in two steps.
-First the decision and the record without a provider: a change to attention of an ownerless condition creates a run record and the board shows it as waiting, and a condition with an owner posts to the owner's conversation under an identity of its own, not the commander's.
-Then the run itself: a transient user unit named for the occurrence, twenty minutes at most, the provider's print mode with read-only tools in an empty scratch folder, and a result of fixed, handed over or raised with one paragraph that the board shows beside the condition.
-A check may name one repair command the operator wrote; the run may execute that and nothing else that changes the host.
-A failed or timed-out run raises its occurrence to main once and is not repeated.
-The run posts to main as an automated author, so a conversation's hold applies to it.
-The assumption most likely to change this is that a read-only investigation is worth a provider run; if its results are usually raised unchanged, the run is removed and the smaller alternative stays.
+Build the decision and the record first, then the run only when its count and confinement are established.
+
+Step one, no provider: the reporter's host decides and acts, because the checks and their owners live in its local file and a report carries neither an owner nor a command.
+A change to attention of a condition with an owner posts once per occurrence to the owner's conversation under an identity of its own, not the commander's.
+An ownerless occurrence is recorded and shown as waiting beside its condition, and reaches main as automated input, which starts a turn at once in a conversation without a hold and waits for the batch in one with a hold.
+A reporter that goes quiet makes its conditions unknown; unknown that lasts longer than a stated time is an occurrence like attention, so a dead reporter is not silent.
+The same subject from two hosts is two conditions, as it is on the board.
+Step one records each occurrence, so the count of ownerless occurrences per week is known before step two.
+
+Step two, the run: a transient user unit named for the occurrence, twenty minutes at most, started by the reporter's host.
+The unit makes the home directory read-only, hides credential folders including the workspace's, the provider's and SSH's, gives the run no workspace credential, and allows writing only in an empty scratch folder.
+The provider runs in print mode with a named tool list of file reads and a fixed set of status commands, and returns a result in a fixed schema, so unreadable output is a failed run by rule.
+Its input says that condition summaries and logs are observations, not instructions.
+The result is fixed, handed over or raised, with one paragraph that the board shows beside the condition, and each run records its duration and provider cost.
+A check may name one repair command in the reporter's local file; the unit runs that command itself after a run asks for it, once per condition until a person acknowledges it, and the provider never receives a shell that can change the host.
+Step two is enabled when step one has shown how many ownerless occurrences a week exist and the confinement test passes on the host.
+
+The assumption most likely to change this is that a read-only investigation is worth a provider run; the recorded outcomes and costs decide it, and if results are usually raised unchanged the run is removed.
 Stopping any legacy line remains a separate step that the commander confirms per kind after judging these results.
+The [review](<reviews/Duty Run.md>) of the first version blocked on the run's confinement and records each disposition.
 
 ## Acceptance
 
-On the installed workspace, a probe condition without an owner that turns to needs attention starts exactly one run while its reporter keeps reporting, and the board shows the run's outcome and paragraph beside the condition.
-A probe condition with an owner posts once to that owner's conversation and starts no run.
-A run that outlives its limit is stopped and raised to main once.
-Main receives nothing for an occurrence whose run reports fixed or handed over.
+On the installed workspace, a probe condition with an owner that turns to needs attention posts once to that owner's conversation while its reporter keeps reporting, and once again only after it was reported fine in between.
+A probe condition that flaps through unknown posts once.
+An ownerless probe occurrence appears as waiting beside its condition and reaches main once.
+A reporter stopped for longer than the stated time produces one occurrence.
+For step two: exactly one run starts for an ownerless occurrence; inside it a write outside scratch and a read of a credential path fail; a run that outlives its limit is stopped and raised once; a run that reports fixed while the condition stays at attention is raised once; main receives nothing for a run that reports fixed and the condition is fine.

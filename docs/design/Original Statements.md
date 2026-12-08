@@ -25,40 +25,47 @@ It does not handle rewound branches or subagent rows, and its event store and wa
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| The sender records every send, capture records the provider's origin, and each source is stored once | A message is a person's when the provider records a person and no send record of ac matches it; text typed through tmux or SSH is excluded because ac wrote down what it typed. Needs every send path of ac to go through one recorder, and a change to how snapshots are stored. | All 64 rows of the main session join to transcript rows whose origin fields separate 28 person messages from 36 notices; at least 7 Codex rows with user provenance are deliveries that only the delivery table identifies. |
-| Classify by a list of known prefixes, as the legacy runtime does | No sender change. Every new injector needs a list entry, and a missing entry silently becomes a person's statement. | The legacy side wake is missing from its list and is labelled as the operator. |
-| Join captured text to the transcript afterward, with no change at capture or at send | Smallest change to capture. Origin stays unknown until the next hook event, and typed sends remain indistinguishable. | The provider records typed text with human origin whoever typed it. |
+| Classify origin on archived events, match what ac sent by the delivery identity it already puts in the text, and store each source once | A message is a person's when the provider records a person and no delivery claimed for that session is named in it. The read is served from the archive, so the input store stops being a fourth copy. Needs the Claude Code adapter to read queued messages, a change to how snapshots are stored, and import without a person. | The pane delivery `delivery-dd74dc…` sits in the main transcript as typed human input, wrapped by the provider and with whitespace collapsed, and precedes the delivery table's submission time; its identity is in the text and the delivery table already holds identity and session. All six Codex pane deliveries resolve the same way. |
+| Classify by a list of known prefixes, as the legacy runtime does | No dependence on a delivery record. Every new injector needs a list entry, and a missing entry silently becomes a person's statement. | The legacy side wake is missing from its list and is labelled as the operator. |
+| Match what ac sent by exact text or digest in a separate send record | Works for any send path. Fails on the observed paths: the provider wraps pasted text and the connector collapses whitespace, and the provider's row can precede the sender's own timestamp. | The wrapped row is 1,039 characters against 973 for the same notice elsewhere. |
 
 ## Smaller alternative
 
-Considered: add only a person-only filter to `ac conversations inputs`, computed by joining to the transcript when read.
-Dropped because it leaves text that ac typed through a terminal counted as the commander's, leaves the archive stale, and leaves the 899 MB of repeated snapshots.
-Its join is kept as the backfill for rows captured before this change.
+Considered: add only a person-only filter to `ac conversations inputs`, computed by joining the input store to the transcript when read.
+Dropped because the input store lacks every statement before its hook existed, joins only by text, is 94% notifications by bytes and keeps growing, and because it leaves the archive stale and the 899 MB of repeated snapshots.
+Its join is kept once, to check the backfill against the rows the input store does hold.
 
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Origin of a captured input from three facts: the provider records a person, a send record of ac matches, the provider marks the row automated, meta, sidechain or headless; result person, sent by ac, automated or unknown | Lean | | |
-| What storing a snapshot does given how the incoming bytes relate to the stored container: equal, extends it, is a prefix of it, or unrelated; every recorded prefix stays readable | Lean | | |
-| A send is recorded before it is typed, and a crash between the two leaves a record marked uncertain, never an unrecorded send | TLA+ | | |
+| Origin of an archived user event, extending the existing source-origin model: the provider records a person; the row names a delivery claimed for its session; the provider marks it automated, meta, a compaction summary, sidechain or headless; a row with none of these marks is unknown; result person, sent by ac, automated or unknown | Lean | | |
+| A delivery identity counts for at most one row; a second row naming it, a row naming a delivery of another session, and a row naming an uncertain delivery are unknown, never a person's | Lean | | |
+| A statement on a rewound branch is still a statement: origin does not depend on whether its branch was continued | Lean | | |
+| What storing a snapshot does given how the incoming bytes relate to the stored container: equal refers to it, an extension extends it, a prefix refers to it, unrelated bytes open a new container marked as not continuing the earlier one; every recorded prefix stays readable | Lean | | |
 | Two imports of the same growing log at once do not lose or duplicate an extension | TLA+ | | |
-| How long a send record is kept: until an import has matched it or its session has ended, bounded by count | Lean | | |
-| Reading origin fields from Claude Code and Codex rows, including queued messages | Handwritten | The row shapes are provider behavior outside the model. | One real row of each shape in a boundary test. |
-| Streaming hash, append and sync of a container, and the migration of existing files | Handwritten | Filesystem effects are outside the model. | A process test that interrupts an append, one for a damaged container, and the migration run on a copy of the real store. |
+| Which rows the input store keeps once the archive serves reads: only what recovery needs, bounded by count per session | Lean | | |
+| Reading origin fields from Claude Code and Codex rows, including queued messages, compaction summaries and slash commands | Handwritten | The row shapes are provider behavior outside the model. | One real row of each shape in a boundary test. |
+| Continuity check, streaming hash, append and sync of a container, and the migration of existing files | Handwritten | Filesystem effects are outside the model. | A process test that interrupts an append, one for a damaged container, one for a rewritten source, and the migration run on a copy of the real store. |
 
 ## Recommendation
 
-Record at the sender and at capture, and store each source once.
-Build it in three steps that each leave a usable result: origin with the send record and a person-only read; the single stored copy with migration of the existing store; then import on session start and a backfill from 2026-12-03.
-The second step comes before the third because each import today adds a full copy.
-The assumption most likely to change this is that every send goes through ac: a session that types into another terminal by hand produces text recorded as a person's, and this design can only make the ac path the easy one.
-What stays unknowable is stated as unknown: text injected by another program into a terminal, pasted blocks inside a person's prompt, and anything before the hook existed except through the raw logs.
+Classify in the archive, match by delivery identity, and store each source once.
+Every send that ac makes today goes through a delivery, which already records its identity, session and outcome and puts the identity in the text, so no second send record is added; a send path without a delivery is not allowed to exist, and a future one must create a delivery.
+Build it in three steps that each leave a usable result.
+First the Claude Code adapter reads queued messages and the origin rule classifies archive events, with `ac conversations statements` reading a person's messages from the archive.
+Second the single stored copy: a container per source, snapshots as lengths into it, one reader that both the archive and the journal use, and a migration that keeps the original files until every snapshot digest and every digest the journal cites verifies through the new reader and through the previous executable.
+Third, import of the session's own log on session start, incremental from the stored length, and a backfill from 2026-12-03; then the input store keeps only what recovery needs.
+The second step comes before the third because each import today adds a full copy, and the continuity check reads only the bytes past the stored length plus a hash of the stored prefix kept from the previous import.
+The assumption most likely to change this is that every send goes through a delivery: a session that types into another terminal by hand produces text recorded as a person's, and this design can only make the ac path the easy one.
+What stays unknowable is stated as unknown: text injected by another program into a terminal or by `claude --resume SESSION PROMPT`, pasted blocks inside a person's prompt, and sessions on other machines or of the legacy runtime until they are imported.
 The commander asked on 2026-12-04 that every original statement be recorded verbatim, and on 2026-12-08 that the sender record what it sends.
+The [review](<reviews/Original Statements.md>) of the first version blocked on the undefined match and the wrong store and records each disposition.
 
 ## Acceptance
 
-`ac conversations inputs SESSION --origin person` on the main Claude Code session returns its person messages and no task notification.
+`ac conversations statements SESSION` on the main Claude Code session returns the 32 person messages that its transcript held at review, both queued ones included, plus later ones, and no delivery or task notification.
 A message that ac types into an enrolled pane is absent from that read and present as sent by ac.
-After migration `sources/` holds about 100 MB and the ten journal source digests still verify.
-The archive holds the Claude Code session up to the latest hook event without a manual import.
+After migration `sources/` holds 100,589,344 bytes plus sources imported since, the ten journal source digests verify, and the two files without a snapshot row are accounted for.
+A copy of a source rewritten in the middle opens a new container and is reported as not continuing the earlier one.
+The archive holds the Claude Code session up to the latest hook event without a manual import, a Codex session from 2026-12-03, and statements from before 2026-12-07.
