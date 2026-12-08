@@ -5,6 +5,7 @@ mod context_hook;
 mod generated;
 mod lineage;
 mod reader;
+mod statements;
 mod store;
 mod view;
 
@@ -20,6 +21,7 @@ pub(crate) use codex::decode as decode_record;
 pub(crate) use context_hook::same_source;
 pub(crate) use reader::exact_index;
 pub use reader::{history, read};
+pub use statements::{Statement, statements};
 pub use store::{import_claude, import_codex, select_codex};
 pub use view::markdown;
 
@@ -78,7 +80,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve Codex and Claude Code messages and read their selected or historical context.
 
@@ -89,6 +91,8 @@ const HELP: &str = "Preserve Codex and Claude Code messages and read their selec
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
   export        Print Markdown; --history includes excluded messages.
+  statements    Print a person's messages of a session from the archive, in order, each with its
+                time, event identity and full original text, and nothing else.
   context-hook  Read a Codex or Claude Code hook event from stdin; preserve the input, or recover
                 recent inputs after compaction, resume or a new session in the same checkout.
   inputs        Read captured input history in pages; selected-lineage membership is unknown.
@@ -101,6 +105,18 @@ ancestor. Filenames and import order do not select the live conversation.
 Use none for the first EXPECTED_HEAD; otherwise use head from the previous selection
 receipt or show output. A stale head is rejected; inspect it before choosing again.
 
+statements reads every archived user message of SESSION, rewound branches included, and keeps
+those whose provider row records a person, carries no provider mark and names no delivery. A
+message naming a delivery that WORKSPACE_STORE (default STORE) records as submitted to or received
+by that session is sent by ac, once per delivery; a repeated, foreign-session or uncertain delivery,
+a row without any mark, and any named delivery when no delivery table can be read are unknown.
+--sender prints another class instead. Plain output is a heading line `## TIME EVENT_ID` and the
+text in a fence longer than any backtick run in it; --json prints an array of time, event and text.
+Without a delivery table one line on stderr says so. The provider's record of a person is not
+proof of one: text another program types into a terminal is recorded as a person's and returned
+as a person's, which in Codex sessions from before deliveries existed includes agent briefs.
+The read covers what was imported; import the transcript again to include later messages.
+
 Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
 repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
@@ -110,7 +126,8 @@ pub fn run(args: &[String]) -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"]
         | [
-            "import-codex" | "import-claude" | "select-codex" | "show" | "history" | "export",
+            "import-codex" | "import-claude" | "select-codex" | "show" | "history" | "export"
+            | "statements",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{HELP}"),
         ["import-codex", root, paths @ ..] if !paths.is_empty() => {
@@ -149,6 +166,32 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["export", root, session, "--history"] => {
             print!("{}", markdown(&history(Path::new(root), session, None)?));
+        }
+        ["statements", root, session, options @ ..] => {
+            let (mut deliveries, mut sender, mut json) = (*root, "person", false);
+            let mut options = options.iter();
+            while let Some(option) = options.next() {
+                match *option {
+                    "--json" => json = true,
+                    "--deliveries" => deliveries = options.next().ok_or(USAGE)?,
+                    "--sender" => sender = options.next().ok_or(USAGE)?,
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            let sender = serde_json::from_value(Value::String(sender.replace('-', "_")))
+                .map_err(|_| USAGE)?;
+            let found = statements(Path::new(root), Path::new(deliveries), session, sender)?;
+            if !found.deliveries_read {
+                eprintln!(
+                    "No delivery table was read from {deliveries}; a message naming a delivery is unknown, not sent by ac."
+                );
+            }
+            let found = found.statements;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&found)?);
+            } else {
+                print!("{}", statements::plain(&found));
+            }
         }
         _ => return Err(USAGE.into()),
     }

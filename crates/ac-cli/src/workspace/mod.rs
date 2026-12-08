@@ -21,6 +21,10 @@ mod upgrade;
 mod watch;
 mod wiki;
 
+#[cfg(test)]
+pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
+pub(crate) use delivery::mentions as delivery_mentions;
+pub(crate) use source_inventory::generated as origin;
 use std::{
     fs,
     io::Write,

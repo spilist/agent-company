@@ -50,6 +50,12 @@ def main (args : List String) : IO UInt32 := do
         ("permitted", toJson (AcSourceOrigin.permitsHumanSource human internal))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["statement-origin-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM AcSourceOrigin.evaluate)
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["files-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

@@ -97,6 +97,7 @@ This is the current operational review protocol; it does not claim GitHub branch
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
+`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import-claude` or `import-codex` on that session's log first, per session.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.

@@ -111,3 +111,125 @@ fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
         .unwrap();
     assert_eq!(absent.status.code(), Some(2));
 }
+
+#[test]
+fn statements_prints_only_the_persons_messages_from_the_archive() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    let log = directory.path().join("transcript.jsonl");
+    let row = |kind: &str, id: &str, second: u8, extra: Value| {
+        let mut row = json!({"type": kind, "uuid": id, "sessionId": "statement-session", "timestamp": format!("2026-12-08T00:00:0{second}.000Z"), "isSidechain": false});
+        for (key, value) in extra.as_object().unwrap() {
+            row[key] = value.clone();
+        }
+        format!("{row}\n")
+    };
+    let human = json!({"kind": "human"});
+    let lines = [
+        row(
+            "user",
+            "typed",
+            1,
+            json!({"message": {"content": "Typed\nexactly."}, "origin": human, "promptSource": "typed"}),
+        ),
+        row(
+            "assistant",
+            "reply",
+            2,
+            json!({"message": {"content": [{"type": "text", "text": "Working."}]}}),
+        ),
+        row(
+            "attachment",
+            "queued",
+            3,
+            json!({"attachment": {"type": "queued_command", "prompt": "Sent meanwhile.", "commandMode": "prompt", "origin": human}}),
+        ),
+        row(
+            "attachment",
+            "notice",
+            4,
+            json!({"attachment": {"type": "queued_command", "prompt": "<task-notification>", "commandMode": "task-notification", "origin": {"kind": "task-notification"}}}),
+        ),
+        row(
+            "user",
+            "delivery",
+            5,
+            json!({"message": {"content": "Agent Company delivery delivery-1. Read it."}, "origin": human, "promptSource": "typed"}),
+        ),
+    ];
+    fs::write(&log, lines.concat()).unwrap();
+    let ac = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command.arg("conversations").arg(args[0]).arg(&store);
+        command.args(&args[1..]).output().unwrap()
+    };
+    assert!(
+        ac(&["import-claude", log.to_str().unwrap()])
+            .status
+            .success()
+    );
+    let unverified = ac(&["statements", "statement-session"]);
+    assert!(unverified.status.success());
+    assert!(String::from_utf8_lossy(&unverified.stderr).contains("No delivery table was read"));
+    assert_eq!(
+        String::from_utf8(unverified.stdout).unwrap(),
+        "## 2026-12-08T00:00:01.000Z typed\n\n```text\nTyped\nexactly.\n```\n\n## 2026-12-08T00:00:03.000Z queued\n\n```text\nSent meanwhile.\n```\n\n"
+    );
+    let unknown = ac(&[
+        "statements",
+        "statement-session",
+        "--json",
+        "--sender",
+        "unknown",
+    ]);
+    let unknown: Value = serde_json::from_slice(&unknown.stdout).unwrap();
+    assert_eq!(unknown[0]["event"], "delivery");
+    assert_eq!(unknown.as_array().unwrap().len(), 1);
+
+    let workspace = directory.path().join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let db = rusqlite::Connection::open(workspace.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL, phase TEXT NOT NULL); INSERT INTO workspace_deliveries VALUES ('delivery-1', '{\"provider_session\":\"statement-session\"}', 'received');").unwrap();
+    drop(db);
+    let deliveries = ["--deliveries", workspace.to_str().unwrap()];
+    let sent = ac(&[
+        &[
+            "statements",
+            "statement-session",
+            "--sender",
+            "sent-by-ac",
+            "--json",
+        ],
+        &deliveries[..],
+    ]
+    .concat());
+    let sent: Value = serde_json::from_slice(&sent.stdout).unwrap();
+    assert_eq!(
+        sent,
+        json!([{"time": "2026-12-08T00:00:05.000Z", "event": "delivery", "text": "Agent Company delivery delivery-1. Read it."}])
+    );
+    let person = ac(&[
+        &["statements", "statement-session", "--json"],
+        &deliveries[..],
+    ]
+    .concat());
+    let person: Value = serde_json::from_slice(&person.stdout).unwrap();
+    assert_eq!(person.as_array().unwrap().len(), 2);
+
+    for bad in [
+        &["statements", "statement-session", "--sender", "nobody"][..],
+        &["statements", "statement-session", "--deliveries"],
+        &["statements", "absent-session"],
+    ] {
+        assert_eq!(ac(bad).status.code(), Some(2));
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["conversations", "statements", "--help"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8(help.stdout)
+            .unwrap()
+            .contains("--sender person|sent-by-ac|automated|unknown")
+    );
+}

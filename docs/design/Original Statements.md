@@ -46,6 +46,7 @@ Its join is kept once, to check the backfill against the rows the input store do
 | Two imports of the same growing log at once do not lose or duplicate an extension | TLA+ | | |
 | Which rows the input store keeps once the archive serves reads: only what recovery needs, bounded by count per session | Lean | | |
 | Reading origin fields from Claude Code and Codex rows, including queued messages, compaction summaries and slash commands | Handwritten | The row shapes are provider behavior outside the model. | One real row of each shape in a boundary test. |
+| Whether a row names a delivery, by the notification words followed by an identity, and whether that delivery's recorded provider session equals the row's session, in `workspace/delivery/mention.rs` | Handwritten | The notification text and the stored delivery document are formats outside the model; the model receives only named, recorded and same-session facts. | A boundary test on the text ac actually sends, wrapped and with collapsed whitespace, and one on the delivery table with a foreign, an uncertain, an absent and an ownerless delivery. |
 | Continuity check, streaming hash, append and sync of a container, and the migration of existing files | Handwritten | Filesystem effects are outside the model. | A process test that interrupts an append, one for a damaged container, one for a rewritten source, and the migration run on a copy of the real store. |
 
 ## Recommendation
@@ -64,7 +65,8 @@ The [review](<reviews/Original Statements.md>) of the first version blocked on t
 
 ## Acceptance
 
-`ac conversations statements SESSION` on the main Claude Code session returns the 32 person messages that its transcript held at review, both queued ones included, plus later ones, and no delivery or task notification.
+`ac conversations statements STORE SESSION` on the main Claude Code session returns the 31 person messages that its transcript held at review, both queued ones included, plus later ones, and no delivery or task notification.
+The transcript held 32 rows the provider records as a person's; one of them is the pane delivery, which is why the count is 31 and not the 32 first written here.
 A message that ac types into an enrolled pane is absent from that read and present as sent by ac.
 After migration `sources/` holds 100,589,344 bytes plus sources imported since, the ten journal source digests verify, and the two files without a snapshot row are accounted for.
 A copy of a source rewritten in the middle opens a new container and is reported as not continuing the earlier one.

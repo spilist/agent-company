@@ -38,3 +38,22 @@ pub(super) fn counts(root: &Path) -> (i64, i64, i64) {
         [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).unwrap()
 }
+
+/// Writes a workspace store whose delivery table holds `(id, provider session, phase)` rows.
+pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str, &str)]) {
+    let connection = Connection::open(root.join("journal.sqlite3")).unwrap();
+    connection
+        .execute_batch(concat!(
+            "PRAGMA foreign_keys = OFF;",
+            include_str!("../workspace/delivery/schema.sql")
+        ))
+        .unwrap();
+    for (id, session, phase) in deliveries {
+        connection
+            .execute(
+                "INSERT INTO workspace_deliveries (id, thread, session, generation, document, phase) VALUES (?1, 'thread', 'registered', 1, ?2, ?3)",
+                rusqlite::params![id, json!({"id": id, "provider_session": session}).to_string(), phase],
+            )
+            .unwrap();
+    }
+}
