@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import Whiteboard from '../Whiteboard.svelte';
+  import Conditions from '../Conditions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import Composer from '../Composer.svelte';
   import FilePane from '../FilePane.svelte';
@@ -198,6 +199,7 @@
     <div hidden={needsLogin}>
     <main class="workspace">
       <section class="goals" aria-label="Goals and commitments"><strong>Goals</strong><div class="goal-list">{#if !data.journal.missions.length}<p>Your first goal can start with a message to main.</p>{/if}{#each data.journal.missions as mission (mission.id)}<button onclick={() => focusGoal(mission.id)}>{mission.revisions.at(-1)?.title}<span>↗</span></button>{/each}</div></section>
+      <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
       <div class="toolbar"><button onclick={() => openFile({ root: '', path: '' })}>Files</button><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}

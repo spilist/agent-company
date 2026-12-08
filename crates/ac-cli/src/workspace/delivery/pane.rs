@@ -20,8 +20,25 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
-/// Runs a short command to completion, feeding `input`, and fails after ten seconds.
+/// Runs a short command to completion, feeding `input`, and fails unless it exits with success.
 pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
+    let (status, output, problem) = finish(program, args, input)?;
+    if !status.success() {
+        return Err(format!(
+            "{program} exited with {status}: {}",
+            String::from_utf8_lossy(&problem).trim()
+        )
+        .into());
+    }
+    Ok(output)
+}
+
+/// Runs a short command to its exit status, output and error text, and fails after ten seconds.
+pub fn finish(
+    program: &str,
+    args: &[String],
+    input: &[u8],
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
@@ -73,14 +90,7 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
     let problem = problem
         .join()
         .map_err(|_| "command output is unavailable")?;
-    if !status.success() {
-        return Err(format!(
-            "{program} exited with {status}: {}",
-            String::from_utf8_lossy(&problem).trim()
-        )
-        .into());
-    }
-    Ok(output)
+    Ok((status, output, problem))
 }
 
 /// Text of one captured line without escape sequences. With `typed_only`, dim placeholder text

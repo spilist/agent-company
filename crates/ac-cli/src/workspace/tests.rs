@@ -204,3 +204,26 @@ fn the_socket_table_names_one_owner_for_an_exact_loopback_connection() {
     let v6: std::net::SocketAddr = "[::1]:50000".parse().unwrap();
     assert_eq!(super::server::owner(table, v6, at(4817)), None);
 }
+
+#[test]
+fn generated_freshness_matches_lean() {
+    let cases: Vec<(u64, u64)> = [0, 1, 599, 600, 601]
+        .into_iter()
+        .flat_map(|age| [1, 600].map(|valid| (age, valid)))
+        .collect();
+    let inputs: Vec<_> = cases
+        .iter()
+        .map(|(age, valid)| json!({"age":age,"valid":valid}))
+        .collect();
+    assert_eq!(
+        cases
+            .iter()
+            .map(|(age, valid)| generated::fresh(*age, *valid))
+            .collect::<Vec<_>>(),
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>(
+            "journal",
+            "workspace-fresh-eval",
+            &inputs
+        )
+    );
+}

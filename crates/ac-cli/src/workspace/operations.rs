@@ -219,6 +219,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
+        Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Comment {
             thread,
             body,

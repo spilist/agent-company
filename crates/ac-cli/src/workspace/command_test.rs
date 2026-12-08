@@ -869,3 +869,175 @@ fn a_local_client_that_is_not_the_proxy_user_receives_no_credential() {
     assert!(status.contains("404"), "{status}");
     assert!(!body.contains("credential"));
 }
+
+#[test]
+fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
+    let w = Workspace::new();
+    let report = |key: &str, actor: &str, valid: u64, readings: Value| {
+        w.apply(
+            key,
+            actor,
+            json!({"operation":"observe","valid_seconds":valid,"readings":readings}),
+        )
+    };
+    let first = report(
+        "watch-1",
+        "worker-a",
+        600,
+        json!([{"subject":"main branch","level":"ok","summary":""},{"subject":"deployment","level":"attention","summary":"waiting 70 minutes"}]),
+    );
+    assert_eq!(first["result"]["changed"].as_array().unwrap().len(), 2);
+    report(
+        "watch-other",
+        "worker-b",
+        600,
+        json!([{"subject":"main branch","level":"attention","summary":"another view"}]),
+    );
+    let shown = |source: &str, subject: &str| {
+        w.show()["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["source"] == source && c["subject"] == subject)
+            .cloned()
+    };
+    let deployment = shown("worker-a", "deployment").unwrap();
+    assert_eq!(deployment["level"], "attention");
+    assert_eq!(deployment["stale"], false);
+    let second = report(
+        "watch-2",
+        "worker-a",
+        1,
+        json!([{"subject":"deployment","level":"attention","summary":"waiting 75 minutes"},{"subject":"runner","level":"ok","summary":""}]),
+    );
+    assert_eq!(
+        second["result"]["changed"],
+        json!([{"subject":"runner","level":"ok"}])
+    );
+    assert_eq!(second["result"]["removed"], json!(["main branch"]));
+    let later = shown("worker-a", "deployment").unwrap();
+    assert_eq!(later["since"], deployment["since"]);
+    assert_eq!(later["summary"], "waiting 75 minutes");
+    assert!(shown("worker-a", "main branch").is_none());
+    assert_eq!(
+        shown("worker-b", "main branch").unwrap()["level"],
+        "attention"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let silent = shown("worker-a", "runner").unwrap();
+    assert_eq!(silent["level"], "unknown");
+    assert_eq!(silent["reported"], "ok");
+    assert_eq!(silent["stale"], true);
+    assert_eq!(shown("worker-b", "main branch").unwrap()["stale"], false);
+    let recovered = report(
+        "watch-3",
+        "worker-a",
+        600,
+        json!([{"subject":"deployment","level":"ok","summary":""}]),
+    );
+    assert_eq!(
+        recovered["result"]["changed"],
+        json!([{"subject":"deployment","level":"ok"}])
+    );
+    assert_ne!(
+        shown("worker-a", "deployment").unwrap()["since"],
+        deployment["since"]
+    );
+    for (key, actor, valid, readings) in [
+        ("as-commander", "commander", 600, json!([])),
+        ("too-long", "worker-a", 86401, json!([])),
+        (
+            "twice",
+            "worker-a",
+            600,
+            json!([{"subject":"a","level":"ok","summary":""},{"subject":"a","level":"ok","summary":""}]),
+        ),
+        (
+            "two-lines",
+            "worker-a",
+            600,
+            json!([{"subject":"a","level":"ok","summary":"one\ntwo"}]),
+        ),
+    ] {
+        let refused = w
+            .command(
+                key,
+                actor,
+                json!({"operation":"observe","valid_seconds":valid,"readings":readings}),
+            )
+            .output()
+            .unwrap();
+        assert!(!refused.status.success(), "{key}");
+    }
+    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    assert_eq!(w.show()["comments"], json!([]));
+}
+
+#[test]
+fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
+    let w = Workspace::new();
+    let checks = w.directory.path().join("checks.json");
+    let write = |deployment: &str| {
+        std::fs::write(
+            &checks,
+            json!({"every_seconds":5,"valid_seconds":600,"checks":[
+                {"subject":"main branch","command":["sh","-c","exit 0"]},
+                {"subject":"deployment","command":["sh","-c",deployment]},
+                {"subject":"runner","command":["sh","-c","exit 7"]},
+                {"subject":"queue","command":["/nonexistent/check"]}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    let once = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "watch"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-a"))
+            .arg(&checks)
+            .arg("--once")
+            .output()
+            .unwrap()
+    };
+    let watch = || {
+        let output = once();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        w.show()["conditions"].clone()
+    };
+    write("printf '\\n  waiting 70 minutes \\nsecond line\\n'; exit 1");
+    let first = watch();
+    let level = |all: &Value, subject: &str| {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["subject"] == subject)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(level(&first, "main branch")["level"], "ok");
+    assert_eq!(level(&first, "deployment")["level"], "attention");
+    assert_eq!(level(&first, "deployment")["summary"], "waiting 70 minutes");
+    assert_eq!(level(&first, "runner")["level"], "unknown");
+    assert_eq!(level(&first, "queue")["level"], "unknown");
+    assert_eq!(first.as_array().unwrap().len(), 4);
+    write("exit 0");
+    let second = watch();
+    assert_eq!(level(&second, "deployment")["level"], "ok");
+    assert_ne!(
+        level(&second, "deployment")["since"],
+        level(&first, "deployment")["since"]
+    );
+    assert_eq!(
+        level(&second, "main branch")["since"],
+        level(&first, "main branch")["since"]
+    );
+    std::fs::write(&checks, json!({"every_seconds":60,"valid_seconds":90,"checks":[{"subject":"a","command":["true"]}]}).to_string()).unwrap();
+    let refused = once();
+    assert!(!refused.status.success());
+    assert_eq!(w.show()["comments"], json!([]));
+}

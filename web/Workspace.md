@@ -97,6 +97,34 @@ Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attem
 The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
 The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
 
+## Show standing conditions
+
+A condition that holds for a while, such as a red main branch or a stalled deployment, belongs above the boards as a current level, not in a conversation.
+As the commander, register an identity for the reporter with an engine naming its kind and create its credential with `ac workspace key`.
+
+```json
+{"key": "register-host-watch", "command": {"operation": "register", "session": "host-watch", "engine": "watch", "provider_session": "HOST:watch", "label": "Checks on HOST"}}
+```
+
+Write the checks for that host in a file.
+Each command prints at most one summary line and exits 0 when nothing needs attention, 1 when something does and anything else when it cannot tell; it must only read, and it has ten seconds.
+
+```json
+{"every_seconds": 60, "valid_seconds": 600, "checks": [
+  {"subject": "failed units", "command": ["sh", "-c", "n=$(systemctl --user list-units --failed --no-legend 'myapp-*' | wc -l); [ \"$n\" -eq 0 ] || { echo \"$n failed\"; exit 1; }"]}
+]}
+```
+
+```sh
+ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
+```
+
+The page lists what needs attention and what is unknown under Conditions, with the rest folded as fine, and `ac workspace show` lists the same rows under `conditions`.
+Nothing is delivered to any session and no conversation changes.
+If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
+To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
+To remove a reporter's rows, stop it and apply `{"operation": "observe", "valid_seconds": 60, "readings": []}` with its credential; rows left alone stay listed as unknown.
+
 ## Hold automated input
 
 A process registered with an engine outside the providers, such as `systemd`, posts automated input with `comment` like any other identity.

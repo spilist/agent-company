@@ -7,6 +7,7 @@ mod store;
 mod types;
 
 pub use client::run;
+pub(super) use pane::finish;
 #[cfg(unix)]
 pub use store::{apply, project, read};
 pub use types::{Projection, Request};

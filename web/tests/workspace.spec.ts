@@ -341,3 +341,26 @@ test('the configured tailnet identity opens the workspace without an access key,
     await other.close();
   } finally { await f.close(); }
 });
+
+test('standing conditions show what needs attention above the boards and turn unknown when their source goes quiet', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
+    await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
+    const strip = page.getByRole('region', { name: 'Standing conditions' });
+    await expect(strip.locator('[data-level="attention"]')).toContainText('Needs attention');
+    await expect(strip.locator('[data-level="attention"]')).toContainText('deployment');
+    await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
+    await expect(strip.getByText('1 fine', { exact: true })).toBeVisible();
+    await expect(strip.locator('[data-level="ok"]')).toBeHidden();
+    await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 1, readings: [{ subject: 'main branch', level: 'ok', summary: '' }] });
+    await expect(strip.locator('[data-level="unknown"]')).toContainText('main branch');
+    await expect(strip.locator('[data-level="unknown"]')).toContainText('No report since');
+    await expect(strip.locator('[data-level="attention"]')).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(strip.locator('[data-level="unknown"]')).toBeVisible();
+    expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(f.show().comments).toEqual([]);
+  } finally { await f.close(); }
+});

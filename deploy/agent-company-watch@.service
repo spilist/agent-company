@@ -1,0 +1,16 @@
+[Unit]
+Description=Agent Company standing conditions from %i
+After=agent-company-workspace.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/agent-company/watch/%i.env
+ExecStart=%h/.local/share/agent-company/runtime/current/ac workspace watch ${AC_WORKSPACE_ENDPOINT} ${AC_SESSION_CREDENTIAL} ${AC_CHECKS}
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
