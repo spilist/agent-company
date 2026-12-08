@@ -37,7 +37,8 @@ SLOT/leftover.patch (apply it with `git apply`), and commits that no branch reac
 the reference refs/ac-slot/SLOT in their repository; each is replaced the next time that slot
 lapses with work in it. release refuses to drop uncommitted changes or commits that no branch
 reaches unless --discard is given; --discard also releases a slot whose worktree is damaged.
-A token stops working once its slot is claimed again.
+A token stops working once its slot is claimed again. release leaves the worktree detached, so a
+branch that was checked out in the slot can be deleted or checked out elsewhere.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
 three by default. Ignored files are the slot's only unbounded content: remove SLOT/tree while
@@ -227,7 +228,6 @@ fn prepare(
             fs::remove_dir_all(&tree)?;
         }
         if let Some(earlier) = earlier {
-            // The earlier repository forgets the worktree that was just removed; it may be gone itself.
             let _ = git(Path::new(earlier), &["worktree", "prune"]);
         }
         git(repository, &["worktree", "prune"])?;
@@ -292,7 +292,6 @@ fn claim(repository: &Path, owner: &str, revision: &str, hours: u64) -> Result<V
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
         fs::create_dir_all(&directory)?;
-        // What Git reports for the worktree, which a person may have removed or broken.
         let observed = tree
             .join(".git")
             .exists()
@@ -310,7 +309,6 @@ fn claim(repository: &Path, owner: &str, revision: &str, hours: u64) -> Result<V
             deadline,
         });
         let token = format!("{number}.{}", slot.generation);
-        // The record changes before the slot is emptied, so an earlier token stops working first.
         save(&root, state)?;
         let reuse = observed.as_deref() == Some(&shared_directory);
         if let Err(error) = prepare(repository, earlier.as_deref(), reuse, &directory, &commit) {
@@ -377,7 +375,6 @@ fn held(
 fn release(token: &str, discard: bool) -> Result<Value> {
     held(token, Action::Release, |_, directory, _| {
         let tree = directory.join("tree");
-        // A discard asks Git nothing, so it also releases a slot whose worktree is damaged.
         if !discard {
             let (changes, loose) = uncommitted(&tree)
                 .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
@@ -395,6 +392,7 @@ fn release(token: &str, discard: bool) -> Result<Value> {
                 .into());
             }
         }
+        let _ = git(&tree, &["checkout", "--detach"]);
         empty(&directory.join("scratch"))?;
         Ok(json!({"released": true}))
     })
@@ -472,7 +470,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["renew", token, tail @ ..] => renew(token, options(tail, &["--hours"])?.0)?,
         ["release", token, tail @ ..] => release(token, options(tail, &["--discard"])?.2)?,
         ["list"] => list()?,
-        ["--help" | "-h"] => {
+        ["--help" | "-h"] | [_, "--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());
         }

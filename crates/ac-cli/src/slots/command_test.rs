@@ -174,8 +174,13 @@ fn commits_on_no_branch_are_not_dropped_silently() {
     git(&tree, &["commit", "--quiet", "--all", "--message", "Loose"]);
     let token = claimed["token"].as_str().unwrap();
     assert!(fixture.refused(&["release", token]).contains("no branch"));
-    git(&tree, &["branch", "work/saved"]);
+    git(&tree, &["switch", "--quiet", "--create", "work/saved"]);
     fixture.ok(&["release", token]);
+    git(
+        &fixture.project(),
+        &["branch", "--delete", "--force", "work/saved"],
+    );
+    assert!(fixture.run(&["claim", "--help"]).status.success());
 }
 
 #[test]
