@@ -27,6 +27,12 @@ def evaluate (item : Json) : Except String Json := do
       ("action", toJson (storeAction (← item.getObjValAs? Bool "recorded")
         (← item.getObjValAs? Bool "present") stored incoming agrees past).rust),
       ("holds", toJson (holds stored incoming agrees))]
+  | "rebuild" =>
+    let originals ← (← item.getObjValAs? (Array Json) "originals").mapM fun original => do
+      match ← original.getArr? with
+      | #[length, verifies] => pure (← length.getNat?, ← verifies.getBool?)
+      | _ => throw "an original is a length and a flag"
+    return toJson (rebuildFrom originals.toList)
   | _ => throw "unknown check"
 
 def artifacts : List (String × String) := [

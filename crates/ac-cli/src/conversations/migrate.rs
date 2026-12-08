@@ -23,6 +23,14 @@ pub struct Failure {
     pub reason: String,
 }
 
+/// One source the journal names; SESSION EVENT SNAPSHOT are the arguments of source-digest.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Citation {
+    pub session: Option<String>,
+    pub event: Option<String>,
+    pub snapshot: String,
+}
+
 #[derive(Serialize)]
 pub struct Unreferenced {
     pub digest: String,
@@ -46,7 +54,10 @@ pub struct Report {
     pub container_file_bytes: u64,
     pub apart: Vec<(i64, i64)>,
     pub snapshots: Checked,
+    /// Every digest a container row records, whether or not a snapshot row names it.
+    pub stored: Checked,
     pub journal: Checked,
+    pub citations: Vec<Citation>,
     /// Original files that no snapshot row names; they are stored and kept like any other.
     pub unreferenced: Vec<Unreferenced>,
     pub other_files: Vec<Named>,
@@ -60,6 +71,7 @@ impl Report {
     /// Whether everything that was read verified and every migration step succeeded.
     pub fn clean(&self) -> bool {
         self.snapshots.failed.is_empty()
+            && self.stored.failed.is_empty()
             && self.journal.failed.is_empty()
             && self.migration_failures.is_empty()
     }
@@ -69,14 +81,18 @@ fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn cite(value: &Value, cited: &mut BTreeSet<String>) {
+fn cite(value: &Value, cited: &mut BTreeSet<Citation>) {
     match value {
         Value::Object(fields) => {
-            if let Some(Value::String(snapshot)) = fields.get("snapshot")
-                && is_digest(snapshot)
-                && fields.get("session").and_then(Value::as_str) != Some("ac.workspace")
+            let text = |name: &str| fields.get(name).and_then(Value::as_str).map(str::to_owned);
+            if let Some(snapshot) = text("snapshot").filter(|snapshot| is_digest(snapshot))
+                && text("session").as_deref() != Some("ac.workspace")
             {
-                cited.insert(snapshot.clone());
+                cited.insert(Citation {
+                    session: text("session"),
+                    event: text("event"),
+                    snapshot,
+                });
             }
             fields.values().for_each(|field| cite(field, cited));
         }
@@ -85,8 +101,8 @@ fn cite(value: &Value, cited: &mut BTreeSet<String>) {
     }
 }
 
-/// Every archive snapshot digest the journal database names; workspace sources are native comments.
-pub fn cited(root: &Path) -> Result<BTreeSet<String>> {
+/// Every archive snapshot the journal database names; workspace sources are native comments.
+pub fn cited(root: &Path) -> Result<BTreeSet<Citation>> {
     let mut cited = BTreeSet::new();
     let path = root.join("journal.sqlite3");
     if !path.exists() {
@@ -169,7 +185,16 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
     let db = storage::read_database(&root.join("conversations.sqlite3"))?;
     let (originals, mut others) = list(&archive)?;
     let recorded = digests(&db, "SELECT digest FROM snapshots")?;
-    let journal = cited(root)?;
+    let citations = cited(root)?;
+    let journal: BTreeSet<String> = citations
+        .iter()
+        .map(|citation| citation.snapshot.clone())
+        .collect();
+    let stored = if has_table(&db, "stored_snapshots")? {
+        digests(&db, "SELECT digest FROM stored_snapshots")?
+    } else {
+        BTreeSet::new()
+    };
     let mut report = Report {
         original_files: originals.len(),
         original_bytes: originals.values().sum(),
@@ -192,7 +217,12 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
         .map(|(name, bytes)| Named { name, bytes })
         .collect();
     let mut results: BTreeMap<&str, std::result::Result<Option<i64>, String>> = BTreeMap::new();
-    for digest in recorded.iter().chain(&journal).chain(originals.keys()) {
+    for digest in recorded
+        .iter()
+        .chain(&stored)
+        .chain(&journal)
+        .chain(originals.keys())
+    {
         if !results.contains_key(digest.as_str()) {
             let result = sources::open_in(&db, &archive, digest)
                 .and_then(|stored| {
@@ -221,7 +251,9 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
         checked
     };
     report.snapshots = summarize(&recorded);
+    report.stored = summarize(&stored);
     report.journal = summarize(&journal);
+    report.citations = citations.into_iter().collect();
     let mut removable = Vec::new();
     for (digest, bytes) in &originals {
         let container = results[digest.as_str()].clone().ok().flatten();
@@ -239,7 +271,7 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
     }
     report.originals_in_containers = removable.len();
     report.ready_to_drop = removable.len() == originals.len()
-        && [&report.snapshots, &report.journal]
+        && [&report.snapshots, &report.stored, &report.journal]
             .iter()
             .all(|checked| checked.verified_from_containers == checked.total);
     Ok((report, removable))
@@ -313,13 +345,20 @@ pub fn apply(root: &Path) -> Result<Report> {
         if sources::range_digest(&path, 0, length).is_ok_and(|found| found == digest) {
             continue;
         }
-        if let Err(error) = sources::rebuild(&archive, id, length, &digest) {
-            failures.push(format!(
-                "{} does not hold its recorded bytes and was not rebuilt from {} ({error}); restore it from a copy of `sources`",
-                path.display(),
-                sources::original_path(&archive, &digest).display()
-            ));
+        let rebuilt = sources::rebuild(&transaction, &archive, id);
+        if sources::range_digest(&path, 0, length).is_ok_and(|found| found == digest) {
+            continue;
         }
+        failures.push(match rebuilt {
+            Ok(rebuilt) => format!(
+                "{} was rebuilt only to {rebuilt} of {length} bytes, the longest original that verifies, and the rest does not verify; restore it from a copy of `sources`",
+                path.display()
+            ),
+            Err(error) => format!(
+                "{} does not hold its recorded bytes and was not rebuilt ({error}); restore it from a copy of `sources`",
+                path.display()
+            ),
+        });
     }
     drop(transaction);
     drop(db);

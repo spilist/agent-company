@@ -56,3 +56,21 @@ It killed the apply at five points and the drop at three, saw four kinds of dama
 - The same transcript under another path is stored twice. Valid but Defer: owner step three, which imports by one canonical path.
 
 The repairs after the review were read by the parent and not reviewed again.
+
+## Re-review of the repair
+
+A fresh read-only reviewer examined commit `90dc0f4` and passed it for shipment with repairs.
+Fresh-Eye Satisfaction: parent-delegated.
+
+- `--check` did not read a recorded snapshot that no snapshot row, citation or original names. Bundle Anyway: it reads every digest a container row records.
+- Rebuild used only the original named by the container's current digest, so extending a damaged container removed the repair path. Bundle Anyway: it uses the longest verifying original of the container's snapshots, chosen in Lean.
+- Rebuild rewrites a file that another database generation may have recorded under the same number. Bundle Anyway: the contract states the precondition; a refusal was the larger change.
+- The claim that no byte is overwritten covered rebuild, and the contract did not warn that a container under other files may be another generation's only copy. Bundle Anyway: both sentences are corrected.
+- Rebuild created its file with the default mode. Bundle Anyway: 0600, as imports do.
+- One bad original blocks the adoption of its whole source. Valid but Defer.
+- The models are narrower than the claims: `Restore.cfg` with `Max = 2` lets a comparison of only the first byte past the record pass and rejects it only at `Max = 3`, which did not finish in nine minutes and 560 million states; Lean derives `agrees` from file content where the implementation uses the database's digest when the incoming bytes are not shorter; migration, rebuild and container numbering are not modelled in TLA+. Valid but Defer: the [roadmap](../../Roadmap.md) lists it, and no weakened-tail variant was added because it does not fail at the shipped bound.
+- The container number overflowed at the largest file name. Bundle Anyway: a checked addition with a named error.
+- Extending a container damaged inside its recorded length succeeds. Valid but Defer: stated in the contract.
+- The runbook did not name the executables by path, list the cited sources, re-check after the drop or cover orphans. Bundle Anyway: added, and the check report lists each citation.
+
+The repairs after the re-review were read by the parent and not reviewed again.

@@ -330,7 +330,9 @@ fn fresh(db: &Connection, archive: &Path) -> Result<i64> {
             highest = highest.max(number);
         }
     }
-    Ok(highest + 1)
+    highest
+        .checked_add(1)
+        .ok_or_else(|| "No container number is left above the highest container file".into())
 }
 
 /// Applies the store action inside the caller's write transaction, syncing bytes before their rows.
@@ -406,15 +408,8 @@ pub fn store(
                 "INSERT INTO containers (id, length, digest, apart_from) VALUES (?1, ?2, ?3, ?4)",
                 params![id, i64::try_from(length)?, digest, earlier],
             )?;
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
             let path = container_path(archive, id);
-            let mut file = options.open(&path)?;
+            let mut file = create(&path, true)?;
             created.paths.push(path);
             incoming.write_from(0, &mut file)?;
             file.sync_all()?;
@@ -524,26 +519,51 @@ pub fn adopt_file(
     store(db, archive, target, digest, &incoming, created)
 }
 
-/// Writes a container's recorded bytes again from the original file that has its digest.
-pub fn rebuild(archive: &Path, id: i64, length: u64, digest: &str) -> Result<()> {
-    let (found, _) = checked_original(archive, digest, None)?;
-    if found != length {
-        return Err("the original file does not have the container's recorded length".into());
+fn create(path: &Path, new: bool) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(new).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    options.open(path)
+}
+
+/// Writes a container's first bytes again from the longest original of its snapshots that still
+/// verifies, and returns how many bytes that is.
+pub fn rebuild(db: &Connection, archive: &Path, id: i64) -> Result<u64> {
+    let snapshots = db
+        .prepare("SELECT digest, length FROM stored_snapshots WHERE container = ?1")?
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut originals = Vec::new();
+    for (digest, length) in &snapshots {
+        let length = u64::try_from(*length)?;
+        let verifies =
+            checked_original(archive, digest, None).is_ok_and(|(found, _)| found == length);
+        originals.push((length, verifies));
+    }
+    let chosen = generated::rebuild_from(&originals)
+        .ok_or("no original file of its snapshots still verifies")?;
+    let (digest, _) = snapshots
+        .iter()
+        .zip(&originals)
+        .find(|(_, original)| **original == (chosen, true))
+        .map(|(snapshot, _)| snapshot)
+        .ok_or("the chosen original is not one of the container's snapshots")?;
     let incoming = Incoming::File {
         path: &original_path(archive, digest),
-        length,
+        length: chosen,
         marked: None,
     };
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(container_path(archive, id))?;
+    let mut file = create(&container_path(archive, id), false)?;
     incoming.write_from(0, &mut file)?;
     file.sync_all()?;
     File::open(archive)?.sync_all()?;
-    Ok(())
+    Ok(chosen)
 }
 
 #[cfg(test)]

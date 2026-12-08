@@ -273,6 +273,10 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
     assert_eq!(before["journal"]["verified_from_originals"], 1);
     assert_eq!(before["unreferenced"].as_array().unwrap().len(), 2);
     assert_eq!(
+        before["citations"],
+        json!([{"session": "a", "event": "a-1", "snapshot": digest(&a1)}])
+    );
+    assert_eq!(
         (
             before["ready_to_drop"].clone(),
             before["would_free"].clone()
@@ -393,6 +397,15 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
     assert_eq!(last["apart"], json!([[5, 3]]));
     assert_eq!(last["snapshots"]["verified_from_containers"], 5);
     assert_eq!(fs::read(archive.file("3.container")).unwrap(), a3);
+    assert_eq!(last["stored"]["verified_from_containers"], 7);
+    fs::write(
+        archive.file("4.container"),
+        b"bytes that no snapshot row namez\n",
+    )
+    .unwrap();
+    let unnamed = rejected(archive.migrate("--check"));
+    assert_eq!(unnamed["snapshots"]["failed"], json!([]));
+    assert_eq!(unnamed["stored"]["failed"][0]["digest"], digest(stray));
 }
 
 fn rejected(output: Output) -> Value {
@@ -467,6 +480,34 @@ fn damaged_container_is_named_and_rebuilt_from_an_original_that_still_verifies()
         assert_eq!(rebuilt["snapshots"]["verified_from_containers"], 2);
         assert_eq!(fs::read(&container).unwrap(), a2);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&container).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let a3 = log("a", &[("a-1", "one"), ("a-2", "two"), ("a-3", "three")]);
+    assert_eq!(done(archive.import("a.jsonl", &a3))[0]["stored"], "extend");
+    let mut early = a3.clone();
+    early[3] ^= 1;
+    fs::write(&container, &early).unwrap();
+    assert_eq!(
+        done(archive.migrate("--apply"))["snapshots"]["verified_from_containers"],
+        3
+    );
+    let mut late = a3.clone();
+    late[a2.len() + 3] ^= 1;
+    late[3] ^= 1;
+    fs::write(&container, &late).unwrap();
+    let partly = rejected(archive.migrate("--apply"));
+    assert!(
+        partly["migration_failures"][0]
+            .as_str()
+            .unwrap()
+            .contains(&format!("only to {} of {} bytes", a2.len(), a3.len()))
+    );
+    assert_eq!(partly["snapshots"]["verified_from_containers"], 2);
+    fs::write(&container, &a3).unwrap();
     done(archive.migrate("--drop-originals"));
     fs::write(&container, &flipped).unwrap();
     let lost = rejected(archive.migrate("--apply"));

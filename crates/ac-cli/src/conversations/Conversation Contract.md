@@ -92,6 +92,7 @@ With this the archive's disk use is bounded by one copy of each provider log, pl
 Sources are keyed by path, so the same log imported from another path is stored again in full.
 Bytes past a recorded length, left by a killed import, are adopted by the next import of that source when they agree with it.
 An import that fails removes the container files it created; one that is killed leaves its file without a row, which is never reused and is listed by `--check` under other files, so each kill while a container is opened can leave one copy until a person removes it.
+A `.container` file listed there may instead be the only copy of what another generation of the database recorded, so remove one only when no backup or later copy of the database can exist that names it.
 A database restored from an earlier backup beside newer containers still reads its snapshots, because a container only grows.
 Imports into it are safe: a new source takes a number above the files it does not know, a source that still continues a newer file adopts its bytes, and one that does not is stored apart, so the snapshots of the newer database stay readable if it is put back.
 
@@ -99,7 +100,11 @@ Imports into it are safe: a new source takes a number above the files it does no
 Without an option or with `--check` it writes nothing and reports the original files, the containers, each snapshot and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, files it does not know, and the bytes that removing the originals would free.
 `--check` and `--apply` exit with status 1 when a snapshot or citation fails to verify or a migration step fails.
 `--apply` stores each source's original files in import order with the same store action, one source per transaction, after checking each file against the digest in its name.
-It then rewrites the recorded bytes of any container that no longer verifies from the original file that has the container's digest, which is the one place recorded bytes are written again; without such an original it reports the file and that `sources` must be restored from a copy.
+`--check` also reads every digest a container row records, in `stored`, so a file that no snapshot row names is verified too.
+`--apply` then rewrites the first bytes of any container that no longer verifies from the longest original file of that container's snapshots that still verifies, as `rebuildFrom` chooses; `rebuild_uses_a_verifying_original` and `rebuild_uses_the_longest_verifying_original` state the choice.
+Bytes past that original stay as they are, and when the container still does not verify the report says so and that `sources` must be restored from a copy.
+This is the one place recorded bytes are written again, and the claim that no byte is overwritten with different bytes is about the store action on containers this database recorded.
+Rebuild takes the file under a container's number to be the one this database recorded: it writes bytes that have a digest this database recorded for that number and does not check what another database generation recorded there, which the numbering makes the same file unless files were removed or replaced by hand.
 The container it compares a file with is the one holding that source's nearest already stored snapshot.
 An original file that no snapshot row names is kept too: it refers to the first container that already holds it, as `holds` decides, or opens its own.
 Originals stay in place, a file that fails its check is reported and left alone, and running `--apply` again continues an interrupted run.
@@ -109,17 +114,19 @@ It is the only step the tool cannot undo.
 An executable from before containers reads a migrated store as before while the originals exist, because it ignores the two new tables and the container files, and the schema version is unchanged.
 After the originals are removed it still reads conversations, but it can no longer verify a journal source or continue an import of a source that grew, and an import of an unchanged source writes a whole original file again.
 
-To migrate a store that units serve, in this order:
+To migrate a store that units serve, in this order, where PREVIOUS is the executable the units run, `STORE/runtime/current/ac`, and NEW is the build of this checkout before it is installed, `target/release/ac` or `target/debug/ac`; an `ac` on `PATH` may be older than both and lack `source-digest`:
 
-1. Stop the running `agent-company-*` user units; they run the previous executable and write the store.
+1. Stop the running `agent-company-*` user units; they run PREVIOUS and write the store.
 2. Copy both databases and `sources` to another place once.
-3. Run `migrate-sources STORE --check` and then `--apply` with the new executable, and read both reports; status 1 means something failed.
-4. With the previous executable, verify each source the journal cites, using `ac workspace source-digest STORE SESSION EVENT SNAPSHOT`; the command does not call that executable itself.
+3. Run `NEW conversations migrate-sources STORE --check` and then `--apply`, and read both reports; status 1 means something failed.
+4. For each entry of `citations` in the report, run `PREVIOUS workspace source-digest STORE SESSION EVENT SNAPSHOT` with its three values; the migration does not call PREVIOUS itself.
 5. Install the new build with `make upgrade`.
-6. Run `migrate-sources STORE --drop-originals`.
+6. Run `ac conversations migrate-sources STORE --drop-originals` with the installed build.
+7. Run `--check` again; it must exit 0 with every count verified from containers.
+8. Read `other_files`: leave a `.container` listed there in place unless the copy from step 2 and every other copy of the database are known not to name it.
 
 Before step 6, going back is reinstalling the previous build: it ignores containers.
-After it, the previous executable reads conversations but verifies no cited source, and going back needs the copy from step 2.
+After it, PREVIOUS reads conversations but verifies no cited source, and going back needs the copy from step 2.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
 ## Codex prompt edits

@@ -66,3 +66,25 @@ fn generated_store_action_matches_lean_at_length_boundaries() {
         expected
     );
 }
+
+#[test]
+fn generated_rebuild_choice_matches_lean() {
+    let originals = [(0u64, true), (3, false), (3, true), (7, true), (9, false)];
+    let mut cases = vec![json!({"check": "rebuild", "originals": []})];
+    let mut expected = vec![json!(generated::rebuild_from(&[]))];
+    for first in originals {
+        for second in originals {
+            for third in originals {
+                let list = [first, second, third];
+                cases.push(json!({"check": "rebuild", "originals": list}));
+                expected.push(json!(generated::rebuild_from(&list)));
+                cases.push(json!({"check": "rebuild", "originals": [first]}));
+                expected.push(json!(generated::rebuild_from(&[first])));
+            }
+        }
+    }
+    assert_eq!(
+        crate::test_lean::evaluate::<_, Vec<Value>>("conversations", &cases),
+        expected
+    );
+}

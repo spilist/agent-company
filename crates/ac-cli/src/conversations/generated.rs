@@ -190,3 +190,11 @@ pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {
         (Greater, true) => true,
     }
 }
+
+pub fn rebuild_from(originals: &[(u64, bool)]) -> Option<u64> {
+    originals
+        .iter()
+        .filter(|original| original.1)
+        .map(|original| original.0)
+        .max()
+}
