@@ -63,6 +63,7 @@ The first step of the [duty run](<design/Duty Run.md>) is built and not yet inst
 The installed workspace shows nine such conditions for the legacy runtime on one host, and the legacy loop still wakes main for them.
 Each machine now keeps a fixed number of [work slots](<../crates/ac-cli/src/slots/Slot Contract.md>), reused by one claim after another, for reviews, probes and implementation.
 Next install that step, name owners in the host's checks and read a week of ownerless occurrences before deciding on the provider run, keep [original statements](<design/Original Statements.md>) once and readable alone, then trace review-round findings from finding to disposition to result.
+Before main's conversation moves here, settle [who may write under which name and where](<design/Workspace Authority.md>): agents have written as the commander, and any registered identity can comment anywhere.
 Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
