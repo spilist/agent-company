@@ -176,7 +176,10 @@ On 2026-12-08 at 01:26Z the installed workspace moved from release `a74cf248` to
 A rehearsal on a copy of the journal first migrated schema 7 to 8, added only `workspace_source_observations`, kept the row count of all 24 earlier tables and passed the integrity check.
 The services were stopped, the store without releases and backups was copied to `backups/before-pane-connector-20261208T012603Z` with the previous release path and environment, and the release link and `AC_ASSETS` were pointed at the new release.
 After restart the live journal reported schema 8 with the same row counts as the backup, the page and an asset answered 200, and both installed Codex connectors reported idle observations at 01:26:22Z.
-No pane is enrolled against the installed workspace yet, and no delivery has passed through the new build there.
+The Claude Code session of this checkout, open in pane `%87` of the default tmux server, was then registered as `claude-agent-company` and enrolled through the `agent-company-pane@claude-agent-company` user service.
+While that session was in a turn the connector reported work in progress and left the probe message `open-live-pane-probe-20261208` pending.
+When the turn ended it claimed `delivery-dd74dcaa0c32f6e59101b26e056ea706` at 01:32:49.900Z, recorded the submission `tmux %87 171650` at 01:32:51.063Z, and the same session read the message and recorded its receipt at 01:32:56.697Z.
+This is one installed delivery to one Claude Code pane; no Codex pane is enrolled there, and SSH, sustained operation and a person's draft in that pane remain unobserved on the installed workspace.
 
 ## Remaining scope
 
