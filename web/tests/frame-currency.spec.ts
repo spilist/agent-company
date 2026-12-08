@@ -92,6 +92,7 @@ test('the board and conversation stop calling an assessed interpretation current
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     if (path === 'api/state') await route.fulfill({ json: data });
+    else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) { commands.push(path); await route.fulfill({ status: 405 }); }
     else await route.fulfill({ path: resolve('dist/workspace', path || 'index.html') });
   });

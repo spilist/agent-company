@@ -25,6 +25,7 @@
   let showCompany = $state(false);
   let needsLogin = $state(false);
   let fileLogin = $state(false);
+  let rejected = false;
   let fileTarget = $state<FileRef | null>(null);
   let fileOrigin = $state(false);
   let fileStatus = $state('');
@@ -64,6 +65,7 @@
     const controller = new AbortController(); observation = controller;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      if (response.status === 401) { rejected = true; token = ''; sessionStorage.removeItem('ac.workspace.access'); }
       if (!response.ok) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const snapshot: Workspace = await response.json();
       if (controller.signal.aborted) return;
@@ -74,6 +76,15 @@
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { refreshing = false; if (refreshAfterCommit) void refresh(); }
+    if (rejected) { rejected = false; if (!await identify() && !token) needsLogin = true; }
+  }
+  async function identify(): Promise<boolean> {
+    try {
+      const response = await fetch(`${endpoint}/identity`, { signal: AbortSignal.timeout(5000) });
+      const offered = response.ok ? (await response.json()).credential : '';
+      if (typeof offered !== 'string' || !offered || token) return false;
+      token = offered; await connect(); return connected;
+    } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await files.reconnect(); await refresh(); }
   async function disconnect() {
@@ -159,7 +170,7 @@
     files.restore(); fileTarget = fileSelection(new URL(location.href));
     const pop = () => { const ref = fileSelection(new URL(location.href)); if (ref) fileTarget = ref; else closeFiles(false); };
     window.addEventListener('popstate', pop);
-    loaded = true; void refresh();
+    loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
@@ -201,7 +212,7 @@
   {/if}
   {#if (!data || needsLogin) && (error || connectionError || pending)}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
-{#if fileTarget}<FilePane {files} selection={fileTarget} online={connected} observation={fileObservation} origin={fileOrigin} navigate={openFile} close={closeFiles} disconnect={() => void disconnect()} reconnect={() => { if (token) void files.reconnect().then(refresh); else fileLogin = true; }} />{/if}
+{#if fileTarget}<FilePane {files} selection={fileTarget} online={connected} observation={fileObservation} origin={fileOrigin} navigate={openFile} close={closeFiles} disconnect={() => void disconnect()} reconnect={() => { if (token) void files.reconnect().then(refresh); else void identify().then(known => { if (!known) fileLogin = true; }); }} />{/if}
 {#if fileLogin}<form class="file-login" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} required /></label><button>Reconnect</button><button type="button" onclick={() => fileLogin = false}>Cancel</button>{#if connectionError}<p>{connectionError}</p>{/if}</form>{/if}
 {#if fileStatus}<div class="file-session-status" role="status">{fileStatus}</div>{/if}
 

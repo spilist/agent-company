@@ -15,6 +15,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    fs,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -24,6 +25,9 @@ use tower_http::services::ServeDir;
 struct App {
     root: PathBuf,
     origin: String,
+    commander_login: Option<String>,
+    proxy_uid: u32,
+    address: SocketAddr,
 }
 
 #[derive(Clone)]
@@ -60,6 +64,14 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let state = Arc::new(App {
         root: root.canonicalize()?,
         origin: origin.into(),
+        commander_login: std::env::var("AC_COMMANDER_LOGIN")
+            .ok()
+            .filter(|login| !login.is_empty()),
+        proxy_uid: match std::env::var("AC_IDENTITY_PROXY_UID") {
+            Ok(uid) => uid.parse()?,
+            Err(_) => 0,
+        },
+        address,
     });
     let file_config = std::env::var_os("AC_FILES_CONFIG").map(PathBuf::from);
     let files = Arc::new(super::files::State::load(
@@ -81,6 +93,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/images/{id}", get(image_read))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .route("/identity", get(identity))
         .with_state(state);
     let app = Router::new()
         .nest("/agent-company/api", api)
@@ -96,11 +109,14 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             "Workspace listening on {} at /agent-company; browser origin {origin}",
             listener.local_addr()?
         );
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
     })?;
     Ok(())
 }
@@ -128,6 +144,65 @@ async fn authenticate(
     }
     request.extensions_mut().insert(Actor(actor));
     next.run(request).await
+}
+
+async fn identity(
+    State(app): State<Arc<App>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult {
+    let refused = |status, text: &str| Err((status, Json(json!({"error": text}))));
+    let proxied = fs::read_to_string("/proc/net/tcp")
+        .is_ok_and(|table| owner(&table, peer, app.address) == Some(app.proxy_uid));
+    if !proxied || !identified(app.commander_login.as_deref(), &headers) {
+        return refused(
+            StatusCode::NOT_FOUND,
+            "No commander identity accompanies this request.",
+        );
+    }
+    let site = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
+    if !same_origin(&app.origin, &headers) || site.is_some_and(|site| site != b"same-origin") {
+        return refused(
+            StatusCode::FORBIDDEN,
+            "The browser origin must match the configured workspace origin.",
+        );
+    }
+    match super::credentials::key(&app.root, None) {
+        Ok(credential) => Ok(Json(json!({"credential": credential}))),
+        Err(_) => refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The commander credential is unavailable.",
+        ),
+    }
+}
+
+pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32> {
+    let cell = |address: SocketAddr| match address {
+        SocketAddr::V4(v4) => Some(format!(
+            "{:08X}:{:04X}",
+            u32::from_le_bytes(v4.ip().octets()),
+            v4.port()
+        )),
+        SocketAddr::V6(_) => None,
+    };
+    let (local, remote) = (cell(client)?, cell(server)?);
+    let mut found = table.lines().filter_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        (fields.len() > 7 && fields[1] == local && fields[2] == remote)
+            .then(|| fields[7].parse::<u32>().ok())
+    });
+    match (found.next(), found.next()) {
+        (Some(uid), None) => uid,
+        _ => None,
+    }
+}
+
+pub fn identified(login: Option<&str>, headers: &axum::http::HeaderMap) -> bool {
+    let mut sent = headers.get_all("tailscale-user-login").iter();
+    match (login, sent.next(), sent.next()) {
+        (Some(login), Some(only), None) => only.as_bytes() == login.as_bytes(),
+        _ => false,
+    }
 }
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {

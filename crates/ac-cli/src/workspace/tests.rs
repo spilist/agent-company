@@ -171,3 +171,36 @@ fn provider_kind_matches_lean_for_boundaries_and_all_ascii_pairs() {
         crate::test_lean::evaluate_operation::<_, Vec<bool>>("journal", "provider-eval", &cases)
     );
 }
+
+#[test]
+fn no_login_is_trusted_until_one_is_configured() {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        "tailscale-user-login",
+        "commander@fixture.test".parse().unwrap(),
+    );
+    let none = axum::http::HeaderMap::new();
+    assert!(!super::server::identified(None, &headers));
+    assert!(super::server::identified(
+        Some("commander@fixture.test"),
+        &headers
+    ));
+    assert!(!super::server::identified(
+        Some("commander@fixture.test"),
+        &none
+    ));
+}
+
+#[test]
+fn the_socket_table_names_one_owner_for_an_exact_loopback_connection() {
+    let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:12D1 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1007        0 1 1\n   1: 0100007F:C350 0100007F:12D1 01 00000000:00000000 00:00000000 00000000     0        0 2 1\n   2: 0100007F:C351 0100007F:12D1 01 00000000:00000000 00:00000000 00000000  1008        0 3 1\n";
+    let at = |port: u16| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    assert_eq!(super::server::owner(table, at(50000), at(4817)), Some(0));
+    assert_eq!(super::server::owner(table, at(50001), at(4817)), Some(1008));
+    assert_eq!(super::server::owner(table, at(50002), at(4817)), None);
+    assert_eq!(super::server::owner(table, at(50000), at(4818)), None);
+    let twice = format!("{table}   3: 0100007F:C350 0100007F:12D1 01 0:0 00:0 0 1008 0 4 1\n");
+    assert_eq!(super::server::owner(&twice, at(50000), at(4817)), None);
+    let v6: std::net::SocketAddr = "[::1]:50000".parse().unwrap();
+    assert_eq!(super::server::owner(table, v6, at(4817)), None);
+}

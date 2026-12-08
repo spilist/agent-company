@@ -182,6 +182,11 @@ The [user-service template](../deploy/agent-company-workspace.service) reads `AC
 Point its release symlink at a directory containing `ac` and `workspace/`; set `AC_ASSETS` to that release's workspace directory and use a loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin shown by Tailscale, without a slash or repository path.
 Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
+Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
+The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device or a direct loopback visit.
+Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
+The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
+Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 
@@ -192,7 +197,7 @@ tailscale serve --bg --set-path /agent-company http://127.0.0.1:4817/agent-compa
 Verify the resulting URL, asset requests and API calls from a tailnet client; inspect `tailscale serve status --json` to confirm the exact handler.
 This deployment uses Serve's tailnet scope, without enabling Funnel.
 Do not reset unrelated Serve handlers when deploying or removing this service.
-The browser capability remains required in addition to tailnet membership.
+Without `AC_COMMANDER_LOGIN`, the browser capability remains required in addition to tailnet membership.
 
 ## Recovery
 
