@@ -15,6 +15,9 @@ struct Probe {
 
 impl Probe {
     fn new(w: &Workspace, owner: Option<&str>) -> Self {
+        Self::settling(w, owner, 1)
+    }
+    fn settling(w: &Workspace, owner: Option<&str>, settle: u64) -> Self {
         w.apply("probe","commander",json!({"operation":"register","session":"probe","engine":"watch","provider_session":"fixture-probe","label":"probe"}));
         assert!(
             Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -34,7 +37,7 @@ impl Probe {
         }
         std::fs::write(
             &checks,
-            json!({"every_seconds":1,"valid_seconds":22,"unknown_seconds":1,"checks":[check]})
+            json!({"every_seconds":1,"valid_seconds":22,"unknown_seconds":1,"settle_seconds":settle,"checks":[check]})
                 .to_string(),
         )
         .unwrap();
@@ -86,11 +89,15 @@ fn condition(w: &Workspace) -> Value {
 }
 
 fn posts(w: &Workspace) -> Vec<Value> {
+    posts_by(w, "probe")
+}
+
+fn posts_by(w: &Workspace, actor: &str) -> Vec<Value> {
     w.show()["comments"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| c["actor"] == "probe")
+        .filter(|c| c["actor"] == actor)
         .cloned()
         .collect()
 }
@@ -132,9 +139,14 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     until("the owner is told", 20, || posts(&w).len() == 1);
     let first = posts(&w)[0].clone();
     assert_eq!(first["thread"], thread.as_str());
-    assert!(first["body"].as_str().unwrap().contains("probe unit"));
+    let body = first["body"].as_str().unwrap();
+    assert!(body.contains("needs attention: probe unit"), "{body}");
+    let instruction = body.find("not an instruction").unwrap();
+    let observed = body.find("quoted as data: \"probing\"").unwrap();
+    assert!(instruction < observed, "{body}");
     let shown = condition(&w);
-    assert_eq!(shown["occurrence"]["waiting"], false);
+    assert_eq!(shown["occurrence"]["placement"], "owner");
+    assert_eq!(shown["occurrence"]["state"], "told worker-b");
     assert_eq!(shown["occurrence"]["told"], thread.as_str());
     rounds();
     probe.stop();
@@ -163,19 +175,20 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     assert_eq!(count["open"], 1);
 }
 
-#[test]
-fn a_condition_that_flaps_through_unknown_is_one_occurrence_and_one_post() {
+/// An owned condition at attention that leaves for another level twice and returns each time:
+/// the occurrence and its one post stay the same.
+fn flaps(settle: u64, status: u8, level: &str) -> (Workspace, Probe) {
     let w = Workspace::new();
     conversation(&w, "owner-conversation", "worker-b");
-    let mut probe = Probe::new(&w, Some("worker-b"));
+    let mut probe = Probe::settling(&w, Some("worker-b"), settle);
     probe.set(1);
     probe.start(&w);
     until("the owner is told", 20, || posts(&w).len() == 1);
     let id = condition(&w)["occurrence"]["id"].clone();
     for _ in 0..2 {
-        probe.set(7);
-        until("the check cannot tell", 20, || {
-            condition(&w)["level"] == "unknown"
+        probe.set(status);
+        until("the other level is read", 20, || {
+            condition(&w)["level"] == level
         });
         rounds();
         probe.set(1);
@@ -187,6 +200,21 @@ fn a_condition_that_flaps_through_unknown_is_one_occurrence_and_one_post() {
     assert_eq!(posts(&w).len(), 1);
     assert_eq!(condition(&w)["occurrence"]["id"], id);
     assert_eq!(w.show()["occurrences"]["began"], 1);
+    (w, probe)
+}
+
+#[test]
+fn a_condition_that_flaps_through_unknown_is_one_occurrence_and_one_post() {
+    flaps(1, 7, "unknown");
+}
+
+#[test]
+fn a_flap_to_fine_shorter_than_the_settle_time_is_the_same_occurrence() {
+    let (w, probe) = flaps(12, 0, "ok");
+    probe.set(0);
+    until("fine has settled", 40, || {
+        condition(&w)["level"] == "ok" && condition(&w)["occurrence"].is_null()
+    });
 }
 
 #[test]
@@ -208,8 +236,11 @@ fn an_ownerless_occurrence_waits_on_the_board_and_reaches_main_once_under_its_ho
     assert_eq!(post["thread"], thread.as_str());
     assert_eq!(post["actor"], "probe");
     let shown = condition(&w);
-    assert_eq!(shown["occurrence"]["waiting"], true);
+    assert_eq!(shown["occurrence"]["placement"], "main");
+    assert_eq!(shown["occurrence"]["state"], "no owner · raised to main");
     assert_eq!(shown["occurrence"]["cause"], "attention");
+    assert_eq!(shown["occurrence"]["began_at"], shown["since"]);
+    assert_eq!(w.show()["main_conversation"], thread.as_str());
     assert!(shown["occurrence"]["began_at"].is_string());
     rounds();
     assert_eq!(posts(&w).len(), 1);
@@ -227,8 +258,9 @@ fn an_ownerless_occurrence_waits_on_the_board_and_reaches_main_once_under_its_ho
 }
 
 #[test]
-fn a_reporter_that_stops_yields_one_occurrence_that_waits() {
+fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once() {
     let w = Workspace::new();
+    let thread = main(&w);
     let mut probe = Probe::new(&w, None);
     probe.set(0);
     probe.start(&w);
@@ -236,17 +268,127 @@ fn a_reporter_that_stops_yields_one_occurrence_that_waits() {
         condition(&w)["level"] == "ok"
     });
     probe.stop();
-    until("silence becomes an occurrence", 40, || {
+    until("silence becomes an outage", 40, || {
         !condition(&w)["occurrence"].is_null()
     });
+    until("main is told", 10, || posts_by(&w, "controller").len() == 1);
     let shown = condition(&w);
     assert_eq!(shown["stale"], true);
-    assert_eq!(shown["occurrence"]["cause"], "unknown");
-    assert_eq!(shown["occurrence"]["waiting"], true);
+    assert_eq!(shown["occurrence"]["kind"], "outage");
+    assert_eq!(
+        shown["occurrence"]["state"],
+        "reporter silent · raised to main"
+    );
     rounds();
     let view = w.show();
+    assert_eq!(view["occurrences"]["outages"], 1);
+    assert_eq!(view["occurrences"]["outages_told"], 1);
+    assert_eq!(view["occurrences"]["began"], 0);
+    let told = posts_by(&w, "controller");
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["thread"], thread.as_str());
+    assert_eq!(posts(&w), Vec::<Value>::new());
+}
+
+fn observe(w: &Workspace, key: &str, levels: [&str; 2]) {
+    w.apply(key,"worker-b",json!({"operation":"observe","valid_seconds":1,"unknown_seconds":3,"settle_seconds":0,"readings":[
+        {"subject":"first","level":levels[0],"summary":""},{"subject":"second","level":levels[1],"summary":""}]}));
+}
+
+/// The controller is what acts here, so the reports are sent directly with a one-second validity.
+#[test]
+fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
+    let w = Workspace::new();
+    main(&w);
+    let recent = w.apply("later-main","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A later conversation on main.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(w.show()["main_conversation"], recent.as_str());
+    observe(&w, "report-1", ["ok", "ok"]);
+    until("the reporter is silent", 10, || {
+        w.show()["conditions"][0]["stale"] == true
+    });
+    observe(&w, "report-2", ["ok", "ok"]);
+    assert_eq!(w.show()["occurrences"]["outages"], 0);
+    until("the outage is told", 20, || {
+        posts_by(&w, "controller").len() == 1
+    });
+    let post = posts_by(&w, "controller")[0].clone();
+    assert_eq!(post["thread"], recent.as_str());
+    let body = post["body"].as_str().unwrap();
+    assert!(body.contains("Reporter worker-b has gone quiet"), "{body}");
+    assert!(body.contains("2 standing condition"), "{body}");
+    observe(&w, "report-3", ["ok", "ok"]);
+    rounds();
+    let view = w.show();
+    assert_eq!(posts_by(&w, "controller").len(), 1);
+    assert_eq!(view["occurrences"]["outages"], 1);
+    assert_eq!(view["occurrences"]["began"], 0);
+    assert!(view["conditions"][0]["occurrence"].is_null());
+    // A second outage is a second post, and a reporter back at attention is its own occurrence.
+    until("the second outage is told", 20, || {
+        posts_by(&w, "controller").len() == 2
+    });
+    observe(&w, "report-4", ["attention", "ok"]);
+    let view = w.show();
+    assert_eq!(view["occurrences"]["outages"], 2);
     assert_eq!(view["occurrences"]["began"], 1);
     assert_eq!(view["occurrences"]["untold"], 1);
-    assert_eq!(condition(&w)["occurrence"]["id"], shown["occurrence"]["id"]);
+}
+
+#[test]
+fn an_occurrence_with_nowhere_to_go_waits_and_an_owner_without_a_conversation_is_none() {
+    let w = Workspace::new();
+    let mut probe = Probe::new(&w, Some("worker-b"));
+    probe.set(1);
+    probe.start(&w);
+    until("the occurrence begins", 20, || {
+        !condition(&w)["occurrence"].is_null()
+    });
+    rounds();
+    let shown = condition(&w);
+    assert_eq!(shown["occurrence"]["placement"], "waiting");
+    assert_eq!(shown["occurrence"]["state"], "no owner · waiting");
+    assert_eq!(w.show()["main_conversation"], Value::Null);
     assert_eq!(posts(&w), Vec::<Value>::new());
+    // Once main has a conversation, the next report places the same occurrence there.
+    let thread = main(&w);
+    probe.stop();
+    probe.start(&w);
+    until("main is told", 20, || posts(&w).len() == 1);
+    assert_eq!(posts(&w)[0]["thread"], thread.as_str());
+    assert_eq!(condition(&w)["occurrence"]["id"], shown["occurrence"]["id"]);
+    assert_eq!(condition(&w)["occurrence"]["placement"], "main");
+}
+
+#[test]
+fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
+    let w = Workspace::new();
+    {
+        let mut db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let tx = db.transaction().unwrap();
+        for n in 0..2000 {
+            tx.execute("INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a',?1,'attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))", [format!("filler {n}")]).unwrap();
+        }
+        tx.execute("INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','old','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-39 days'))", []).unwrap();
+        tx.commit().unwrap();
+    }
+    w.apply("begin","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new","level":"attention","summary":""}]}));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let count = |filter: &str| -> i64 {
+        db.query_row(
+            &format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}"),
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(count("subject='old'"), 0, "older than the kept days");
+    assert_eq!(
+        count("subject IN ('filler 0','filler 1')"),
+        0,
+        "beyond the newest"
+    );
+    assert_eq!(count("subject='filler 2'"), 1);
+    assert_eq!(count("1"), 1999);
+    assert_eq!(count("subject='new' AND ended_at IS NULL"), 1);
 }

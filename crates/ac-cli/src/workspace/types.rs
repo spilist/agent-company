@@ -210,7 +210,7 @@ pub struct Condition {
     pub since: String,
     pub observed_at: String,
     pub valid_seconds: u64,
-    /// The open occurrence of this condition, if one has begun and not ended.
+    /// The open occurrence of this condition, or of its silent reporter's outage.
     pub occurrence: Option<super::duty::Occurrence>,
 }
 
@@ -258,4 +258,6 @@ pub struct View {
     pub delivery: super::delivery::Projection,
     pub conditions: Vec<Condition>,
     pub occurrences: super::duty::Count,
+    /// Where an occurrence without an owner, and a reporter's outage, are raised.
+    pub main_conversation: Option<String>,
 }

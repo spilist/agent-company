@@ -41,6 +41,7 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let generated::Command::Observe {
         valid_seconds,
         unknown_seconds,
+        settle_seconds,
         readings,
     } = &request.command
     else {
@@ -53,6 +54,11 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !duty::valid_unknown_seconds(unknown) {
         return Err("Unknown becomes an occurrence after 1 to 86400 seconds".into());
     }
+    let settle = settle_seconds.unwrap_or(duty::DEFAULT_SETTLE_SECONDS);
+    if !duty::valid_settle_seconds(settle) {
+        return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
+    }
+    super::duty::settle(db, at, Some(&request.actor))?;
     let named: Vec<&str> = readings.iter().map(|r| r.subject.as_str()).collect();
     subjects(&named)?;
     for reading in readings {
@@ -64,13 +70,13 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     for reading in readings {
         let level = reading.level.name();
         let moved = db.execute(
-            "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds,unknown_seconds) VALUES (?1,?2,?3,?4,?5,?5,?6,?7) ON CONFLICT(source,subject) DO UPDATE SET since=CASE WHEN level=excluded.level THEN since ELSE excluded.since END,level=excluded.level,summary=excluded.summary,observed_at=excluded.observed_at,valid_seconds=excluded.valid_seconds,unknown_seconds=excluded.unknown_seconds WHERE level<>excluded.level",
-            params![request.actor, reading.subject, level, reading.summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?],
+            "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds,unknown_seconds,settle_seconds) VALUES (?1,?2,?3,?4,?5,?5,?6,?7,?8) ON CONFLICT(source,subject) DO UPDATE SET since=CASE WHEN level=excluded.level THEN since ELSE excluded.since END,level=excluded.level,summary=excluded.summary,observed_at=excluded.observed_at,valid_seconds=excluded.valid_seconds,unknown_seconds=excluded.unknown_seconds,settle_seconds=excluded.settle_seconds WHERE level<>excluded.level",
+            params![request.actor, reading.subject, level, reading.summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?, i64::try_from(settle)?],
         )?;
         if moved == 0 {
             db.execute(
-                "UPDATE workspace_readings SET summary=?3,observed_at=?4,valid_seconds=?5,unknown_seconds=?6 WHERE source=?1 AND subject=?2",
-                params![request.actor, reading.subject, reading.summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?],
+                "UPDATE workspace_readings SET summary=?3,observed_at=?4,valid_seconds=?5,unknown_seconds=?6,settle_seconds=?7 WHERE source=?1 AND subject=?2",
+                params![request.actor, reading.subject, reading.summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?, i64::try_from(settle)?],
             )?;
         } else {
             changed.push(json!({"subject":reading.subject,"level":level}));

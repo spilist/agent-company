@@ -136,6 +136,7 @@ model-check: .tools/lib/tla2tools.jar
 	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
 	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
 	$(call TLC,$(DUTY_SPEC_DIR),duty,Duty)
+	$(call TLC,$(DUTY_SPEC_DIR),outage,Outage)
 
 # Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
 # A nested domain is named by its path, as in D=workspace/duty.

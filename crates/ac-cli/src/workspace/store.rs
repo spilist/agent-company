@@ -183,6 +183,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         delivery: super::delivery::project(&tx, session)?,
         conditions,
         occurrences: super::duty::count(&tx)?,
+        main_conversation: super::duty::main_conversation(&tx)?,
     })
 }
 

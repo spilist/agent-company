@@ -21,8 +21,9 @@ export interface Workspace {
   threads: Thread[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   delivery: { attempts: DeliveryAttempt[]; connectors: Connector[]; pending: { thread: string; session: string; count: number; blocked_by: string | null; due_at?: string }[] };
   conditions?: Condition[];
+  main_conversation?: string | null;
 }
-export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; cause: 'attention' | 'unknown'; began_at: string; waiting: boolean; told: string | null } | null }
+export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Connector { session: string; provider_session: string; availability: 'idle' | 'busy' | 'question' | 'unavailable'; detail: string; observed_at: string }
 export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; messages: { id: string; digest: string }[]; digest: string; created_at: string; phase: 'uncertain' | 'submitted' | 'received' | 'stale' | 'retryable'; current: boolean; messages_received: boolean; native_id: string | null; submitted_at: string | null; received_at: string | null; problem: string | null; recovery: { actor: string; recorded_at: string; non_submission: { reference: string; observation: string }; quiescence: { reference: string; observation: string } } | null }
 export interface Submission { key: string; command: Record<string, unknown> }

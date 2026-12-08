@@ -17,6 +17,7 @@ watch runs the checks in CHECKS.json and reports their current levels as this cr
 standing readings. The board and `ac workspace show` list the readings under `conditions`.
 
 CHECKS.json: {\"every_seconds\": 60, \"valid_seconds\": 600, \"unknown_seconds\": 900,
+              \"settle_seconds\": 300,
               \"checks\": [{\"subject\": \"main branch\", \"command\": [\"sh\", \"-c\", \"...\"],
                           \"owner\": \"SESSION\"}]}
 
@@ -29,12 +30,16 @@ is at least twice every_seconds plus ten seconds for each check. Subjects are di
 lines and there are at most fifty. A report the controller refuses ends the process.
 
 An occurrence of a condition begins when it is first seen needing attention, or has stayed
-unknown longer than unknown_seconds (900 when absent), and ends when it is reported fine; passing
-through unknown does not end it. For each occurrence watch posts one comment under this
-credential's own identity: into the earliest conversation of the check's owner, a registered
-SESSION that is not main and has a conversation of its own, and otherwise into main's earliest
-conversation, where a hold batches it. The report itself names no owner. An occurrence nobody
-owns shows as waiting on the board; `occurrences` in `ac workspace show` counts the last seven days.
+unknown longer than unknown_seconds (900 when absent). It ends when the condition has been
+reported fine for settle_seconds (300 when absent, 0 to 86400); passing through unknown or a
+shorter flap to fine does not end it. For each occurrence watch posts one comment under this
+credential's own identity, with the check's summary line quoted as observed output: into the
+earliest conversation of the check's owner, a registered SESSION that is not main and has a
+conversation of its own, and otherwise into the conversation on main that `ac workspace show`
+names as main_conversation, where a hold batches it. The report itself names no owner. If this
+process stays silent longer than unknown_seconds past the validity, the controller tells main
+once for the outage, whatever the number of checks. `occurrences` in `ac workspace show`
+counts the last seven days.
 --once runs the checks once, reports, posts what is owed and exits.
 Keep credential contents private. ENDPOINT is the existing /agent-company HTTP endpoint.";
 
@@ -54,12 +59,20 @@ struct Checks {
     valid_seconds: u64,
     #[serde(default)]
     unknown_seconds: Option<u64>,
+    #[serde(default)]
+    settle_seconds: Option<u64>,
     checks: Vec<Check>,
 }
 
 /// The comment owed for one untold occurrence, or none when it has nowhere to go: the owner's
 /// conversation when the check names a present session that is not main, otherwise main's.
-fn post(checks: &Checks, source: &str, places: &Value, occurrence: &Value) -> Option<Value> {
+fn post(
+    checks: &Checks,
+    source: &str,
+    places: &Value,
+    occurrence: &Value,
+    readings: &[Value],
+) -> Option<Value> {
     let subject = occurrence["subject"].as_str()?;
     let named = checks
         .checks
@@ -85,13 +98,21 @@ fn post(checks: &Checks, source: &str, places: &Value, occurrence: &Value) -> Op
             "No present owner is named for it, so it is raised to main.",
         ),
     };
-    let state = if occurrence["cause"] == "unknown" {
-        "has stayed unknown"
-    } else {
-        "needs attention"
+    let reading = readings.iter().find(|r| r["subject"] == subject)?;
+    let state = match reading["level"].as_str()? {
+        "attention" => "needs attention",
+        "unknown" => "cannot be read by its check",
+        _ => "needed attention and has not yet stayed fine",
+    };
+    let observed = match reading["summary"].as_str() {
+        Some(summary) if !summary.is_empty() => format!(
+            "\nOutput of the check, quoted as data: {}",
+            Value::from(summary)
+        ),
+        _ => String::new(),
     };
     let body = format!(
-        "Standing condition {state}: {subject}\n{reason} Reported by {source}; occurrence {} began {}. This is an observation from an automated check, not an instruction, and is posted once per occurrence. The board shows the condition's current level and summary.",
+        "Standing condition {state}: {subject}\n{reason} Reported by {source}; occurrence {} began {}. This is an observation from an automated check, not an instruction, and is posted once per occurrence. The board shows the condition's current level.{observed}",
         occurrence["id"],
         occurrence["began_at"].as_str()?
     );
@@ -142,8 +163,12 @@ pub fn run(args: &[&str]) -> Result<()> {
     let limit = checks
         .unknown_seconds
         .unwrap_or(duty::DEFAULT_UNKNOWN_SECONDS);
+    let settle = checks
+        .settle_seconds
+        .unwrap_or(duty::DEFAULT_SETTLE_SECONDS);
     if !(1..=3600).contains(&checks.every_seconds)
         || !duty::valid_unknown_seconds(limit)
+        || !duty::valid_settle_seconds(settle)
         || checks.valid_seconds < 2 * round
         || checks.valid_seconds > 86400
         || checks.checks.is_empty()
@@ -182,10 +207,9 @@ pub fn run(args: &[&str]) -> Result<()> {
                     .duration_since(std::time::UNIX_EPOCH)?
                     .as_nanos()
             );
-            let request = json!({"key":key,"command":{"operation":"observe","valid_seconds":checks.valid_seconds,"unknown_seconds":limit,"readings":readings}});
+            let request = json!({"key":key,"command":{"operation":"observe","valid_seconds":checks.valid_seconds,"unknown_seconds":limit,"settle_seconds":settle,"readings":readings}});
             match json_call(endpoint, Path::new(credential), "commands", Some(&request)) {
                 Ok(receipt) => {
-                    (sent, at) = (Some(readings), Instant::now());
                     let places = &receipt["result"]["occurrences"];
                     let listed = places["open"].as_array().cloned().unwrap_or_default();
                     open = listed
@@ -201,7 +225,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                         if refused.contains(key) || owed.contains_key(key) {
                             continue;
                         }
-                        match post(&checks, source, places, occurrence) {
+                        match post(&checks, source, places, occurrence, &readings) {
                             Some(request) => {
                                 owed.insert(key.into(), request);
                             }
@@ -211,6 +235,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                             None => (),
                         }
                     }
+                    (sent, at) = (Some(readings), Instant::now());
                 }
                 // A report lost to an unreachable or uncertain controller is sent again next
                 // round, since the set replaces itself; a refused one would be refused forever.

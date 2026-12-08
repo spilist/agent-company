@@ -2,10 +2,10 @@ import Lean
 
 namespace AcDuty
 
-/-- What the controller sees of a standing condition: its reported level, unknown when its
+/-- What the controller sees of a standing condition: its reported level, `silent` when its
 reporter has gone quiet, or `absent` once its reporter no longer names it. -/
 inductive Seen where
-  | ok | attention | unknown | absent
+  | ok | attention | unknown | silent | absent
   deriving DecidableEq, Repr
 
 inductive Cause where
@@ -20,11 +20,16 @@ inductive Telling where
   | nothing | owner | main
   deriving DecidableEq, Repr
 
-def seens : List Seen := [.ok, .attention, .unknown, .absent]
+/-- Where an open occurrence stands: an owner was told, main was told, or nobody yet. -/
+inductive Placement where
+  | owner | main | waiting
+  deriving DecidableEq, Repr
+
+def seens : List Seen := [.ok, .attention, .unknown, .silent, .absent]
 def bools : List Bool := [false, true]
 
 def Seen.name : Seen → String
-  | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown" | .absent => "Absent"
+  | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown" | .silent => "Silent" | .absent => "Absent"
 def Cause.name : Cause → String
   | .attention => "Attention" | .unknown => "Unknown"
 def Change.rust : Change → String
@@ -33,17 +38,33 @@ def Change.tla : Change → String
   | .none => "none" | .begin _ => "begin" | .finish => "finish"
 def Telling.name : Telling → String
   | .nothing => "Nothing" | .owner => "Owner" | .main => "Main"
+def Placement.name : Placement → String
+  | .owner => "Owner" | .main => "Main" | .waiting => "Waiting"
 
 /-- How long a condition may stay unknown before that is an occurrence, when its reporter states
 no time of its own. -/
 def defaultUnknownSeconds : Nat := 900
 def maximumUnknownSeconds : Nat := 86400
+/-- How long a condition must have been reported fine before its occurrence ends, when its
+reporter states no time of its own. -/
+def defaultSettleSeconds : Nat := 300
+def maximumSettleSeconds : Nat := 86400
 /-- The count that is read covers this many days, and the record keeps more than that. -/
 def countDays : Nat := 7
 def keptDays : Nat := 35
 def keptRows : Nat := 2000
 
 def validUnknownSeconds (seconds : Nat) : Bool := 1 ≤ seconds && seconds ≤ maximumUnknownSeconds
+def validSettleSeconds (seconds : Nat) : Bool := seconds ≤ maximumSettleSeconds
+
+/-- Fine has settled once it has been reported for the stated time. -/
+def settling (age limit : Nat) : Bool := limit ≤ age
+
+theorem fine_younger_than_the_settle_time_has_not_settled (age limit : Nat) (young : age < limit) :
+    settling age limit = false := by simp [settling]; omega
+
+theorem settled_fine_stays_settled (age later limit : Nat) (done : settling age limit = true)
+    (after : age ≤ later) : settling later limit = true := by simp [settling] at *; omega
 
 /-- Unknown has lasted once it is older than the stated time. -/
 def lasting (age limit : Nat) : Bool := limit < age
@@ -56,34 +77,67 @@ theorem lasting_unknown_stays_lasting (age later limit : Nat) (lasted : lasting 
 
 /-- What one sight of a condition does to its occurrence. An occurrence begins when a condition
 with none is seen at attention, or has stayed unknown longer than the stated time. It ends when
-the condition is reported fine or is no longer reported at all. -/
-def change (active : Bool) (seen : Seen) (lasted : Bool) : Change :=
+the condition has been reported fine for the settle time, or is no longer reported at all. A
+reporter that went quiet neither begins nor ends it: that is the reporter's outage. -/
+def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
   match active, seen with
   | false, .attention => .begin .attention
   | false, .unknown => if lasted then .begin .unknown else .none
-  | true, .ok => .finish
+  | true, .ok => if settled then .finish else .none
   | true, .absent => .finish
   | _, _ => .none
 
-theorem attention_begins_an_occurrence (lasted : Bool) :
-    change false .attention lasted = .begin .attention := by cases lasted <;> rfl
+theorem attention_begins_an_occurrence (lasted settled : Bool) :
+    change false .attention lasted settled = .begin .attention := by cases lasted <;> cases settled <;> rfl
 
-theorem lasting_unknown_begins_an_occurrence : change false .unknown true = .begin .unknown := by rfl
+theorem lasting_unknown_begins_an_occurrence (settled : Bool) :
+    change false .unknown true settled = .begin .unknown := by cases settled <;> rfl
 
-theorem brief_unknown_begins_nothing : change false .unknown false = .none := by rfl
+theorem brief_unknown_begins_nothing (settled : Bool) : change false .unknown false settled = .none := by
+  cases settled <;> rfl
 
-theorem a_passage_through_unknown_does_not_end_an_occurrence (lasted : Bool) :
-    change true .unknown lasted = .none := by cases lasted <;> rfl
+theorem a_passage_through_unknown_does_not_end_an_occurrence (lasted settled : Bool) :
+    change true .unknown lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
-theorem attention_again_is_the_same_occurrence (lasted : Bool) :
-    change true .attention lasted = .none := by cases lasted <;> rfl
+theorem attention_again_is_the_same_occurrence (lasted settled : Bool) :
+    change true .attention lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
-theorem only_fine_or_absence_ends_an_occurrence (active : Bool) (seen : Seen) (lasted : Bool)
-    (ended : change active seen lasted = .finish) : active = true ∧ (seen = .ok ∨ seen = .absent) := by
-  cases active <;> cases seen <;> cases lasted <;> simp_all [change]
+theorem a_settled_fine_report_ends_an_occurrence (lasted : Bool) :
+    change true .ok lasted true = .finish := by cases lasted <;> rfl
 
-theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted : Bool) :
-    change false .ok lasted = .none := by cases lasted <;> rfl
+theorem a_fine_report_within_the_settle_time_ends_nothing (lasted : Bool) :
+    change true .ok lasted false = .none := by cases lasted <;> rfl
+
+theorem absence_ends_an_occurrence (lasted settled : Bool) :
+    change true .absent lasted settled = .finish := by cases lasted <;> cases settled <;> rfl
+
+theorem a_silent_reporter_begins_and_ends_no_occurrence_of_a_condition (active lasted settled : Bool) :
+    change active .silent lasted settled = .none := by cases active <;> cases lasted <;> cases settled <;> rfl
+
+theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : Seen) (lasted settled : Bool)
+    (ended : change active seen lasted settled = .finish) :
+    active = true ∧ ((seen = .ok ∧ settled = true) ∨ seen = .absent) := by
+  cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [change]
+
+theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled : Bool) :
+    change false .ok lasted settled = .none := by cases lasted <;> cases settled <;> rfl
+
+/-- A reporter's outage is an occurrence of the reporter itself: it begins when the reporter has
+been silent longer than the stated time and ends when it reports again. -/
+def outage (active silent lasted : Bool) : Change :=
+  change active (if silent then .unknown else .ok) lasted true
+
+theorem a_brief_outage_begins_nothing : outage false true false = .none := by rfl
+
+theorem a_lasting_outage_begins : outage false true true = .begin .unknown := by rfl
+
+theorem an_outage_begins_once (lasted : Bool) : outage true true lasted = .none := by cases lasted <;> rfl
+
+theorem a_returning_reporter_ends_its_outage (lasted : Bool) : outage true false lasted = .finish := by
+  cases lasted <;> rfl
+
+theorem a_reporting_reporter_has_no_outage (lasted : Bool) : outage false false lasted = .none := by
+  cases lasted <;> rfl
 
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
@@ -118,13 +172,22 @@ theorem an_ownerless_occurrence_reaches_main : tell true false false = .main := 
 
 theorem an_owned_occurrence_reaches_its_owner : tell true false true = .owner := by rfl
 
-/-- The board shows an occurrence as waiting while it is open and no owner has been told. -/
-def waiting (active toldOwner : Bool) : Bool := active && !toldOwner
+/-- Where an open occurrence stands, from whether its post exists and whether that post went to
+a conversation whose target is main. A post anywhere else went to an owner. -/
+def placed (told toMain : Bool) : Placement :=
+  if !told then .waiting else if toMain then .main else .owner
 
-theorem an_ended_occurrence_never_waits (toldOwner : Bool) : waiting false toldOwner = false := by rfl
+theorem an_untold_occurrence_waits (toMain : Bool) : placed false toMain = .waiting := by rfl
 
-theorem an_occurrence_told_to_its_owner_does_not_wait (active : Bool) : waiting active true = false := by
-  cases active <;> rfl
+theorem a_post_to_main_is_no_owner : placed true true = .main := by rfl
+
+theorem a_post_elsewhere_reached_an_owner : placed true false = .owner := by rfl
+
+/-- What the board says beside an open occurrence; an owner's name follows the owner label. -/
+def label (isOutage : Bool) : Placement → String
+  | .owner => "told"
+  | .main => if isOutage then "reporter silent · raised to main" else "no owner · raised to main"
+  | .waiting => if isOutage then "reporter silent · waiting" else "no owner · waiting"
 
 /-- One condition's record: whether an occurrence is open, whether it was told, and how many
 occurrences began and how many posts were made. -/
@@ -136,13 +199,13 @@ structure Record where
   deriving DecidableEq, Repr
 
 inductive Event where
-  | sight (seen : Seen) (lasted : Bool)
+  | sight (seen : Seen) (lasted settled : Bool)
   | act (owned : Bool)
   deriving DecidableEq, Repr
 
 def apply (r : Record) : Event → Record
-  | .sight seen lasted =>
-    match change r.active seen lasted with
+  | .sight seen lasted settled =>
+    match change r.active seen lasted settled with
     | .begin _ => { r with active := true, told := false, begun := r.begun + 1 }
     | .finish => { r with active := false }
     | .none => r
@@ -162,8 +225,8 @@ theorem a_step_keeps_posts_within_occurrences (r : Record) (event : Event)
     (within : r.posts + owed r ≤ r.begun) : (apply r event).posts + owed (apply r event) ≤ (apply r event).begun := by
   obtain ⟨active, told, begun, posts⟩ := r
   cases event with
-  | sight seen lasted =>
-    cases active <;> cases told <;> cases seen <;> cases lasted <;>
+  | sight seen lasted settled =>
+    cases active <;> cases told <;> cases seen <;> cases lasted <;> cases settled <;>
       simp_all [apply, change, owed] <;> omega
   | act owned =>
     cases active <;> cases told <;> cases owned <;> simp_all [apply, tell, owed] <;> omega
@@ -179,10 +242,10 @@ theorem one_post_per_occurrence (events : List Event) : (run start events).posts
   have h := posts_stay_within_occurrences events start (by decide)
   omega
 
-/-- A sight that reports neither fine nor absence. -/
+/-- A sight that reports neither settled fine nor absence. -/
 def Event.keeps : Event → Bool
-  | .sight .ok _ => false
-  | .sight .absent _ => false
+  | .sight .ok _ true => false
+  | .sight .absent _ _ => false
   | _ => true
 
 theorem an_open_occurrence_stays_the_same_one (events : List Event) (r : Record)
@@ -195,15 +258,15 @@ theorem an_open_occurrence_stays_the_same_one (events : List Event) (r : Record)
     have next : (apply r event).active = true ∧ (apply r event).begun = r.begun := by
       obtain ⟨active, told, begun, posts⟩ := r
       cases event with
-      | sight seen lasted =>
-        cases seen <;> cases lasted <;> simp_all [apply, change, Event.keeps]
+      | sight seen lasted settled =>
+        cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change, Event.keeps]
       | act owned => cases told <;> cases owned <;> simp_all [apply, tell]
     have rest' := step (apply r event) next.1 (fun e member => calm e (by simp [member]))
     exact ⟨rest'.1, by rw [show run r (event :: rest) = run (apply r event) rest from rfl, rest'.2, next.2]⟩
 
-/-- Without a report of fine in between, levels in any order, unknown included, begin at most one
-occurrence. -/
-theorem without_a_fine_report_there_is_one_occurrence (events : List Event) (r : Record)
+/-- Without a settled report of fine in between, levels in any order begin at most one occurrence:
+neither a passage through unknown nor a flap to fine shorter than the settle time makes a second. -/
+theorem without_a_settled_fine_report_there_is_one_occurrence (events : List Event) (r : Record)
     (calm : ∀ event ∈ events, event.keeps = true) : (run r events).begun ≤ r.begun + 1 := by
   induction events generalizing r with
   | nil => simp [run]
@@ -216,7 +279,8 @@ theorem without_a_fine_report_there_is_one_occurrence (events : List Event) (r :
       have one : (apply r event).begun ≤ r.begun + 1 := by
         obtain ⟨active, told, begun, posts⟩ := r
         cases event with
-        | sight seen lasted => cases active <;> cases seen <;> cases lasted <;> simp_all [apply, change]
+        | sight seen lasted settled =>
+          cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change]
         | act owned => cases active <;> cases told <;> cases owned <;> simp_all [apply, tell]
       rw [show run r (event :: rest) = run (apply r event) rest from rfl, same]
       exact one
@@ -224,8 +288,8 @@ theorem without_a_fine_report_there_is_one_occurrence (events : List Event) (r :
       have none : (apply r event).begun = r.begun := by
         obtain ⟨active, told, begun, posts⟩ := r
         cases event with
-        | sight seen lasted =>
-          cases active <;> cases seen <;> cases lasted <;> simp_all [apply, change, Event.keeps]
+        | sight seen lasted settled =>
+          cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change, Event.keeps]
         | act owned => cases active <;> cases told <;> cases owned <;> simp_all [apply, tell]
       have bound := step (apply r event) later
       rw [show run r (event :: rest) = run (apply r event) rest from rfl]
@@ -238,10 +302,17 @@ theorem nothing_is_told_when_nothing_changed (r : Record) (first second : Bool) 
   cases active <;> cases told <;> cases first <;> cases second <;> simp [apply, tell]
 
 /-- The same level seen again, other than unknown crossing the stated time, changes nothing. -/
-theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted : Bool) :
-    apply (apply r (.sight seen lasted)) (.sight seen lasted) = apply r (.sight seen lasted) := by
+theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted settled : Bool) :
+    apply (apply r (.sight seen lasted settled)) (.sight seen lasted settled) = apply r (.sight seen lasted settled) := by
   obtain ⟨active, told, begun, posts⟩ := r
-  cases active <;> cases seen <;> cases lasted <;> simp [apply, change]
+  cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp [apply, change]
+
+/-- A flap to fine and back inside the settle time leaves the record as attention alone would. -/
+theorem a_flap_shorter_than_the_settle_time_begins_no_second_occurrence (r : Record) (lasted : Bool)
+    (isOpen : r.active = true) :
+    (run r [.sight .ok lasted false, .sight .attention lasted false]).begun = r.begun := by
+  obtain ⟨active, told, begun, posts⟩ := r
+  cases lasted <;> simp_all [run, apply, change]
 
 /-- The record keeps an occurrence while it is recent enough and among the newest. -/
 def kept (ageDays rank : Nat) : Bool := ageDays ≤ keptDays && rank < keptRows
@@ -253,7 +324,7 @@ theorem every_counted_occurrence_among_the_newest_is_kept (ageDays rank : Nat)
   simp [kept, keptDays, keptRows, recent, newest]
 
 def readable : String :=
-  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition is reported fine or is no longer reported. A passage through unknown does not end it, so attention, unknown and attention again are one occurrence. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. The board shows an open occurrence as waiting until an owner has been told.\n"
+  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. The board says beside an open occurrence whether an owner was told, main was told or nobody yet.\n"
 
 def rustBool (value : Bool) : String := if value then "true" else "false"
 
@@ -262,6 +333,8 @@ def rustSource : String :=
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n" ++
   s!"pub const DEFAULT_UNKNOWN_SECONDS: u64 = {defaultUnknownSeconds};\n" ++
   s!"pub const MAXIMUM_UNKNOWN_SECONDS: u64 = {maximumUnknownSeconds};\n" ++
+  s!"pub const DEFAULT_SETTLE_SECONDS: u64 = {defaultSettleSeconds};\n" ++
+  s!"pub const MAXIMUM_SETTLE_SECONDS: u64 = {maximumSettleSeconds};\n" ++
   s!"pub const COUNT_DAYS: u64 = {countDays};\npub const KEPT_DAYS: u64 = {keptDays};\npub const KEPT_ROWS: u64 = {keptRows};\n\n" ++
   "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Seen {\n" ++
   String.join (seens.map fun s => "    " ++ s.name ++ ",\n") ++ "}\n\n" ++
@@ -270,12 +343,21 @@ def rustSource : String :=
   "            Self::Attention => \"attention\",\n            Self::Unknown => \"unknown\",\n        }\n    }\n}\n\n" ++
   "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Change {\n    None,\n    Begin(Cause),\n    Finish,\n}\n\n" ++
   "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Telling {\n    Nothing,\n    Owner,\n    Main,\n}\n\n" ++
+  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Placement {\n    Owner,\n    Main,\n    Waiting,\n}\n\n" ++
+  "pub fn valid_settle_seconds(seconds: u64) -> bool {\n    seconds <= MAXIMUM_SETTLE_SECONDS\n}\n\n" ++
+  "/// Fine has settled once it has been reported for the stated time.\npub fn settling(age_seconds: u64, limit_seconds: u64) -> bool {\n    limit_seconds <= age_seconds\n}\n\n" ++
+  "/// Whether the record keeps an ended occurrence of this age and rank among the newest.\npub fn kept(age_days: u64, rank: u64) -> bool {\n    age_days <= KEPT_DAYS && rank < KEPT_ROWS\n}\n\n" ++
   "pub fn valid_unknown_seconds(seconds: u64) -> bool {\n    (1..=MAXIMUM_UNKNOWN_SECONDS).contains(&seconds)\n}\n\n" ++
   "/// Unknown has lasted once it is older than the stated time.\npub fn lasting(age_seconds: u64, limit_seconds: u64) -> bool {\n    limit_seconds < age_seconds\n}\n\n" ++
-  "/// What one sight of a condition does to its occurrence.\n#[rustfmt::skip]\npub fn change(active: bool, seen: Seen, lasted: bool) -> Change {\n" ++
-  "    match (active, seen, lasted) {\n" ++
-  String.join (bools.flatMap fun a => seens.flatMap fun s => bools.map fun l =>
-    s!"        ({rustBool a}, Seen::{s.name}, {rustBool l}) => {(change a s l).rust},\n") ++
+  "/// What one sight of a condition does to its occurrence.\n#[rustfmt::skip]\npub fn change(active: bool, seen: Seen, lasted: bool, settled: bool) -> Change {\n" ++
+  "    match (active, seen, lasted, settled) {\n" ++
+  String.join (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
+    s!"        ({rustBool a}, Seen::{s.name}, {rustBool l}, {rustBool d}) => {(change a s l d).rust},\n") ++
+  "    }\n}\n\n" ++
+  "/// What the controller's sight of a reporter does to that reporter's outage.\n#[rustfmt::skip]\npub fn outage(active: bool, silent: bool, lasted: bool) -> Change {\n" ++
+  "    match (active, silent, lasted) {\n" ++
+  String.join (bools.flatMap fun a => bools.flatMap fun s => bools.map fun l =>
+    s!"        ({rustBool a}, {rustBool s}, {rustBool l}) => {(outage a s l).rust},\n") ++
   "    }\n}\n\n" ++
   "/// Whether the session a check names owns its occurrences.\n#[rustfmt::skip]\npub fn owner(named: bool, known: bool, gone: bool, main: bool) -> bool {\n" ++
   "    match (named, known, gone, main) {\n" ++
@@ -287,20 +369,29 @@ def rustSource : String :=
   String.join (bools.flatMap fun a => bools.flatMap fun t => bools.map fun o =>
     s!"        ({rustBool a}, {rustBool t}, {rustBool o}) => Telling::{(tell a t o).name},\n") ++
   "    }\n}\n\n" ++
-  "/// Whether the board shows an occurrence as waiting.\n#[rustfmt::skip]\npub fn waiting(active: bool, told_owner: bool) -> bool {\n" ++
-  "    match (active, told_owner) {\n" ++
-  String.join (bools.flatMap fun a => bools.map fun t =>
-    s!"        ({rustBool a}, {rustBool t}) => {rustBool (waiting a t)},\n") ++
+  "/// Where an open occurrence stands.\n#[rustfmt::skip]\npub fn placed(told: bool, to_main: bool) -> Placement {\n" ++
+  "    match (told, to_main) {\n" ++
+  String.join (bools.flatMap fun t => bools.map fun m =>
+    s!"        ({rustBool t}, {rustBool m}) => Placement::{(placed t m).name},\n") ++
+  "    }\n}\n\n" ++
+  "/// What the board says beside an open occurrence; an owner's name follows the owner label.\n#[rustfmt::skip]\npub fn label(outage: bool, placement: Placement) -> &'static str {\n" ++
+  "    match (outage, placement) {\n" ++
+  String.join (bools.flatMap fun o => [Placement.owner, .main, .waiting].map fun p =>
+    s!"        ({rustBool o}, Placement::{p.name}) => {(Lean.Json.str (label o p)).compress},\n") ++
   "    }\n}\n"
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 
 def tlaSource : String :=
   "---- MODULE DutyRules ----\n" ++
-  "Change(active, seen, lasted) == CASE\n" ++
-  String.intercalate "\n  [] " (bools.flatMap fun a => seens.flatMap fun s => bools.map fun l =>
+  "Change(active, seen, lasted, settled) == CASE\n" ++
+  String.intercalate "\n  [] " (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ seen = \"" ++ s.name.toLower ++ "\" /\\ lasted = " ++ tlaBool l ++
-    " -> \"" ++ (change a s l).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n" ++
+  "Outage(active, silent, lasted) == CASE\n" ++
+  String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.map fun l =>
+    "    active = " ++ tlaBool a ++ " /\\ silent = " ++ tlaBool s ++ " /\\ lasted = " ++ tlaBool l ++
+    " -> \"" ++ (outage a s l).tla ++ "\"") ++ "\n" ++
   "Tell(active, told, owned) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.map fun o =>
     "    active = " ++ tlaBool a ++ " /\\ told = " ++ tlaBool t ++ " /\\ owned = " ++ tlaBool o ++
