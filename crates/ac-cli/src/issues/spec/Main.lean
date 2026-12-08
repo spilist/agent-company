@@ -19,7 +19,7 @@ def main (args : List String) : IO UInt32 := do
     let input ← (← IO.getStdin).readToEnd
     let value ← IO.ofExcept (Json.parse input)
     let facts : Array Facts ← IO.ofExcept (fromJson? value)
-    (← IO.getStdout).putStrLn (toJson (facts.map admits)).compress
+    (← IO.getStdout).putStrLn (toJson (facts.map fun fact => [admits fact, admitsNote fact])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: issuespec generate | check-generated | eval"

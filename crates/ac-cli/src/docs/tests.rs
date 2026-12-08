@@ -106,7 +106,7 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
                 })
                 .collect();
             assert_eq!(
-                profile.check(doc.as_ref()),
+                profile.check(doc.as_ref(), ""),
                 expected,
                 "profile: {name}, input: {doc:?}"
             );
@@ -138,7 +138,7 @@ fn markdown_and_yaml_boundary_preserves_values_and_rejects_ambiguous_input() {
         let value = parse_frontmatter(source).unwrap();
         assert!(value.is_some());
         assert_eq!(
-            Profile::Metadata.check(value.as_ref())[0].rule,
+            Profile::Metadata.check(value.as_ref(), "")[0].rule,
             "document.mapping"
         );
     }

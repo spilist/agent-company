@@ -16,6 +16,20 @@ Compare the proposal with at least 2 other alternatives using relevant evidence 
 | Alternative 1 | | |
 | Alternative 2 | | |
 
+## Smaller alternative
+
+Name the smaller approach that was tried or considered and why it was dropped.
+
+## Rule placement
+
+Give one row per decision, transition or selection this design introduces or changes.
+Decisions live in Lean and concurrency in TLA+; a Handwritten row says why a model cannot hold the rule and which test remains.
+When there is none, replace the table with the line `This design introduces or changes no decision, transition or selection.`
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| | Lean, TLA+ or Handwritten | | |
+
 ## Recommendation
 
 Explain the choice and the assumption most likely to change it; link the original request and relevant decisions.

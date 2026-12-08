@@ -120,3 +120,45 @@ fn graph_command_explains_real_claims_and_withholds_inference_after_a_cycle() {
             .any(|error| error["rule"] == "relation.cycle")
     );
 }
+
+#[test]
+fn design_profile_admits_real_notes_and_rejects_an_unfilled_or_incomplete_marked_note() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let check = |path: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["docs", "check", "--profile", "design", "--json"])
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    assert!(check(&root.join("docs/design")).status.success());
+
+    let directory = tempfile::tempdir().unwrap();
+    let note = directory.path().join("Note.md");
+    let template = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["docs", "template", "design"])
+        .output()
+        .unwrap();
+    assert!(template.status.success());
+    fs::write(&note, &template.stdout).unwrap();
+    assert_eq!(check(&note).status.code(), Some(1));
+
+    let valid = fs::read_to_string(root.join("docs/design/Design Template.md")).unwrap();
+    let section = "## Smaller alternative";
+    assert!(valid.contains(section));
+    fs::write(&note, valid.replace(section, "## Other")).unwrap();
+    let output = check(&note);
+    assert_eq!(output.status.code(), Some(1));
+    let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reports[0]["errors"][0]["rule"], "design.admission");
+    assert!(
+        reports[0]["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Smaller alternative must")
+    );
+
+    let unmarked = valid.replace("profile: design", "profile: other");
+    fs::write(&note, unmarked.replace(section, "## Other")).unwrap();
+    assert!(check(&note).status.success());
+}

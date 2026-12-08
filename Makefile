@@ -115,6 +115,7 @@ format-docs:
 docs-verify:
 	cargo run --locked --quiet -- docs check docs .github .agents AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
+	cargo run --locked --quiet -- docs check --profile design docs/design
 	cargo run --locked --quiet -- docs graph docs .github AGENTS.md README.md crates/ac-cli/src
 	awiki lint -root . -recursive
 

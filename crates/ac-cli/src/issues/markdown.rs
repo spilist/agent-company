@@ -1,18 +1,17 @@
-use super::{Draft, Facts, Result};
+use super::{Facts, Result, RuleRow, generated};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn facts(draft: &Draft) -> Result<Facts> {
-    let sections = sections(&draft.body)?;
-    let design = draft
-        .labels
-        .iter()
-        .any(|label| label.eq_ignore_ascii_case("design"));
-    let comparison = sections.get("Comparison").copied().unwrap_or_default();
-    let rows = if design {
-        comparison_rows(comparison)?
+pub fn facts(title: bool, design: bool, body: &str) -> Result<Facts> {
+    let sections = sections(body)?;
+    let section = |name: &str| sections.get(name).copied().unwrap_or_default();
+    let (rows, rules) = if design {
+        (
+            table(section("Comparison"), generated::COMPARISON_COLUMNS)?,
+            table(section(generated::RULES_SECTION), generated::RULE_COLUMNS)?,
+        )
     } else {
-        Vec::new()
+        Default::default()
     };
     let complete =
         |row: &Vec<String>| row.len() == 3 && row.iter().all(|cell| !cell.trim().is_empty());
@@ -21,9 +20,11 @@ pub fn facts(draft: &Draft) -> Result<Facts> {
         .filter_map(|row| row.first())
         .map(|name| name.trim().to_lowercase())
         .collect();
-    let summary = sections.get("").copied().unwrap_or_default();
+    let summary = section("");
+    let filled =
+        |row: &Vec<String>, cell: usize| row.get(cell).is_some_and(|s| !s.trim().is_empty());
     Ok(Facts {
-        title: !draft.title.trim().is_empty(),
+        title,
         summary: matches!(
             Parser::new(summary).next(),
             Some(Event::Start(Tag::Paragraph))
@@ -36,13 +37,41 @@ pub fn facts(draft: &Draft) -> Result<Facts> {
             0
         },
         comparison_evidence: !rows.is_empty() && rows.iter().all(complete),
-        recommendation: sections
-            .get("Recommendation")
-            .is_some_and(|text| meaningful(text)),
-        acceptance: sections
-            .get("Acceptance")
-            .is_some_and(|text| meaningful(text)),
+        smaller_alternative: meaningful(section(generated::SMALLER_SECTION)),
+        no_rules: paragraphs(section(generated::RULES_SECTION))
+            .iter()
+            .any(|text| text == generated::NO_RULES),
+        rule_rows: rules
+            .iter()
+            .map(|row| RuleRow {
+                rule: filled(row, 0),
+                home: row.get(1).map(|s| s.trim().to_owned()).unwrap_or_default(),
+                reason: filled(row, 2),
+                test: filled(row, 3),
+            })
+            .collect(),
+        recommendation: meaningful(section("Recommendation")),
+        acceptance: meaningful(section("Acceptance")),
     })
+}
+
+fn paragraphs(text: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut paragraph = None;
+    for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
+        match event {
+            Event::Start(Tag::Paragraph) => paragraph = Some(String::new()),
+            Event::End(TagEnd::Paragraph) => result.extend(paragraph.take()),
+            Event::Text(value) | Event::Code(value) if paragraph.is_some() => {
+                paragraph.as_mut().unwrap().push_str(&value)
+            }
+            Event::SoftBreak | Event::HardBreak if paragraph.is_some() => {
+                paragraph.as_mut().unwrap().push('\n')
+            }
+            _ => (),
+        }
+    }
+    result
 }
 
 fn meaningful(text: &str) -> bool {
@@ -89,7 +118,7 @@ fn sections(body: &str) -> Result<BTreeMap<String, &str>> {
     Ok(result)
 }
 
-fn comparison_rows(text: &str) -> Result<Vec<Vec<String>>> {
+fn table(text: &str, columns: &[&str]) -> Result<Vec<Vec<String>>> {
     let mut tables = 0;
     let mut header = Vec::new();
     let mut rows = Vec::new();
@@ -115,13 +144,10 @@ fn comparison_rows(text: &str) -> Result<Vec<Vec<String>>> {
             _ => (),
         }
     }
-    if tables > 1 {
-        return Err("Comparison must contain one comparison table".into());
-    }
-    if tables == 1 && header != super::generated::COMPARISON_COLUMNS {
+    if tables > 1 || tables == 1 && header != columns {
         return Err(format!(
-            "Comparison columns must be {}; use ac issues template design",
-            super::generated::COMPARISON_COLUMNS.join(", ")
+            "a design section must contain one table with the columns {}; start from ac issues template design or ac docs template design",
+            columns.join(", ")
         )
         .into());
     }

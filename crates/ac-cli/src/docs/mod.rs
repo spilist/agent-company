@@ -34,13 +34,22 @@ pub struct Report {
 pub enum Profile {
     Metadata,
     Adr,
+    Design,
 }
 
 impl Profile {
-    fn check(self, metadata: Option<&Value>) -> Vec<Violation> {
+    fn check(self, metadata: Option<&Value>, body: &str) -> Vec<Violation> {
         match self {
             Self::Metadata => generated::check_metadata(metadata),
             Self::Adr => generated::check_adr(metadata),
+            Self::Design => generated::check_metadata(metadata)
+                .into_iter()
+                .chain(
+                    crate::issues::note_errors(metadata, body)
+                        .iter()
+                        .map(|message| Violation::new("design.admission", message)),
+                )
+                .collect(),
         }
     }
 }
@@ -54,7 +63,7 @@ pub fn check_paths(paths: &[PathBuf], profile: Profile) -> io::Result<Vec<Report
                 "document.frontmatter",
                 &format!("{message} See docs/Documentation.md#metadata-and-links."),
             )],
-            Ok((metadata, _)) => profile.check(metadata.as_ref()),
+            Ok((metadata, body)) => profile.check(metadata.as_ref(), body),
         };
         reports.push(Report { path, errors });
     }
@@ -92,17 +101,20 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
 
-  check                Validate optional metadata or required ADR metadata.
+  check                Validate optional metadata, required ADR metadata or design notes.
+  template             Print a design note to fill in, generated with its check.
   graph                Check both relation forms and report declarations and derived relations.
   rules                Print the contract and vocabulary generated from Lean.
 
   --profile metadata   Check YAML mappings when present (default; paths default to docs).
   --profile adr        Add required decision state and evidence (paths default to docs/adr).
+  --profile design     Add design admission for notes whose frontmatter says
+                       profile: design; other notes pass (paths default to docs/design).
   --json               Print per-file diagnostics as JSON.
 
 Directories are searched recursively for .md files; nested hidden entries and symlinks
@@ -119,13 +131,17 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(
         values.as_slice(),
-        ["--help" | "-h"] | ["check" | "graph" | "rules", "--help" | "-h"]
+        ["--help" | "-h"] | ["check" | "graph" | "rules" | "template", "--help" | "-h"]
     ) {
         println!("{USAGE}\n\n{HELP}");
         return Ok(true);
     }
     if values == ["rules"] {
         print!("{}", generated::RULES);
+        return Ok(true);
+    }
+    if values == ["template", "design"] {
+        print!("{}", crate::issues::note_template());
         return Ok(true);
     }
     let Some((action @ ("check" | "graph"), rest)) =
@@ -147,7 +163,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                 profile = match args.next() {
                     Some("metadata") => Profile::Metadata,
                     Some("adr") => Profile::Adr,
-                    _ => return Err(format!("--profile requires metadata or adr\n{USAGE}")),
+                    Some("design") => Profile::Design,
+                    _ => {
+                        return Err(format!(
+                            "--profile requires metadata, adr or design\n{USAGE}"
+                        ));
+                    }
                 }
             }
             "--" => {
@@ -164,6 +185,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         paths.push(PathBuf::from(match profile {
             Profile::Metadata => "docs",
             Profile::Adr => "docs/adr",
+            Profile::Design => "docs/design",
         }));
     }
     if action == "graph" {

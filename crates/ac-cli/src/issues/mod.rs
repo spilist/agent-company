@@ -32,8 +32,49 @@ pub struct Facts {
     alternatives: usize,
     #[serde(rename = "comparisonEvidence")]
     comparison_evidence: bool,
+    #[serde(rename = "smallerAlternative")]
+    smaller_alternative: bool,
+    #[serde(rename = "noRules")]
+    no_rules: bool,
+    #[serde(rename = "ruleRows")]
+    rule_rows: Vec<RuleRow>,
     recommendation: bool,
     acceptance: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RuleRow {
+    rule: bool,
+    home: String,
+    reason: bool,
+    test: bool,
+}
+
+fn draft_facts(draft: &Draft) -> Result<Facts> {
+    markdown::facts(
+        !draft.title.trim().is_empty(),
+        draft
+            .labels
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case("design")),
+        &draft.body,
+    )
+}
+
+pub fn note_template() -> &'static str {
+    generated::NOTE_TEMPLATE
+}
+
+pub fn note_errors(metadata: Option<&Value>, body: &str) -> Vec<String> {
+    let (key, value) = generated::NOTE_MARKER;
+    let marked = metadata.and_then(|data| data.get(key)?.as_str()) == Some(value);
+    match markdown::facts(true, marked, if marked { body } else { "" }) {
+        Ok(facts) => generated::check_note(&facts)
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        Err(error) => vec![error.to_string()],
+    }
 }
 
 fn read_draft(path: &Path) -> Result<Draft> {
@@ -124,7 +165,7 @@ pub fn run(args: &[String]) -> Result<bool> {
             );
         }
         ["check", path] => {
-            let errors = generated::check(&markdown::facts(&read_draft(Path::new(path))?)?);
+            let errors = generated::check(&draft_facts(&read_draft(Path::new(path))?)?);
             println!("{}", serde_json::to_string_pretty(&errors)?);
             return Ok(errors.is_empty());
         }
@@ -150,7 +191,7 @@ pub fn run(args: &[String]) -> Result<bool> {
 
 fn submit(store: &str, repo: &str, number: Option<&str>, path: &str) -> Result<()> {
     let draft = read_draft(Path::new(path))?;
-    let errors = generated::check(&markdown::facts(&draft)?);
+    let errors = generated::check(&draft_facts(&draft)?);
     if !errors.is_empty() {
         return Err(errors.join("\n").into());
     }

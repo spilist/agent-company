@@ -46,6 +46,8 @@ For example:
 ```sh
 ac docs check docs
 ac docs check --profile adr --json docs/adr
+ac docs check --profile design docs/design
+ac docs template design
 ac docs graph --json docs crates/ac-cli/src
 ac issues template design > /tmp/decision-draft.md
 ```
@@ -77,6 +79,10 @@ The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` 
 Scale detail to the decision; link existing rationale instead of repeating it.
 The [admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) checks writes made through ac; it does not prevent external GitHub edits.
 The design template is generated with its checks; update the Lean source and run `make generate`.
+Start a design note under `docs/design` from `ac docs template design`; its `profile: design` frontmatter selects the same admission through `ac docs check --profile design`, as the [design template note](<design/Design Template.md>) explains.
+A design lists every decision, transition or selection it introduces or changes under Rule placement: decisions live in Lean, concurrency in TLA+, and Rust is generated from them.
+Adding a handwritten decision, transition or selection requires the design to state why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
+A design also names the smaller alternative that was tried or considered and why it was dropped.
 Use `.agents/skills/critique/SKILL.md` at consequential design, specification and shipment boundaries.
 Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
