@@ -14,6 +14,8 @@ inductive Shape where
   | text
   | choice (values : List String)
   | texts (minimum : Nat)
+  | suffixFree (suffixes : List String)
+  | atMost (limit : Nat)
   deriving Repr, DecidableEq
 
 def read (doc : Json) : Path → Json
@@ -42,6 +44,14 @@ def Shape.holds (shape : Shape) (value : Json) : Bool :=
   | .texts minimum =>
     match value.getArr? with
     | .ok values => minimum ≤ values.size && values.all nonemptyText
+    | .error _ => false
+  | .suffixFree suffixes =>
+    match value.getStr? with
+    | .ok name => !suffixes.any fun suffix => name.toLower.endsWith suffix
+    | .error _ => false
+  | .atMost limit =>
+    match value.getNat? with
+    | .ok size => size ≤ limit
     | .error _ => false
 
 structure Rule where
@@ -89,6 +99,8 @@ def Shape.requirement : Shape → String
   | .texts 0 => "must be a list of nonblank strings."
   | .texts 1 => "must be a nonempty list of nonblank strings."
   | .texts minimum => s!"must be a list of nonblank strings; minimum length: {minimum}."
+  | .suffixFree suffixes => s!"must not end with: {String.intercalate ", " suffixes}."
+  | .atMost limit => s!"must be a whole number no greater than {limit}."
 
 def Rule.message (rule : Rule) : String :=
   let subject := if rule.path.isEmpty then "Metadata" else String.intercalate "." rule.path

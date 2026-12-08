@@ -12,6 +12,7 @@ Proofs use Lean's standard axioms; compilation rejects warnings, including admit
 The Rust emitter, predicate helpers, YAML parser, compiler, and filesystem remain outside the proof.
 Differential tests compare generated execution with the Lean reference; boundary tests cover real Markdown, YAML, file selection, and CLI exit status.
 The optional metadata profile knows no ADR fields; the ADR profile composes common mapping requirements with decision requirements.
+The files profile reads no content: it describes every file in a checked directory by its name and size, and refuses archive names and sizes above the limit declared in the rules.
 awiki owns ordinary Markdown structure and links.
 The design profile adds no document rule: it checks common metadata and passes each note's presence, baseline membership, frontmatter and body to the [issue contract](<../issues/Issue Contract.md>), which owns design admission, note standing and the note template.
 The [shared frontmatter parser](../frontmatter.rs) also serves issue drafts without importing either consumer's domain requirements.

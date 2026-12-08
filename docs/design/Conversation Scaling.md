@@ -39,7 +39,7 @@ The command still reads and hashes the entire snapshot on each invocation, and a
 One warm-cache repeat-import comparison used the same approximately 78 MiB source in a private isolated store, with release binaries built using the same toolchain and dependency lock; the baseline used the preceding full-memory importer and the candidate used streaming archive comparison.
 Two ordered baseline runs took 1.16 and 1.24 seconds with 170,464 and 170,568 KiB maximum RSS; the corresponding candidate runs took 1.09 and 1.18 seconds with 90,148 and 90,016 KiB maximum RSS.
 The binaries had SHA-256 `a8c7e68ce17af23ef7b5f6f808a42563bd42d1a3cf8179c1221a36627ab92a24` and `893849dd3916de6a58e5a2bc52afe8d8c1d5bb43f305c640014fe0e361773a89` respectively.
-The [baseline source](evidence/2026-12-08-import-benchmark-baseline.tar.gz) and [candidate source](evidence/2026-12-08-import-benchmark-candidate.tar.gz) preserve the build inputs; both runs reused one store in baseline-then-candidate order.
+The baseline source (`2026-12-08-import-benchmark-baseline.tar.gz`, SHA-256 `c8d339c7d960d6fdccf3d0b24cd3c7d7d3ca975aa2fd7d20b2668bf6a9b8c67b`) and candidate source (`2026-12-08-import-benchmark-candidate.tar.gz`, SHA-256 `348b959c79fcc732f4780132b10fa22e2fa529f05371b1a682e4e1592dc42b6f`) preserve the build inputs; both runs reused one store in baseline-then-candidate order.
 These two ordered warm-cache comparisons support a narrower memory observation, not a general latency or cold-cache claim.
 The candidate still loads the complete incoming snapshot, writes and fsyncs a complete temporary snapshot, and verifies the previous archive while holding the conversation write transaction.
 
@@ -116,3 +116,6 @@ Change, replace and delete a source between a saved verification checkpoint and 
 Compare cold, warm and repeated-append cost using the same representative long source: bytes read and written, retained logical and physical storage, peak memory, controller lock time and end-to-end latency.
 Include the actual 78 MiB Main source on an isolated copy and record selected-lineage and internal-notification ambiguity; no new observation automatically authenticates a human.
 Retain the old source and state until backup, rollback, prior-binary behavior and safe activation have been demonstrated.
+
+The archives named above by file name and SHA-256 are not tracked in the repository.
+Their bytes are kept in the workspace store under `evidence/repository/` and in repository history at commit `e2ca59733622c9b61dd480f772f0a606304be8d1`.

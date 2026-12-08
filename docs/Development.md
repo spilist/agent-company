@@ -99,6 +99,8 @@ A slot's `scratch` folder holds its temporary stores, and the next claim empties
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count bounds working copies but not the ignored build output inside each.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
+Evidence bytes, such as a reviewed source archive, a build output or a capture, go in the workspace store's `evidence` folder and never under `docs`.
+`make docs-verify` runs `ac docs check --profile files docs`, which refuses any archive and any file over 100 KiB there.
 
 ## Structural review
 

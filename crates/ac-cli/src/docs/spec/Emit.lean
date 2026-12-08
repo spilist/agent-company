@@ -19,6 +19,8 @@ def Shape.rust (shape : Shape) (path : Path) : String :=
   | .text => s!"nonempty_text({value})"
   | .choice values => s!"choice({value}, {strings values})"
   | .texts minimum => s!"texts({value}, {minimum})"
+  | .suffixFree suffixes => s!"suffix_free({value}, {strings suffixes})"
+  | .atMost limit => s!"at_most({value}, {limit})"
 
 def Rule.rust (rule : Rule) : String :=
   let conditions := rule.conditions.map fun (path, value) =>
@@ -54,8 +56,8 @@ def relationRust : String :=
 
 def rustSource : String :=
   "use super::relations::RelationEdge;\n" ++
-  "use super::{Violation, choice, known_keys, nonempty_text, read, texts};\n" ++
-  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (profiles.map Profile.rust) ++ "\n" ++ relationRust
+  "use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};\n" ++
+  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust
 
 def Shape.json : Shape → Json
   | .object => Json.mkObj [("op", toJson "object")]
@@ -65,6 +67,8 @@ def Shape.json : Shape → Json
   | .text => Json.mkObj [("op", toJson "text")]
   | .choice values => Json.mkObj [("op", toJson "choice"), ("values", toJson values)]
   | .texts minimum => Json.mkObj [("op", toJson "texts"), ("minimum", toJson minimum)]
+  | .suffixFree suffixes => Json.mkObj [("op", toJson "suffix_free"), ("suffixes", toJson suffixes)]
+  | .atMost limit => Json.mkObj [("op", toJson "at_most"), ("limit", toJson limit)]
 
 def Rule.json (rule : Rule) : Json := Json.mkObj [
   ("id", toJson rule.id), ("path", toJson rule.path), ("check", rule.shape.json),
@@ -79,7 +83,7 @@ def ir : String :=
       ("name", toJson kind.name), ("inverse", toJson kind.inverse),
       ("transitive", toJson kind.transitive), ("acyclic", toJson kind.acyclic),
       ("meaning", toJson kind.meaning)])),
-    ("profiles", toJson (profiles.map fun profile => Json.mkObj [
+    ("profiles", toJson (checkedProfiles.map fun profile => Json.mkObj [
       ("name", toJson profile.name), ("required", toJson (profile.required.map Rule.json)),
       ("rules", toJson (profile.checks.map Rule.json))]))]).pretty ++ "\n"
 
@@ -99,6 +103,9 @@ def formatDocument : String :=
       | some rule => rule.message ++ "\n\n") ++
     "| Rule | Applies when metadata is present | Required action |\n|---|---|---|\n" ++
     String.join (profile.checks.map ruleRow) ++ "\n") ++
+  "## files\n\nEvery file in a checked directory is described by its name and its size in bytes.\n\n" ++
+  "| Rule | Applies to a file | Required action |\n|---|---|---|\n" ++
+  String.join (fileProfile.checks.map ruleRow) ++ "\n" ++
   "Dates are checked as text; calendar validity and source truth require separate review.\n" ++
   "The checker does not grant runtime adoption authority.\n\n" ++
   "## Relations\n\n" ++

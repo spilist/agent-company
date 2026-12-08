@@ -21,7 +21,7 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["eval", name] =>
-    let some profile := profiles.find? (fun profile => profile.name == name)
+    let some profile := checkedProfiles.find? (fun profile => profile.name == name)
       | throw (IO.userError "unknown document profile")
     let input ← (← IO.getStdin).readToEnd
     let parsed ← IO.ofExcept (Json.parse input)
@@ -39,5 +39,5 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (toJson (graphs.map Relations.inferred)).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval metadata|adr | eval-relations"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval metadata|adr|files | eval-relations"
     return 2
