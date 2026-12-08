@@ -74,6 +74,8 @@ A nested domain is named by its path, as in `make test D=workspace/duty`; its pr
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `model_tests.rs` compares generated Rust with the Lean evaluator, `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 `make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
+`make model-check` and `make test D=` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
 Generated freshness is checked there once per formal domain; correspondence tests retain an independent Lean evaluator because code generation itself is not proved.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.

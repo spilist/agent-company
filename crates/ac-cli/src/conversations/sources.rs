@@ -1,6 +1,6 @@
 use super::{
     Result,
-    generated::{self, StoreAction},
+    generated::{self, Past, StoreAction},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -11,6 +11,8 @@ use std::{
 };
 
 pub const SCHEMA: &str = include_str!("containers.sql");
+
+const REMEDY: &str = "Run `ac conversations migrate-sources STORE --apply` to rebuild a container from original files that still verify, or restore the file from a copy of `sources`.";
 
 pub fn container_path(archive: &Path, id: i64) -> PathBuf {
     archive.join(format!("{id}.container"))
@@ -79,6 +81,7 @@ pub fn hash_stream(
 /// One snapshot's bytes: the first `length` bytes of its container, or its own original file.
 pub struct Stored {
     file: File,
+    path: PathBuf,
     digest: String,
     pub length: u64,
     pub container: Option<i64>,
@@ -86,16 +89,28 @@ pub struct Stored {
 
 impl Stored {
     /// Streams the snapshot to `observe`; what was observed counts only when this returns `Ok`.
-    pub fn verify(mut self, observe: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    /// Damage is reported before any error of `observe`, which may only be a symptom of it.
+    pub fn verify(mut self, mut observe: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         let limit = match self.container {
             Some(_) => self.length,
             None => self.length.saturating_add(1),
         };
-        let hashed = hash_stream(&mut self.file, limit, None, observe)?;
+        let mut refused = None;
+        let hashed = hash_stream(&mut self.file, limit, None, |chunk| {
+            if refused.is_none() {
+                refused = observe(chunk).err();
+            }
+            Ok(())
+        })?;
         if hashed.size != self.length || hashed.digest != self.digest {
-            return Err("Preserved source snapshot is damaged or changed while reading".into());
+            return Err(format!(
+                "{} does not hold snapshot {}: it is damaged or changed while being read. {REMEDY}",
+                self.path.display(),
+                self.digest
+            )
+            .into());
         }
-        Ok(())
+        refused.map_or(Ok(()), Err)
     }
 }
 
@@ -125,18 +140,23 @@ pub fn open_in(db: &Connection, archive: &Path, digest: &str) -> Result<Stored> 
         Some((container, length)) => (container_path(archive, container), length, Some(container)),
         None => (original_path(archive, digest), 0, None),
     };
-    let file = crate::storage::open_regular(&path, true)
-        .map_err(|error| format!("Source snapshot {digest} cannot be opened ({error})"))?;
+    let file = crate::storage::open_regular(&path, true).map_err(|error| {
+        format!(
+            "{} cannot be opened for snapshot {digest} ({error}). {REMEDY}",
+            path.display()
+        )
+    })?;
     let available = file.metadata()?.len();
     if container.is_some() && available < length {
         return Err(format!(
-            "{} is shorter than snapshot {digest}; restore it",
+            "{} is shorter than snapshot {digest}. {REMEDY}",
             path.display()
         )
         .into());
     }
     Ok(Stored {
         file,
+        path,
         digest: digest.into(),
         length: if container.is_some() {
             length
@@ -179,13 +199,17 @@ impl Incoming<'_> {
         }
     }
 
-    fn prefix_digest(&self, length: u64) -> Result<String> {
+    fn range_digest(&self, start: u64, end: u64) -> Result<String> {
         match self {
-            Self::Bytes(bytes) => Ok(crate::storage::digest(&bytes[..usize::try_from(length)?])),
-            Self::File { marked, .. } if marked.is_some_and(|(at, _)| at == length) => Ok(marked
-                .map(|(_, digest)| digest.to_owned())
-                .unwrap_or_default()),
-            Self::File { path, .. } => prefix_digest(path, length),
+            Self::Bytes(bytes) => Ok(crate::storage::digest(
+                &bytes[usize::try_from(start)?..usize::try_from(end)?],
+            )),
+            Self::File { marked, .. } if start == 0 && marked.is_some_and(|(at, _)| at == end) => {
+                Ok(marked
+                    .map(|(_, digest)| digest.to_owned())
+                    .unwrap_or_default())
+            }
+            Self::File { path, .. } => range_digest(path, start, end),
         }
     }
 
@@ -205,6 +229,26 @@ impl Incoming<'_> {
     }
 }
 
+/// Container files a transaction created; they are removed unless it reaches its commit.
+#[derive(Default)]
+pub struct Created {
+    paths: Vec<PathBuf>,
+}
+
+impl Created {
+    pub fn keep(mut self) {
+        self.paths.clear();
+    }
+}
+
+impl Drop for Created {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Placement {
     pub action: StoreAction,
@@ -221,20 +265,22 @@ pub fn action_name(action: StoreAction) -> &'static str {
         StoreAction::ByLength => "by_length",
         StoreAction::Open => "open",
         StoreAction::Apart => "apart",
+        StoreAction::Damaged => "damaged",
     }
 }
 
-fn prefix_digest(path: &Path, length: u64) -> Result<String> {
+pub fn range_digest(path: &Path, start: u64, end: u64) -> Result<String> {
     let mut file = crate::storage::open_regular(path, true)?;
-    let hashed = hash_stream(&mut file, length, None, |_| Ok(()))?;
-    if hashed.size != length {
-        return Err(format!("{} is shorter than its record; restore it", path.display()).into());
+    file.seek(SeekFrom::Start(start))?;
+    let hashed = hash_stream(&mut file, end - start, None, |_| Ok(()))?;
+    if hashed.size != end - start {
+        return Err(format!("{} is shorter than its record. {REMEDY}", path.display()).into());
     }
     Ok(hashed.digest)
 }
 
-/// Whether the shorter of a container and the incoming bytes is a prefix of the longer; the
-/// container is read only when the incoming bytes are shorter than it.
+/// Whether the shorter of a container's recorded bytes and the incoming bytes is a prefix of the
+/// longer; the container is read only when the incoming bytes are shorter than it.
 pub fn agrees(
     archive: &Path,
     container: i64,
@@ -244,9 +290,10 @@ pub fn agrees(
     incoming: &Incoming,
 ) -> Result<bool> {
     if incoming.length() >= stored {
-        Ok(incoming.prefix_digest(stored)? == stored_digest)
+        Ok(incoming.range_digest(0, stored)? == stored_digest)
     } else {
-        Ok(prefix_digest(&container_path(archive, container), incoming.length())? == digest)
+        let path = container_path(archive, container);
+        Ok(range_digest(&path, 0, incoming.length())? == digest)
     }
 }
 
@@ -259,6 +306,33 @@ pub fn container(db: &Connection, id: i64) -> Result<(u64, String)> {
     Ok((u64::try_from(length)?, digest))
 }
 
+fn available(path: &Path) -> Result<u64> {
+    match std::fs::metadata(path) {
+        Ok(found) => Ok(found.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// A number above every container row and every container file, so no file is ever reused.
+fn fresh(db: &Connection, archive: &Path) -> Result<i64> {
+    let mut highest: i64 =
+        db.query_row("SELECT coalesce(max(id), 0) FROM containers", [], |row| {
+            row.get(0)
+        })?;
+    for entry in std::fs::read_dir(archive)? {
+        let name = entry?.file_name();
+        if let Some(number) = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(".container"))
+            .and_then(|number| number.parse::<i64>().ok())
+        {
+            highest = highest.max(number);
+        }
+    }
+    Ok(highest + 1)
+}
+
 /// Applies the store action inside the caller's write transaction, syncing bytes before their rows.
 pub fn store(
     db: &Connection,
@@ -266,9 +340,10 @@ pub fn store(
     target: Option<i64>,
     digest: &str,
     incoming: &Incoming,
+    created: &mut Created,
 ) -> Result<Placement> {
     if let Some((container, _)) = locate(db, digest)? {
-        let action = generated::store_action(true, target.is_some(), 0, 0, false);
+        let action = generated::store_action(true, target.is_some(), 0, 0, false, Past::Nothing);
         return Ok(Placement {
             action,
             container,
@@ -280,14 +355,21 @@ pub fn store(
     let held = target
         .map(|id| container(db, id).map(|(stored, digest)| (id, stored, digest)))
         .transpose()?;
-    let (stored, agreed) = match &held {
-        Some((id, stored, stored_digest)) => (
-            *stored,
-            agrees(archive, *id, *stored, stored_digest, digest, incoming)?,
-        ),
-        None => (0, false),
+    let (stored, agreed, past, on_disk) = match &held {
+        Some((id, stored, stored_digest)) => {
+            let path = container_path(archive, *id);
+            let on_disk = available(&path)?;
+            let end = on_disk.min(length);
+            let tail = end <= *stored
+                || range_digest(&path, *stored, end)? == incoming.range_digest(*stored, end)?;
+            let past = generated::past_of(on_disk, *stored, tail);
+            let agreed = past != Past::Missing
+                && agrees(archive, *id, *stored, stored_digest, digest, incoming)?;
+            (*stored, agreed, past, on_disk)
+        }
+        None => (0, false, Past::Nothing, 0),
     };
-    let action = generated::store_action(false, held.is_some(), stored, length, agreed);
+    let action = generated::store_action(false, held.is_some(), stored, length, agreed, past);
     let record = |container: i64| {
         db.execute(
             "INSERT INTO stored_snapshots (digest, container, length) VALUES (?1, ?2, ?3)",
@@ -301,48 +383,51 @@ pub fn store(
             (id, 0, None)
         }
         (StoreAction::Extend, Some((id, ..))) => {
-            let path = container_path(archive, id);
-            let mut file = OpenOptions::new().write(true).open(&path)?;
-            let metadata = file.metadata()?;
-            if !metadata.is_file() || metadata.len() < stored {
-                return Err(format!(
-                    "{} is shorter than its record; restore it before importing",
-                    path.display()
-                )
-                .into());
-            }
-            file.seek(SeekFrom::Start(stored))?;
-            incoming.write_from(stored, &mut file)?;
+            let start = on_disk.min(length);
+            let mut file = OpenOptions::new()
+                .write(true)
+                .open(container_path(archive, id))?;
+            file.seek(SeekFrom::Start(start))?;
+            incoming.write_from(start, &mut file)?;
             file.sync_all()?;
             db.execute(
                 "UPDATE containers SET length = ?2, digest = ?3 WHERE id = ?1",
                 params![id, i64::try_from(length)?, digest],
             )?;
             record(id)?;
-            (id, length - stored, None)
+            (id, length - start, None)
         }
         (StoreAction::Open | StoreAction::Apart, held) => {
             let earlier = held
                 .filter(|_| action == StoreAction::Apart)
                 .map(|(id, ..)| id);
+            let id = fresh(db, archive)?;
             db.execute(
-                "INSERT INTO containers (length, digest, apart_from) VALUES (?1, ?2, ?3)",
-                params![i64::try_from(length)?, digest, earlier],
+                "INSERT INTO containers (id, length, digest, apart_from) VALUES (?1, ?2, ?3, ?4)",
+                params![id, i64::try_from(length)?, digest, earlier],
             )?;
-            let id = db.last_insert_rowid();
             let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
+            options.write(true).create_new(true);
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
                 options.mode(0o600);
             }
-            let mut file = options.open(container_path(archive, id))?;
+            let path = container_path(archive, id);
+            let mut file = options.open(&path)?;
+            created.paths.push(path);
             incoming.write_from(0, &mut file)?;
             file.sync_all()?;
             File::open(archive)?.sync_all()?;
             record(id)?;
             (id, length, earlier)
+        }
+        (StoreAction::Damaged, Some((id, ..))) => {
+            return Err(format!(
+                "{} is shorter than its record ({on_disk} of {stored} bytes). {REMEDY}",
+                container_path(archive, id).display()
+            )
+            .into());
         }
         _ => return Err("A store action needs the container it was decided for".into()),
     };
@@ -355,7 +440,12 @@ pub fn store(
 }
 
 /// Stores every snapshot of one source that still lives in its own file, oldest first.
-pub fn adopt(db: &Connection, archive: &Path, source: &str) -> Result<Vec<(String, Placement)>> {
+pub fn adopt(
+    db: &Connection,
+    archive: &Path,
+    source: &str,
+    created: &mut Created,
+) -> Result<Vec<(String, Placement)>> {
     let mut pending = db.prepare(
         "SELECT s.rowid, s.digest, s.source_bytes FROM snapshots s
          LEFT JOIN stored_snapshots l ON l.digest = s.digest
@@ -380,48 +470,80 @@ pub fn adopt(db: &Connection, archive: &Path, source: &str) -> Result<Vec<(Strin
                 |found| found.get(0),
             )
             .optional()?;
-        let placement = adopt_file(db, archive, target, &digest, Some(u64::try_from(bytes)?))?;
+        let expected = Some(u64::try_from(bytes)?);
+        let placement = adopt_file(db, archive, target, &digest, expected, created)?;
         placed.push((digest, placement));
     }
     Ok(placed)
 }
 
-/// Stores one original snapshot file after checking that its bytes have the digest in its name.
-pub fn adopt_file(
-    db: &Connection,
+/// Checks that an original snapshot file has the digest in its name and returns its length.
+pub fn checked_original(
     archive: &Path,
-    target: Option<i64>,
     digest: &str,
-    expected: Option<u64>,
-) -> Result<Placement> {
+    mark: Option<u64>,
+) -> Result<(u64, Option<String>)> {
     let path = original_path(archive, digest);
     let mut file = crate::storage::open_regular(&path, true)?;
     let length = file.metadata()?.len();
-    let stored = target.map(|id| container(db, id)).transpose()?;
-    let mark = stored.as_ref().map(|(stored, _)| *stored);
     let hashed = hash_stream(&mut file, length.saturating_add(1), mark, |_| Ok(()))?;
-    if hashed.digest != digest
-        || hashed.size != length
-        || expected.is_some_and(|bytes| bytes != length)
-    {
+    if hashed.digest != digest || hashed.size != length {
         return Err(format!(
             "{} does not have the digest in its name; restore it before migrating",
             path.display()
         )
         .into());
     }
-    let marked = mark.zip(hashed.marked.as_deref());
-    store(
-        db,
-        archive,
-        target,
-        digest,
-        &Incoming::File {
-            path: &path,
-            length,
-            marked,
-        },
-    )
+    Ok((length, hashed.marked))
+}
+
+pub fn adopt_file(
+    db: &Connection,
+    archive: &Path,
+    target: Option<i64>,
+    digest: &str,
+    expected: Option<u64>,
+    created: &mut Created,
+) -> Result<Placement> {
+    let path = original_path(archive, digest);
+    let stored = target.map(|id| container(db, id)).transpose()?;
+    let mark = stored.as_ref().map(|(stored, _)| *stored);
+    let (length, marked) = checked_original(archive, digest, mark)?;
+    if expected.is_some_and(|bytes| bytes != length) {
+        return Err(format!(
+            "{} does not have the length its snapshot row records; restore it before migrating",
+            path.display()
+        )
+        .into());
+    }
+    let incoming = Incoming::File {
+        path: &path,
+        length,
+        marked: mark.zip(marked.as_deref()),
+    };
+    store(db, archive, target, digest, &incoming, created)
+}
+
+/// Writes a container's recorded bytes again from the original file that has its digest.
+pub fn rebuild(archive: &Path, id: i64, length: u64, digest: &str) -> Result<()> {
+    let (found, _) = checked_original(archive, digest, None)?;
+    if found != length {
+        return Err("the original file does not have the container's recorded length".into());
+    }
+    let incoming = Incoming::File {
+        path: &original_path(archive, digest),
+        length,
+        marked: None,
+    };
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(container_path(archive, id))?;
+    incoming.write_from(0, &mut file)?;
+    file.sync_all()?;
+    File::open(archive)?.sync_all()?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -220,6 +220,7 @@ fn conflicting_identity_rolls_back_new_events_and_receipts_without_rewriting_sou
         "original"
     );
     assert_eq!(containers(&store).len(), 1);
+    assert_eq!(fs::read_dir(store.join("sources")).unwrap().count(), 1);
     assert_eq!(stored(&store, &first[0].snapshot).unwrap(), bytes);
 }
 

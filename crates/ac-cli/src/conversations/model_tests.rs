@@ -38,18 +38,26 @@ fn generated_store_action_matches_lean_at_length_boundaries() {
     let mut cases = Vec::new();
     let mut expected = Vec::new();
     let lengths = [0, 1, 2, u64::MAX - 1, u64::MAX];
-    for bits in 0..8 {
-        let (recorded, present, agrees) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+    for bits in 0..16 {
+        let (recorded, present, agrees, tail) =
+            (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
         for stored in lengths {
             for incoming in lengths {
-                cases.push(
-                    json!({"check": "store", "recorded": recorded, "present": present,
-                    "stored": stored, "incoming": incoming, "agrees": agrees}),
-                );
-                expected.push(json!({
-                    "action": format!("{:?}", generated::store_action(recorded, present, stored, incoming, agrees)),
-                    "holds": generated::holds(stored, incoming, agrees),
-                }));
+                for available in lengths {
+                    cases.push(
+                        json!({"check": "store", "recorded": recorded, "present": present,
+                        "stored": stored, "incoming": incoming, "agrees": agrees,
+                        "available": available, "tail": tail}),
+                    );
+                    let past = generated::past_of(available, stored, tail);
+                    let action =
+                        generated::store_action(recorded, present, stored, incoming, agrees, past);
+                    expected.push(json!({
+                        "past": format!("{past:?}"),
+                        "action": format!("{action:?}"),
+                        "holds": generated::holds(stored, incoming, agrees),
+                    }));
+                }
             }
         }
     }

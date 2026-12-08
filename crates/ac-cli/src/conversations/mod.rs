@@ -130,22 +130,28 @@ Each source log is stored once, as a container that imports only append to; a sn
 length into it with its SHA-256. A receipt's `stored` says what the import did: known (already
 recorded), refer or by_length (the container already holds these bytes), extend (added_bytes were
 appended), open (first container of this source) or apart (the bytes do not continue container
-apart_from, so they were stored whole in a new one and nothing was mixed). An import hashes the
+apart_from, or its file holds other bytes past what this database recorded, so they were stored
+whole in a new one and nothing was mixed). An import hashes the
 source once and does not read the container; migrate-sources --check reads everything back.
 
 migrate-sources without an option, or with --check, writes nothing: it reads every snapshot and
 every source digest that STORE/journal.sqlite3 cites through the archive's reader and reports the
 original DIGEST.jsonl files, the containers, files no snapshot names, and what --drop-originals
 would free. --apply builds containers from the original files and keeps the originals; run it
-again after an interruption. --drop-originals removes the original files, only when everything
-has just verified from containers; it is the one step that cannot be undone, and executables
-from before containers can no longer verify a source or continue an import afterwards.
+again after an interruption. It also rebuilds a container that no longer verifies from an original
+that does. Both exit with status 1 when anything failed to verify. --drop-originals removes the
+original files, only when everything has just verified from containers; it is the one step the
+tool cannot undo, and executables from before containers can no longer verify a source or
+continue an import afterwards. Stop the agent-company-* units and copy both databases and sources
+first; the order of steps is in the Conversation Contract under Stored sources. An older database
+put back beside newer containers is safe to import into: no container file is replaced or
+overwritten with different bytes.
 
 Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
 repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
 
-pub fn run(args: &[String]) -> Result<()> {
+pub fn run(args: &[String]) -> Result<bool> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"]
@@ -172,6 +178,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(_) => return Err(USAGE.into()),
             };
             println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(report.clean());
         }
         ["context-hook", provider] => context_hook::run(provider)?,
         ["context-hook-version"] => println!("3"),
@@ -229,7 +236,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         _ => return Err(USAGE.into()),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {

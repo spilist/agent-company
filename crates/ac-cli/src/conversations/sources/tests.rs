@@ -40,7 +40,10 @@ fn a_container_is_read_only_to_the_recorded_length_and_an_original_must_not_grow
     let db = Connection::open(directory.path().join("conversations.sqlite3")).unwrap();
     db.execute_batch(SCHEMA).unwrap();
     let digest = crate::storage::digest(b"recorded");
-    let placed = store(&db, &archive, None, &digest, &Incoming::Bytes(b"recorded")).unwrap();
+    let mut created = Created::default();
+    let incoming = Incoming::Bytes(b"recorded");
+    let placed = store(&db, &archive, None, &digest, &incoming, &mut created).unwrap();
+    created.keep();
     assert_eq!((placed.action, placed.added), (StoreAction::Open, 8));
     std::fs::OpenOptions::new()
         .append(true)

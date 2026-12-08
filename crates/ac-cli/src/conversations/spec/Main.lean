@@ -20,9 +20,12 @@ def evaluate (item : Json) : Except String Json := do
     let stored ← item.getObjValAs? Nat "stored"
     let incoming ← item.getObjValAs? Nat "incoming"
     let agrees ← item.getObjValAs? Bool "agrees"
+    let past := pastOf (← item.getObjValAs? Nat "available") stored
+      (← item.getObjValAs? Bool "tail")
     return Json.mkObj [
+      ("past", toJson past.rust),
       ("action", toJson (storeAction (← item.getObjValAs? Bool "recorded")
-        (← item.getObjValAs? Bool "present") stored incoming agrees).rust),
+        (← item.getObjValAs? Bool "present") stored incoming agrees past).rust),
       ("holds", toJson (holds stored incoming agrees))]
   | _ => throw "unknown check"
 

@@ -34,3 +34,25 @@ Fresh-Eye Satisfaction: parent-delegated for both.
 - Pasted blocks inside a person's row are not separable. Valid but Defer: stated as unknowable in the design.
 
 The repairs after the review were not reviewed again.
+
+## Step two shipment
+
+Two fresh read-only reviewers examined commit `f6e4795`, one the formal model and one the migration on real data; the model reviewer blocked and the data reviewer deferred the live drop.
+Fresh-Eye Satisfaction: parent-delegated for both.
+The data reviewer migrated a copy of the live store, 958,097,119 bytes in 25 files to 116,823,500 bytes in 3 containers, and reproduced 25 of 25 digests with an independent script.
+It killed the apply at five points and the drop at three, saw four kinds of damage all caught, saw the previous executable verify 10 of 10 cited sources before the drop and 0 of 10 after, and found the statements output identical before and after.
+
+- An import into a restored older database took the database's next number, truncated an existing container and destroyed the only copy. Act Before Ship: a new container takes a number above every row and file and is created only if absent; a process test reproduces the restore.
+- In the same state a log rewritten past the backed-up length overwrote the newer tail. Act Before Ship: the store action takes what the file holds past the recorded length, adopts agreeing bytes and stores differing ones apart, with theorems and a process test.
+- The TLA+ model had no restore, no container opening or numbering, and a fixed agreement. Act Before Ship: a restore model with a rewritable log, numbering and a database put back, and the invariant that no recorded prefix is ever overwritten.
+- `--check` and `--apply` exited 0 with failed snapshots. Act Before Ship: they exit with status 1.
+- A damaged container could not be repaired by the tool while intact originals existed. Act Before Ship: `--apply` rebuilds it from the original that verifies, and the refusal says what works.
+- No operator runbook. Act Before Ship: the conversation contract lists the steps and the help points to it.
+- The broken model variants were run by hand. Bundle Anyway: each is a config the gate requires TLC to reject, for the container and duty models.
+- `holds` was emitted as a literal and its length comparison repeated by hand. Bundle Anyway: it is emitted from the definition and the repeat is removed.
+- Errors for a flipped byte and a missing container did not name the file. Bundle Anyway: they name it and the remedy.
+- The contract omitted that an extension over a damaged container succeeds, that sources are keyed by path, and that conversation reads never touch containers. Bundle Anyway: stated.
+- The design asks for verification through the previous executable before originals go; the command does not invoke it. Valid but Defer: it is an operator step in the runbook.
+- The same transcript under another path is stored twice. Valid but Defer: owner step three, which imports by one canonical path.
+
+The repairs after the review were read by the parent and not reviewed again.

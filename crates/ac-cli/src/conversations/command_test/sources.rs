@@ -156,15 +156,15 @@ fn import_killed_after_its_append_leaves_recorded_snapshots_readable_and_is_repe
         )
         .unwrap();
     assert_eq!(recorded, (first.len() as i64, 1));
-    let torn = [&first[..], b"### torn"].concat();
-    fs::write(&container, &torn).unwrap();
+    let torn = &second[..first.len() + 7];
+    fs::write(&container, torn).unwrap();
     let checked = done(archive.migrate("--check"));
     assert_eq!(checked["snapshots"]["verified_from_containers"], 1);
     assert_eq!(checked["container_bytes"], first.len());
     assert_eq!(checked["container_file_bytes"], torn.len());
     let repeated = done(archive.import("log.jsonl", &second));
     assert_eq!(repeated[0]["stored"], "extend");
-    assert_eq!(repeated[0]["added_bytes"], second.len() - first.len());
+    assert_eq!(repeated[0]["added_bytes"], second.len() - torn.len());
     assert_eq!(
         (
             repeated[0]["inserted"].clone(),
@@ -176,6 +176,66 @@ fn import_killed_after_its_append_leaves_recorded_snapshots_readable_and_is_repe
     let checked = done(archive.migrate("--check"));
     assert_eq!(checked["snapshots"]["verified_from_containers"], 2);
     assert_eq!(checked["snapshots"]["failed"], json!([]));
+}
+
+#[test]
+fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
+    let archive = Archive::new();
+    let database = archive.store.join("conversations.sqlite3");
+    let saved = |name: &str| archive.directory.path().join(name);
+    let a1 = log("a", &[("a-1", "one")]);
+    let a2 = log("a", &[("a-1", "one"), ("a-2", "two")]);
+    done(archive.import("a.jsonl", &a1));
+    fs::copy(&database, saved("older")).unwrap();
+    done(archive.import("a.jsonl", &a2));
+    let b1 = log("b", &[("b-1", "other")]);
+    assert_eq!(done(archive.import("b.jsonl", &b1))[0]["container"], 2);
+    fs::copy(&database, saved("newer")).unwrap();
+
+    fs::copy(saved("older"), &database).unwrap();
+    let c1 = log("c", &[("c-1", "a source the older database never saw")]);
+    let opened = done(archive.import("c.jsonl", &c1));
+    assert_eq!(
+        (opened[0]["stored"].clone(), opened[0]["container"].clone()),
+        (json!("open"), json!(3))
+    );
+    assert_eq!(fs::read(archive.file("2.container")).unwrap(), b1);
+    assert_eq!(
+        done(archive.migrate("--check"))["other_files"][0]["name"],
+        "2.container"
+    );
+
+    let rewritten = log(
+        "a",
+        &[("a-1", "one"), ("a-9", "not what the newer one holds")],
+    );
+    let apart = archive.import("a.jsonl", &rewritten);
+    assert!(String::from_utf8_lossy(&apart.stderr).contains("does not continue container 1"));
+    let apart = done(apart);
+    assert_eq!(
+        (apart[0]["stored"].clone(), apart[0]["apart_from"].clone()),
+        (json!("apart"), json!(1))
+    );
+    assert_eq!(fs::read(archive.file("1.container")).unwrap(), a2);
+
+    fs::copy(saved("older"), &database).unwrap();
+    let adopted = done(archive.import("a.jsonl", &a2));
+    assert_eq!(
+        (
+            adopted[0]["stored"].clone(),
+            adopted[0]["added_bytes"].clone()
+        ),
+        (json!("extend"), json!(0))
+    );
+    assert_eq!(fs::read(archive.file("1.container")).unwrap(), a2);
+    let a3 = log("a", &[("a-1", "one"), ("a-2", "two"), ("a-3", "three")]);
+    let grown = done(archive.import("a.jsonl", &a3));
+    assert_eq!(grown[0]["added_bytes"], a3.len() - a2.len());
+
+    fs::copy(saved("newer"), &database).unwrap();
+    let newer = done(archive.migrate("--check"));
+    assert_eq!(newer["snapshots"]["verified_from_containers"], 3);
+    assert_eq!(newer["snapshots"]["failed"], json!([]));
 }
 
 #[test]
@@ -254,14 +314,18 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
         b1.len() + a2.len() + stray.len()
     );
     assert_eq!(applied["container_file_bytes"], applied["container_bytes"]);
+    assert_eq!(
+        applied["other_files"],
+        json!([{"name": "2.container", "bytes": a2.len()}])
+    );
     assert_eq!(applied["snapshots"]["verified_from_containers"], 3);
     assert_eq!(
         applied["journal"],
         json!({"total": 1, "verified_from_containers": 1, "verified_from_originals": 0, "failed": []})
     );
     let mut unreferenced = vec![
-        json!({"digest": digest(held), "bytes": held.len(), "container": 2}),
-        json!({"digest": digest(stray), "bytes": stray.len(), "container": 3}),
+        json!({"digest": digest(held), "bytes": held.len(), "container": 3}),
+        json!({"digest": digest(stray), "bytes": stray.len(), "container": 4}),
     ];
     unreferenced.sort_by_key(|file| file["digest"].as_str().map(str::to_owned));
     assert_eq!(applied["unreferenced"], Value::Array(unreferenced));
@@ -279,7 +343,7 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
     let grown = done(archive.import("a.jsonl", &a3));
     assert_eq!(
         (grown[0]["stored"].clone(), grown[0]["container"].clone()),
-        (json!("extend"), json!(2))
+        (json!("extend"), json!(3))
     );
     assert_eq!(grown[0]["added_bytes"], a3.len() - a2.len());
 
@@ -290,8 +354,11 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     left.sort();
-    assert_eq!(left, ["1.container", "2.container", "3.container"]);
-    assert_eq!(fs::read(archive.file("2.container")).unwrap(), a3);
+    assert_eq!(
+        left,
+        ["1.container", "2.container", "3.container", "4.container"]
+    );
+    assert_eq!(fs::read(archive.file("3.container")).unwrap(), a3);
     let after = done(archive.migrate("--check"));
     assert_eq!(after["original_files"], 0);
     assert_eq!(after["snapshots"]["verified_from_containers"], 4);
@@ -313,19 +380,24 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
     );
     let apart = archive.import("a.jsonl", &rewritten);
     assert!(
-        String::from_utf8_lossy(&apart.stderr).contains("does not continue container 2"),
+        String::from_utf8_lossy(&apart.stderr).contains("does not continue container 3"),
         "{}",
         String::from_utf8_lossy(&apart.stderr)
     );
     let apart = done(apart);
     assert_eq!(
         (apart[0]["stored"].clone(), apart[0]["apart_from"].clone()),
-        (json!("apart"), json!(2))
+        (json!("apart"), json!(3))
     );
     let last = done(archive.migrate("--check"));
-    assert_eq!(last["apart"], json!([[4, 2]]));
+    assert_eq!(last["apart"], json!([[5, 3]]));
     assert_eq!(last["snapshots"]["verified_from_containers"], 5);
-    assert_eq!(fs::read(archive.file("2.container")).unwrap(), a3);
+    assert_eq!(fs::read(archive.file("3.container")).unwrap(), a3);
+}
+
+fn rejected(output: Output) -> Value {
+    assert_eq!(output.status.code(), Some(1));
+    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 #[test]
@@ -338,7 +410,11 @@ fn migration_keeps_an_original_that_does_not_have_the_digest_in_its_name() {
     archive.make_original(&[&a1, &b1], true);
     let damaged = archive.file(&format!("{}.jsonl", digest(&a1)));
     fs::write(&damaged, b"damaged").unwrap();
-    let applied = done(archive.migrate("--apply"));
+    assert_eq!(
+        rejected(archive.migrate("--check"))["snapshots"]["failed"][0]["digest"],
+        digest(&a1)
+    );
+    let applied = rejected(archive.migrate("--apply"));
     assert_eq!(applied["ready_to_drop"], false);
     assert_eq!(applied["containers"], 1);
     assert_eq!(applied["snapshots"]["verified_from_containers"], 1);
@@ -353,4 +429,51 @@ fn migration_keeps_an_original_that_does_not_have_the_digest_in_its_name() {
     assert_eq!(fs::read(&damaged).unwrap(), b"damaged");
     fs::write(&damaged, &a1).unwrap();
     assert_eq!(done(archive.migrate("--apply"))["ready_to_drop"], true);
+}
+
+#[test]
+fn damaged_container_is_named_and_rebuilt_from_an_original_that_still_verifies() {
+    let archive = Archive::new();
+    let a1 = log("a", &[("a-1", "one")]);
+    let a2 = log("a", &[("a-1", "one"), ("a-2", "two")]);
+    done(archive.import("a.jsonl", &a1));
+    done(archive.import("a.jsonl", &a2));
+    archive.make_original(&[&a1, &a2], true);
+    assert_eq!(done(archive.migrate("--apply"))["ready_to_drop"], true);
+    Connection::open(archive.store.join("journal.sqlite3"))
+        .unwrap()
+        .execute_batch("CREATE TABLE missions (id TEXT PRIMARY KEY);")
+        .unwrap();
+    let container = archive.file("1.container");
+    let mut flipped = a2.clone();
+    flipped[3] ^= 1;
+    for broken in [Some(&flipped[..]), Some(&a2[..5]), None] {
+        match broken {
+            Some(bytes) => fs::write(&container, bytes).unwrap(),
+            None => fs::remove_file(&container).unwrap(),
+        }
+        let checked = rejected(archive.migrate("--check"));
+        let reason = checked["snapshots"]["failed"][0]["reason"]
+            .as_str()
+            .unwrap();
+        assert!(reason.contains("1.container"), "{reason}");
+        assert!(reason.contains("migrate-sources STORE --apply"), "{reason}");
+        let refused = archive.migrate("--drop-originals");
+        assert_eq!(refused.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("rebuilds a container"));
+        let digested = archive.source_digest("a", "a-1", &digest(&a1));
+        assert!(String::from_utf8_lossy(&digested.stderr).contains("1.container"));
+        let rebuilt = done(archive.migrate("--apply"));
+        assert_eq!(rebuilt["snapshots"]["verified_from_containers"], 2);
+        assert_eq!(fs::read(&container).unwrap(), a2);
+    }
+    done(archive.migrate("--drop-originals"));
+    fs::write(&container, &flipped).unwrap();
+    let lost = rejected(archive.migrate("--apply"));
+    assert!(
+        lost["migration_failures"][0]
+            .as_str()
+            .unwrap()
+            .contains("restore it from a copy")
+    );
 }

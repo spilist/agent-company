@@ -88,8 +88,9 @@ fn ingest(
         None
     };
     let mut receipts = Vec::new();
+    let mut created = sources::Created::default();
     for snapshot in snapshots {
-        let placement = place(&transaction, &archive, snapshot)?;
+        let placement = place(&transaction, &archive, snapshot, &mut created)?;
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(digest) DO NOTHING",
@@ -183,6 +184,7 @@ fn ingest(
             }
         }
     }
+    created.keep();
     transaction.commit().map_err(|error| {
         format!(
             "SQLite commit outcome is unknown ({error}); inspect the store or retry the same inputs"
@@ -196,6 +198,7 @@ fn place(
     db: &rusqlite::Connection,
     archive: &Path,
     snapshot: &Snapshot,
+    created: &mut sources::Created,
 ) -> Result<sources::Placement> {
     let container = |head: &str| {
         db.query_row(
@@ -215,7 +218,7 @@ fn place(
     let target = match &head {
         Some((head, source)) => {
             if container(head)?.is_none() {
-                sources::adopt(db, archive, source).map_err(|error| {
+                sources::adopt(db, archive, source, created).map_err(|error| {
                     format!(
                         "{}: earlier snapshot {head} is not in a container and its original file cannot be used ({error}); restore it before importing",
                         snapshot.path
@@ -232,5 +235,6 @@ fn place(
         target,
         &snapshot.digest,
         &Incoming::Bytes(&snapshot.bytes),
+        created,
     )
 }

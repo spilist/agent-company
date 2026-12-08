@@ -22,7 +22,7 @@ DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
 TLC = java -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
+.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -138,6 +138,20 @@ model-check: .tools/lib/tla2tools.jar
 	$(call TLC,$(DUTY_SPEC_DIR),duty,Duty)
 	$(call TLC,$(DUTY_SPEC_DIR),outage,Outage)
 	$(call TLC,$(CONVERSATION_SPEC_DIR),containers,Containers)
+	$(call TLC,$(CONVERSATION_SPEC_DIR),restore,Restore)
+	$(MAKE) broken-models SPECS="$(CONVERSATION_SPEC_DIR) $(DUTY_SPEC_DIR)"
+
+# A broken variant is a config named MODEL-VARIANT.cfg whose first line is `\* violates INVARIANT`;
+# the gate fails unless TLC reports exactly that invariant violated for it.
+broken-models: .tools/lib/tla2tools.jar
+	@set -e; for spec in $(SPECS); do for config in "$$spec"/*-*.cfg; do [ -e "$$config" ] || continue; \
+		name="$$(basename "$$config" .cfg)"; model="$${name%%-*}"; \
+		expected="$$(sed -n '1s/^\\\* violates //p' "$$config")"; \
+		[ -n "$$expected" ] || { echo "$$config: the first line must be '\* violates INVARIANT'." >&2; exit 1; }; \
+		if java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
+		then echo "$$name: $$expected is violated, as its broken variant requires."; \
+		else echo "$$config: TLC did not report $$expected violated; the invariant no longer rejects this variant." >&2; exit 1; fi; \
+	done; done
 
 # Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
 # A nested domain is named by its path, as in D=workspace/duty.
@@ -148,7 +162,7 @@ test: .tools/lib/tla2tools.jar
 		"$$spec"/.lake/build/bin/*spec check-generated; \
 		for model in "$$spec"/*.tla; do [ -e "$$model" ] || continue; name="$$(basename "$$model" .tla)"; \
 			java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" "$(CURDIR)/$$model"; \
-		done; fi
+		done; $(MAKE) --no-print-directory broken-models SPECS="$$spec"; fi
 	cargo test --locked --lib $(subst /,::,$(D))::
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 

@@ -7,9 +7,11 @@ EXTENDS Naturals, Sequences, ContainersRules
 \* bytes past it at their own offsets, syncs the file and only then commits the new length and the
 \* snapshot record in one database transaction. An importer can vanish at any step, and the machine
 \* can lose power: every write since the last sync then survives or not, byte by byte.
-\* The database commit is taken as atomic and durable; a source that is rewritten is outside this
-\* model and belongs to the Lean rule. Locked, AtOffset and SyncFirst are TRUE in the implementation;
-\* setting one to FALSE gives a broken variant that the invariants reject.
+\* The database commit is taken as atomic and durable. Bytes that power loss left past the
+\* committed length and that differ from the log make the action apart: the snapshot goes to
+\* another file, which Restore.tla models together with rewritten sources and restored databases.
+\* Locked, AtOffset and SyncFirst are TRUE in the implementation; each Containers-VARIANT.cfg sets
+\* one to FALSE and names the invariant that TLC must then report violated.
 CONSTANTS Max, Locked, AtOffset, SyncFirst
 Importers == {"a", "b"}
 
@@ -22,6 +24,9 @@ Larger(a, b) == IF a < b THEN b ELSE a
 Put(bytes, position) ==
   [i \in 1..Larger(Len(bytes), position) |->
     IF i = position THEN position ELSE IF i <= Len(bytes) THEN bytes[i] ELSE 0]
+
+Smaller(a, b) == IF a < b THEN a ELSE b
+TailAgrees(n) == \A i \in (length + 1)..Smaller(Len(file), n) : file[i] = i
 
 Init == /\ source = 0
         /\ file = <<>>
@@ -48,7 +53,8 @@ Begin(p) == /\ pc[p] = "read"
             /\ lock' = IF Locked THEN p ELSE lock
             /\ cursor' = [cursor EXCEPT ![p] = length]
             /\ plan' = [plan EXCEPT ![p] =
-                 StoreAction(taken[p] \in records, length > 0, Order(length, taken[p]), TRUE)]
+                 StoreAction(taken[p] \in records, length > 0, Order(length, taken[p]), TRUE,
+                   PastOf(Order(Len(file), length), TailAgrees(taken[p])))]
             /\ pc' = [pc EXCEPT ![p] = "locked"]
             /\ UNCHANGED <<source, file, disk, length, records, taken>>
 
@@ -69,7 +75,7 @@ Commit(p) == /\ \/ pc[p] = "synced"
                 \/ pc[p] = "locked" /\ ~Appends(p)
                 \/ pc[p] = "locked" /\ ~SyncFirst /\ cursor[p] = taken[p]
              /\ length' = IF Appends(p) THEN taken[p] ELSE length
-             /\ records' = records \cup {taken[p]}
+             /\ records' = IF plan[p] \in {"apart", "damaged"} THEN records ELSE records \cup {taken[p]}
              /\ Release(p)
              /\ pc' = [pc EXCEPT ![p] = "idle"]
              /\ UNCHANGED <<source, file, disk, taken, cursor, plan>>
