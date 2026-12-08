@@ -31,7 +31,7 @@
   .line { display: flex; gap: 14px; min-width: 0; white-space: nowrap; overflow: hidden; }
   .line span { overflow: hidden; text-overflow: ellipsis; }
   .line .muted { flex: none; }
-  .attention, .row.attention .mark, .row.attention .state { color: #b42318; }
+  .line .attention, .row.attention .mark, .row.attention .state { color: #b42318; }
   .row { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 2px 0 2px 4px; overflow-wrap: anywhere; }
   .row:first-of-type { margin-top: 4px; }
   .state { font-weight: 600; }

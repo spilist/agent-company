@@ -20,6 +20,7 @@ Write in the persistent **Message** composer, with optional pasted or selected i
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 Select a board's plus button for a new conversation, or open a post-it to continue that thread.
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
+The Goals line lists goals that still have unfinished work; goals whose every task is accepted or cancelled fold into one count that opens to them.
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
