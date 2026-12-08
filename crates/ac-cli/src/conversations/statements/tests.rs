@@ -158,7 +158,13 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     let mut print = shape("typed", "print", 9, "Printed prompt.");
     print.as_object_mut().unwrap().remove("origin");
     print["promptSource"] = json!("sdk");
-    let rows = [
+    let on_branch = |uuid, second| {
+        let mut row = shape("typed", uuid, second, "A branch from the same parent.");
+        row["parentUuid"] = json!("typed");
+        row
+    };
+    let both = |first, second| format!("{} {}", notice(first), notice(second));
+    let mut rows = vec![
         shape("meta", "meta", 0, "<local-command-caveat>Neutral caveat."),
         shape(
             "command",
@@ -189,11 +195,20 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
             14,
             &notice("delivery-d"),
         ),
+        on_branch("rewound", 15),
+        on_branch("continued", 16),
+        shape("typed", "pair", 17, &both("delivery-e", "delivery-f")),
+        shape("typed", "half", 18, &notice("delivery-f")),
+        shape("typed", "mixed", 19, &both("delivery-g", "delivery-b")),
+        shape("typed", "after-mixed", 20, &notice("delivery-g")),
     ];
-    let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
-    fs::write(&log, lines).unwrap();
+    let write = |rows: &[Value]| {
+        let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
+        fs::write(&log, lines).unwrap();
+    };
+    write(&rows);
     let receipt = import_claude(&store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!(receipt[0].inserted, 10);
+    assert_eq!(receipt[0].inserted, 16);
     let archived = read(&store, SESSION, Some("attached")).unwrap();
     let attached = &archived.entries[2].event;
     assert_eq!(
@@ -209,36 +224,65 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
             ("delivery-b", "another-session", "received"),
             ("delivery-c", SESSION, "uncertain"),
             ("delivery-d", SESSION, "submitted"),
+            ("delivery-e", SESSION, "received"),
+            ("delivery-f", SESSION, "received"),
+            ("delivery-g", SESSION, "received"),
         ],
     );
     let events = |sender| -> Vec<String> {
         statements(&store, &store, SESSION, sender)
             .unwrap()
+            .statements
             .into_iter()
             .map(|statement| statement.event)
             .collect()
     };
-    assert_eq!(
-        events(Sender::Person),
-        ["typed", "queued", "attached", "quoted"]
-    );
-    assert_eq!(events(Sender::SentByAc), ["delivered", "delivered-busy"]);
+    let person = [
+        "typed",
+        "queued",
+        "attached",
+        "quoted",
+        "rewound",
+        "continued",
+    ];
+    let sent = ["delivered", "delivered-busy", "pair"];
+    let unknown = [
+        "repeated",
+        "foreign",
+        "uncertain",
+        "half",
+        "mixed",
+        "after-mixed",
+    ];
+    assert_eq!(events(Sender::Person), person);
+    assert_eq!(events(Sender::SentByAc), sent);
     assert_eq!(events(Sender::Automated), ["print"]);
-    assert_eq!(
-        events(Sender::Unknown),
-        ["repeated", "foreign", "uncertain"]
-    );
+    assert_eq!(events(Sender::Unknown), unknown);
 
-    let person = statements(&store, &store, SESSION, Sender::Person).unwrap();
-    assert_eq!(person[0].text, exact);
-    assert_eq!(person[0].time, "2026-12-08T00:00:02.000Z");
-    assert!(plain(&person).starts_with(&format!(
+    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    assert!(found.deliveries_read);
+    assert_eq!(found.statements[0].text, exact);
+    assert_eq!(found.statements[0].time, "2026-12-08T00:00:02.000Z");
+    assert!(plain(&found.statements).starts_with(&format!(
         "## 2026-12-08T00:00:02.000Z typed\n\n````text\n{exact}\n````\n\n## "
     )));
 
     let absent = directory.path().join("no-workspace-store");
     let unread = statements(&store, &absent, SESSION, Sender::Unknown).unwrap();
-    assert_eq!(unread.len(), 6);
+    assert!(!unread.deliveries_read);
+    assert_eq!(unread.statements.len(), 10);
     let unread = statements(&store, &absent, SESSION, Sender::Person).unwrap();
-    assert_eq!(unread.len(), 3);
+    assert_eq!(unread.statements.len(), 5);
+
+    rows.push(shape("typed", "later", 21, "Typed after the first import."));
+    rows.push(shape("typed", "late-repeat", 22, &notice("delivery-a")));
+    write(&rows);
+    let again = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!((again[0].inserted, again[0].replayed), (2, 16));
+    assert_eq!(events(Sender::Person), [&person[..], &["later"]].concat());
+    assert_eq!(events(Sender::SentByAc), sent);
+    assert_eq!(
+        events(Sender::Unknown),
+        [&unknown[..], &["late-repeat"]].concat()
+    );
 }

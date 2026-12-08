@@ -26,10 +26,13 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
         "Agent Company delivery mine. Agent Company delivery theirs.".to_owned(),
         "No identity here.".to_owned(),
         "Agent Company delivery pending. Agent Company delivery absent.".to_owned(),
+        "Agent Company delivery ownerless.".to_owned(),
     ];
+    assert!(!mentions(directory.path(), "provider-1", &texts).unwrap().0);
     let read = || -> Vec<Vec<(String, Standing)>> {
         mentions(directory.path(), "provider-1", &texts)
             .unwrap()
+            .1
             .into_iter()
             .map(|row| row.into_iter().map(|m| (m.delivery, m.standing)).collect())
             .collect()
@@ -44,9 +47,10 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
     ))
     .unwrap();
     for (id, session, phase) in [
-        ("mine", "provider-1", "received"),
-        ("theirs", "provider-2", "received"),
-        ("pending", "provider-1", "uncertain"),
+        ("mine", Some("provider-1"), "received"),
+        ("theirs", Some("provider-2"), "received"),
+        ("pending", Some("provider-1"), "uncertain"),
+        ("ownerless", None, "received"),
     ] {
         db.execute(
             "INSERT INTO workspace_deliveries (id, thread, session, generation, document, phase) VALUES (?1, 't', 's', 1, json_object('provider_session', ?2), ?3)",
@@ -66,6 +70,8 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
                 ("pending".to_owned(), Standing::Uncertain),
                 ("absent".to_owned(), Standing::Unrecorded)
             ],
+            vec![("ownerless".to_owned(), Standing::Foreign)],
         ]
     );
+    assert!(mentions(directory.path(), "provider-1", &texts).unwrap().0);
 }

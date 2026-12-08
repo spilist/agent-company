@@ -112,6 +112,9 @@ by that session is sent by ac, once per delivery; a repeated, foreign-session or
 a row without any mark, and any named delivery when no delivery table can be read are unknown.
 --sender prints another class instead. Plain output is a heading line `## TIME EVENT_ID` and the
 text in a fence longer than any backtick run in it; --json prints an array of time, event and text.
+Without a delivery table one line on stderr says so. The provider's record of a person is not
+proof of one: text another program types into a terminal is recorded as a person's and returned
+as a person's, which in Codex sessions from before deliveries existed includes agent briefs.
 The read covers what was imported; import the transcript again to include later messages.
 
 Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
@@ -178,6 +181,12 @@ pub fn run(args: &[String]) -> Result<()> {
             let sender = serde_json::from_value(Value::String(sender.replace('-', "_")))
                 .map_err(|_| USAGE)?;
             let found = statements(Path::new(root), Path::new(deliveries), session, sender)?;
+            if !found.deliveries_read {
+                eprintln!(
+                    "No delivery table was read from {deliveries}; a message naming a delivery is unknown, not sent by ac."
+                );
+            }
+            let found = found.statements;
             if json {
                 println!("{}", serde_json::to_string_pretty(&found)?);
             } else {

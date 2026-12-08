@@ -70,13 +70,19 @@ A row names a delivery when its text holds the notification words followed by an
 A named delivery recorded as submitted to or received by the same provider session makes the row sent by ac, for the first unmarked row naming it only.
 A second row naming that delivery, a delivery of another session, a delivery in any other phase, and any named delivery when no delivery table can be read make the row unknown, never a person's.
 An identity that the delivery table does not hold does not change the row.
-Origin does not depend on whether a rewound branch was continued, so the read covers every archived version.
-The proofs state that a person's statement needs the recorded person and nothing else, that a named delivery or a missing person record never yields a person, that a delivery already counted is never sent or a person's again, and that the continuation flag is ignored.
+Origin does not depend on whether a rewound branch was continued: the read takes every archived version and the model receives nothing about continuation.
+The proofs state that a person's statement needs the recorded person and nothing else, that a row naming any delivery the table holds or a row without a person record is never a person's, when a row is sent by ac or automated, that a delivery already counted is never sent or a person's again, and that a marked row uses up no delivery.
+That the read covers rewound branches is the reader's behavior, not a proof; a boundary row on an abandoned branch tests it.
 The delivery table is read through one [workspace function](../workspace/delivery/mention.rs), from `STORE` or from `--deliveries WORKSPACE_STORE`.
 `--sender person|sent-by-ac|automated|unknown` selects another class, and `--json` prints an array of `time`, `event` and `text`.
 The field reads, the notification match, the SQL and the composition order remain outside the proof; a boundary test holds one real row of each shape.
 Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as slash commands and compaction summaries, are not read.
 The read covers what was imported; nothing imports a session automatically yet.
+When no delivery table was read the command says so in one line on stderr.
+The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
+In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
+The Claude Code import filter drops meta, compaction summary, sidechain, command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
+Until the shared reader of step two, `citable` in the adapter and this sender rule are two definitions of a person's message.
 
 ## Views and limits
 

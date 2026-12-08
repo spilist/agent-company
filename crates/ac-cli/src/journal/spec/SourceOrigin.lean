@@ -84,12 +84,11 @@ structure Mention where
   standing : Standing
   deriving Repr
 
--- `continued` records whether the row's branch was continued after a rewind; no rule reads it.
+-- A row carries nothing about whether its branch was continued after a rewind.
 structure Row where
   person : Bool
   marked : Bool
   mentions : List Mention
-  continued : Bool := true
   deriving Repr
 
 def rowClaim (seen : List Nat) (mentions : List Mention) : Claim :=
@@ -224,17 +223,74 @@ theorem the_first_row_counts_its_claimed_delivery (row : Row) (m : Mention)
   unfold Row.counted
   exact List.mem_map.mpr ⟨m, List.mem_filter.mpr ⟨present, by rw [counts, unmarked, claimed]; decide⟩, rfl⟩
 
--- A statement on a rewound branch is still a statement.
-theorem origin_ignores_whether_the_branch_was_continued (rows : List Row) (flag : Row → Bool) :
-    ∀ seen : List Nat,
-      attributeAll seen (rows.map fun row => { row with continued := flag row }) =
-        attributeAll seen rows := by
-  induction rows with
-  | nil => intro _; rfl
-  | cons row rest ih =>
-    intro seen
-    simp only [List.map, attributeAll]
-    exact congrArg _ (ih (row.counted ++ seen))
+theorem sent_by_ac_needs_an_unmarked_row_and_a_sent_claim (person marked : Bool) (claim : Claim) :
+    senderOf person marked claim = .sentByAc ↔ (marked = false ∧ claim = .sent) := by
+  cases person <;> cases marked <;> cases claim <;> decide
+
+theorem automated_needs_a_mark_and_no_recorded_person (person marked : Bool) (claim : Claim) :
+    senderOf person marked claim = .automated ↔ (person = false ∧ marked = true) := by
+  cases person <;> cases marked <;> cases claim <;> decide
+
+theorem a_marked_row_recording_a_person_is_unknown (claim : Claim) :
+    senderOf true true claim = .unknown := by
+  cases claim <;> decide
+
+theorem no_readable_table_is_uncertain (recorded sameSession : Bool)
+    (phase : Option AcDelivery.Phase) : standing false recorded sameSession phase = .uncertain := rfl
+
+theorem only_an_unrecorded_mention_claims_nothing (standing : Standing) (seen : Bool) :
+    mentionClaim standing seen = .none ↔ standing = .unrecorded := by
+  cases standing <;> cases seen <;> decide
+
+theorem merge_is_none_only_for_two_nones (left right : Claim) :
+    merge left right = .none ↔ (left = .none ∧ right = .none) := by
+  cases left <;> cases right <;> decide
+
+theorem a_row_claims_nothing_only_when_every_mention_is_unrecorded (seen : List Nat)
+    (mentions : List Mention) :
+    rowClaim seen mentions = .none ↔ ∀ m ∈ mentions, m.standing = .unrecorded := by
+  unfold rowClaim
+  suffices general : ∀ start : Claim,
+      mentions.foldl (fun claim m => merge claim (mentionClaim m.standing (seen.contains m.delivery)))
+        start = .none ↔ (start = .none ∧ ∀ m ∈ mentions, m.standing = .unrecorded) by
+    simpa using general .none
+  induction mentions with
+  | nil => intro start; simp
+  | cons first rest ih =>
+    intro start
+    simp only [List.foldl, ih, merge_is_none_only_for_two_nones,
+      only_an_unrecorded_mention_claims_nothing, List.mem_cons, forall_eq_or_imp, and_assoc]
+
+-- A row naming any delivery the table holds, or any delivery when no table was read, is never a
+-- person's.
+theorem a_row_naming_a_recorded_delivery_is_never_a_person (seen : List Nat) (row : Row)
+    (m : Mention) (present : m ∈ row.mentions) (recorded : m.standing ≠ .unrecorded) :
+    row.sender seen ≠ .person := by
+  unfold Row.sender
+  apply a_named_delivery_is_never_a_person
+  intro none
+  exact recorded
+    ((a_row_claims_nothing_only_when_every_mention_is_unrecorded seen row.mentions).mp none m present)
+
+theorem a_marked_row_counts_no_delivery (seen : List Nat) (row : Row) (rest : List Row)
+    (isMarked : row.marked = true) :
+    attributeAll seen (row :: rest) = row.sender seen :: attributeAll seen rest := by
+  have none : row.counted = [] := by simp [Row.counted, counts, isMarked]
+  simp [attributeAll, none]
+
+theorem the_first_row_is_sent_and_the_second_naming_it_is_unknown (first second : Bool)
+    (delivery : Nat) :
+    attributeAll []
+      [{ person := first, marked := false, mentions := [⟨delivery, .claimed⟩] },
+       { person := second, marked := false, mentions := [⟨delivery, .claimed⟩] }] =
+      [.sentByAc, .unknown] := by
+  have fresh : rowClaim [] [⟨delivery, .claimed⟩] = .sent := rfl
+  have used : rowClaim [delivery] [⟨delivery, .claimed⟩] = .doubtful := by
+    simp [rowClaim, mentionClaim, merge]
+  have counted (person : Bool) :
+      Row.counted { person, marked := false, mentions := [⟨delivery, .claimed⟩] } = [delivery] := rfl
+  simp only [attributeAll, Row.sender, counted, fresh, used, List.append_nil]
+  cases first <;> cases second <;> decide
 
 def Origin.name : Origin → String
   | .unknown => "Unknown" | .human => "Human" | .internal => "Internal" | .conflict => "Conflict"

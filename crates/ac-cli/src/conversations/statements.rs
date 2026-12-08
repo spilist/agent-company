@@ -33,14 +33,16 @@ fn text(event: &Event) -> String {
     parts.join("\n")
 }
 
+/// What one read found, and whether a delivery table was available to it.
+#[derive(Debug)]
+pub struct Found {
+    pub statements: Vec<Statement>,
+    pub deliveries_read: bool,
+}
+
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
-pub fn statements(
-    root: &Path,
-    deliveries: &Path,
-    session: &str,
-    sender: Sender,
-) -> Result<Vec<Statement>> {
+pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
     let conversation = history(root, session, None)?;
     let events: Vec<&Event> = conversation
         .entries
@@ -49,9 +51,10 @@ pub fn statements(
         .filter(|event| event.role == "user" && event.kind == "message")
         .collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
+    let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = events
         .iter()
-        .zip(delivery_mentions(deliveries, session, &texts)?)
+        .zip(mentions)
         .map(|(event, mentions)| {
             let marks = claude::row(event).map_or_else(|| codex::marks(event), claude::marks);
             origin::Row {
@@ -67,7 +70,7 @@ pub fn statements(
             }
         })
         .collect();
-    Ok(origin::attribute_all(&rows)
+    let statements = origin::attribute_all(&rows)
         .into_iter()
         .zip(events)
         .zip(texts)
@@ -77,7 +80,11 @@ pub fn statements(
             event: event.id.clone(),
             text,
         })
-        .collect())
+        .collect();
+    Ok(Found {
+        statements,
+        deliveries_read,
+    })
 }
 
 pub fn plain(statements: &[Statement]) -> String {

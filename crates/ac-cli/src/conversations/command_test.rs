@@ -170,6 +170,7 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     );
     let unverified = ac(&["statements", "statement-session"]);
     assert!(unverified.status.success());
+    assert!(String::from_utf8_lossy(&unverified.stderr).contains("No delivery table was read"));
     assert_eq!(
         String::from_utf8(unverified.stdout).unwrap(),
         "## 2026-12-08T00:00:01.000Z typed\n\n```text\nTyped\nexactly.\n```\n\n## 2026-12-08T00:00:03.000Z queued\n\n```text\nSent meanwhile.\n```\n\n"

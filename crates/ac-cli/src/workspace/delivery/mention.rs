@@ -31,9 +31,10 @@ pub fn named(text: &str) -> Vec<String> {
     found
 }
 
-/// What the store at `root` records about each delivery the texts name, relative to the provider
-/// `session`; the conversation archive's one read of the workspace store.
-pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<Vec<Vec<Mention>>> {
+/// Whether the store at `root` has a delivery table, and what it records about each delivery the
+/// texts name, relative to the provider `session`; the conversation archive's one read of the
+/// workspace store.
+pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, Vec<Vec<Mention>>)> {
     let path = root.join("journal.sqlite3");
     let db = if path.is_file() {
         let db = storage::read_database(&path)?;
@@ -48,7 +49,7 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<Vec<Vec<
     } else {
         None
     };
-    texts
+    let found: Result<Vec<Vec<Mention>>> = texts
         .iter()
         .map(|text| {
             named(text)
@@ -78,7 +79,8 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<Vec<Vec<
                 })
                 .collect()
         })
-        .collect()
+        .collect();
+    Ok((db.is_some(), found?))
 }
 
 #[cfg(test)]
