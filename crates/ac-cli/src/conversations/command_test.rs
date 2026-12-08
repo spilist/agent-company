@@ -233,3 +233,6 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
             .contains("--sender person|sent-by-ac|automated|unknown")
     );
 }
+
+#[path = "command_test/sources.rs"]
+mod sources;

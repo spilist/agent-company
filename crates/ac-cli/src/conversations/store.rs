@@ -1,10 +1,15 @@
-use super::{Receipt, Result, SelectionReceipt, codex::Snapshot, generated, lineage::Selection};
+use super::{
+    Receipt, Result, SelectionReceipt,
+    codex::Snapshot,
+    generated,
+    lineage::Selection,
+    sources::{self, Incoming},
+};
 use crate::storage::{create_directory, database, transaction};
 use rusqlite::{OptionalExtension, params};
 use std::{
     collections::HashSet,
     fs::File,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -51,9 +56,6 @@ fn ingest(
     create_directory(root)?;
     let archive = root.join("sources");
     create_directory(&archive)?;
-    for snapshot in snapshots {
-        preserve(&archive, snapshot)?;
-    }
     File::open(root)?.sync_all()?;
     let mut connection = database(&root.join("conversations.sqlite3"))?;
     let transaction = transaction(
@@ -62,6 +64,7 @@ fn ingest(
         &[include_str!("schema.sql"), include_str!("selection.sql")],
     )?;
     transaction.execute_batch(include_str!("occurrence_lookup.sql"))?;
+    transaction.execute_batch(sources::SCHEMA)?;
     if !super::reader::exact_index(&transaction)? {
         return Err("Conversation occurrence index has an unexpected definition".into());
     }
@@ -86,20 +89,7 @@ fn ingest(
     };
     let mut receipts = Vec::new();
     for snapshot in snapshots {
-        let previous: Option<(String, i64)> = transaction.query_row(
-            "SELECT s.digest, s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path = ?1",
-            [&snapshot.path], |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?;
-        if let Some((hash, consumed)) = previous
-            && !super::archive_verify::verify_prefix(
-                &archive.join(format!("{hash}.jsonl")),
-                &hash,
-                &snapshot.bytes[..snapshot.consumed],
-                usize::try_from(consumed)?,
-            )?
-        {
-            return Err(format!("{} no longer extends its committed prefix; inspect the changed source before retrying", snapshot.path).into());
-        }
+        let placement = place(&transaction, &archive, snapshot)?;
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(digest) DO NOTHING",
@@ -156,6 +146,10 @@ fn ingest(
             selected_events: snapshot.events.len(),
             inserted,
             replayed,
+            stored: sources::action_name(placement.action),
+            container: placement.container,
+            added_bytes: placement.added,
+            apart_from: placement.apart_from,
         });
         transaction.execute(
             "INSERT INTO source_heads (path, snapshot) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET snapshot = excluded.snapshot",
@@ -197,24 +191,46 @@ fn ingest(
     Ok(receipts)
 }
 
-fn preserve(directory: &Path, snapshot: &Snapshot) -> Result<()> {
-    let destination = directory.join(format!("{}.jsonl", snapshot.digest));
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(&snapshot.bytes)?;
-    temporary.as_file().sync_all()?;
-    match temporary.persist_noclobber(&destination) {
-        Ok(_) => (),
-        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if !super::archive_verify::equal_file(&destination, &snapshot.bytes)? {
-                return Err(format!(
-                    "source snapshot {} is damaged; restore it before importing",
-                    snapshot.digest
-                )
-                .into());
+/// Stores a snapshot in the container of its source's latest import, after that source's originals.
+fn place(
+    db: &rusqlite::Connection,
+    archive: &Path,
+    snapshot: &Snapshot,
+) -> Result<sources::Placement> {
+    let container = |head: &str| {
+        db.query_row(
+            "SELECT container FROM stored_snapshots WHERE digest = ?1",
+            [head],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+    };
+    let head: Option<(String, String)> = db
+        .query_row(
+            "SELECT s.digest, s.original_path FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path = ?1",
+            [&snapshot.path],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let target = match &head {
+        Some((head, source)) => {
+            if container(head)?.is_none() {
+                sources::adopt(db, archive, source).map_err(|error| {
+                    format!(
+                        "{}: earlier snapshot {head} is not in a container and its original file cannot be used ({error}); restore it before importing",
+                        snapshot.path
+                    )
+                })?;
             }
+            container(head)?
         }
-        Err(error) => return Err(error.into()),
-    }
-    File::open(directory)?.sync_all()?;
-    Ok(())
+        None => None,
+    };
+    sources::store(
+        db,
+        archive,
+        target,
+        &snapshot.digest,
+        &Incoming::Bytes(&snapshot.bytes),
+    )
 }

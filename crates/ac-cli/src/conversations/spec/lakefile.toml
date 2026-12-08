@@ -5,7 +5,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AcConversations"
-roots = ["Contract"]
+roots = ["Contract", "Containers"]
 
 [[lean_exe]]
 name = "conversationspec"

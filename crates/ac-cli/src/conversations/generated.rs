@@ -15,10 +15,6 @@ pub fn classify(present: bool, identical: bool) -> Disposition {
     }
 }
 
-pub fn source_continues(previous: &[u8], incoming: &[u8]) -> bool {
-    previous.len() <= incoming.len() && incoming.get(..previous.len()) == Some(previous)
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum HeadAction {
     Select,
@@ -41,4 +37,53 @@ pub fn valid_range(start: u64, stop: u64, available: u64) -> bool {
 
 pub fn before_cut(ordinal: u64, stop: u64) -> bool {
     ordinal < stop
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreAction {
+    Known,
+    Refer,
+    Extend,
+    ByLength,
+    Open,
+    Apart,
+}
+
+pub fn store_action(
+    recorded: bool,
+    present: bool,
+    stored: u64,
+    incoming: u64,
+    agrees: bool,
+) -> StoreAction {
+    match (recorded, present, agrees, stored.cmp(&incoming)) {
+        (false, false, false, std::cmp::Ordering::Less) => StoreAction::Open,
+        (false, false, false, std::cmp::Ordering::Equal) => StoreAction::Open,
+        (false, false, false, std::cmp::Ordering::Greater) => StoreAction::Open,
+        (false, false, true, std::cmp::Ordering::Less) => StoreAction::Open,
+        (false, false, true, std::cmp::Ordering::Equal) => StoreAction::Open,
+        (false, false, true, std::cmp::Ordering::Greater) => StoreAction::Open,
+        (false, true, false, std::cmp::Ordering::Less) => StoreAction::Apart,
+        (false, true, false, std::cmp::Ordering::Equal) => StoreAction::Apart,
+        (false, true, false, std::cmp::Ordering::Greater) => StoreAction::Apart,
+        (false, true, true, std::cmp::Ordering::Less) => StoreAction::Extend,
+        (false, true, true, std::cmp::Ordering::Equal) => StoreAction::Refer,
+        (false, true, true, std::cmp::Ordering::Greater) => StoreAction::ByLength,
+        (true, false, false, std::cmp::Ordering::Less) => StoreAction::Known,
+        (true, false, false, std::cmp::Ordering::Equal) => StoreAction::Known,
+        (true, false, false, std::cmp::Ordering::Greater) => StoreAction::Known,
+        (true, false, true, std::cmp::Ordering::Less) => StoreAction::Known,
+        (true, false, true, std::cmp::Ordering::Equal) => StoreAction::Known,
+        (true, false, true, std::cmp::Ordering::Greater) => StoreAction::Known,
+        (true, true, false, std::cmp::Ordering::Less) => StoreAction::Known,
+        (true, true, false, std::cmp::Ordering::Equal) => StoreAction::Known,
+        (true, true, false, std::cmp::Ordering::Greater) => StoreAction::Known,
+        (true, true, true, std::cmp::Ordering::Less) => StoreAction::Known,
+        (true, true, true, std::cmp::Ordering::Equal) => StoreAction::Known,
+        (true, true, true, std::cmp::Ordering::Greater) => StoreAction::Known,
+    }
+}
+
+pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {
+    agrees && incoming <= stored
 }

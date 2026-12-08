@@ -39,6 +39,28 @@ pub(super) fn counts(root: &Path) -> (i64, i64, i64) {
     ).unwrap()
 }
 
+/// The bytes of a snapshot as the archive's reader returns them, digest checked.
+pub(super) fn stored(root: &Path, digest: &str) -> super::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    super::open_snapshot(root, digest)?.verify(|chunk| {
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+pub(super) fn containers(root: &Path) -> Vec<(i64, i64, Option<i64>)> {
+    let connection = Connection::open(root.join("conversations.sqlite3")).unwrap();
+    let mut query = connection
+        .prepare("SELECT id, length, apart_from FROM containers ORDER BY id")
+        .unwrap();
+    query
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
 /// Writes a workspace store whose delivery table holds `(id, provider session, phase)` rows.
 pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str, &str)]) {
     let connection = Connection::open(root.join("journal.sqlite3")).unwrap();

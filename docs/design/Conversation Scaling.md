@@ -1,6 +1,7 @@
 Long-lived sessions require work proportional to new input for ordinary intake and bounded work for ordinary reads.
 The [independent review record](<reviews/Conversation Scaling.md>) retains blocked proposals and their dispositions.
-The current immutable full-snapshot importer does not meet that outcome: it reads a complete source into memory, writes a complete snapshot and, on extension, reads the preceding complete snapshot again.
+The immutable full-snapshot importer measured here did not meet that outcome: it read a complete source into memory, wrote a complete snapshot and, on extension, read the preceding complete snapshot again.
+Storage has since moved to [one container per source](<../../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>), which writes only new bytes and does not read the stored copy; the whole-source read, decoding and replay described below remain.
 The current workspace archive contained 22 distinct snapshots with 921,413,147 aggregate source bytes, 584 events and 5,938 occurrences in one read-only observation on 2026-12-07; these are logical source bytes, not a disk-usage or performance benchmark.
 The active Main's preserved source is approximately 78 MiB, already beyond the temporary 8 MiB attestation limit.
 

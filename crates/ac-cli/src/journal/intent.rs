@@ -3,7 +3,7 @@ use crate::{
     conversations::{self, Event},
     storage,
 };
-use std::{fs, path::Path};
+use std::path::Path;
 
 type Context = (Event, Vec<Event>, Vec<Event>);
 
@@ -69,11 +69,8 @@ fn verified_event(
             serde_json::from_str(&encoded.ok_or("Source event exceeds the attestation limit")?)?;
         drop(transaction);
         drop(archive);
-        let path = root
-            .join("sources")
-            .join(format!("{}.jsonl", source.snapshot));
         let original =
-            super::source_record::verify(&path, &source.snapshot, &source.session, line, limit)?;
+            super::source_record::verify(root, &source.snapshot, &source.session, line, limit)?;
         if original != indexed {
             return Err("Indexed event does not match its preserved source record".into());
         }
@@ -104,15 +101,13 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
         }
         return Ok((event, vec![], vec![]));
     }
-    let bytes = fs::read(
-        root.join("sources")
-            .join(format!("{}.jsonl", source.snapshot)),
-    )?;
-    if storage::digest(&bytes) != source.snapshot {
-        return Err(
-            "Preserved source snapshot is damaged; restore it before adopting intent.".into(),
-        );
-    }
+    conversations::open_snapshot(root, &source.snapshot)
+        .and_then(|stored| stored.verify(|_| Ok(())))
+        .map_err(|error| {
+            format!(
+                "Preserved source snapshot is damaged ({error}); restore it before adopting intent."
+            )
+        })?;
     let mut events: Vec<_> = conversations::history(root, &source.session, None)?
         .entries
         .into_iter()
