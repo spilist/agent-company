@@ -245,6 +245,7 @@ These limits are known and not closed.
 A delayed report applied after a newer one makes the controller follow the late level, which can end an occurrence or open one false untold occurrence until the next round.
 Two reporters on one credential replace each other's sets, so each round ends the other's occurrences and posts again.
 Any registered identity may comment in any conversation, so the reporter's credential can post anywhere under the reporter's name.
+The [authority design](<../../../../docs/design/Workspace Authority.md>) proposes confining a reporter to its own posts.
 
 One [differential test](duty/model_tests.rs) compares the emitted Rust with Lean, and `make test D=workspace/duty` runs the proofs, both models and that test.
 [Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the models cannot reach: the SQL that finds, ages and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
