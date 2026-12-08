@@ -144,6 +144,20 @@ Recovery requires existing manage authority plus separate evidence of definitive
 When those facts cannot be established, retain uncertainty and reconcile a later receiver receipt instead of resending.
 The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns these boundaries.
 
+## Report failed units to a session
+
+A trigger posts an automated event into a conversation, and the session that conversation is assigned to receives it like any other input.
+As the commander, register an identity for the trigger with an engine naming its source, create its credential, and open or choose the conversation that should receive the events:
+
+```sh
+ac workspace trigger failed-units "$ENDPOINT" "$TRIGGER_CREDENTIAL_FILE" "$CONVERSATION" 'agent-company-*'
+```
+
+Each failure of a matching systemd user unit becomes one comment with the unit, its result, the time and the `journalctl` command that shows its log.
+The same failure is never posted twice, and one unit produces at most three reports per hour.
+To supervise it, install [`agent-company-trigger@.service`](../deploy/agent-company-trigger@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL`, `AC_CONVERSATION` and `AC_UNITS` to `~/.config/agent-company/trigger/NAME.env`, and start `agent-company-trigger@NAME`.
+Every event starts a turn in an idle receiver, so choose patterns for units whose failure is worth one.
+
 ## Run behind Tailscale
 
 Run a release binary and its matching built assets outside the development checkout.

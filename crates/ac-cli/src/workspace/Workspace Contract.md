@@ -159,3 +159,14 @@ The commander may register an unknown syntactically valid kind; registration doe
 The existing delivery connector remains Codex-only and rejects other kinds before claiming input.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
 Rollback to an older release and backup requires preservation and reconciliation of later work.
+
+## Triggers
+
+`ac workspace trigger` turns a host observation into ordinary conversation input; the [design](<../../../../docs/design/Trigger Delivery.md>) records the choice and its alternatives.
+A trigger authenticates as a session registered for it and applies one `comment` per occurrence, so authority, provenance, delivery and receipt follow the rules above without a separate path.
+`failed-units` reads the systemd user manager's failed units that match the required patterns every thirty seconds and reports each failed invocation once.
+The request key is `trigger-failed-unit-` followed by the invocation identity, and the body is built only from that invocation's unit, result and time, so an identical retry replays the original receipt.
+A unit listed as failed without a started invocation is not reported.
+One process reports at most three new failures of a unit per hour and counts later ones on its error stream; the limit does not survive a restart.
+The trigger holds no durable state and never reads or changes the unit; a failed round is retried at the next one.
+Its [process test](trigger_test.rs) covers one comment per invocation across repeated runs, a new invocation, pending delivery to the assigned session and refusal without a pattern.
