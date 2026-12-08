@@ -51,7 +51,8 @@ The installed workspace has delivered once each to one enrolled Claude Code pane
 Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.
 The first non-human [trigger](<design/Trigger Delivery.md>) posts each failed systemd user unit once as conversation input, and one probe failure on the installed workspace reached an enrolled Codex pane and was receipted.
 A conversation can now carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
-Next observe a held conversation on the installed workspace with the legacy job-completion line as the second trigger; supersession by subject, delivery inside a turn and carrying held input with an urgent claim remain open for the urgent high-volume kinds.
+The installed workspace held three probe events for a minute and delivered them to an enrolled Codex pane as one batch.
+Next build the legacy job-completion line as the second trigger, with successes to a held conversation and failures to an urgent one; supersession by subject, delivery inside a turn and carrying held input with an urgent claim remain open for the urgent high-volume kinds.
 Before routing urgent high-volume events this way, decide how input reaches a session inside a long turn; the legacy runtime attached it to tool results.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.

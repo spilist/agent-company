@@ -1,5 +1,5 @@
 Proposal for how automated input reaches a session without a turn per event, the decision the [first trigger](<Trigger Delivery.md#not-decided-here>) left open.
-The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#delivery-class>) owns the implemented rule; it has not been observed on the installed workspace, and no trigger posts to a held conversation yet.
+The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#delivery-class>) owns the implemented rule; one held batch has been [observed](#qualification) on the installed workspace, and no trigger with real volume posts to a held conversation yet.
 
 ## Consumer outcome
 
@@ -99,6 +99,20 @@ Fresh-Eye Satisfaction: parent-delegated for both.
 - The guide did not say which conversation to open, how to verify or undo a hold. Act Before Ship: added.
 
 No reviewer has examined these repairs.
+
+## Qualification
+
+On 2026-12-08 release `c2b2dc9` was installed on the workspace after a stopped-writer backup at `backups/before-holds-20261208T022623Z`.
+The store moved from schema 8 to 9 with the row counts of every earlier table unchanged, the integrity check passed, no stored comment time was unreadable, and all four connectors resumed.
+
+A standing conversation was opened on the enrolled Codex pane's session with a hold of sixty seconds, and the failed-unit trigger was pointed at it.
+Three probe units failed within half a minute and were posted as three events at 02:27:49Z.
+With the receiver observed idle, the projection reported three pending messages due at 02:28:49.458Z and nothing was claimed.
+The connector claimed one delivery of three messages at 02:28:51.369Z and submitted it at 02:28:52.533Z; the Codex session read the batch, recorded its receipt at 02:29:01.031Z and named the three units in one turn.
+
+This is one held batch from one automated source to one receiver.
+Direct input in a held conversation, urgent input beside a due held conversation, a batch above fifty and the page's due time were exercised only in process tests, and no trigger with real volume posts to a held conversation yet.
+The probe trigger was stopped and its failed units cleared afterwards.
 
 ## First use
 
