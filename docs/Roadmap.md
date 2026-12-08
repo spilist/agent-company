@@ -61,7 +61,7 @@ A probe that posted failed systemd units as comments and a Claude Code wake hook
 [Standing conditions](<design/Board Conditions.md>) can now appear above the boards as current levels reported by host checks; they start no turn, notify nobody, and turn unknown when their reporter goes quiet.
 The installed workspace shows nine such conditions for the legacy runtime on one host, and the legacy loop still wakes main for them.
 Each machine now keeps a fixed number of [work slots](<../crates/ac-cli/src/slots/Slot Contract.md>), reused by one claim after another, for reviews, probes and implementation.
-Next build the single-run duty from a change to attention, give a condition an owner, then trace review-round findings from finding to disposition to result.
+Next build the [single duty run](<design/Duty Run.md>) from a change to attention and give a condition an owner, keep [original statements](<design/Original Statements.md>) once and readable alone, then trace review-round findings from finding to disposition to result.
 Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
