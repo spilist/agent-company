@@ -66,4 +66,9 @@ The legacy failed-unit line in the legacy watch loop stays active: nothing is re
 On 2026-12-08 the first build ran against this host's systemd user manager and an isolated controller.
 A transient unit made to fail was reported once at 02:01:00.772Z; a second run replayed the same receipt and added no comment.
 After `reset-failed` and a second failure the new invocation was reported as a second comment, and both were pending for the assigned session.
-The [review](<reviews/Trigger Delivery.md>) then found that one rejected occurrence hid later ones and that units without a failure time were reported; the repaired build is covered by its process test and has not been run against real units or the installed workspace.
+The [review](<reviews/Trigger Delivery.md>) then found that one rejected occurrence hid later ones and that units without a failure time were reported; the repaired build is covered by its process test.
+
+Release `a27881f` was then installed and the trigger ran as `agent-company-trigger@probe` against the installed workspace with the pattern `ac-trigger-probe-*`.
+A transient unit was made to fail; the trigger posted its event at 02:08:13.803Z into a conversation opened for events and assigned to the enrolled Codex pane.
+The pane connector claimed the delivery at 02:08:16.505Z and submitted it at 02:08:17.678Z, and the Codex session read the event, recorded its receipt at 02:08:27.141Z and named the unit, with no keyboard input.
+This is one event from one probe unit; the probe service was stopped afterwards, no pattern for real units is installed, and the limits, a restart with units still failed and a stopped controller remain unobserved on the installed workspace.

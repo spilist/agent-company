@@ -49,7 +49,8 @@ Codex app-server delivery is installed.
 A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft, and a [Claude Code wake hook](<design/Workspace Delivery Qualification.md#claude-code-wake>) covers sessions without a pane.
 The installed workspace has delivered once each to one enrolled Claude Code pane and one enrolled Codex pane.
 Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.
-The first non-human [trigger](<design/Trigger Delivery.md>) posts each failed systemd user unit once as conversation input; it is implemented and not yet observed on the installed workspace.
+The first non-human [trigger](<design/Trigger Delivery.md>) posts each failed systemd user unit once as conversation input, and one probe failure on the installed workspace reached an enrolled Codex pane and was receipted.
+Next decide the delivery class of automated input, whether it starts a turn or waits for the receiver's next one, before building a second trigger.
 Before routing scheduled or high-volume events this way, decide how input reaches a session inside a long turn and which input may wait instead of starting a turn; the legacy runtime needed both.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
