@@ -58,10 +58,11 @@ Answers to a request return to the conversation that asked; standing conditions 
 The line that asks main to supply missing Korean titles is not migrated.
 Review-round findings stay with main, and the open question is how to make them more useful input, not fewer.
 A probe that posted failed systemd units as comments and a Claude Code wake hook were built and removed under this direction.
-[Standing conditions](<design/Board Conditions.md>) can now appear above the boards as current levels reported by host checks; they start no turn, notify nobody, and turn unknown when their reporter goes quiet.
+[Standing conditions](<design/Board Conditions.md>) can now appear above the boards as current levels reported by host checks, and turn unknown when their reporter goes quiet.
+The first step of the [duty run](<design/Duty Run.md>) is built and not yet installed: each [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) of a condition is recorded, posted once to the owner its check names or to main, shown as waiting when nobody owns it, and counted per week.
 The installed workspace shows nine such conditions for the legacy runtime on one host, and the legacy loop still wakes main for them.
 Each machine now keeps a fixed number of [work slots](<../crates/ac-cli/src/slots/Slot Contract.md>), reused by one claim after another, for reviews, probes and implementation.
-Next build the [single duty run](<design/Duty Run.md>) from a change to attention and give a condition an owner, keep [original statements](<design/Original Statements.md>) once and readable alone, then trace review-round findings from finding to disposition to result.
+Next install that step, name owners in the host's checks and read a week of ownerless occurrences before deciding on the provider run, keep [original statements](<design/Original Statements.md>) once and readable alone, then trace review-round findings from finding to disposition to result.
 Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.

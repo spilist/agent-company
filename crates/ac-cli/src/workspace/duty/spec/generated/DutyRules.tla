@@ -1,0 +1,28 @@
+---- MODULE DutyRules ----
+Change(active, seen, lasted) == CASE
+    active = FALSE /\ seen = "ok" /\ lasted = FALSE -> "none"
+  []     active = FALSE /\ seen = "ok" /\ lasted = TRUE -> "none"
+  []     active = FALSE /\ seen = "attention" /\ lasted = FALSE -> "begin"
+  []     active = FALSE /\ seen = "attention" /\ lasted = TRUE -> "begin"
+  []     active = FALSE /\ seen = "unknown" /\ lasted = FALSE -> "none"
+  []     active = FALSE /\ seen = "unknown" /\ lasted = TRUE -> "begin"
+  []     active = FALSE /\ seen = "absent" /\ lasted = FALSE -> "none"
+  []     active = FALSE /\ seen = "absent" /\ lasted = TRUE -> "none"
+  []     active = TRUE /\ seen = "ok" /\ lasted = FALSE -> "finish"
+  []     active = TRUE /\ seen = "ok" /\ lasted = TRUE -> "finish"
+  []     active = TRUE /\ seen = "attention" /\ lasted = FALSE -> "none"
+  []     active = TRUE /\ seen = "attention" /\ lasted = TRUE -> "none"
+  []     active = TRUE /\ seen = "unknown" /\ lasted = FALSE -> "none"
+  []     active = TRUE /\ seen = "unknown" /\ lasted = TRUE -> "none"
+  []     active = TRUE /\ seen = "absent" /\ lasted = FALSE -> "finish"
+  []     active = TRUE /\ seen = "absent" /\ lasted = TRUE -> "finish"
+Tell(active, told, owned) == CASE
+    active = FALSE /\ told = FALSE /\ owned = FALSE -> "nothing"
+  []     active = FALSE /\ told = FALSE /\ owned = TRUE -> "nothing"
+  []     active = FALSE /\ told = TRUE /\ owned = FALSE -> "nothing"
+  []     active = FALSE /\ told = TRUE /\ owned = TRUE -> "nothing"
+  []     active = TRUE /\ told = FALSE /\ owned = FALSE -> "main"
+  []     active = TRUE /\ told = FALSE /\ owned = TRUE -> "owner"
+  []     active = TRUE /\ told = TRUE /\ owned = FALSE -> "nothing"
+  []     active = TRUE /\ told = TRUE /\ owned = TRUE -> "nothing"
+====

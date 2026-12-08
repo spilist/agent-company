@@ -112,8 +112,8 @@ Each command prints at most one summary line and exits 0 when nothing needs atte
 `valid_seconds` is at least twice `every_seconds` plus ten seconds for each check.
 
 ```json
-{"every_seconds": 60, "valid_seconds": 600, "checks": [
-  {"subject": "failed units", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
+{"every_seconds": 60, "valid_seconds": 600, "unknown_seconds": 900, "checks": [
+  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
 ]}
 ```
 
@@ -123,8 +123,12 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 
 The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
-Nobody is notified, so a row that needs attention is seen only by someone who looks.
-Nothing is delivered to any session and no conversation changes.
+A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition is reported fine.
+The reporter posts once per occurrence under its own identity: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and otherwise to main's earliest conversation.
+Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver; put a hold on a conversation that should receive these as a batch.
+An occurrence nobody owns shows `waiting since` beside its condition on the page, and stays there if main has no conversation or the reporter is stopped.
+`ac workspace show` counts the occurrences of the last seven days under `occurrences`; `told_main` plus `untold` is the number nobody owned.
+The report itself is delivered to no session.
 If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
 To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
 To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "command": {"operation": "observe", "valid_seconds": 60, "readings": []}}` with its credential; rows left alone stay listed as unknown.

@@ -4,6 +4,7 @@ mod conversation;
 mod credentials;
 mod delivery;
 mod describe;
+mod duty;
 mod files;
 mod generated;
 mod images;
@@ -61,6 +62,8 @@ Actor fields are rejected. Redirects and direct database fallback are disabled.
 Retry identical keys and input after an uncertain response.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
+A condition's `occurrence` is open while it needs attention or stays unknown, and `waiting` says
+no owner was told. `occurrences` counts those begun in the last seven days and where each was told.
 describe lists wire operation names or their generated fields and value guidance.
 It is read-only, requires no credentials or checkout, and grants no authority.
 
@@ -103,11 +106,12 @@ pub fn run(args: &[String]) -> Result<()> {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["rules"] => print!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}",
             generated::RULES,
             wiki::RULES,
             delivery::RULES,
-            files::RULES
+            files::RULES,
+            duty::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["delivery", tail @ ..] => delivery::run(tail)?,

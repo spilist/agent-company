@@ -69,6 +69,7 @@ Use `make docs-verify` for ordinary prose iteration; it checks document profiles
 Consumed metadata and executable examples also require their affected checks.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `make test D=slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
+A nested domain is named by its path, as in `make test D=workspace/duty`; its process tests run with the enclosing domain's.
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `model_tests.rs` compares generated Rust with the Lean evaluator, `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 `make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.

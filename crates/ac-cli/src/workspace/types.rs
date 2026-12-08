@@ -210,6 +210,8 @@ pub struct Condition {
     pub since: String,
     pub observed_at: String,
     pub valid_seconds: u64,
+    /// The open occurrence of this condition, if one has begun and not ended.
+    pub occurrence: Option<super::duty::Occurrence>,
 }
 
 #[derive(Debug, Serialize)]
@@ -255,4 +257,5 @@ pub struct View {
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
     pub conditions: Vec<Condition>,
+    pub occurrences: super::duty::Count,
 }

@@ -19,7 +19,7 @@
   <details class="conditions" aria-label="Standing conditions" role="region">
     <summary><strong>Conditions</strong><span class="line">{#if count('attention')}<span class="attention" data-count="attention">▲ {count('attention')} {count('attention') === 1 ? 'needs' : 'need'} attention: {names('attention')}</span>{/if}{#if count('unknown')}<span data-count="unknown">? {count('unknown')} unknown: {names('unknown')}</span>{/if}<span class="muted" data-count="ok">{count('ok')} fine{count('attention') + count('unknown') ? '' : ' · nothing needs attention'}</span></span></summary>
     {#each all as c (`${c.session}/${c.subject}`)}
-      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><span class="mark" aria-hidden="true">{mark[c.level]}</span><span class="state">{state[c.level]}</span><b>{c.subject}</b><span class="note">{note(c)}</span><span class="muted">{#if !c.stale}since <time datetime={c.since}>{when(c.since)}</time>{' · '}{/if}{label(c)}</span></p>
+      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><span class="mark" aria-hidden="true">{mark[c.level]}</span><span class="state">{state[c.level]}</span><b>{c.subject}</b><span class="note">{note(c)}</span>{#if c.occurrence?.waiting}<span class="waiting" data-waiting>waiting since <time datetime={c.occurrence.began_at}>{when(c.occurrence.began_at)}</time></span>{/if}<span class="muted">{#if !c.stale}since <time datetime={c.since}>{when(c.since)}</time>{' · '}{/if}{label(c)}</span></p>
     {/each}
   </details>
 {/if}
@@ -37,5 +37,6 @@
   .row { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 2px 0 2px 4px; overflow-wrap: anywhere; }
   .row:first-of-type { margin-top: 4px; }
   .state { font-weight: 600; }
+  .waiting { color: #8a5a00; }
   .muted { color: #666; }
 </style>

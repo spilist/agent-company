@@ -170,22 +170,53 @@ Rollback to an older release and backup requires preservation and reconciliation
 
 `observe` replaces the authenticated identity's set of standing readings; the [design](<../../../../docs/design/Board Conditions.md>) records the choice.
 It requires a registered identity, so the commander credential cannot report, and an identity can change only the readings stored under its own name.
-A report carries `valid_seconds` from 1 to 86400 and at most fifty readings, each with a distinct one-line `subject` of at most 120 characters, a `level` of `ok`, `attention` or `unknown`, and a one-line `summary` of at most 300 characters that may be empty.
+A report carries `valid_seconds` from 1 to 86400, optionally `unknown_seconds` from 1 to 86400, and at most fifty readings, each with a distinct one-line `subject` of at most 120 characters, a `level` of `ok`, `attention` or `unknown`, and a one-line `summary` of at most 300 characters that may be empty.
 The controller keeps one row per source and subject: `since` moves only when the level changes, `observed_at` and the summary move with every report, and a subject absent from a report is removed.
 The snapshot lists every row under `conditions` for every authenticated reader, with the reporting identity as `session`.
 `since` is when the row's present level began, so a level that passes through `unknown`, as after one check timeout, starts again, and a row that went stale and resumed at the same level keeps its earlier time.
 Every report is stored as a request, and nothing prunes them.
 A row whose last report is older than its validity, or whose time cannot be read or lies more than two seconds ahead, is listed with level `unknown`, `stale` true and its last reported level under `reported`; Lean proves that such a reading is not fresh and stays so until a new report.
-A reading writes no comment, changes no conversation's coverage or route, grants no authority and creates no delivery.
+A report writes no comment, changes no conversation's coverage or route, grants no authority and creates no delivery; it names no owner and carries no command.
 Schema 10 adds the table; an earlier build refuses the store, so a rollback needs the backup taken before the upgrade.
 
 `ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]` is the reporter.
 It runs each check's command and reports exit status 0 as `ok`, 1 as `attention`, and any other status, a command that cannot start and one that runs longer than ten seconds as `unknown`; the first non-empty output line, cut to the summary limit, is the summary.
 A check runs in its own process group, which is ended at the ten-second limit together with anything it left holding its output, and output beyond a mebibyte is discarded.
-It reports when a level or summary changes and again early enough for a full round to finish inside the validity, and requires the validity to be at least twice the interval plus ten seconds for each check.
+It reports when a level or summary changes, when a check has stayed unknown past `unknown_seconds` and the controller has listed no occurrence for it, again early enough for a full round to finish inside the validity, and requires an interval of 1 to 3600 seconds and the validity to be at least twice the interval plus ten seconds for each check.
 It checks the subjects against the report rule before its first round, retries a report lost to an unreachable or uncertain controller, and ends when the controller refuses one.
 The checks are trusted host configuration run with the reporter's own privileges and must only read.
 Its [process tests](command_test.rs) cover replacement of a set, an unchanged `since`, silence turning readings unknown, refusal of the commander and of malformed reports, the mapping of exit statuses, a summary cut at the limit and a helper left holding a check's output; a unit test covers a late, a future and an unreadable report time.
+
+### Occurrences
+
+An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice, and this is its first step, without a provider run.
+[Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none; it ends when the condition is reported fine or is no longer reported.
+It proves that a passage through unknown ends nothing, that without a report of fine any order of levels begins at most one occurrence, that posts never exceed occurrences however sights and the reporter's acts interleave, that a second act or a repeated sight changes nothing, and that a session that is main, gone, unknown or unnamed owns nothing.
+The controller applies that rule to a source's rows inside each `observe`, and once a second to every row from its own clock, so a reporter that stopped still yields an occurrence when its rows have been unknown for the stated time.
+An unknown row's age counts from `since` when unknown was reported and from the end of the validity when the reporter went quiet; a time that cannot be read has not lasted.
+Schema 11 adds `unknown_seconds` to the readings and the `workspace_occurrences` table, in which an index allows one open occurrence per source and subject.
+Beginning an occurrence removes ended ones that began more than 35 days ago or lie beyond the 2,000 newest, so the record is bounded.
+
+The controller tells nobody.
+The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's earliest conversation and each session's earliest conversation of its own.
+`ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
+The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone.
+The reporter then sends one ordinary `comment` under its own identity and the existing checks for a comment: to the owner's conversation, or with no owner to main's earliest conversation, where a [hold](<delivery/Delivery Contract.md#delivery-class>) batches it because the reporter is an automated source.
+The comment's request key is `duty-occurrence-` and the occurrence's number, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
+A refused post is not retried by that process, and an occurrence with no conversation to go to stays on the board.
+An occurrence that begins while its reporter is stopped is told only if it is still open when the reporter returns.
+
+The snapshot puts the open occurrence beside its condition as `occurrence` with `began_at`, `cause`, the conversation it was `told` in and `waiting`, which is true until an owner's conversation was told; the page shows waiting and since when.
+`occurrences` in `ac workspace show` counts those that began in the last seven days as `began`, `told_owner`, `told_main`, `untold` and `open`; the ownerless count that gates the design's second step is `told_main` plus `untold`.
+An occurrence that ended before its reporter could post counts as untold whoever its check names.
+
+[Duty.tla](duty/spec/Duty.tla) checks one condition against the [rule tables generated from Lean](duty/spec/generated/DutyRules.tla) with reports applied in any order or lost, requests delivered again, and the reporter and the controller restarted.
+There is at most one post per occurrence, no post without an occurrence, and no new occurrence before the previous one was reported fine or dropped.
+Setting `Fault` in [Duty.cfg](duty/spec/Duty.cfg) to `fresh_key`, a new request key for each attempt, or to `volatile_keys`, a controller that forgets applied keys when it restarts, makes the first check fail; `unknown_ends`, unknown ending an occurrence, makes the last fail.
+The model lets a delayed report arrive after a newer one; the controller then follows the late level, which can end or begin an occurrence that the check itself did not have.
+One [differential test](duty/model_tests.rs) compares the emitted Rust with Lean, and `make test D=workspace/duty` runs the proofs, the model and that test.
+[Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the model cannot reach: the SQL that finds and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
+They cover an owned condition that posts once across restarts of both processes and again after fine, one that flaps through unknown, one whose named owner is main and reaches main's held conversation once while waiting on the board, and a stopped reporter.
 
 ## Upgrade
 
