@@ -179,7 +179,12 @@ After restart the live journal reported schema 8 with the same row counts as the
 The Claude Code session of this checkout, open in pane `%87` of the default tmux server, was then registered as `claude-agent-company` and enrolled through the `agent-company-pane@claude-agent-company` user service.
 While that session was in a turn the connector reported work in progress and left the probe message `open-live-pane-probe-20261208` pending.
 When the turn ended it claimed `delivery-dd74dcaa0c32f6e59101b26e056ea706` at 01:32:49.900Z, recorded the submission `tmux %87 171650` at 01:32:51.063Z, and the same session read the message and recorded its receipt at 01:32:56.697Z.
-This is one installed delivery to one Claude Code pane; no Codex pane is enrolled there, and SSH, sustained operation and a person's draft in that pane remain unobserved on the installed workspace.
+A Codex 0.174.0 session started in a new tmux session, pane `%261`, 65 columns wide, was registered as `codex-worker` and enrolled the same way.
+Its first delivery, `delivery-51c4ecbf714610b2f7a37d7a2bc1cc50`, was recorded uncertain at the pasted step: Codex wrapped the notification over about twenty lines, and the reader required the prompt glyph within the last six lines, so it saw no input line and withheld Enter.
+The text stayed on the input line as designed; Enter was then pressed by hand, and the session read the message and recorded its receipt at 01:44:15.638Z.
+The reader now treats a prompt glyph with text anywhere above the footer as a draft, and release `bc6f5e9` replaced the connector executable without restarting the controller.
+The second delivery, `delivery-69e479b57ec8d895d64969bdbae3aa09`, was claimed at 01:46:32.051Z, submitted as `tmux %261 4022601` at 01:46:33.206Z and received at 01:46:42.144Z with no keyboard input.
+These are one unattended installed delivery to each of one Claude Code and one Codex pane; SSH, sustained operation and a person's draft in an enrolled pane remain unobserved on the installed workspace.
 
 ## Remaining scope
 
