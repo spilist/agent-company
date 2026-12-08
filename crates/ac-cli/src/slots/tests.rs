@@ -25,6 +25,7 @@ fn emitted_slot_rules_match_lean() {
         results.push(json!({
             "choose": generated::choose(slots),
             "lapsed": generated::lapsed(deadline, now),
+            "renewed": generated::renewed(deadline, now, amount),
             "count": generated::valid_count(amount),
             "hours": generated::valid_hours(amount),
         }));

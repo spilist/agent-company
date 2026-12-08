@@ -21,19 +21,27 @@ const HELP: &str = "usage: ac slot claim REPOSITORY OWNER [--ref REVISION] [--ho
 
 A machine keeps a fixed number of work slots instead of a new copy for each piece of work.
 claim returns one as JSON: `tree`, a Git worktree of REPOSITORY detached at REVISION (default
-HEAD), `scratch`, an empty folder for stores and other temporary files, and `token`.
+HEAD), `scratch`, an empty folder for stores and other temporary files, `token`, and `deadline`,
+the Unix time at which the claim lapses. Stop writing into the slot by then, or renew first.
 The worktree shares the repository's objects, so nothing is copied. Files that Git ignores, such
 as build output and installed packages, stay in the slot from one claim to the next; everything
-else is reset. A branch created in the slot belongs to REPOSITORY and outlives the claim.
+else is reset, and submodules are not set up. A branch created in the slot belongs to REPOSITORY
+and outlives the claim.
 
-A claim lasts two hours unless --hours says otherwise, up to twenty-four; renew extends it.
-When no slot is free, claim fails and names each holder; it never takes a running claim.
-A claim past its deadline can be taken: its uncommitted changes are first saved as
-SLOT/leftover.patch, one per slot. release refuses to drop uncommitted changes or commits that
-no branch reaches unless --discard is given. A token stops working once its slot is claimed again.
+A claim lasts two hours unless --hours says otherwise, up to twenty-four. renew makes it last
+that long from now and never shortens it. When no slot is free, claim fails and names each
+holder; it never takes a running claim. list shows every slot, its holder and its token.
+
+A claim past its deadline can be taken. Its uncommitted changes are first saved as
+SLOT/leftover.patch (apply it with `git apply`), and commits that no branch reaches are kept under
+the reference refs/ac-slot/SLOT in their repository; each is replaced the next time that slot
+lapses with work in it. release refuses to drop uncommitted changes or commits that no branch
+reaches unless --discard is given; --discard also releases a slot whose worktree is damaged.
+A token stops working once its slot is claimed again.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
-three by default. `ac slot rules` prints the claim rules.";
+three by default. Ignored files are the slot's only unbounded content: remove SLOT/tree while
+the slot is free to drop them. `ac slot rules` prints the claim rules.";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Holder {
@@ -113,14 +121,29 @@ fn shared(directory: &Path) -> Result<String> {
     )
 }
 
-/// Holds the machine's slot lock for one read, one decision and one write of the slot record.
+fn save(root: &Path, state: &State) -> Result<()> {
+    use std::io::Write;
+    let staged = root.join("state.json.new");
+    let mut file = fs::File::create(&staged)?;
+    file.write_all(&serde_json::to_vec_pretty(state)?)?;
+    file.sync_all()?;
+    fs::rename(staged, root.join("state.json"))?;
+    Ok(())
+}
+
+/// Holds the machine's slot lock for one read, one decision and the writes of the slot record.
 fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     fs::create_dir_all(root)?;
     let lock = fs::File::create(root.join("lock"))?;
     lock.lock()?;
     let record = root.join("state.json");
     let mut state: State = match fs::read(&record) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "{} is damaged ({error}). Move it aside to start with every slot free; holders must claim again.",
+                record.display()
+            )
+        })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::default(),
         Err(error) => return Err(error.into()),
     };
@@ -129,9 +152,7 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
         state.slots.resize_with(count, Slot::default);
     }
     let result = act(&mut state)?;
-    let staged = root.join("state.json.new");
-    fs::write(&staged, serde_json::to_vec_pretty(&state)?)?;
-    fs::rename(staged, record)?;
+    save(root, &state)?;
     Ok(result)
 }
 
@@ -143,42 +164,69 @@ fn uncommitted(tree: &Path) -> Result<String> {
     line(tree, &["status", "--porcelain"])
 }
 
-/// Saves a slot's uncommitted changes as its one leftover patch.
-fn keep(tree: &Path, directory: &Path) -> Result<Option<PathBuf>> {
+fn unreferenced(tree: &Path) -> Result<bool> {
+    Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
+}
+
+/// Saves what a lapsed claim left only in its slot: uncommitted changes as the slot's one patch,
+/// and commits that no reference reaches under the slot's one reference.
+fn keep(tree: &Path, directory: &Path, number: usize) -> Result<Value> {
+    let reference = format!("refs/ac-slot/{number}");
+    let kept = unreferenced(tree)?;
+    if kept {
+        git(tree, &["update-ref", &reference, "HEAD"])?;
+    }
     git(tree, &["add", "--all"])?;
     let patch = git(tree, &["diff", "--cached", "--binary", "HEAD"])?;
-    if patch.is_empty() {
-        return Ok(None);
-    }
     let path = directory.join("leftover.patch");
-    fs::write(&path, patch)?;
-    Ok(Some(path))
+    if !patch.is_empty() {
+        fs::write(&path, &patch)?;
+    }
+    if !kept && patch.is_empty() {
+        return Ok(Value::Null);
+    }
+    Ok(json!({
+        "patch": (!patch.is_empty()).then_some(path),
+        "reference": kept.then_some(reference),
+    }))
 }
+
+/// Unfinished Git operations that a forced checkout leaves behind.
+const UNFINISHED: [&str; 6] = [
+    "rebase-merge",
+    "rebase-apply",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+];
 
 /// Makes the slot's worktree a clean checkout of `commit` and its scratch folder empty.
 fn prepare(
     repository: &Path,
-    shared_directory: &str,
-    slot: &Slot,
+    earlier: Option<&str>,
+    reuse: bool,
     directory: &Path,
     commit: &str,
-) -> Result<Option<PathBuf>> {
+) -> Result<()> {
     let tree = directory.join("tree");
-    fs::create_dir_all(directory)?;
-    let present = tree.join(".git").exists();
-    let leftover = if present && slot.holder.is_some() {
-        keep(&tree, directory)?
-    } else {
-        None
-    };
-    if present && shared(&tree).ok().as_deref() == Some(shared_directory) {
+    if reuse {
+        let private = PathBuf::from(line(&tree, &["rev-parse", "--absolute-git-dir"])?);
+        for name in UNFINISHED {
+            let path = private.join(name);
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
         git(&tree, &["checkout", "--force", "--detach", commit])?;
-        git(&tree, &["clean", "--force", "-d"])?;
+        git(&tree, &["clean", "--force", "--force", "-d"])?;
     } else {
         if tree.exists() {
             fs::remove_dir_all(&tree)?;
         }
-        if let Some(earlier) = &slot.repository {
+        if let Some(earlier) = earlier {
             // The earlier repository forgets the worktree that was just removed; it may be gone itself.
             let _ = git(Path::new(earlier), &["worktree", "prune"]);
         }
@@ -186,12 +234,14 @@ fn prepare(
         let tree = tree.to_str().ok_or("The slot path must be UTF-8")?;
         git(repository, &["worktree", "add", "--detach", tree, commit])?;
     }
-    let scratch = directory.join("scratch");
+    empty(&directory.join("scratch"))
+}
+
+fn empty(scratch: &Path) -> Result<()> {
     if scratch.exists() {
-        fs::remove_dir_all(&scratch)?;
+        fs::remove_dir_all(scratch)?;
     }
-    fs::create_dir(&scratch)?;
-    Ok(leftover)
+    Ok(fs::create_dir(scratch)?)
 }
 
 fn claim(repository: &Path, owner: &str, revision: &str, hours: u64) -> Result<Value> {
@@ -240,19 +290,43 @@ fn claim(repository: &Path, owner: &str, revision: &str, hours: u64) -> Result<V
         let slot = &mut slots[index];
         let number = index + 1;
         let directory = root.join(number.to_string());
-        let leftover = prepare(repository, &shared_directory, slot, &directory, &commit)?;
+        let tree = directory.join("tree");
+        fs::create_dir_all(&directory)?;
+        // What Git reports for the worktree, which a person may have removed or broken.
+        let observed = tree
+            .join(".git")
+            .exists()
+            .then(|| shared(&tree).ok())
+            .flatten();
+        let leftover = match (&slot.holder, &observed) {
+            (Some(_), Some(_)) => keep(&tree, &directory, number)?,
+            _ => Value::Null,
+        };
+        let earlier = slot.repository.replace(shared_directory.clone());
+        let deadline = now + hours * 3600;
         slot.generation += 1;
-        slot.repository = Some(shared_directory.clone());
         slot.holder = Some(Holder {
             owner: owner.into(),
-            deadline: now + hours * 3600,
+            deadline,
         });
+        let token = format!("{number}.{}", slot.generation);
+        // The record changes before the slot is emptied, so an earlier token stops working first.
+        save(&root, state)?;
+        let reuse = observed.as_deref() == Some(&shared_directory);
+        if let Err(error) = prepare(repository, earlier.as_deref(), reuse, &directory, &commit) {
+            state.slots[index].holder = None;
+            return match save(&root, state) {
+                Ok(()) => Err(format!("Slot {number} could not be prepared and is free again: {error}").into()),
+                Err(unsaved) => Err(format!("Slot {number} could not be prepared ({error}) and stays claimed until {deadline} ({unsaved})").into()),
+            };
+        }
         Ok(json!({
             "slot": number,
-            "token": format!("{number}.{}", slot.generation),
-            "tree": directory.join("tree"),
+            "token": token,
+            "tree": tree,
             "scratch": directory.join("scratch"),
             "commit": commit,
+            "deadline": deadline,
             "minutes_left": hours * 60,
             "leftover": leftover,
         }))
@@ -287,32 +361,41 @@ fn held(
             .as_ref()
             .is_some_and(|holder| generated::lapsed(holder.deadline, now));
         let current = slot.generation == generation;
-        if generated::step(slot.holder.is_some(), lapsed, current, action).is_none() {
+        let Some(stays) = generated::step(slot.holder.is_some(), lapsed, current, action) else {
             return Err(
                 format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
             );
+        };
+        let result = act(slot, &root.join(number.to_string()), now)?;
+        if !stays {
+            slot.holder = None;
         }
-        act(slot, &root.join(number.to_string()), now)
+        Ok(result)
     })
 }
 
 fn release(token: &str, discard: bool) -> Result<Value> {
-    held(token, Action::Release, |slot, directory, _| {
+    held(token, Action::Release, |_, directory, _| {
         let tree = directory.join("tree");
-        let changes = uncommitted(&tree)?;
-        let unreferenced =
-            git(&tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty();
-        if !generated::releasable(!changes.is_empty(), unreferenced, discard) {
-            let shown: Vec<_> = changes.lines().take(10).collect();
-            return Err(format!(
-                "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
-                tree.display(),
-                if unreferenced { ": its commits are on no branch" } else { "" },
-                if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
-            )
-            .into());
+        // A discard asks Git nothing, so it also releases a slot whose worktree is damaged.
+        if !discard {
+            let (changes, loose) = uncommitted(&tree)
+                .and_then(|changes| Ok((changes, unreferenced(&tree)?)))
+                .map_err(|error| {
+                    format!("{error}\nPass --discard to release the slot as it is.")
+                })?;
+            if !generated::releasable(!changes.is_empty(), loose, discard) {
+                let shown: Vec<_> = changes.lines().take(10).collect();
+                return Err(format!(
+                    "{} holds work that exists nowhere else{}{}\nCommit it to a branch, or pass --discard.",
+                    tree.display(),
+                    if loose { ": its commits are on no branch" } else { "" },
+                    if shown.is_empty() { String::new() } else { format!(":\n{}", shown.join("\n")) },
+                )
+                .into());
+            }
         }
-        slot.holder = None;
+        empty(&directory.join("scratch"))?;
         Ok(json!({"released": true}))
     })
 }
@@ -320,8 +403,8 @@ fn release(token: &str, discard: bool) -> Result<Value> {
 fn renew(token: &str, hours: u64) -> Result<Value> {
     held(token, Action::Renew, |slot, _, now| {
         let holder = slot.holder.as_mut().ok_or("The slot has no holder")?;
-        holder.deadline = now + hours * 3600;
-        Ok(json!({"minutes_left": hours * 60}))
+        holder.deadline = generated::renewed(holder.deadline, now, hours * 3600);
+        Ok(json!({"deadline": holder.deadline, "minutes_left": minutes(holder.deadline, now)}))
     })
 }
 
@@ -338,6 +421,8 @@ fn list() -> Result<Value> {
                 json!({
                     "slot": number,
                     "owner": holder.map(|holder| &holder.owner),
+                    "token": holder.map(|_| format!("{number}.{}", slot.generation)),
+                    "deadline": holder.map(|holder| holder.deadline),
                     "minutes_left": holder.map(|holder| minutes(holder.deadline, now)),
                     "lapsed": holder.map(|holder| generated::lapsed(holder.deadline, now)),
                     "repository": slot.repository,

@@ -96,6 +96,7 @@ def main (args : List String) : IO UInt32 := do
       let amount ← item.getObjValAs? Nat "amount"
       return Json.mkObj [("choose", toJson (AcSlots.choose slots.toList)),
         ("lapsed", toJson (AcSlots.lapsed deadline now)),
+        ("renewed", toJson (AcSlots.renewed deadline now amount)),
         ("count", toJson (AcSlots.validCount amount)), ("hours", toJson (AcSlots.validHours amount))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0

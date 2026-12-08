@@ -136,6 +136,8 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
     git(&tree, &["commit", "--quiet", "--message", "Kept"]);
     git(&tree, &["switch", "--quiet", "--detach"]);
     fs::write(tree.join("stray.txt"), "dropped\n").unwrap();
+    fs::create_dir(tree.join("nested")).unwrap();
+    git(&tree.join("nested"), &["init", "--quiet"]);
     fixture.ok(&["release", token, "--discard"]);
     assert!(fixture.refused(&["release", token]).contains("no longer"));
 
@@ -150,6 +152,7 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
         "first\n"
     );
     assert!(!tree.join("stray.txt").exists() && !tree.join("note.txt").exists());
+    assert!(!tree.join("nested").exists());
     assert_eq!(
         fs::read_to_string(tree.join("cache/built")).unwrap(),
         "kept"
@@ -192,7 +195,7 @@ fn a_lapsed_claim_is_taken_only_when_no_slot_is_free_and_leaves_a_patch() {
     fixture.lapse();
     let third = fixture.claim("third");
     assert_eq!(third["slot"], 1);
-    let patch = fs::read_to_string(path(&third["leftover"])).unwrap();
+    let patch = fs::read_to_string(path(&third["leftover"]["patch"])).unwrap();
     assert!(
         patch.contains("+unfinished") && patch.contains("+untracked"),
         "{patch}"
@@ -210,29 +213,93 @@ fn a_lapsed_claim_is_taken_only_when_no_slot_is_free_and_leaves_a_patch() {
     let listed = fixture.ok(&["list"]);
     assert_eq!(listed["slots"][0]["owner"], "third");
     assert_eq!(listed["slots"][1]["lapsed"], true);
-    fixture.ok(&["renew", second["token"].as_str().unwrap(), "--hours", "1"]);
-    assert_eq!(fixture.ok(&["list"])["slots"][1]["minutes_left"], 60);
+    assert_eq!(listed["slots"][1]["token"], second["token"]);
+    let renewed = fixture.ok(&["renew", second["token"].as_str().unwrap(), "--hours", "1"]);
+    assert_eq!(renewed["minutes_left"], 60);
+    let longer = fixture.ok(&["renew", second["token"].as_str().unwrap(), "--hours", "3"]);
+    let shorter = fixture.ok(&["renew", second["token"].as_str().unwrap(), "--hours", "1"]);
+    assert_eq!(longer["deadline"], shorter["deadline"]);
+    for refused in [
+        &["renew", "0.1"][..],
+        &["renew", "9.1"],
+        &["renew", "1"],
+        &["renew", "2.1", "--hours", "25"],
+    ] {
+        fixture.refused(refused);
+    }
 }
 
 #[test]
-fn a_slot_moves_to_another_repository() {
+fn a_slot_moves_to_another_repository_and_keeps_what_a_lapsed_claim_left() {
     let fixture = Fixture::new();
     let other = fixture.repository("other");
     fs::write(other.join("only-here.txt"), "other\n").unwrap();
     git(&other, &["add", "--all"]);
     git(&other, &["commit", "--quiet", "--message", "Other"]);
     let first = fixture.claim("worker");
-    fixture.ok(&["release", first["token"].as_str().unwrap()]);
-    let second = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
-    let third = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
-    assert_eq!((&second["slot"], &third["slot"]), (&1.into(), &2.into()));
-    assert!(path(&second["tree"]).join("only-here.txt").exists());
+    let loose = path(&first["tree"]);
+    fs::write(loose.join("source.txt"), "second\n").unwrap();
+    git(
+        &loose,
+        &["commit", "--quiet", "--all", "--message", "Loose"],
+    );
+    let commit = git(&loose, &["rev-parse", "HEAD"]);
+    let second = fixture.claim("second worker");
+    fixture.lapse();
+
+    let moved = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
+    assert_eq!(moved["slot"], 1);
+    assert!(path(&moved["tree"]).join("only-here.txt").exists());
+    let reference = moved["leftover"]["reference"].as_str().unwrap();
+    assert_eq!(git(&fixture.project(), &["rev-parse", reference]), commit);
     assert_eq!(
         git(&fixture.project(), &["worktree", "list"])
             .lines()
             .count(),
+        2
+    );
+
+    fixture.ok(&["release", moved["token"].as_str().unwrap()]);
+    fixture.ok(&["release", second["token"].as_str().unwrap()]);
+    let back = fixture.claim("third worker");
+    assert_eq!(back["slot"], 2, "the free slot already on the repository");
+    let again = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
+    assert_eq!(again["slot"], 1);
+}
+
+#[test]
+fn a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let first = fixture.claim("first worker");
+    let token = first["token"].as_str().unwrap();
+    fixture.claim("other worker");
+    fixture.lapse();
+    let directory = fixture.slots().join("1");
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = fixture.refused(&[
+        "claim",
+        fixture.project().to_str().unwrap(),
+        "second worker",
+    ]);
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.contains("free again"), "{failed}");
+    assert!(fixture.refused(&["renew", token]).contains("no longer"));
+
+    let second = fixture.claim("second worker");
+    assert_eq!(second["slot"], 1);
+    fs::rename(fixture.project(), fixture.root.path().join("moved")).unwrap();
+    let token = second["token"].as_str().unwrap();
+    assert!(fixture.refused(&["release", token]).contains("--discard"));
+    fixture.ok(&["release", token, "--discard"]);
+    let other = fixture.repository("other");
+    assert_eq!(
+        fixture.ok(&["claim", other.to_str().unwrap(), "worker"])["slot"],
         1
     );
+
+    fs::write(fixture.slots().join("state.json"), "").unwrap();
+    assert!(fixture.refused(&["list"]).contains("Move it aside"));
 }
 
 #[test]

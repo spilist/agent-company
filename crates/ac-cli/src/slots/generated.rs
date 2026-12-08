@@ -1,5 +1,5 @@
 // Generated from journal/spec/Slots.lean.
-pub const RULES: &str = "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them; claiming a lapsed slot saves its uncommitted changes as one patch before reusing it.\n";
+pub const RULES: &str = "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot; renewing never shortens a claim. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them; claiming a lapsed slot first saves its uncommitted changes as one patch and points one reference at its commits. The claim is recorded before the slot is emptied, so an earlier holder's token stops working before its content changes.\n";
 pub const DEFAULT_SLOTS: u64 = 3;
 pub const MAXIMUM_SLOTS: u64 = 16;
 pub const DEFAULT_HOURS: u64 = 2;
@@ -23,6 +23,11 @@ pub fn valid_hours(hours: u64) -> bool {
 /// A claim has lapsed once the clock has passed its deadline.
 pub fn lapsed(deadline: u64, now: u64) -> bool {
     deadline < now
+}
+
+/// The deadline after renewing: the span from now, and never earlier than before.
+pub fn renewed(deadline: u64, now: u64, span: u64) -> u64 {
+    deadline.max(now + span)
 }
 
 /// Whether a release may drop what the slot holds.

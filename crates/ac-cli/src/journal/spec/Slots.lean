@@ -1,4 +1,5 @@
 import Lean
+import Emit
 
 namespace AcSlots
 
@@ -43,12 +44,25 @@ theorem an_earlier_token_changes_nothing (held lapsed : Bool) (action : Action) 
     step held lapsed false action = none := by
   cases action <;> cases held <;> cases lapsed <;> simp_all [step]
 
+theorem a_free_slot_accepts_no_token (lapsed token : Bool) (action : Action) (other : action ≠ .claim) :
+    step false lapsed token action = none := by
+  cases action <;> cases lapsed <;> cases token <;> simp_all [step]
+
 theorem the_holder_can_always_release (lapsed : Bool) : step true lapsed true .release = some false := by
   cases lapsed <;> rfl
 
 theorem the_holder_can_renew_until_someone_else_claims (lapsed : Bool) :
     step true lapsed true .renew = some true := by
   cases lapsed <;> rfl
+
+/-- Renewing gives the claim `span` from now, and never an earlier deadline than it had. -/
+def renewed (deadline now span : Nat) : Nat := max deadline (now + span)
+
+theorem renewing_never_shortens_a_claim (deadline now span : Nat) : deadline ≤ renewed deadline now span := by
+  simp [renewed]; omega
+
+theorem a_renewed_claim_lasts_the_span (deadline now span : Nat) : now + span ≤ renewed deadline now span := by
+  simp [renewed]; omega
 
 theorem the_clock_never_revives_a_lapsed_claim (deadline now later : Nat)
     (gone : lapsed deadline now = true) (order : now ≤ later) : lapsed deadline later = true := by
@@ -59,7 +73,7 @@ theorem the_clock_never_revives_a_lapsed_claim (deadline now later : Nat)
 uncommitted changes, or commits that no branch or other reference reaches. -/
 def releasable (uncommitted unreferenced discard : Bool) : Bool := discard || (!uncommitted && !unreferenced)
 
-theorem work_is_never_dropped_without_a_discard (uncommitted unreferenced : Bool)
+theorem a_release_drops_no_work_without_a_discard (uncommitted unreferenced : Bool)
     (allowed : releasable uncommitted unreferenced false = true) :
     uncommitted = false ∧ unreferenced = false := by
   cases uncommitted <;> cases unreferenced <;> simp_all [releasable]
@@ -86,9 +100,33 @@ theorem every_rank_is_listed (held lapsed same : Bool) (r : Nat) (h : rank held 
     r ∈ ranks := by
   cases held <;> cases lapsed <;> cases same <;> simp_all [rank, ranks]
 
+/-- The earliest slot of exactly this rank. -/
+def first (r : Nat) (slots : List (Bool × Bool × Bool)) : Option Nat :=
+  slots.findIdx? fun (held, lapsed, same) => rank held lapsed same == some r
+
 /-- The position of the slot to claim: the best rank, and the earliest slot among equals. -/
-def choose (slots : List (Bool × Bool × Bool)) : Option Nat :=
-  ranks.findSome? fun r => slots.findIdx? fun (held, lapsed, same) => rank held lapsed same == some r
+def choose (slots : List (Bool × Bool × Bool)) : Option Nat := ranks.findSome? (first · slots)
+
+/-- The chosen slot is the earliest of its rank, and no slot has a better rank. -/
+theorem no_better_or_earlier_slot_is_passed_over (slots : List (Bool × Bool × Bool)) (index : Nat)
+    (chosen : choose slots = some index) :
+    ∃ r, first r slots = some index ∧ ∀ better, better < r → first better slots = none := by
+  simp only [choose, ranks, List.findSome?] at chosen
+  split at chosen
+  · exact ⟨0, by simp_all, by omega⟩
+  · split at chosen
+    · refine ⟨1, by simp_all, fun better less => ?_⟩
+      have : better = 0 := by omega
+      simp_all
+    · split at chosen
+      · refine ⟨2, by simp_all, fun better less => ?_⟩
+        have : better = 0 ∨ better = 1 := by omega
+        rcases this with h | h <;> simp_all
+      · split at chosen
+        · refine ⟨3, by simp_all, fun better less => ?_⟩
+          have : better = 0 ∨ better = 1 ∨ better = 2 := by omega
+          rcases this with h | h | h <;> simp_all
+        · simp at chosen
 
 theorem nothing_is_chosen_from_no_slots : choose [] = none := by rfl
 theorem running_claims_leave_nothing_to_choose :
@@ -123,7 +161,7 @@ theorem nothing_chosen_means_nothing_can_be_claimed (slots : List (Bool × Bool 
     simp_all
 
 def readable : String :=
-  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them; claiming a lapsed slot saves its uncommitted changes as one patch before reusing it.\n"
+  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot; renewing never shortens a claim. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them; claiming a lapsed slot first saves its uncommitted changes as one patch and points one reference at its commits. The claim is recorded before the slot is emptied, so an earlier holder's token stops working before its content changes.\n"
 
 def rustBool (value : Bool) : String := if value then "true" else "false"
 
@@ -137,6 +175,7 @@ def rustSource : String :=
   "pub fn valid_count(count: u64) -> bool {\n    (1..=MAXIMUM_SLOTS).contains(&count)\n}\n\n" ++
   "pub fn valid_hours(hours: u64) -> bool {\n    (1..=MAXIMUM_HOURS).contains(&hours)\n}\n\n" ++
   "/// A claim has lapsed once the clock has passed its deadline.\npub fn lapsed(deadline: u64, now: u64) -> bool {\n    deadline < now\n}\n\n" ++
+  "/// The deadline after renewing: the span from now, and never earlier than before.\npub fn renewed(deadline: u64, now: u64, span: u64) -> u64 {\n    deadline.max(now + span)\n}\n\n" ++
   "/// Whether a release may drop what the slot holds.\n#[rustfmt::skip]\npub fn releasable(uncommitted: bool, unreferenced: bool, discard: bool) -> bool {\n" ++
   "    match (uncommitted, unreferenced, discard) {\n" ++
   String.join (combinations.map fun (u, r, d) =>
@@ -159,10 +198,21 @@ def rustSource : String :=
   "        .filter_map(|(index, &(held, lapsed, same))| Some((rank(held, lapsed, same)?, index)))\n" ++
   "        .min()\n        .map(|(_, index)| index)\n}\n"
 
-def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
+open AcJournal (tlaBool)
+
+/-- Every deadline and clock value the bounded model reaches. -/
+def modelTimes : List Nat := List.range 9
+def modelLease : Nat := 2
 
 def tlaSource : String :=
   "---- MODULE SlotsRules ----\n" ++
+  "Lapsed(deadline, now) == <<deadline, now>> \\in {" ++
+  String.intercalate ", " (modelTimes.flatMap fun d => modelTimes.filterMap fun n =>
+    if lapsed d n then some s!"<<{d}, {n}>>" else none) ++ "}\n" ++
+  s!"Lease == {modelLease}\n" ++
+  "Renewed(deadline, now) == CASE\n" ++
+  String.intercalate "\n  [] " (modelTimes.flatMap fun d => modelTimes.map fun n =>
+    s!"    deadline = {d} /\\ now = {n} -> {renewed d n modelLease}") ++ "\n" ++
   "Step(held, lapsed, token, action) == CASE\n" ++
   String.intercalate "\n  [] " (combinations.flatMap fun (h, l, t) => actions.filterMap fun a =>
     (step h l t a).map fun next =>
