@@ -170,6 +170,14 @@ These are one observation each, and the Codex rows observed classification only,
 A successful SSH delivery, a pane showing a real permission prompt or question, a CLI that exits to its shell while enrolled, a narrow pane that cuts off the progress hint, a keystroke racing the paste, OpenCode and Muse terminals, sustained operation and the installed workspace are unobserved.
 The isolated tmux server, connectors and controller were stopped; the provider transcripts and the isolated store remain.
 
+## Installed upgrade
+
+On 2026-12-08 at 01:26Z the installed workspace moved from release `a74cf248` to `6f00c80`, which carries the terminal connector.
+A rehearsal on a copy of the journal first migrated schema 7 to 8, added only `workspace_source_observations`, kept the row count of all 24 earlier tables and passed the integrity check.
+The services were stopped, the store without releases and backups was copied to `backups/before-pane-connector-20261208T012603Z` with the previous release path and environment, and the release link and `AC_ASSETS` were pointed at the new release.
+After restart the live journal reported schema 8 with the same row counts as the backup, the page and an asset answered 200, and both installed Codex connectors reported idle observations at 01:26:22Z.
+No pane is enrolled against the installed workspace yet, and no delivery has passed through the new build there.
+
 ## Remaining scope
 
 Claude Code delivery to the installed workspace, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
