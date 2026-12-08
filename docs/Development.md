@@ -82,6 +82,14 @@ Keep the exact reviewed subject, independent context, delivered verdict, unread 
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
+## Disk
+
+Nothing this repository does may grow a disk without a bound that it enforces itself.
+Tests use temporary directories that are removed when they end.
+A manual probe or review copy goes under one `mktemp -d` directory and is purged before the work is reported, including by a delegated reviewer.
+The hook build bounds its generations and the build directory, and [`deploy/upgrade.sh`](../deploy/upgrade.sh) bounds releases and backups.
+When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
+
 ## Structural review
 
 Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
@@ -104,7 +112,8 @@ On Linux, builds serialize with `flock` and atomically select one generation.
 The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
-Old generations remain available to in-flight hooks; a build removes generations older than seven days other than the selected one and its predecessor, and reports without failing when removal does not succeed.
+A build keeps the three newest generations and turns each older one into a link to the selected one, so a path cited in recovery text still runs; links older than seven days are removed.
+Before building, it drops the crate's accumulated build output once `target` passes six gibibytes.
 The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
 A session of either CLI that was already running may need to be restarted or resumed to load a changed hook configuration.
 The hook store only covers submissions captured after activation, not all historical input.
