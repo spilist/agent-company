@@ -26,7 +26,7 @@ The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findin
 Slots live under `AC_SLOTS`, by default `~/.cache/agent-company/slots`, as `N/tree`, `N/scratch` and at most one `N/leftover.patch`.
 `AC_SLOT_COUNT` bounds the number of slots, three by default and at most sixteen.
 A worktree shares the repository's objects, so a slot costs its checked-out files and whatever ignored build output its work produces.
-Ignored files are not bounded: they stay until someone removes the slot's `tree` while it is free, and the next claim recreates it.
+Ignored files are bounded per slot: a released slot larger than `AC_SLOT_MEGABYTES`, 3072 by default, drops them, so three slots keep at most about nine gigabytes between claims; a running claim can exceed the limit until it is released.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 A lapsed claim's uncommitted changes become the slot's one patch, as large as those changes, and its commits on no branch stay under `refs/ac-slot/N` in their repository; each is replaced the next time that slot lapses with work in it.
 The scratch folder is emptied at release and at the next claim.

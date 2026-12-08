@@ -41,8 +41,8 @@ A token stops working once its slot is claimed again. release leaves the worktre
 branch that was checked out in the slot can be deleted or checked out elsewhere.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
-three by default. Ignored files are the slot's only unbounded content: remove SLOT/tree while
-the slot is free to drop them. `ac slot rules` prints the claim rules.";
+three by default. A released slot larger than AC_SLOT_MEGABYTES, 3072 by default, drops the
+files that Git ignores, so each slot keeps at most about one build. `ac slot rules` prints the claim rules.";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Holder {
@@ -75,6 +75,31 @@ fn root() -> Result<PathBuf> {
                 .join(".cache/agent-company/slots"),
         ),
     }
+}
+
+fn megabytes_limit() -> Result<u64> {
+    match std::env::var("AC_SLOT_MEGABYTES") {
+        Ok(text) => Ok(text
+            .parse()
+            .map_err(|_| "AC_SLOT_MEGABYTES must be a number")?),
+        Err(_) => Ok(generated::DEFAULT_MEGABYTES),
+    }
+}
+
+/// Bytes of the regular files under `path`, not following links.
+fn size(path: &Path) -> u64 {
+    let Ok(kind) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if kind.is_file() {
+        return kind.len();
+    }
+    if !kind.is_dir() {
+        return 0;
+    }
+    fs::read_dir(path)
+        .map(|entries| entries.flatten().map(|entry| size(&entry.path())).sum())
+        .unwrap_or(0)
 }
 
 fn count() -> Result<usize> {
@@ -394,7 +419,12 @@ fn release(token: &str, discard: bool) -> Result<Value> {
         }
         let _ = git(&tree, &["checkout", "--detach"]);
         empty(&directory.join("scratch"))?;
-        Ok(json!({"released": true}))
+        let megabytes = size(directory) / (1024 * 1024);
+        let trimmed = generated::overgrown(megabytes, megabytes_limit()?);
+        if trimmed {
+            let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
+        }
+        Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
     })
 }
 

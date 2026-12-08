@@ -8,6 +8,19 @@ def maximumSlots : Nat := 16
 def defaultHours : Nat := 2
 def maximumHours : Nat := 24
 
+/-- What a free slot may keep between claims, in megabytes; above it the ignored files go. -/
+def defaultMegabytes : Nat := 3072
+
+def overgrown (megabytes limit : Nat) : Bool := limit < megabytes
+
+theorem a_slot_within_its_limit_keeps_its_caches (megabytes limit : Nat) (within : megabytes ≤ limit) :
+    overgrown megabytes limit = false := by
+  simp [overgrown]; omega
+
+theorem a_slot_over_its_limit_drops_its_caches (megabytes limit : Nat) (over : limit < megabytes) :
+    overgrown megabytes limit = true := by
+  simp [overgrown]; omega
+
 def validCount (count : Nat) : Bool := 1 ≤ count && count ≤ maximumSlots
 def validHours (hours : Nat) : Bool := 1 ≤ hours && hours ≤ maximumHours
 
@@ -160,7 +173,7 @@ theorem nothing_chosen_means_nothing_can_be_claimed (slots : List (Bool × Bool 
     simp_all
 
 def readable : String :=
-  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot; renewing never shortens a claim. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them; claiming a lapsed slot first saves its uncommitted changes as one patch and points one reference at its commits. The claim is recorded before the slot is emptied, so an earlier holder's token stops working before its content changes.\n"
+  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes a free slot, or a slot whose claim has passed its deadline, preferring a free slot and then a slot whose worktree already belongs to the requested repository. A claim that has not passed its deadline is never taken. A claim returns a token; renewing and releasing require the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. The holder may renew or release a lapsed claim until someone else claims the slot; renewing never shortens a claim. When every slot is held by a running claim the request is refused and names the holders. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores. Claiming a lapsed slot first saves its uncommitted changes as one patch and points one reference at its commits. The claim is recorded before the slot is emptied, so an earlier holder's token stops working before its content changes.\n"
 
 def rustBool (value : Bool) : String := if value then "true" else "false"
 
@@ -172,6 +185,8 @@ def rustSource : String :=
   "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Action {\n" ++
   String.join (actions.map fun a => "    " ++ a.name ++ ",\n") ++ "}\n\n" ++
   "pub fn valid_count(count: u64) -> bool {\n    (1..=MAXIMUM_SLOTS).contains(&count)\n}\n\n" ++
+  s!"pub const DEFAULT_MEGABYTES: u64 = {defaultMegabytes};\n\n" ++
+  "/// Whether a released slot has outgrown what it may keep.\npub fn overgrown(megabytes: u64, limit: u64) -> bool {\n    limit < megabytes\n}\n\n" ++
   "pub fn valid_hours(hours: u64) -> bool {\n    (1..=MAXIMUM_HOURS).contains(&hours)\n}\n\n" ++
   "/// A claim has lapsed once the clock has passed its deadline.\npub fn lapsed(deadline: u64, now: u64) -> bool {\n    deadline < now\n}\n\n" ++
   "/// The deadline after renewing: the span from now, and never earlier than before.\npub fn renewed(deadline: u64, now: u64, span: u64) -> u64 {\n    deadline.max(now + span)\n}\n\n" ++
