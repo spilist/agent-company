@@ -177,14 +177,20 @@ pub fn classify(screen: &str) -> (Availability, String) {
         let rest = line.strip_prefix(PROMPTS)?;
         (rest.is_empty() || rest.starts_with([' ', '\u{a0}'])).then(|| rest.trim().to_owned())
     };
-    // The composer sits at the foot of the screen; a prompt glyph further up is transcript.
-    let composer = tail[tail.len().saturating_sub(6)..]
+    // The composer sits at the foot of the screen. A prompt glyph further up is a draft long
+    // enough to wrap when text follows it, and stale transcript when nothing does; neither is an
+    // empty prompt.
+    let composer = lines
         .iter()
+        .enumerate()
         .rev()
-        .find(|line| prompt(&text(line, false)).is_some())
-        .map(|line| {
-            prompt(&text(line, true)).unwrap_or_else(|| text(line, true).trim().to_owned())
-        });
+        .find(|(_, line)| prompt(&text(line, false)).is_some())
+        .map(|(at, line)| {
+            let draft =
+                prompt(&text(line, true)).unwrap_or_else(|| text(line, true).trim().to_owned());
+            (lines.len() - at <= 6 || !draft.is_empty()).then_some(draft)
+        })
+        .unwrap_or_default();
     match composer {
         None => (
             Availability::Unavailable,
@@ -464,6 +470,12 @@ mod tests {
         ] {
             assert_eq!(classify(&claude(coloured, "")).0, Availability::Busy);
         }
+        // Codex wraps a long pasted line far above its footer; it is still a draft.
+        let wrapped = format!(
+            "› Agent Company delivery x\n{}  GPT\n",
+            "  more\n".repeat(20)
+        );
+        assert!(classify(&wrapped).1.contains(HOLDS_TEXT));
         let stale = format!("❯\n{}", "transcript line\n".repeat(7));
         assert_eq!(classify(&stale).0, Availability::Unavailable);
         let confirm = format!("Enter to confirm · Esc to cancel\n{}", claude("", ""));
