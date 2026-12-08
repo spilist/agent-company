@@ -4,7 +4,7 @@ description: Independently critique a consequential design, specification, imple
 ---
 
 Use independent judgment at meaningful risk boundaries, not every small edit.
-This portable adaptation preserves the two fresh perspectives and parent disposition from the existing Ceal critique practice, without depending on its worker scripts or machine configuration.
+The practice is two fresh perspectives and a disposition by the parent; it depends on no worker script or machine configuration.
 The [adapter](../../critique-adapter.yaml) selects native agents with fresh contexts and inherited model settings.
 
 ## Select the judgment
