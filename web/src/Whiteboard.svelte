@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import InputStatus from './InputStatus.svelte';
   import { inputStatus } from './input-status.ts';
-  import { actorName, attention, needsAttention, isFrameCurrent, latestFrame, threadTitle, type Board, type Depth, type SavedSubmission, type Workspace } from './workspace.ts';
+  import { actorName, frameOf, threadTitle, type Board, type Depth, type SavedSubmission, type Workspace } from './workspace.ts';
   let { data, board, depth, selected, open, compose, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
@@ -21,7 +21,7 @@
       const local = pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id;
       const recent = data.comments.filter(c => c.thread === thread.id).at(-1);
       const title = threadTitle(data, thread);
-      const hasDetail = !!latestFrame(data, thread) || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
+      const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
       const height = local || status?.blocker || status?.conflict || status?.noConnector || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
       const x = (index % 2) * 246; let y = 0;
       while (true) {
@@ -58,7 +58,7 @@
   <div class="board-line"><span>{board.threads.length} {board.threads.length === 1 ? 'conversation' : 'conversations'}</span></div>
   <div class="notes" style:height={depth === 'overview' ? 'auto' : `${height}px`}>
     {#each board.threads as thread, index (thread.id)}
-      {@const frame = latestFrame(data, thread)}
+      {@const frame = frameOf(data, thread)}
       {@const title = threadTitle(data, thread)}
       {@const messages = data.comments.filter(c => c.thread === thread.id)}
       {@const recent = messages.at(-1)}
@@ -70,18 +70,16 @@
       {@const shortTitle = depth !== 'overview' && continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
       {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : recent?.body}
       {@const item = layout[thread.id]}
-      {@const current = frame && isFrameCurrent(data, thread, frame)}
-      {@const status = attention(data, thread)}
       {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
-      <article class="note" class:chosen={selected === thread.id} class:needs-attention={needsAttention(data, thread)} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
-        <div class="note-top"><span class="status">{board.target.kind === 'task' && (data.comments.some(c => c.thread === thread.id && c.actor === 'commander') || (pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id)) && ['Complete', 'Cancelled', 'Ready for pickup', 'In progress', 'Waiting on a condition', 'Needs consumer assessment'].includes(status) ? `Work · ${status}` : status}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: item.x === 0 ? 246 : 0, y: item.y }; }}>⠿</button>{/if}</div>
+      <article class="note" class:chosen={selected === thread.id} class:needs-attention={thread.status.needs_me} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
+        <div class="note-top"><span class="status">{thread.status.label}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: item.x === 0 ? 246 : 0, y: item.y }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{shortTitle}</h3>
           <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
             {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
-            {#if frame}<p class="next"><span>{current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
+            {#if frame}<p class="next"><span>{thread.interpretation?.current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
           {/if}
           <div class="note-foot"><span>{actorName(data, thread.session)}</span><span>{thread.coverage.count} ↗</span></div>
         </button>

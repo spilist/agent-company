@@ -162,6 +162,8 @@ pub struct QuestionView {
     pub answer: Option<String>,
     pub superseded_by: Option<String>,
     pub current: bool,
+    /// How the question reads to the one looking at it.
+    pub state: super::board::generated::Asking,
 }
 
 /// How a standing condition reads: nothing to do, something a person or an owner should look
@@ -239,6 +241,8 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    /// How the message stands against the adopted knowledge and the latest interpretation.
+    pub mark: super::board::generated::Mark,
 }
 
 #[derive(Serialize)]
@@ -252,7 +256,9 @@ pub struct View {
     pub frames: Vec<Frame>,
     pub questions: Vec<QuestionView>,
     pub interpretations: Vec<serde_json::Value>,
-    pub threads: Vec<Thread>,
+    pub threads: Vec<super::board::ThreadView>,
+    /// Each mission as a goal, closed once all of its work is finished.
+    pub goals: Vec<super::board::Goal>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

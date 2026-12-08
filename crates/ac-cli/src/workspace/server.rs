@@ -245,8 +245,7 @@ async fn snapshot(
     Query(selection): Query<Selection>,
 ) -> ApiResult {
     blocking(move || {
-        let mut view = store::show(&app.root, selection.session.as_deref())?;
-        view.actor = Some(actor.0);
+        let view = store::show(&app.root, selection.session.as_deref(), Some(&actor.0))?;
         Ok(serde_json::to_value(view)?)
     })
     .await

@@ -7,13 +7,13 @@
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, isFrameCurrent, latestFrame, parentTitle, phaseName, safeLink, threadTitle, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, frameOf, parentTitle, phaseName, safeLink, threadTitle, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, download, loadImage, close, open, visit, files, openFile }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; files: FilesClient; openFile: (reference: FileRef) => void } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
-  const frame = $derived(latestFrame(data, thread));
-  const current = $derived(frame && isFrameCurrent(data, thread, frame));
+  const frame = $derived(frameOf(data, thread));
+  const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
   const tasks = $derived(data.journal.tasks.filter(t => (thread.target.kind === 'task' && thread.target.id === t.id) || (thread.target.kind === 'mission' && thread.target.id === t.mission) || links.some(i => i.object === t.id)));
   onMount(() => { mode = localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true; heading?.focus({ preventScroll: true }); });

@@ -1,4 +1,9 @@
-use super::{Result, current, files, generated::File, head, types::*};
+use super::{
+    Result, current, files,
+    generated::{self, File},
+    head,
+    types::*,
+};
 use crate::{journal, workspace::types::Thread};
 use rusqlite::Connection;
 use std::{collections::HashSet, path::Path};
@@ -28,15 +33,22 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         [],
     )? {
         if threads.iter().any(|t| t.id == proposal.thread) {
+            let current = current(db, &proposal.thread, proposal.basis.as_ref())?
+                && super::covered(db, &proposal.thread, proposal.basis.as_ref())?
+                && proposal
+                    .basis
+                    .as_ref()
+                    .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous));
+            let review_ready = super::reviews::ready(db, &proposal)?;
             proposals.push(ProposalView {
-                current: current(db, &proposal.thread, proposal.basis.as_ref())?
-                    && super::covered(db, &proposal.thread, proposal.basis.as_ref())?
-                    && proposal
-                        .basis
-                        .as_ref()
-                        .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous)),
+                current,
                 html: render(&proposal.content)?,
-                review_ready: super::reviews::ready(db, &proposal)?,
+                review_ready,
+                status: generated::proposal_label(current, review_ready),
+                critique_status: generated::critique_label(
+                    proposal.critique.as_ref().map(|c| c.required),
+                    review_ready,
+                ),
                 reviews: super::reviews::recorded(db, &proposal.id)?,
                 proposal,
             });
@@ -58,28 +70,31 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
         if threads.iter().any(|t| t.id == publication.thread) {
-            let (observation, html) =
-                match files::observe(root, &publication.path, &publication.digest) {
-                    Ok(found) => (
-                        match found.state {
-                            File::Missing => "missing",
-                            File::Matching => "matching",
-                            File::Different => "different",
-                        },
-                        found.content.map(|s| render(&s)).transpose()?,
-                    ),
-                    Err(e) => {
-                        problem = Some(e.to_string());
-                        ("unavailable", None)
-                    }
-                };
+            let (file, html) = match files::observe(root, &publication.path, &publication.digest) {
+                Ok(found) => (
+                    Some(found.state),
+                    found.content.map(|s| render(&s)).transpose()?,
+                ),
+                Err(e) => {
+                    problem = Some(e.to_string());
+                    (None, None)
+                }
+            };
+            let observation = match file {
+                Some(File::Missing) => "missing",
+                Some(File::Matching) => "matching",
+                Some(File::Different) => "different",
+                None => "unavailable",
+            };
             let is_head = head(db, &publication.thread)?.as_deref() == Some(&publication.id);
+            let is_current = is_head
+                && observation == "matching"
+                && current(db, &publication.thread, publication.basis.as_ref())?
+                && super::covered(db, &publication.thread, publication.basis.as_ref())?
+                && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
             publications.push(PublicationView {
-                current: is_head
-                    && observation == "matching"
-                    && current(db, &publication.thread, publication.basis.as_ref())?
-                    && super::covered(db, &publication.thread, publication.basis.as_ref())?
-                    && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?,
+                current: is_current,
+                status: generated::reading(is_current, file, publication.basis.is_some()),
                 head: is_head,
                 state,
                 resolved_at,

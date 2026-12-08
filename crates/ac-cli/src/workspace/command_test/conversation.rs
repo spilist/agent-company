@@ -292,3 +292,51 @@ fn concurrent_bindings_have_one_winner_and_replay_does_not_advance_its_generatio
     assert_eq!(w.apply(winner, "worker-b", command), receipt);
     assert_eq!(w.show()["commissions"][0]["generation"], 2);
 }
+
+#[test]
+fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_its_viewer() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
+    w.apply("frame", "worker-a", frame(&w, &main));
+    let before = thread(&w, &main);
+    assert_eq!(
+        before["interpretation"],
+        json!({"frame":"frame","current":true})
+    );
+    assert_eq!(
+        w.show()["goals"],
+        json!([{"mission":mission,"title":"First use works","closed":false}])
+    );
+    w.apply("cancel","commander",json!({"operation":"cancel","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"reason":"The interpreted work is no longer needed."}));
+    let after = thread(&w, &main);
+    assert_eq!(after["basis"], before["basis"]);
+    assert_eq!(
+        after["interpretation"],
+        json!({"frame":"frame","current":false})
+    );
+    assert_eq!(
+        after["status"],
+        json!({"state":"new_input","label":"New input to consider","needs_me":false})
+    );
+    assert_eq!(w.show()["goals"][0]["closed"], true);
+    assert_eq!(thread(&w, &task)["status"]["label"], "Cancelled");
+    w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    let view = w.show();
+    assert_eq!(view["questions"][0]["state"], "yours");
+    assert_eq!(
+        thread(&w, &main)["status"],
+        json!({"state":"your_decision","label":"Your decision","needs_me":true})
+    );
+    let marks: Vec<_> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["thread"] == main.as_str())
+        .map(|c| c["mark"].clone())
+        .collect();
+    assert_eq!(
+        marks,
+        json!(["covered", "recent"]).as_array().unwrap().clone()
+    );
+}

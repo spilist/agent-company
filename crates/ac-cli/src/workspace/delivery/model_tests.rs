@@ -112,3 +112,31 @@ fn generated_due_rule_matches_lean() {
         )
     );
 }
+
+#[test]
+fn generated_attempt_reading_matches_lean_for_every_phase_route_and_receipt() {
+    let mut cases = vec![];
+    let mut results = vec![];
+    for phase in [
+        Phase::Pending,
+        Phase::Uncertain,
+        Phase::Submitted,
+        Phase::Received,
+        Phase::Stale,
+        Phase::Retryable,
+    ] {
+        for bits in 0..4 {
+            let b = |i| bits & (1 << i) != 0;
+            cases.push(json!({"phase":phase,"current":b(0),"received":b(1)}));
+            results.push(json!({"label":super::generated::label(phase, b(0)),"note":super::generated::note(phase, b(0), b(1))}));
+        }
+    }
+    assert_eq!(
+        results,
+        crate::test_lean::evaluate_operation::<_, Vec<Value>>(
+            "journal",
+            "delivery-shown-eval",
+            &cases
+        )
+    );
+}

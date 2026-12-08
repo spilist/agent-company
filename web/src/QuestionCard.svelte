@@ -10,10 +10,10 @@
   async function respond(body: string) { if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body }) && answer === body) answer = ''; }
 </script>
 <section class="question" aria-label="Decision in this conversation">
-  {#if question.answer}<p class="muted">Response recorded · this question is closed.</p>
-  {:else if question.superseded_by}<p class="muted">A later question replaces this one.</p>
-  {:else if !question.current}<p class="stale" role="status">New input changed this question's context. Continue the conversation while its owner updates the choice.</p>
-  {:else if question.respondent !== data.actor}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
+  {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
+  {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
+  {:else if question.state === 'stale'}<p class="stale" role="status">New input changed this question's context. Continue the conversation while its owner updates the choice.</p>
+  {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {:else}
     <p class="eyebrow">YOUR DECISION</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respond(option)}>{option}</button>{/each}</div>

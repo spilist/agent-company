@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-fn question(db: &Connection, id: &str) -> Result<QuestionView> {
+fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
     let q: Question = journal::store::load(
         db,
         "SELECT document FROM workspace_questions WHERE id=?1",
@@ -28,6 +28,12 @@ fn question(db: &Connection, id: &str) -> Result<QuestionView> {
         && superseded_by.is_none()
         && threads::basis(db, &q.thread)? == q.response_basis;
     Ok(QuestionView {
+        state: super::board::generated::asking(
+            answer.is_some(),
+            superseded_by.is_some(),
+            current,
+            viewer == Some(q.respondent.as_str()),
+        ),
         question: q,
         answer,
         superseded_by,
@@ -35,14 +41,18 @@ fn question(db: &Connection, id: &str) -> Result<QuestionView> {
     })
 }
 
-pub fn questions(db: &Connection, threads: &[Thread]) -> Result<Vec<QuestionView>> {
+pub fn questions(
+    db: &Connection,
+    threads: &[Thread],
+    viewer: Option<&str>,
+) -> Result<Vec<QuestionView>> {
     let ids = db
         .prepare("SELECT id,thread FROM workspace_questions ORDER BY sequence")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     ids.into_iter()
         .filter(|(_, t)| threads.iter().any(|thread| thread.id == *t))
-        .map(|(id, _)| question(db, &id))
+        .map(|(id, _)| question(db, &id, viewer))
         .collect()
 }
 
@@ -80,7 +90,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
         ..
     } = &request.command
     {
-        let q = question(db, id)?;
+        let q = question(db, id, Some(&request.actor))?;
         facts.respondent = q.question.respondent == request.actor;
         facts.proposal =
             q.question.thread == *thread && q.current && q.question.response_basis == *basis;
@@ -162,7 +172,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             }
             validate_links(db, affects)?;
             if let Some(id) = supersedes {
-                let old = question(db, id)?;
+                let old = question(db, id, None)?;
                 if old.question.thread != *thread || old.superseded_by.is_some() {
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }

@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Workspace, Condition } from './workspace.ts';
   let { data }: { data: Workspace } = $props();
-  const order = { attention: 0, unknown: 1, ok: 2 };
-  const all = $derived((data.conditions ?? []).slice().sort((a, b) => order[a.level] - order[b.level] || a.subject.localeCompare(b.subject)));
+  const all = $derived(data.conditions ?? []);
   const count = (level: Condition['level']) => all.filter(c => c.level === level).length;
   const names = (level: Condition['level']) => all.filter(c => c.level === level).map(c => c.subject).join(', ');
   const label = (c: Condition) => data.sessions.find(s => s.id === c.session)?.label ?? c.session;

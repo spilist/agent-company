@@ -73,6 +73,10 @@ pub struct Attempt {
     #[serde(flatten)]
     pub delivery: Delivery,
     pub phase: Phase,
+    /// The words the attempt is shown with.
+    pub label: &'static str,
+    /// What its reader is told beside its phase.
+    pub note: super::generated::Note,
     pub current: bool,
     pub messages_received: bool,
     pub native_id: Option<String>,

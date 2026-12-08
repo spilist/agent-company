@@ -109,6 +109,66 @@ pub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bo
     }
 }
 
+/// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.
+#[rustfmt::skip]
+pub fn label(phase: Phase, current: bool) -> &'static str {
+    match (phase, current) {
+        (Phase::Pending, false) => "Delivery pending",
+        (Phase::Pending, true) => "Delivery pending",
+        (Phase::Uncertain, false) => "Stale route",
+        (Phase::Uncertain, true) => "Delivery uncertain",
+        (Phase::Submitted, false) => "Stale route",
+        (Phase::Submitted, true) => "Notification accepted",
+        (Phase::Received, false) => "Received by session",
+        (Phase::Received, true) => "Received by session",
+        (Phase::Stale, false) => "Stale route",
+        (Phase::Stale, true) => "Stale route",
+        (Phase::Retryable, false) => "Retry authorized",
+        (Phase::Retryable, true) => "Retry authorized",
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Note {
+    Paused,
+    Unread,
+    Read,
+    Acknowledged,
+    None,
+}
+
+/// What an attempt's reader is told beside its phase.
+#[rustfmt::skip]
+pub fn note(phase: Phase, current: bool, received: bool) -> Note {
+    match (phase, current, received) {
+        (Phase::Pending, false, false) => Note::None,
+        (Phase::Pending, false, true) => Note::Acknowledged,
+        (Phase::Pending, true, false) => Note::None,
+        (Phase::Pending, true, true) => Note::Acknowledged,
+        (Phase::Uncertain, false, false) => Note::None,
+        (Phase::Uncertain, false, true) => Note::Acknowledged,
+        (Phase::Uncertain, true, false) => Note::Paused,
+        (Phase::Uncertain, true, true) => Note::Acknowledged,
+        (Phase::Submitted, false, false) => Note::None,
+        (Phase::Submitted, false, true) => Note::Acknowledged,
+        (Phase::Submitted, true, false) => Note::Unread,
+        (Phase::Submitted, true, true) => Note::Acknowledged,
+        (Phase::Received, false, false) => Note::Read,
+        (Phase::Received, false, true) => Note::Read,
+        (Phase::Received, true, false) => Note::Read,
+        (Phase::Received, true, true) => Note::Read,
+        (Phase::Stale, false, false) => Note::None,
+        (Phase::Stale, false, true) => Note::Acknowledged,
+        (Phase::Stale, true, false) => Note::None,
+        (Phase::Stale, true, true) => Note::Acknowledged,
+        (Phase::Retryable, false, false) => Note::None,
+        (Phase::Retryable, false, true) => Note::Acknowledged,
+        (Phase::Retryable, true, false) => Note::None,
+        (Phase::Retryable, true, true) => Note::Acknowledged,
+    }
+}
+
 #[rustfmt::skip]
 pub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {
     match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {

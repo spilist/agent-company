@@ -117,6 +117,48 @@ theorem receipt_can_reconcile_a_lost_submission_response :
 theorem a_late_receipt_is_stale :
     step .submitted .receive (fun g => g != .routed) = some .stale := by decide
 
+/-- How an attempt reads to a person: one left unresolved on a route that has since been replaced
+reads as stale, whatever phase it stopped in. -/
+def shown (phase : Phase) (current : Bool) : Phase :=
+  if !current && (phase == .uncertain || phase == .submitted) then .stale else phase
+
+theorem an_unresolved_attempt_on_a_replaced_route_reads_as_stale :
+    shown .uncertain false = .stale ∧ shown .submitted false = .stale := by decide
+
+theorem an_attempt_on_the_current_route_reads_as_its_phase (phase : Phase) :
+    shown phase true = phase := by simp [shown]
+
+theorem a_received_attempt_always_reads_as_received (current : Bool) :
+    shown .received current = .received := by cases current <;> decide
+
+/-- What an attempt's reader is told beside its phase. -/
+inductive Note where
+  | paused | unread | read | acknowledged | none
+  deriving Repr, DecidableEq, BEq
+
+def notes : List Note := [.paused, .unread, .read, .acknowledged, .none]
+
+def note (phase : Phase) (current received : Bool) : Note :=
+  if current && phase == .uncertain && !received then .paused
+  else if current && phase == .submitted && !received then .unread
+  else if phase == .received then .read
+  else if received then .acknowledged
+  else .none
+
+theorem resend_is_said_to_pause_only_where_the_attempt_blocks (phase : Phase) (current received : Bool)
+    (said : note phase current received = .paused ∨ note phase current received = .unread) :
+    blocks phase current received false = true := by
+  revert said; cases phase <;> cases current <;> cases received <;> decide
+
+def Phase.label : Phase → String
+  | .pending => "Delivery pending" | .uncertain => "Delivery uncertain"
+  | .submitted => "Notification accepted" | .received => "Received by session"
+  | .stale => "Stale route" | .retryable => "Retry authorized"
+
+def Note.name : Note → String
+  | .paused => "Paused" | .unread => "Unread" | .read => "Read"
+  | .acknowledged => "Acknowledged" | .none => "None"
+
 def Phase.name : Phase → String
   | .pending => "Pending" | .uncertain => "Uncertain" | .submitted => "Submitted"
   | .received => "Received" | .stale => "Stale" | .retryable => "Retryable"
@@ -159,6 +201,13 @@ def rustSource : String :=
   "#[rustfmt::skip]\npub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {\n    match (phase, current, received, conflict) {\n" ++
   String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].map fun x =>
     s!"        (Phase::{p.name}, {c}, {r}, {x}) => {blocks p c r x},\n") ++ "    }\n}\n\n" ++
+  "/// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.\n#[rustfmt::skip]\npub fn label(phase: Phase, current: bool) -> &'static str {\n    match (phase, current) {\n" ++
+  String.join (phases.flatMap fun p => [false,true].map fun c =>
+    s!"        (Phase::{p.name}, {c}) => " ++ (Lean.Json.str (shown p c).label).compress ++ ",\n") ++ "    }\n}\n\n" ++
+  rustEnum "Note" (notes.map Note.name) ++
+  "/// What an attempt's reader is told beside its phase.\n#[rustfmt::skip]\npub fn note(phase: Phase, current: bool, received: bool) -> Note {\n    match (phase, current, received) {\n" ++
+  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].map fun r =>
+    s!"        (Phase::{p.name}, {c}, {r}) => Note::{(note p c r).name},\n") ++ "    }\n}\n\n" ++
   "#[rustfmt::skip]\npub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {\n" ++
   "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {\n" ++
   String.join (combinations.filterMap fun (p,a,i,r,o,e,q) =>

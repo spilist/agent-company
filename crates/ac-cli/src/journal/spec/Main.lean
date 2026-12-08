@@ -6,6 +6,7 @@ import MachineFiles
 import Provider
 import InputVisibility
 import SourceOrigin
+import Board
 import Lean
 open AcJournal Lean
 
@@ -14,6 +15,7 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
+  ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
   ("web/src/input-status.generated.ts", AcInputVisibility.tsSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
@@ -86,6 +88,12 @@ def main (args : List String) : IO UInt32 := do
       return toJson (AcDelivery.canStart availability))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["board-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM AcBoard.evaluate)
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["workspace-fresh-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?
@@ -113,6 +121,33 @@ def main (args : List String) : IO UInt32 := do
       let some phase := AcDelivery.phases.find? (fun p => p.name.toLower == pn) | throw "unknown phase"
       return toJson (AcDelivery.blocks phase (← item.getObjValAs? Bool "current")
         (← item.getObjValAs? Bool "received") (← item.getObjValAs? Bool "conflict")))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["delivery-shown-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let pn ← item.getObjValAs? String "phase"
+      let some phase := AcDelivery.phases.find? (fun p => p.name.toLower == pn) | throw "unknown phase"
+      let current ← item.getObjValAs? Bool "current"
+      return Json.mkObj [("label", toJson (AcDelivery.shown phase current).label),
+        ("note", toJson (AcDelivery.note phase current (← item.getObjValAs? Bool "received")).name.toLower)])
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["publication-reading-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let ready ← item.getObjValAs? Bool "ready"
+      let current ← item.getObjValAs? Bool "current"
+      let file ← match ← item.getObjValAs? (Option String) "file" with
+        | some name => match AcPublication.files.find? (fun f => f.name == name) with
+          | some f => pure (some f) | none => throw "unknown file observation"
+        | none => pure none
+      return Json.mkObj [
+        ("reading", toJson (AcPublication.reading current file (← item.getObjValAs? Bool "covered")).label),
+        ("proposal", toJson (AcPublication.proposalLabel current ready)),
+        ("critique", toJson (AcPublication.critiqueLabel (← item.getObjValAs? (Option Nat) "required") ready))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["publication-eval"] =>

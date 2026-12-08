@@ -102,6 +102,14 @@ All prior requirements, reports and assessments remain readable.
 
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
 It includes existing journal tasks even if no workspace route was recorded.
+The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
+Each conversation carries its `status`, a state, the words it is shown with and whether it `needs_me`, and its `interpretation`: the latest frame and whether it is still `current`.
+An interpretation stops being current when the conversation's basis changes or a journal entry about its target, its links, or the goals and work it was interpreted into is recorded at or after it; a time that cannot be read never establishes currency.
+`goals` lists each mission as closed once it has work and all of it is accepted or cancelled.
+Each question carries its `state` for the viewer, each message its `mark` against the adopted knowledge and the latest interpretation, and each delivery attempt its `label` and `note`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.
+Each proposal carries its `status` and `critique_status`, and each adopted conclusion its `status`, the words they are shown with; [Publication.lean](<../journal/spec/Publication.lean>) holds them.
+`conditions` are listed with what needs attention first, then unknown, then fine.
+`admin-show` has no viewer, so nothing in it is the reader's.
 `inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]` filters assignments and waits up to 60 seconds for ready work or unacknowledged input from another actor.
 `source-inventory STORE [KIND:ROWID]` is a trusted filesystem-owner, read-only migration preflight for grant and commission source references; follow `next_cursor` through both tables.
 Each page examines at most 33 rowid-ordered rows, returns at most 32, and bounds individual document and reference sizes; oversized or missing references remain unknown and do not block later rows.

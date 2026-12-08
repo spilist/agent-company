@@ -134,6 +134,9 @@ pub struct ProposalView {
     pub proposal: Proposal,
     pub current: bool,
     pub review_ready: bool,
+    /// The words the proposal and its required critique are shown with.
+    pub status: &'static str,
+    pub critique_status: &'static str,
     pub reviews: Vec<RecordedReview>,
     pub html: String,
 }
@@ -146,6 +149,8 @@ pub struct PublicationView {
     pub problem: Option<String>,
     pub head: bool,
     pub current: bool,
+    /// The words the adopted conclusion is shown with.
+    pub status: &'static str,
     pub observation: String,
     pub html: Option<String>,
 }
