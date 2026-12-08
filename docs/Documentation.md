@@ -27,6 +27,8 @@ Repository documentation uses awiki's path-based identity and a short summary be
 - ADRs use YAML for decision state, date, and source links; the [Lean rules](../crates/ac-cli/src/docs/spec/Rules.lean) own the currently checked fields.
 - Git records revisions, and paths identify repository pages; runtime object identities and product terminology belong to the [company vocabulary](<Company Vocabulary.yaml>).
 - Use relative Markdown links to existing files, including links inside frontmatter.
+- Keep evidence bytes in the workspace store's `evidence` folder; a document cites such a file by name and SHA-256 in plain text instead of linking to it.
+- Files under `docs` are at most 100 KiB each and never archives; `ac docs check --profile files` enforces both by name and size from the same Lean rules.
 - Enclose link destinations containing spaces in angle brackets, as in `[Principles](<Core Operating Principles.md>)`.
 - Use `awiki rename -root . -recursive` when moving a page so inbound links follow it.
 

@@ -35,6 +35,7 @@ pub enum Profile {
     Metadata,
     Adr,
     Design,
+    Files,
 }
 
 impl Profile {
@@ -42,17 +43,26 @@ impl Profile {
         match self {
             Self::Metadata | Self::Design => generated::check_metadata(metadata),
             Self::Adr => generated::check_adr(metadata),
+            Self::Files => generated::check_files(metadata),
         }
     }
 }
 
 pub fn check_paths(paths: &[PathBuf], profile: Profile) -> io::Result<Vec<Report>> {
     let mut reports = Vec::new();
-    for path in select(paths)? {
-        let markdown = fs::read_to_string(&path)?;
-        let errors = match crate::frontmatter::parse::<Value>(&markdown) {
-            Err(message) => vec![frontmatter_violation(&message)],
-            Ok((metadata, _)) => profile.check(metadata.as_ref()),
+    let every = matches!(profile, Profile::Files);
+    for path in select(paths, every)? {
+        let errors = if every {
+            let name = path.file_name().map(|name| name.to_string_lossy());
+            profile.check(Some(&serde_json::json!({
+                "name": name,
+                "bytes": fs::metadata(&path)?.len(),
+            })))
+        } else {
+            match crate::frontmatter::parse::<Value>(&fs::read_to_string(&path)?) {
+                Err(message) => vec![frontmatter_violation(&message)],
+                Ok((metadata, _)) => profile.check(metadata.as_ref()),
+            }
         };
         reports.push(Report { path, errors });
     }
@@ -133,21 +143,21 @@ pub fn check_designs(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
     Ok(reports)
 }
 
-fn select(paths: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {
+fn select(paths: &[PathBuf], every: bool) -> io::Result<BTreeSet<PathBuf>> {
     let mut files = BTreeSet::new();
     for path in paths {
-        collect(path, &mut files)?;
+        collect(path, every, &mut files)?;
     }
     if files.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "no Markdown documents selected; provide a .md file or a directory containing Markdown",
+            "no documents selected; provide a file or a directory containing the checked kind",
         ));
     }
     Ok(files)
 }
 
-fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
+fn collect(path: &Path, every: bool, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
     let metadata = fs::metadata(path)?;
     if metadata.is_dir() {
         for entry in fs::read_dir(path)? {
@@ -155,16 +165,16 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
             if !entry.file_type()?.is_symlink()
                 && !entry.file_name().as_encoded_bytes().starts_with(b".")
             {
-                collect(&entry.path(), files)?;
+                collect(&entry.path(), every, files)?;
             }
         }
-    } else if metadata.is_file() && path.extension().is_some_and(|value| value == "md") {
+    } else if metadata.is_file() && (every || path.extension().is_some_and(|value| value == "md")) {
         files.insert(path.canonicalize()?);
     }
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
@@ -180,6 +190,7 @@ pub const HELP: &str =
                        each carries profile: design frontmatter and passes design
                        admission, or is named in that directory's design-baseline.txt,
                        whose entries must still exist unmarked.
+  --profile files      Refuse archives and oversized files of any kind (paths default to docs).
   --json               Print per-file diagnostics as JSON.
 
 Directories are searched recursively for .md files; nested hidden entries and symlinks
@@ -229,9 +240,10 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                     Some("metadata") => Profile::Metadata,
                     Some("adr") => Profile::Adr,
                     Some("design") => Profile::Design,
+                    Some("files") => Profile::Files,
                     _ => {
                         return Err(format!(
-                            "--profile requires metadata, adr or design\n{USAGE}"
+                            "--profile requires metadata, adr, design or files\n{USAGE}"
                         ));
                     }
                 }
@@ -248,7 +260,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
     if paths.is_empty() {
         paths.push(PathBuf::from(match profile {
-            Profile::Metadata => "docs",
+            Profile::Metadata | Profile::Files => "docs",
             Profile::Adr => "docs/adr",
             Profile::Design => "docs/design",
         }));
@@ -330,6 +342,17 @@ fn texts(value: &Value, minimum: usize) -> bool {
     value
         .as_array()
         .is_some_and(|values| values.len() >= minimum && values.iter().all(nonempty_text))
+}
+
+fn suffix_free(value: &Value, suffixes: &[&str]) -> bool {
+    value.as_str().is_some_and(|name| {
+        let name = name.to_ascii_lowercase();
+        !suffixes.iter().any(|suffix| name.ends_with(suffix))
+    })
+}
+
+fn at_most(value: &Value, limit: u64) -> bool {
+    value.as_u64().is_some_and(|size| size <= limit)
 }
 
 fn known_keys(value: &Value, allowed: &[&str]) -> bool {

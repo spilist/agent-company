@@ -203,7 +203,7 @@ impl Graph {
 
 pub fn build(paths: &[PathBuf]) -> io::Result<Graph> {
     let mut graph = Graph::default();
-    for path in select(paths)? {
+    for path in select(paths, false)? {
         graph.document(path.clone(), &fs::read_to_string(path)?);
     }
     let mut seen = BTreeMap::new();

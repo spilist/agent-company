@@ -85,13 +85,36 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
                 .unwrap(),
         );
     }
+    for name in [
+        "notes.md",
+        "a.tar",
+        "A.TAR.GZ",
+        "tar",
+        ".gz",
+        "x.tgz.txt",
+        "café.zip",
+    ] {
+        for bytes in [
+            json!(0),
+            json!(102400),
+            json!(102401),
+            json!(-1),
+            json!("1"),
+        ] {
+            corpus.push(json!({"name": name, "bytes": bytes}));
+        }
+    }
     let mut cases: Vec<_> = corpus.into_iter().map(Some).collect();
     cases.push(None);
     let inputs: Vec<_> = cases
         .iter()
         .map(|value| json!({"present":value.is_some(),"value":value}))
         .collect();
-    for (name, profile) in [("metadata", Profile::Metadata), ("adr", Profile::Adr)] {
+    for (name, profile) in [
+        ("metadata", Profile::Metadata),
+        ("adr", Profile::Adr),
+        ("files", Profile::Files),
+    ] {
         let expected: Vec<Vec<Value>> =
             crate::test_lean::evaluate_args("docs", &["eval", name], &inputs);
         assert_eq!(cases.len(), expected.len());
@@ -159,6 +182,21 @@ fn input_selection_rejects_empty_sets_and_deduplicates_paths() {
     let reports = check_paths(&[directory.path().to_owned()], Profile::Adr).unwrap();
     assert_eq!(reports.len(), 2);
     assert!(reports.iter().all(|report| report.errors.is_empty()));
+    fs::write(directory.path().join("subject.tar.gz"), "small").unwrap();
+    fs::write(directory.path().join("large.json"), vec![b' '; 102401]).unwrap();
+    assert_eq!(
+        check_paths(&[directory.path().to_owned()], Profile::Adr)
+            .unwrap()
+            .len(),
+        2
+    );
+    let refused: Vec<_> = check_paths(&[directory.path().to_owned()], Profile::Files)
+        .unwrap()
+        .into_iter()
+        .flat_map(|report| report.errors)
+        .map(|error| error.rule)
+        .collect();
+    assert_eq!(refused, ["file.size", "file.archive"]);
     let one = directory.path().join("one.md");
     assert_eq!(
         check_paths(&[one.clone(), one], Profile::Adr)

@@ -44,6 +44,20 @@ def metadataProfile : Profile := ⟨"metadata", none, commonRules⟩
 def adrProfile : Profile := ⟨"adr", some requiredFrontmatter, commonRules ++ rules⟩
 def profiles : List Profile := [metadataProfile, adrProfile]
 
+def archiveSuffixes : List String := [".tar", ".gz", ".tgz", ".zip", ".xz", ".bz2", ".zst", ".7z"]
+
+def fileBytes : Nat := 102400
+
+def fileRules : List Rule := [
+  ⟨"file.archive", ["name"], .suffixFree archiveSuffixes, [],
+    "Keep archive bytes in the workspace store's evidence folder and cite the file name and SHA-256."⟩,
+  ⟨"file.size", ["bytes"], .atMost fileBytes, [],
+    "Keep larger bytes in the workspace store's evidence folder and cite the file name and SHA-256."⟩
+]
+
+def fileProfile : Profile := ⟨"files", none, fileRules⟩
+def checkedProfiles : List Profile := profiles ++ [fileProfile]
+
 def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
   match metadata with
   | none => profile.required.toList
