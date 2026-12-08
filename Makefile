@@ -16,7 +16,7 @@ JOURNAL_SPEC_DIR := crates/ac-cli/src/journal/spec
 JOURNALSPEC := $(JOURNAL_SPEC_DIR)/.lake/build/bin/journalspec
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
+.PHONY: upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -40,6 +40,13 @@ context-hook-build:
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
+
+# Installs the checked-out revision on this host's workspace; see web/Workspace.md.
+upgrade:
+	@test -z "$$(git status --porcelain)" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }
+	cargo build --release --locked -p ac-cli
+	$(MAKE) workspace-view
+	target/release/ac workspace upgrade "$${AC_STORE:-$$HOME/.local/share/agent-company}" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" web/dist/workspace "$$(git rev-parse HEAD)"
 
 doctor:
 	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
