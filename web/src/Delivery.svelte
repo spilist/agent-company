@@ -14,7 +14,7 @@
 
 <section class="delivery" aria-label="Input delivery">
   <h3>Input delivery</h3>
-  {#if pending}<p>{pending.count} {pending.count === 1 ? 'message awaits' : 'messages await'} receipt from {data.sessions.find(s => s.id === pending.session)?.label ?? pending.session}.</p>{:else}<p class="muted">No unread input is awaiting this receiver.</p>{/if}
+  {#if pending}<p>{pending.count} {pending.count === 1 ? 'message awaits' : 'messages await'} receipt from {data.sessions.find(s => s.id === pending.session)?.label ?? pending.session}.{#if pending.due_at && !pending.blocked_by} Automated input is held here until <time datetime={pending.due_at}>{new Date(pending.due_at).toLocaleString()}</time>.{/if}</p>{:else}<p class="muted">No unread input is awaiting this receiver.</p>{/if}
   {#if connector}
     <p class="muted">Last observed: {observed[connector.availability]} · <time datetime={connector.observed_at}>{new Date(connector.observed_at).toLocaleString()}</time></p>
     {#if connector.availability === 'question' || connector.availability === 'unavailable'}<p>{connector.detail}</p>{/if}

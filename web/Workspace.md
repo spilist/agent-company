@@ -168,7 +168,11 @@ To supervise it, install [`agent-company-trigger@.service`](../deploy/agent-comp
 Stop it with `systemctl --user stop agent-company-trigger@NAME`; its journal holds observation errors and held counts, which reach no conversation.
 Every event starts a turn in an idle receiver, so choose patterns for units whose failure is worth one.
 For events that may wait, give their conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
-Automated input then waits until its oldest message is that old and leaves as one batch, while anything a person or an agent writes there is still delivered at once; `ac workspace show` reports `due_at` for input that is waiting on purpose.
+Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
+Create that conversation with `discuss` on the receiving session, and write its first comment as the standing instruction: every later delivery read shows that comment first, then the batch and a few comments before it.
+The conversation's `hold_seconds` in `ac workspace show` confirms the hold, pending input reports `due_at` while it waits on purpose, and the conversation's delivery panel on the page shows the same time.
+A hold is at most 86400 seconds, and `seconds` 0 removes it.
+Do not assign a held conversation to a session served only by the Claude Code wake hook, which is not polling when a hold ends.
 The legacy watch loop still reports failed units to its own main, so the same failure can reach two receivers.
 
 ## Run behind Tailscale

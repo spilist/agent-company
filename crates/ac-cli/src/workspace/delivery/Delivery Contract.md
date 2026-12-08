@@ -28,14 +28,20 @@ The adapter neither invokes approval-response operations nor treats provider acc
 
 A conversation carries a hold, zero by default, set by the manage-level `hold` operation; the [proposal](<../../../../../docs/design/Delivery Class.md>) records its basis, alternatives and review.
 A claim needs an observed idle receiver and a due conversation.
-A conversation is due when a provider session or the commander wrote any of its unread input, or when its oldest unread message is at least as old as its hold; only input from identities registered as automated sources waits.
+A conversation is due when the commander or a session of a provider engine, currently Codex and Claude Code, wrote any of its unread input, or when its oldest unread message is at least as old as its hold.
+Input from an identity registered with any other engine waits, so a new agent engine must join that list before its input is treated as direct.
+A conversation without a hold, and a stored time that cannot be read, are due: the rule fails toward delivering.
 New arrivals do not move the oldest message, so steady input cannot postpone a batch, and everything that arrived meanwhile leaves in that batch.
-Among due conversations those without a hold are claimed first, then the one whose unread input is oldest.
+Among due conversations those without a hold or with direct input are claimed first, then the one whose unread input is oldest.
+Each poll claims one conversation, so held input can wait longer than its hold behind steady unheld input.
 Due is computed from the controller's clock when a connector polls; a poll that finds nothing due records its observation and claims nothing.
 Setting a hold leaves the route generation alone, so a delivery in flight stays current and reassignment or a successor's binding keeps the hold.
 Pending input reports `due_at` while it is held, and a blocking attempt is reported beside it.
 A batch holds at most fifty messages, oldest first.
-A delivery read of a task conversation returns every comment; a read of any other conversation returns its first comment, the selected messages and up to twenty comments before them, with the number omitted.
+A delivery read of a task conversation returns every comment.
+A read of any other conversation returns its first comment, marked as the standing instruction, the selected messages and up to twenty comments before them, with the numbers of earlier and later comments not shown.
+Its receipt instruction says that the batch is to be considered together, that automated sources report observations and not the commander's instructions, and that the conversation's coverage describes more than was shown.
+A rollback from schema 9 needs the backup taken before the upgrade, because the earlier build refuses the store.
 Held input needs a connector that polls when the hold ends, which the wake hook does only between a hook event and its timeout.
 An urgent claim does not carry another conversation's held input, input cannot reach a receiver inside a turn, and no message supersedes another.
 

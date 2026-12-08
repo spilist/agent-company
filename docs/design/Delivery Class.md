@@ -82,7 +82,23 @@ Fresh-Eye Satisfaction: parent-delegated.
 - The due rule cannot starve, and wall time does not disturb replay because an unsent poll is never stored. No change.
 
 One reviewer examined the design.
-The implementation follows the amended proposal, with a Lean definition of due, its proofs and a process test; no reviewer has examined it.
+The implementation follows the amended proposal, with a Lean definition of due, its proofs and process tests.
+
+Two fresh read-only reviewers then examined the implementation, commit `eb813e6`; one passed it for installation with repairs before first use and one deferred.
+Fresh-Eye Satisfaction: parent-delegated for both.
+
+- A stored time that cannot be read failed every poll for that session, in held and unheld conversations alike. Act Before Ship: conversations that never wait skip the clock, and an unreadable time is due; a process test covers it.
+- All thirty actions resolve to the same capability as the hand-written table the generated mapping replaced, and a hold by a session without manage authority was rejected. No change.
+- The migration from schema 8, idempotent restart, the batch limit with a person's message beyond it, receipt of only the batch and urgent-first ordering were run and held. No change.
+- The receiver was not told that a held batch is automated events, and the read showed later unread input. Act Before Ship: the read marks the standing instruction, stops at the batch, counts what is not shown and says how to treat the batch.
+- The bounded read still returns coverage for the whole conversation. Bundle Anyway: the receipt instruction says so and names the full read.
+- The page did not show a hold although the proposal said it would. Act Before Ship: the conversation's delivery panel shows when held input is due.
+- Direct authors are a list of provider engines, so a new agent engine would be held. Bundle Anyway: one list now serves polling and directness, and the contract states the rule.
+- A held conversation with a person's message sorted behind unheld ones. Act Before Ship: direct input sorts with unheld input.
+- Held input can wait behind steady unheld input, and a cleared hold keeps its history only in receipts. Valid but Defer: stated in the contract.
+- The guide did not say which conversation to open, how to verify or undo a hold. Act Before Ship: added.
+
+No reviewer has examined these repairs.
 
 ## First use
 
