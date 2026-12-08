@@ -1,5 +1,5 @@
 The Rust CLI checks document contracts, preserves conversations, admits GitHub issues, serves a live workspace, and records operational work using Lean-defined rules.
-The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), [issue](<../crates/ac-cli/src/issues/Issue Contract.md>), [journal](<../crates/ac-cli/src/journal/Journal Contract.md>), and [workspace](<../crates/ac-cli/src/workspace/Workspace Contract.md>) contracts own their proof and execution boundaries.
+The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation](<../crates/ac-cli/src/conversations/Conversation Contract.md>), [issue](<../crates/ac-cli/src/issues/Issue Contract.md>), [journal](<../crates/ac-cli/src/journal/Journal Contract.md>), [slot](<../crates/ac-cli/src/slots/Slot Contract.md>), and [workspace](<../crates/ac-cli/src/workspace/Workspace Contract.md>) contracts own their proof and execution boundaries.
 
 ## Setup
 
@@ -86,8 +86,10 @@ This is the current operational review protocol; it does not claim GitHub branch
 
 Nothing this repository does may grow a disk without a bound that it enforces itself.
 Tests use temporary directories that are removed when they end.
-A manual probe or review copy goes under one `mktemp -d` directory and is purged before the work is reported, including by a delegated reviewer.
-The hook build bounds its generations and the build directory, and `ac workspace upgrade` bounds releases and backups.
+Work that needs its own copy of a repository, such as a review, a probe or an implementation, claims a [work slot](<../crates/ac-cli/src/slots/Slot Contract.md>) with `ac slot claim` and releases it when done; it does not copy the repository or add a worktree elsewhere.
+A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
+Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
+The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count bounds working copies.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
 
 ## Structural review

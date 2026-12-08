@@ -29,6 +29,10 @@ path = "src/journal/command_test.rs"
 name = "workspace-command"
 path = "src/workspace/command_test.rs"
 
+[[test]]
+name = "slots-command"
+path = "src/slots/command_test.rs"
+
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
