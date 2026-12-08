@@ -8,6 +8,7 @@ Describe intent and why this change is needed; link existing rationale instead o
 ## Decision and structure
 
 State what this composes, extends or adds, and update the owning contract or primitive binding when behavior changes.
+Link the design's Rule placement table and justify any handwritten decision, transition or selection, and its tests, that the table does not list.
 For a consequential boundary, link independent critique for the reviewed revision and the disposition of its findings; explain when critique adds no independent evidence.
 State relevant reversibility, persistent data or external effects, and the owner and completion condition of any cleanup.
 

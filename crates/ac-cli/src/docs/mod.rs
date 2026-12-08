@@ -34,12 +34,13 @@ pub struct Report {
 pub enum Profile {
     Metadata,
     Adr,
+    Design,
 }
 
 impl Profile {
     fn check(self, metadata: Option<&Value>) -> Vec<Violation> {
         match self {
-            Self::Metadata => generated::check_metadata(metadata),
+            Self::Metadata | Self::Design => generated::check_metadata(metadata),
             Self::Adr => generated::check_adr(metadata),
         }
     }
@@ -50,13 +51,84 @@ pub fn check_paths(paths: &[PathBuf], profile: Profile) -> io::Result<Vec<Report
     for path in select(paths)? {
         let markdown = fs::read_to_string(&path)?;
         let errors = match crate::frontmatter::parse::<Value>(&markdown) {
-            Err(message) => vec![Violation::new(
-                "document.frontmatter",
-                &format!("{message} See docs/Documentation.md#metadata-and-links."),
-            )],
+            Err(message) => vec![frontmatter_violation(&message)],
             Ok((metadata, _)) => profile.check(metadata.as_ref()),
         };
         reports.push(Report { path, errors });
+    }
+    Ok(reports)
+}
+
+fn frontmatter_violation(message: &str) -> Violation {
+    Violation::new(
+        "document.frontmatter",
+        &format!("{message} See docs/Documentation.md#metadata-and-links."),
+    )
+}
+
+pub fn check_designs(paths: &[PathBuf]) -> io::Result<Vec<Report>> {
+    let mut reports = Vec::new();
+    for path in paths {
+        let directory = fs::metadata(path)?.is_dir();
+        let folder = if directory {
+            path.as_path()
+        } else {
+            path.parent().unwrap_or(Path::new(""))
+        };
+        let listed: BTreeSet<String> =
+            match fs::read_to_string(folder.join(crate::issues::NOTE_BASELINE)) {
+                Ok(text) => text.lines().map(|line| line.trim().to_owned()).collect(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
+                Err(error) => return Err(error),
+            };
+        let mut names = BTreeSet::new();
+        if directory {
+            for entry in fs::read_dir(path)? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if entry.file_type()?.is_file() && name.ends_with(".md") && !name.starts_with('.') {
+                    names.insert(name);
+                }
+            }
+            names.extend(listed.iter().filter(|name| !name.is_empty()).cloned());
+        } else if let Some(name) = path.file_name() {
+            names.insert(name.to_string_lossy().into_owned());
+        }
+        for name in names {
+            let file = folder.join(&name);
+            let source = match fs::read_to_string(&file) {
+                Ok(source) => Some(source),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            };
+            let parsed = source
+                .as_deref()
+                .map(crate::frontmatter::parse::<Value>)
+                .transpose();
+            let errors = match &parsed {
+                Err(message) => vec![frontmatter_violation(message)],
+                Ok(note) => Profile::Design
+                    .check(note.as_ref().and_then(|(metadata, _)| metadata.as_ref()))
+                    .into_iter()
+                    .chain(
+                        crate::issues::note_errors(
+                            listed.contains(&name),
+                            note.as_ref()
+                                .map(|(metadata, body)| (metadata.as_ref(), *body)),
+                        )
+                        .iter()
+                        .map(|message| Violation::new("design.admission", message)),
+                    )
+                    .collect(),
+            };
+            reports.push(Report { path: file, errors });
+        }
+    }
+    if reports.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no design notes selected; provide a .md file or a directory with Markdown directly in it",
+        ));
     }
     Ok(reports)
 }
@@ -92,17 +164,22 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
 
-  check                Validate optional metadata or required ADR metadata.
+  check                Validate optional metadata, required ADR metadata or design notes.
+  template             Print a design note to fill in, generated with its check.
   graph                Check both relation forms and report declarations and derived relations.
   rules                Print the contract and vocabulary generated from Lean.
 
   --profile metadata   Check YAML mappings when present (default; paths default to docs).
   --profile adr        Add required decision state and evidence (paths default to docs/adr).
+  --profile design     Check the notes directly in a directory (default docs/design):
+                       each carries profile: design frontmatter and passes design
+                       admission, or is named in that directory's design-baseline.txt,
+                       whose entries must still exist unmarked.
   --json               Print per-file diagnostics as JSON.
 
 Directories are searched recursively for .md files; nested hidden entries and symlinks
@@ -119,13 +196,17 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(
         values.as_slice(),
-        ["--help" | "-h"] | ["check" | "graph" | "rules", "--help" | "-h"]
+        ["--help" | "-h"] | ["check" | "graph" | "rules" | "template", "--help" | "-h"]
     ) {
         println!("{USAGE}\n\n{HELP}");
         return Ok(true);
     }
     if values == ["rules"] {
         print!("{}", generated::RULES);
+        return Ok(true);
+    }
+    if values == ["template", "design"] {
+        print!("{}", crate::issues::note_template());
         return Ok(true);
     }
     let Some((action @ ("check" | "graph"), rest)) =
@@ -147,7 +228,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                 profile = match args.next() {
                     Some("metadata") => Profile::Metadata,
                     Some("adr") => Profile::Adr,
-                    _ => return Err(format!("--profile requires metadata or adr\n{USAGE}")),
+                    Some("design") => Profile::Design,
+                    _ => {
+                        return Err(format!(
+                            "--profile requires metadata, adr or design\n{USAGE}"
+                        ));
+                    }
                 }
             }
             "--" => {
@@ -164,6 +250,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         paths.push(PathBuf::from(match profile {
             Profile::Metadata => "docs",
             Profile::Adr => "docs/adr",
+            Profile::Design => "docs/design",
         }));
     }
     if action == "graph" {
@@ -194,7 +281,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         }
         return Ok(valid);
     }
-    let reports = check_paths(&paths, profile).map_err(|error| error.to_string())?;
+    let reports = match profile {
+        Profile::Design => check_designs(&paths),
+        _ => check_paths(&paths, profile),
+    }
+    .map_err(|error| error.to_string())?;
     let valid = reports.iter().all(|report| report.errors.is_empty());
     if json {
         println!(

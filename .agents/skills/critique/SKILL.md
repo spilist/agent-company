@@ -12,6 +12,8 @@ The [adapter](../../critique-adapter.yaml) selects native agents with fresh cont
 State the pending choice, consumer outcome, concrete target revision or content digest, evidence, explicit exclusions and minimum observation that can establish the claim.
 Preserve retrievable reviewed bytes: use a reachable commit or retain an immutable input snapshot whose digest is verified; a hash alone is not a retrievable subject.
 For a design, challenge framing and alternatives; before implementation, challenge whether the specification expresses the intended behavior; before shipment, challenge the actual change, its integration and recovery.
+At the design boundary, challenge the Rule placement table: look for a decision, transition or selection it omits, a Handwritten row a Lean or TLA+ model could own, and a smaller alternative that was dismissed without evidence.
+At the shipment boundary, check the change against that table: a handwritten rule or test that the table does not justify, or that a model should own, is a finding.
 Choose perspectives that can provide different evidence, such as intent and first-use behavior versus state ownership and failure ordering.
 Do not use diff size, labels or a universal phase checklist as a substitute for choosing the consequential boundary.
 
