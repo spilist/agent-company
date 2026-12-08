@@ -73,6 +73,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
         address,
     });
+    let store = state.root.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if let Err(error) = super::duty::tick(&store) {
+                eprintln!("Agent Company could not settle occurrences: {error}");
+            }
+        }
+    });
     let file_config = std::env::var_os("AC_FILES_CONFIG").map(PathBuf::from);
     let files = Arc::new(super::files::State::load(
         root,

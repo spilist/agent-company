@@ -1,5 +1,7 @@
 use super::{
-    Result, generated,
+    Result,
+    duty::generated as duty,
+    generated,
     types::{Condition, Level, Reading, Request},
 };
 use rusqlite::{Connection, params};
@@ -13,7 +15,7 @@ fn line(text: &str, name: &str, limit: usize) -> Result<()> {
             format!("{name} must be 1 to {limit} characters without surrounding space").into(),
         );
     }
-    if text.chars().any(char::is_control) {
+    if text.chars().any(|c| c.is_control() || duty::hidden(c)) {
         return Err(format!("{name} must be one line").into());
     }
     Ok(())
@@ -38,6 +40,8 @@ pub fn subjects(named: &[&str]) -> Result<()> {
 pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let generated::Command::Observe {
         valid_seconds,
+        unknown_seconds,
+        settle_seconds,
         readings,
     } = &request.command
     else {
@@ -46,24 +50,47 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !(1..=86400).contains(valid_seconds) {
         return Err("Readings are valid for 1 to 86400 seconds".into());
     }
+    let unknown = unknown_seconds.unwrap_or(duty::DEFAULT_UNKNOWN_SECONDS);
+    if !duty::valid_unknown_seconds(unknown) {
+        return Err("Unknown becomes an occurrence after 1 to 86400 seconds".into());
+    }
+    let settle = settle_seconds.unwrap_or(duty::DEFAULT_SETTLE_SECONDS);
+    if !duty::valid_settle_seconds(settle) {
+        return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
+    }
+    super::duty::settle(db, at, Some(&request.actor))?;
     let named: Vec<&str> = readings.iter().map(|r| r.subject.as_str()).collect();
     subjects(&named)?;
-    for reading in readings {
-        if !reading.summary.is_empty() {
-            line(&reading.summary, "Reading summary", 300)?;
+    let summaries: Vec<String> = readings
+        .iter()
+        .map(|reading| {
+            let shown: String = reading
+                .summary
+                .chars()
+                .filter(|c| !duty::hidden(*c))
+                .collect();
+            shown.trim().to_string()
+        })
+        .collect();
+    for summary in &summaries {
+        if !summary.is_empty() {
+            line(summary, "Reading summary", 300)?;
         }
     }
+    let silent = all(db)?
+        .iter()
+        .any(|c| c.session == request.actor && c.stale);
     let mut changed = Vec::new();
-    for reading in readings {
+    for (reading, summary) in readings.iter().zip(&summaries) {
         let level = reading.level.name();
         let moved = db.execute(
-            "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds) VALUES (?1,?2,?3,?4,?5,?5,?6) ON CONFLICT(source,subject) DO UPDATE SET since=CASE WHEN level=excluded.level THEN since ELSE excluded.since END,level=excluded.level,summary=excluded.summary,observed_at=excluded.observed_at,valid_seconds=excluded.valid_seconds WHERE level<>excluded.level",
-            params![request.actor, reading.subject, level, reading.summary, at, i64::try_from(*valid_seconds)?],
+            "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds,unknown_seconds,settle_seconds) VALUES (?1,?2,?3,?4,?5,?5,?6,?7,?8) ON CONFLICT(source,subject) DO UPDATE SET since=CASE WHEN level=excluded.level THEN since ELSE excluded.since END,level=excluded.level,summary=excluded.summary,observed_at=excluded.observed_at,valid_seconds=excluded.valid_seconds,unknown_seconds=excluded.unknown_seconds,settle_seconds=excluded.settle_seconds WHERE level<>excluded.level",
+            params![request.actor, reading.subject, level, summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?, i64::try_from(settle)?],
         )?;
         if moved == 0 {
             db.execute(
-                "UPDATE workspace_readings SET summary=?3,observed_at=?4,valid_seconds=?5 WHERE source=?1 AND subject=?2",
-                params![request.actor, reading.subject, reading.summary, at, i64::try_from(*valid_seconds)?],
+                "UPDATE workspace_readings SET summary=?3,observed_at=?4,valid_seconds=?5,unknown_seconds=?6,settle_seconds=?7 WHERE source=?1 AND subject=?2",
+                params![request.actor, reading.subject, summary, at, i64::try_from(*valid_seconds)?, i64::try_from(unknown)?, i64::try_from(settle)?],
             )?;
         } else {
             changed.push(json!({"subject":reading.subject,"level":level}));
@@ -84,8 +111,15 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             gone.push(subject);
         }
     }
+    if silent {
+        db.execute(
+            "UPDATE workspace_readings SET resumed_at=?2 WHERE source=?1",
+            params![request.actor, at],
+        )?;
+    }
+    super::duty::settle(db, at, Some(&request.actor))?;
     Ok(
-        json!({"source":request.actor,"readings":readings.len(),"changed":changed,"removed":gone,"recorded_at":at}),
+        json!({"source":request.actor,"readings":readings.len(),"changed":changed,"removed":gone,"recorded_at":at,"occurrences":super::duty::reported(db, &request.actor)?}),
     )
 }
 
@@ -127,6 +161,7 @@ pub fn all(db: &Connection) -> Result<Vec<Condition>> {
                 since,
                 observed_at,
                 valid_seconds: valid,
+                occurrence: None,
             }
         })
         .collect())

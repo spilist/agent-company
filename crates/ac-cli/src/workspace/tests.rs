@@ -77,3 +77,9 @@ fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_reada
         ]
     );
 }
+
+#[test]
+fn a_check_summary_loses_characters_that_hide_or_reorder_text() {
+    let output = "\n pro\u{2028}bi\u{202e}ng\u{200b} now\u{2029}\nsecond\n";
+    assert_eq!(super::watch::summary(output.as_bytes()), "probing now");
+}

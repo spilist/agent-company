@@ -1,0 +1,362 @@
+pub mod generated;
+#[cfg(test)]
+mod model_tests;
+
+use super::{
+    Result,
+    types::{Command, Condition, Level, Request},
+};
+use generated::{Change, Placement, Seen, Telling};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// The open occurrence beside a condition: its own, or its silent reporter's outage.
+#[derive(Debug, Serialize)]
+pub struct Occurrence {
+    pub id: i64,
+    pub key: String,
+    pub kind: String,
+    pub cause: String,
+    pub began_at: String,
+    /// `owner`, `main` or `waiting`.
+    pub placement: &'static str,
+    /// The words the board shows.
+    pub state: String,
+    pub told: Option<String>,
+}
+
+/// Occurrences that began in the counted days and where each was told; a reporter's outage is
+/// counted apart from its conditions.
+#[derive(Debug, Default, Serialize)]
+pub struct Count {
+    pub days: u64,
+    pub began: u64,
+    pub told_owner: u64,
+    pub told_main: u64,
+    pub untold: u64,
+    pub open: u64,
+    pub outages: u64,
+    pub outages_told: u64,
+    pub kept_days: u64,
+    pub kept_rows: u64,
+}
+
+const TOLD: &str = "FROM workspace_occurrences o LEFT JOIN workspace_comments c ON c.id=o.key AND c.actor=CASE o.kind WHEN 'outage' THEN 'controller' ELSE o.source END LEFT JOIN workspace_threads t ON t.id=c.thread";
+
+struct Sight {
+    outage: bool,
+    source: String,
+    subject: String,
+    change: Change,
+    began_at: Option<String>,
+}
+
+fn seconds(value: Option<i64>) -> u64 {
+    u64::try_from(value.unwrap_or(0).max(0)).unwrap_or(0)
+}
+
+fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
+    let open: Vec<(bool, String, String)> = db
+        .prepare(
+            "SELECT kind='outage',source,subject FROM workspace_occurrences WHERE ended_at IS NULL",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let active = |outage: bool, id: &str, subject: &str| {
+        open.iter()
+            .any(|o| *o == (outage, id.into(), subject.into()))
+    };
+    let conditions = super::readings::all(db)?;
+    let mut sights = Vec::new();
+    for condition in &conditions {
+        let (unknown, settle, age, reported): (i64, i64, Option<i64>, Option<i64>) = db.query_row(
+            "SELECT unknown_seconds,settle_seconds,CAST((julianday('now')-julianday(since))*86400 AS INTEGER),CAST((julianday('now')-julianday(MAX(since,COALESCE(resumed_at,since))))*86400 AS INTEGER) FROM workspace_readings WHERE source=?1 AND subject=?2",
+            params![condition.session, condition.subject],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        let seen = match (condition.stale, condition.level) {
+            (true, _) => Seen::Silent,
+            (false, Level::Ok) => Seen::Ok,
+            (false, Level::Attention) => Seen::Attention,
+            (false, Level::Unknown) => Seen::Unknown,
+        };
+        sights.push(Sight {
+            outage: false,
+            source: condition.session.clone(),
+            subject: condition.subject.clone(),
+            change: generated::change(
+                active(false, &condition.session, &condition.subject),
+                seen,
+                generated::lasting(seconds(reported), seconds(Some(unknown))),
+                age.is_some() && generated::settling(seconds(age), seconds(Some(settle))),
+            ),
+            began_at: (seen == Seen::Attention).then(|| condition.since.clone()),
+        });
+    }
+    let mut reporters: Vec<&str> = conditions.iter().map(|c| c.session.as_str()).collect();
+    reporters.dedup();
+    for reporter in reporters {
+        let (last, quiet, limit, back, settle): (String, Option<i64>, i64, Option<i64>, i64) = db.query_row(
+            "SELECT MAX(observed_at),CAST((julianday('now')-julianday(MAX(observed_at)))*86400 AS INTEGER)-MAX(valid_seconds),MAX(unknown_seconds),CAST((julianday('now')-julianday(MAX(COALESCE(resumed_at,since))))*86400 AS INTEGER),MAX(settle_seconds) FROM workspace_readings WHERE source=?1",
+            [reporter],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )?;
+        let silent = conditions.iter().any(|c| c.session == reporter && c.stale);
+        sights.push(Sight {
+            outage: true,
+            source: reporter.into(),
+            subject: String::new(),
+            change: generated::outage(
+                active(true, reporter, ""),
+                silent,
+                generated::lasting(seconds(quiet), seconds(Some(limit))),
+                back.is_some() && generated::settling(seconds(back), seconds(Some(settle))),
+            ),
+            began_at: Some(last),
+        });
+    }
+    for (outage, id, subject) in &open {
+        let reported = conditions
+            .iter()
+            .any(|c| c.session == *id && (*outage || c.subject == *subject));
+        if !reported {
+            sights.push(Sight {
+                outage: *outage,
+                source: id.clone(),
+                subject: subject.clone(),
+                change: if *outage {
+                    generated::outage(true, false, false, true)
+                } else {
+                    generated::change(true, Seen::Absent, false, false)
+                },
+                began_at: None,
+            });
+        }
+    }
+    sights
+        .retain(|sight| sight.change != Change::None && source.is_none_or(|id| sight.source == id));
+    Ok(sights)
+}
+
+fn prune(db: &Connection) -> Result<()> {
+    let rows: Vec<(i64, bool, Option<i64>)> = db
+        .prepare("SELECT id,ended_at IS NOT NULL,CAST(julianday('now')-julianday(began_at) AS INTEGER) FROM workspace_occurrences ORDER BY id DESC")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (rank, (id, ended, age)) in (0u64..).zip(rows) {
+        if ended && !generated::kept(seconds(age), rank) {
+            db.execute("DELETE FROM workspace_occurrences WHERE id=?1", [id])?;
+        }
+    }
+    Ok(())
+}
+
+/// The conversation on main that an ownerless occurrence is raised to: the one whose target is
+/// main, that follows the main role and that the commander wrote to most recently. Nobody else's
+/// writing moves it, so a hold set there stays where these posts go.
+pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL ORDER BY (SELECT MAX(sequence) FROM workspace_comments c WHERE c.thread=t.id AND c.actor='commander') DESC,t.rowid DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Open outages that main has not been told of: number, reporter and its last report. One whose
+/// key another author already holds is left untold and is never written.
+fn unannounced(db: &Connection) -> Result<Vec<(i64, String, String)>> {
+    Ok(db
+        .prepare(&format!("SELECT o.id,o.source,o.began_at,c.id IS NOT NULL {TOLD} WHERE o.kind='outage' AND o.ended_at IS NULL AND NOT EXISTS(SELECT 1 FROM workspace_comments held WHERE held.id=o.key AND held.actor<>'controller')"))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, bool>(3)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|(_, _, _, told)| generated::tell(true, *told, false) == Telling::Main)
+        .map(|(id, reporter, last, _)| (id, reporter, last))
+        .collect())
+}
+
+/// The controller's one post per outage, under its own name, into main's conversation.
+fn announce(db: &Connection, at: &str) -> Result<()> {
+    let Some(thread) = main_conversation(db)? else {
+        return Ok(());
+    };
+    for (id, reporter, last) in unannounced(db)? {
+        let unknown: i64 = db.query_row(
+            "SELECT COUNT(*) FROM workspace_readings WHERE source=?1",
+            [&reporter],
+            |row| row.get(0),
+        )?;
+        let body = format!(
+            "Reporter {reporter} has gone quiet: its last report arrived {last}, and its {unknown} standing condition(s) are unknown until it reports again.\nThe workspace controller posts this once per outage. It is an observation, not an instruction; the board shows the conditions."
+        );
+        let request = Request {
+            key: generated::duty_key(u64::try_from(id)?, "controller"),
+            actor: "controller".into(),
+            command: Command::Comment {
+                thread: thread.clone(),
+                body: body.clone(),
+                images: None,
+            },
+        };
+        super::operations::append_comment(db, &request, &thread, &body, at)?;
+    }
+    Ok(())
+}
+
+/// Begins and ends occurrences for what the readings say now, bounds the record and tells main
+/// of an outage.
+pub fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
+    for sight in changes(db, source)? {
+        let kind = if sight.outage { "outage" } else { "condition" };
+        match sight.change {
+            Change::Begin(cause) => {
+                db.execute(
+                    "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at) VALUES (?1,?2,?3,?4,?5)",
+                    params![kind, sight.source, sight.subject, cause.name(), sight.began_at.as_deref().unwrap_or(at)],
+                )?;
+                let id = db.last_insert_rowid();
+                let author = if sight.outage {
+                    "controller"
+                } else {
+                    &sight.source
+                };
+                db.execute(
+                    "UPDATE workspace_occurrences SET key=?2 WHERE id=?1",
+                    params![id, generated::duty_key(u64::try_from(id)?, author)],
+                )?;
+                prune(db)?;
+            }
+            Change::Finish => {
+                db.execute(
+                    "UPDATE workspace_occurrences SET ended_at=?4 WHERE kind=?1 AND source=?2 AND subject=?3 AND ended_at IS NULL",
+                    params![kind, sight.source, sight.subject, at],
+                )?;
+            }
+            Change::None => (),
+        }
+    }
+    announce(db, at)
+}
+
+/// The controller's own clock: a reporter that went quiet reports nothing, so its outage, a
+/// condition left unknown and fine that has settled are found here. Nothing is written unless
+/// something is due.
+pub fn tick(root: &Path) -> Result<()> {
+    let path = root.join("journal.sqlite3");
+    {
+        let db = crate::storage::read_database(&path)?;
+        let owed = main_conversation(&db)?.is_some() && !unannounced(&db)?.is_empty();
+        if !owed && changes(&db, None)?.is_empty() {
+            return Ok(());
+        }
+    }
+    let mut db = crate::storage::database(&path)?;
+    let tx = crate::journal::store::begin(&mut db)?;
+    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+        row.get(0)
+    })?;
+    settle(&tx, &at, None)?;
+    Ok(tx.commit()?)
+}
+
+/// What a reporter needs after a report: its conditions' open occurrences, and while one is
+/// untold, which sessions exist, which is main, main's conversation and each session's own
+/// earliest one.
+pub fn reported(db: &Connection, source: &str) -> Result<Value> {
+    let open: Vec<Value> = db
+        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
+        .query_map([source], |row| {
+            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?}))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    if open.iter().all(|o| o["told"] == true) {
+        return Ok(json!({"open":open}));
+    }
+    let sessions: Vec<String> = db
+        .prepare("SELECT id FROM workspace_sessions ORDER BY id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut conversations = serde_json::Map::new();
+    for (session, thread) in db
+        .prepare("SELECT session,id FROM workspace_threads WHERE session IS NOT NULL AND target_key='session:'||session ORDER BY rowid DESC")?
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    {
+        conversations.insert(session, json!(thread));
+    }
+    Ok(
+        json!({"open":open,"sessions":sessions,"main":super::lifecycle::main_session(db)?,"main_conversation":main_conversation(db)?,"conversations":conversations}),
+    )
+}
+
+/// Puts beside each condition its open occurrence, or its silent reporter's open outage.
+pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
+    for condition in conditions {
+        let find = |kind: &str, subject: &str| -> Result<Option<Occurrence>> {
+            Ok(db
+                .query_row(
+                    &format!("SELECT o.id,o.cause,o.began_at,c.thread,c.id IS NOT NULL,COALESCE(t.target_key='main',0),COALESCE((SELECT json_extract(s.document,'$.label') FROM workspace_sessions s WHERE s.id=t.session),t.session,''),o.key {TOLD} WHERE o.kind=?1 AND o.source=?2 AND o.subject=?3 AND o.ended_at IS NULL"),
+                    params![kind, condition.session, subject],
+                    |row| {
+                        let placement = generated::placed(row.get(4)?, row.get(5)?);
+                        let label = generated::label(kind == "outage", placement);
+                        let (placement, state) = match placement {
+                            Placement::Owner => ("owner", format!("{label} {}", row.get::<_, String>(6)?)),
+                            Placement::Main => ("main", label.into()),
+                            Placement::Waiting => ("waiting", label.into()),
+                        };
+                        Ok(Occurrence {
+                            id: row.get(0)?,
+                            key: row.get(7)?,
+                            kind: kind.into(),
+                            cause: row.get(1)?,
+                            began_at: row.get(2)?,
+                            placement,
+                            state,
+                            told: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()?)
+        };
+        condition.occurrence = match find("condition", &condition.subject)? {
+            None if condition.stale => find("outage", "")?,
+            found => found,
+        };
+    }
+    Ok(())
+}
+
+pub fn count(db: &Connection) -> Result<Count> {
+    let mut count = Count {
+        days: generated::COUNT_DAYS,
+        kept_days: generated::KEPT_DAYS,
+        kept_rows: generated::KEPT_ROWS,
+        ..Count::default()
+    };
+    let rows: Vec<(bool, bool, bool, bool)> = db
+        .prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?
+        .query_map([i64::try_from(generated::COUNT_DAYS)?], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for (outage, told, to_main, open) in rows {
+        if outage {
+            count.outages += 1;
+            count.outages_told += u64::from(told);
+            continue;
+        }
+        count.began += 1;
+        count.open += u64::from(open);
+        match generated::placed(told, to_main) {
+            Placement::Owner => count.told_owner += 1,
+            Placement::Main => count.told_main += 1,
+            Placement::Waiting => count.untold += 1,
+        }
+    }
+    Ok(count)
+}

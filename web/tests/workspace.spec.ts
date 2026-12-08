@@ -356,6 +356,8 @@ test('standing conditions show what needs attention above the boards and turn un
     const top = (await heading.boundingBox())!.y;
     await strip.locator('summary').click();
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
+    await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('no owner · waiting · since');
+    await expect(strip.locator('[data-level="ok"] [data-duty]')).toHaveCount(0);
     await strip.locator('summary').click();
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 1, readings: [{ subject: 'main branch', level: 'ok', summary: '' }, { subject: 'runner', level: 'unknown', summary: '' }, { subject: 'queue', level: 'attention', summary: 'three pull requests wait' }] });
     await expect(strip.locator('[data-count="unknown"]')).toHaveText('? 3 unknown: main branch, queue, runner');

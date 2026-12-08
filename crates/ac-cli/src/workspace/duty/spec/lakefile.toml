@@ -1,0 +1,12 @@
+name = "ac_duty_contract"
+version = "0.1.0"
+defaultTargets = ["dutyspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcDuty"
+roots = ["Duty"]
+
+[[lean_exe]]
+name = "dutyspec"
+root = "Main"

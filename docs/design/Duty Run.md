@@ -40,7 +40,17 @@ If the measured count of ownerless occurrences does not justify a provider run, 
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| What an occurrence is: it begins when a condition is first seen at attention, or has stayed unknown longer than a stated time, and ends when it is reported fine; a passage through unknown does not end it | Lean | | |
+| What an occurrence is: it begins when a condition is first seen at attention, or has stayed unknown longer than a stated time, and ends when it has been reported fine for a stated settle time or is no longer reported; a passage through unknown, a shorter flap to fine and a silent reporter do not end it | Lean | | |
+| What a reporter's outage is: it begins when the reporter has been silent longer than its stated time and ends when it has reported again for its settle time; the controller tells main once per outage, whatever the number of conditions | Lean | | |
+| At most one post per occurrence with reports in any order and restarts, and at most one post per outage with the controller's clock and the returning reporter in either order; silence shorter than the stated time posts nothing | TLA+ | | |
+| What the board says beside an open occurrence, from whether its post exists and whether that post is in a conversation whose target is main: told an owner, raised to main, or waiting | Lean | | |
+| Which ended occurrences the record keeps, by age and by rank among the newest | Lean | | |
+| Which conversation is main's: the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's writing moves it | Handwritten | It is one SQL ordering over stored rows with no branch to prove. | A process test with two conversations on main in which another session writes in the older one and the post still lands in the one the commander wrote to last, and `main_conversation` in the snapshot. |
+| Who may use a request key that begins with `duty-`: only its author, for the key of its own post | Lean | | |
+| Which characters a summary loses and a subject may not contain: Unicode format characters and line and paragraph separators | Lean | | |
+| Which conversation is an owner's: the earliest whose target is that session and that is still routed to it | Handwritten | It is one SQL ordering over stored rows. | The process test in which an owned occurrence lands in that conversation. |
+| When a session counts as gone: it has no such conversation | Handwritten | The workspace records no end of a session, so there is no other fact to give the Lean rule. | The process test in which a named owner without a conversation is treated as none. |
+| How old a level, a silence, a return or an occurrence is, in whole seconds or days from the stored times, that unknown counts from the later of the level's start and the reporter's return, and that a time that cannot be read is age zero | Handwritten | It is SQL date arithmetic that supplies the facts the Lean rules decide on. | The process tests for the settle time, the stated unknown time with and without silence, the outage and pruning. |
 | Who owns an occurrence: the owner named in the reporter's check file, unless that session is main, is gone or is unknown, in which case it has none | Lean | | |
 | What a change does, from the occurrence, its owner, whether it already had a run and whether a run is active: nothing, tell the owner once, show it waiting, or start a run | Lean | | |
 | What the end of a run does, from its outcome and the condition's level then: fixed while still at attention, failed, timed out and unreadable output raise to main once; handed over tells the owner; fixed and fine records only | Lean | | |
@@ -57,7 +67,8 @@ Build the decision and the record first, then the run only when its count and co
 Step one, no provider: the reporter's host decides and acts, because the checks and their owners live in its local file and a report carries neither an owner nor a command.
 A change to attention of a condition with an owner posts once per occurrence to the owner's conversation under an identity of its own, not the commander's.
 An ownerless occurrence is recorded and shown as waiting beside its condition, and reaches main as automated input, which starts a turn at once in a conversation without a hold and waits for the batch in one with a hold.
-A reporter that goes quiet makes its conditions unknown; unknown that lasts longer than a stated time is an occurrence like attention, so a dead reporter is not silent.
+A reporter that goes quiet makes its conditions unknown; silence that lasts longer than a stated time is one outage of that reporter, not an occurrence of each condition, and the controller tells main once per outage under its own name, because a stopped reporter cannot.
+An occurrence ends only after its condition has been reported fine for a stated settle time, so a condition that flaps does not post each time.
 The same subject from two hosts is two conditions, as it is on the board.
 Step one records each occurrence, so the count of ownerless occurrences per week is known before step two.
 
@@ -78,5 +89,6 @@ The [review](<reviews/Duty Run.md>) of the first version blocked on the run's co
 On the installed workspace, a probe condition with an owner that turns to needs attention posts once to that owner's conversation while its reporter keeps reporting, and once again only after it was reported fine in between.
 A probe condition that flaps through unknown posts once.
 An ownerless probe occurrence appears as waiting beside its condition and reaches main once.
-A reporter stopped for longer than the stated time produces one occurrence.
+A reporter stopped for longer than the stated time produces one outage and one post to main by the controller, and one stopped for less produces none.
+A condition that returns to attention inside the settle time posts nothing more.
 For step two: exactly one run starts for an ownerless occurrence; inside it a write outside scratch and a read of a credential path fail; a run that outlives its limit is stopped and raised once; a run that reports fixed while the condition stays at attention is raised once; main receives nothing for a run that reports fixed and the condition is fine.

@@ -76,7 +76,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version != journal::store::SCHEMA_VERSION {
-        return Err("Workspace requires journal schema 10; start its server or apply a workspace request first".into());
+        return Err("Workspace requires journal schema 11; start its server or apply a workspace request first".into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;
@@ -154,6 +154,8 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         [],
     )?;
     let questions = super::conversation::questions(&tx, &threads)?;
+    let mut conditions = super::readings::all(&tx)?;
+    super::duty::attach(&tx, &mut conditions)?;
     Ok(View {
         schema: "ac.workspace.v3",
         actor: None,
@@ -179,7 +181,9 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         comments,
         wiki,
         delivery: super::delivery::project(&tx, session)?,
-        conditions: super::readings::all(&tx)?,
+        conditions,
+        occurrences: super::duty::count(&tx)?,
+        main_conversation: super::duty::main_conversation(&tx)?,
     })
 }
 

@@ -39,6 +39,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
+    if !super::duty::generated::key_allowed(&request.actor, &request.key) {
+        return Err(
+            "Request keys beginning with duty- are reserved for each author's own occurrence posts"
+                .into(),
+        );
+    }
     let target = target_key(db, request)?;
     let session = store::load_session(db, &request.actor).is_ok();
     let commander = request.actor == "commander";
