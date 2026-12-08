@@ -41,9 +41,7 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if args.first().is_some_and(|arg| arg == "conversations") {
-        return conversations::run(&args[1..])
-            .map(|()| true)
-            .map_err(|error| error.to_string());
+        return conversations::run(&args[1..]).map_err(|error| error.to_string());
     }
     if args.first().is_some_and(|arg| arg == "issues") {
         return issues::run(&args[1..]).map_err(|error| error.to_string());

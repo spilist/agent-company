@@ -1,58 +1,13 @@
 use super::Result;
 use crate::conversations::{self, Event};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use std::{fs, io::Read, path::Path};
+use std::path::Path;
 
 const RECORD_LIMIT: usize = 1024 * 1024;
 
-#[cfg(target_os = "linux")]
-fn open(path: &Path) -> Result<fs::File> {
-    crate::storage::open_regular(path, false)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn open(_path: &Path) -> Result<fs::File> {
-    Err("Bounded source verification is not supported on this platform".into())
-}
-
-fn hash_initial(
-    reader: &mut impl Read,
-    initial: u64,
-    limit: Option<u64>,
-    mut observe: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<(String, u64)> {
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut size = 0u64;
-    let mut bounded = reader.take(initial.saturating_add(1));
-    loop {
-        let n = match bounded.read(&mut buffer) {
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            result => result?,
-        };
-        if n == 0 {
-            break;
-        }
-        size = size.checked_add(n as u64).ok_or("Source size overflow")?;
-        if limit.is_some_and(|maximum| size > maximum) {
-            return Err("Snapshot exceeds the 8 MiB attestation limit".into());
-        }
-        digest.update(&buffer[..n]);
-        observe(&buffer[..n])?;
-    }
-    Ok((
-        digest
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-        size,
-    ))
-}
-
+/// Reads one record of a preserved snapshot through the archive's reader, which checks the digest.
 pub fn verify(
-    path: &Path,
+    root: &Path,
     snapshot: &str,
     session: &str,
     target: i64,
@@ -61,12 +16,8 @@ pub fn verify(
     if target <= 0 {
         return Err("Invalid source line".into());
     }
-    let mut file = open(path)?;
-    let before = file.metadata()?;
-    if !before.is_file() {
-        return Err("Preserved source must be a regular file".into());
-    }
-    if limit.is_some_and(|maximum| before.len() > maximum) {
+    let stored = conversations::open_snapshot(root, snapshot)?;
+    if limit.is_some_and(|maximum| stored.length > maximum) {
         return Err(
             "Snapshot exceeds the 8 MiB attestation limit; use a qualified large-source path"
                 .into(),
@@ -76,7 +27,7 @@ pub fn verify(
     let mut metadata = Vec::new();
     let mut metadata_verified = false;
     let mut event = Vec::new();
-    let (computed, size) = hash_initial(&mut file, before.len(), limit, |chunk| {
+    stored.verify(|chunk| {
         for part in chunk.split_inclusive(|byte| *byte == b'\n') {
             for (capture, output) in [
                 (!metadata_verified && line <= 64, &mut metadata),
@@ -105,15 +56,6 @@ pub fn verify(
         }
         Ok(())
     })?;
-    let named = fs::symlink_metadata(path)?;
-    if named.file_type().is_symlink()
-        || !conversations::same_source(&before, &file.metadata()?)
-        || !conversations::same_source(&before, &named)
-        || size != before.len()
-        || computed != snapshot
-    {
-        return Err("Preserved source snapshot is damaged or changed while reading".into());
-    }
     if !event.ends_with(b"\n") {
         return Err("Source record is incomplete".into());
     }

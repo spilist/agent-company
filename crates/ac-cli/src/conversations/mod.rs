@@ -1,10 +1,11 @@
-mod archive_verify;
 mod claude;
 mod codex;
 mod context_hook;
 mod generated;
 mod lineage;
+mod migrate;
 mod reader;
+mod sources;
 mod statements;
 mod store;
 mod view;
@@ -18,9 +19,9 @@ use std::{
 
 pub(crate) use claude::citable;
 pub(crate) use codex::decode as decode_record;
-pub(crate) use context_hook::same_source;
 pub(crate) use reader::exact_index;
 pub use reader::{history, read};
+pub use sources::{Stored, open_snapshot};
 pub use statements::{Statement, statements};
 pub use store::{import_claude, import_codex, select_codex};
 pub use view::markdown;
@@ -71,6 +72,12 @@ pub struct Receipt {
     pub selected_events: usize,
     pub inserted: usize,
     pub replayed: usize,
+    /// What storing the bytes did: known, refer, extend, by_length, open or apart.
+    pub stored: &'static str,
+    pub container: i64,
+    pub added_bytes: u64,
+    /// The earlier container of this source that these bytes do not continue.
+    pub apart_from: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,7 +87,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve Codex and Claude Code messages and read their selected or historical context.
 
@@ -91,6 +98,8 @@ const HELP: &str = "Preserve Codex and Claude Code messages and read their selec
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
   export        Print Markdown; --history includes excluded messages.
+  migrate-sources  Report, build or finish the move of stored snapshots into one container per
+                source log; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
                 time, event identity and full original text, and nothing else.
   context-hook  Read a Codex or Claude Code hook event from stdin; preserve the input, or recover
@@ -117,17 +126,38 @@ proof of one: text another program types into a terminal is recorded as a person
 as a person's, which in Codex sessions from before deliveries existed includes agent briefs.
 The read covers what was imported; import the transcript again to include later messages.
 
+Each source log is stored once, as a container that imports only append to; a snapshot is a
+length into it with its SHA-256. A receipt's `stored` says what the import did: known (already
+recorded), refer or by_length (the container already holds these bytes), extend (added_bytes were
+appended), open (first container of this source) or apart (the bytes do not continue container
+apart_from, or its file holds other bytes past what this database recorded, so they were stored
+whole in a new one and nothing was mixed). An import hashes the
+source once and does not read the container; migrate-sources --check reads everything back.
+
+migrate-sources without an option, or with --check, writes nothing: it reads every snapshot and
+every source digest that STORE/journal.sqlite3 cites through the archive's reader and reports the
+original DIGEST.jsonl files, the containers, files no snapshot names, and what --drop-originals
+would free. --apply builds containers from the original files and keeps the originals; run it
+again after an interruption. It also rebuilds a container that no longer verifies from an original
+that does. Both exit with status 1 when anything failed to verify. --drop-originals removes the
+original files, only when everything has just verified from containers; it is the one step the
+tool cannot undo, and executables from before containers can no longer verify a source or
+continue an import afterwards. Stop the agent-company-* units and copy both databases and sources
+first; the order of steps is in the Conversation Contract under Stored sources. An older database
+put back beside newer containers is safe to import into: no container file is replaced or
+overwritten with different bytes.
+
 Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
 repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
 
-pub fn run(args: &[String]) -> Result<()> {
+pub fn run(args: &[String]) -> Result<bool> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"]
         | [
             "import-codex" | "import-claude" | "select-codex" | "show" | "history" | "export"
-            | "statements",
+            | "statements" | "migrate-sources",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{HELP}"),
         ["import-codex", root, paths @ ..] if !paths.is_empty() => {
@@ -138,6 +168,17 @@ pub fn run(args: &[String]) -> Result<()> {
         ["import-claude", root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             deliver_receipt(&import_claude(Path::new(root), &paths)?)?;
+        }
+        ["migrate-sources", root, options @ ..] if options.len() <= 1 => {
+            let root = Path::new(root);
+            let report = match options.first().copied() {
+                None | Some("--check") => migrate::check(root)?,
+                Some("--apply") => migrate::apply(root)?,
+                Some("--drop-originals") => migrate::drop_originals(root)?,
+                Some(_) => return Err(USAGE.into()),
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(report.clean());
         }
         ["context-hook", provider] => context_hook::run(provider)?,
         ["context-hook-version"] => println!("3"),
@@ -195,11 +236,26 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         _ => return Err(USAGE.into()),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
     let output = serde_json::to_string_pretty(receipt)?;
+    let value = serde_json::to_value(receipt)?;
+    for import in value
+        .get("imports")
+        .unwrap_or(&value)
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if !import["apart_from"].is_null() {
+            eprintln!(
+                "Snapshot {} does not continue container {} of its source; it was stored whole as container {}.",
+                import["snapshot"], import["apart_from"], import["container"]
+            );
+        }
+    }
     writeln!(std::io::stdout().lock(), "{output}")
         .map_err(|error| format!("import committed, but its receipt could not be delivered ({error}); retry the same inputs to recover the receipt"))?;
     Ok(())

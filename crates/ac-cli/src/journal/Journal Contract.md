@@ -38,7 +38,7 @@ ac journal apply "$STORE" mission.json
 ```
 
 A mission stores interpretation separately from the exact user event and up to two preceding and following preserved events from that same immutable snapshot.
-An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event.
+An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event; the journal reads it only through the archive's [one reader](<../conversations/Conversation Contract.md#stored-sources>), from a container or from an original file.
 Workspace sources instead identify a native user event and digest stored atomically in the same database; this does not fabricate a provider log.
 Adoption does not select or change the provider's conversation head; an intentionally adopted historical request remains identifiable as that version.
 
@@ -143,6 +143,7 @@ An agent's technical assessment is distinct from commander approval; assigning t
 The database keeps current mission and task aggregates alongside append-only successful command records.
 Source snapshots and the conversation database retain the full original context; mission revisions also preserve the selected source event and neighboring events for reading.
 Back up the persistent directory, including both databases and `sources`, with writers stopped.
+A cited snapshot digest names a length of an append-only container, so later imports never change what a citation reads.
 The first schema targets a small local workspace; aggregates and `show` load their histories in memory.
 The [workspace adapter](<../workspace/Workspace Contract.md>) adds authenticated browser/CLI intake, delegated authority and a durable session inbox on the same transaction boundary.
 Direct journal mutation is trusted filesystem-owner administration and holds the same writer lock as the controller; it refuses while that controller runs.

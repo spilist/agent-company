@@ -54,6 +54,7 @@ ac issues template design > /tmp/decision-draft.md
 
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
 `ac conversations import-claude STORE TRANSCRIPT...` archives Claude Code transcripts beside Codex logs.
+`ac conversations migrate-sources STORE` reports how the archive's source bytes are stored and moves an older store to one container per log.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
@@ -73,6 +74,8 @@ A nested domain is named by its path, as in `make test D=workspace/duty`; its pr
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `model_tests.rs` compares generated Rust with the Lean evaluator, `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 `make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
+`make model-check` and `make test D=` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
 Generated freshness is checked there once per formal domain; correspondence tests retain an independent Lean evaluator because code generation itself is not proved.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
@@ -111,6 +114,8 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
+Conversation imports keep [one copy of each provider log](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>) and append only its new bytes, so the archive grows with the logs and not with the number of imports; a rewritten log adds one more copy.
+A store from before that holds one file per import until `ac conversations migrate-sources STORE --apply` and then `--drop-originals` are run.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
 Evidence bytes, such as a reviewed source archive, a build output or a capture, go in the workspace store's `evidence` folder and never under `docs`.
 `make docs-verify` runs `ac docs check --profile files docs`, which refuses any archive and any file over 100 KiB there.

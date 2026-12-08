@@ -13,11 +13,11 @@ STORE. It stops the active agent-company-* user units, copies everything in STOR
 rewrite to backups/TIME-before-REVISION, points runtime/current and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
-Write-once evidence and source snapshots, releases and earlier backups are not copied. If a unit
+Write-once evidence, append-only source containers, releases and earlier backups are not copied. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.
 Run it with the newly built executable; `make upgrade` builds and runs it.";
 
-/// What an upgrade never copies: write-once content, releases and earlier backups.
+/// What an upgrade never copies: write-once or append-only content, releases and earlier backups.
 const UNCOPIED: [&str; 4] = ["backups", "runtime", "evidence", "sources"];
 const BACKUPS: usize = 3;
 

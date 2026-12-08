@@ -4,13 +4,13 @@ Conversation import preserves explicit Codex log and Claude Code transcript snap
 ## Contract and proof boundary
 
 [Contract.lean](spec/Contract.lean) proves acceptance of new records, idempotent replay, rejection of rewrites, and preservation of existing values.
-It also proves that accepted source continuations preserve the consumed prefix and cannot shrink it, while a complete append is accepted.
+[Containers.lean](spec/Containers.lean) proves the store action for source bytes and that every recorded snapshot stays readable with its digest; [stored sources](#stored-sources) states it.
 Selection proofs exclude records beyond a retained boundary, preserve the selected originals, and reject a stale head change while allowing exact replay.
 The decision tables and boundary-check IL generate the Rust predicates used by [storage](store.rs) and [lineage resolution](lineage.rs).
 
 Proofs apply to the declared string, byte-list, and ordinal models.
 The emitter, Rust comparisons, source adapter, lineage traversal, filesystem, and SQLite transaction machinery remain outside the proof.
-Real-boundary tests cover exact content, question context, concurrent import and head selection, nested edits, malformed lineage, replay, source rewrites, incomplete records, damaged archives, schema migration, and transaction rollback.
+Real-boundary tests cover exact content, question context, concurrent import and head selection, nested edits, malformed lineage, replay, source rewrites, incomplete records, damaged containers, an import and a migration killed before their commit, schema migration, and transaction rollback.
 
 ## Sources and reception
 
@@ -32,17 +32,102 @@ The exact-record attestation path reads only Codex snapshots and rejects a Claud
 `import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
-Changed consumed prefixes require investigation; malformed complete records fail the import.
+Malformed complete records fail the import; a source whose earlier bytes changed is stored apart, as [stored sources](#stored-sources) describes.
 Source selection is explicit and preserves each full snapshot, including history excluded from the selected conversation.
 
-Snapshot files are published before the transaction; events, occurrences, source heads, and receipts commit together under the [schema](schema.sql).
-Existing archived files are checked through a fixed-size buffer; exact replay compares all original bytes, and continuation also checks the prior full digest and committed prefix.
-Replay supports a symlink to a regular archived target as before; a changed target, damaged source or incomplete committed prefix is rejected.
-On Linux the archived target is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
+Source bytes, events, occurrences, source heads, and receipts commit together under the [schema](schema.sql) and the [container tables](containers.sql).
+On Linux a stored file is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
 The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
-The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining full-snapshot import, storage and verification costs.
-A failed transaction may leave an unreferenced snapshot, but cannot publish a partial receipt or advance source coverage.
+The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining whole-source read, decoding and replay of each import.
+A failed transaction may leave bytes past a container's recorded length, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
+
+## Stored sources
+
+Each source log is stored once, as a container file `sources/N.container` that imports only append to.
+A snapshot is a row naming a container and a length, and its identity stays the SHA-256 of those first bytes, so every digest recorded before containers existed still names the same bytes.
+`open_snapshot` in [sources.rs](sources.rs) is the one reader: it streams exactly that length through a fixed buffer and fails unless the bytes have the digest.
+The migration report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action and the migration touch files under `sources`.
+A snapshot that is not yet in a container is read by the same reader from its original `sources/DIGEST.jsonl` file, so a store is readable before, during and after migration.
+
+The store action is decided by `storeAction` in [Containers.lean](spec/Containers.lean) from six facts, and the generated function is the only place that decides it.
+A digest that is already recorded stores nothing.
+Bytes equal to what the database recorded for the container of their source refer to it, longer bytes that agree with it are appended, and shorter bytes that agree with it refer to it by length.
+Bytes that do not agree with it are never refused and never appended: they open a new container that records the earlier one in `apart_from`, the receipt says `apart`, and the command says so on stderr.
+A source without an earlier container opens its first one.
+The container of a source is the one that holds the snapshot its last import recorded.
+The sixth fact is what the container file holds past the recorded length, as `pastOf` classifies it.
+Bytes there that agree with the incoming ones are adopted and only the rest is appended; bytes that differ are left alone and the incoming bytes are stored apart; a file shorter than its record is damaged and the import fails naming it.
+A new container takes a number above every container row and every container file and is created only if no file has that name, so no existing file is ever truncated or reused.
+
+The proofs are about byte lists, files that may be longer than what a database recorded, and an arbitrary digest function.
+`container_keeps_its_bytes` states that no action changes a byte that any container file holds, whatever length the database names for it.
+`every_recorded_prefix_stays_readable` therefore holds for any readable record, of this database or of another one beside the same files, after any sequence of store actions with any targets and recorded lengths; `every_record_stays_recorded` keeps the rows.
+`stored_snapshot_reads_back` states that a new snapshot reads back exactly the incoming bytes and never a mixture, `unrelated_source_opens_a_marked_container` that unrelated bytes leave the earlier file as it was and are marked, and `differing_tail_is_stored_apart` the same for a source that continues the record beside a file holding other bytes past it.
+`agreeing_tail_joins` and `adopted_tail_reads_the_source` cover adopted bytes, and `continued_source_preserves_prefix`, `extended_container_is_the_source` and `complete_append_is_accepted` cover extension.
+`action_depends_on_order`, `past_depends_on_order` and `holds_depends_on_order` justify generating each table from one pair of lengths per order.
+[Containers.tla](spec/Containers.tla) checks two importers of one growing log with a vanishing importer and power loss at every step, using the generated tables.
+Its invariants are `RecordedSnapshotReadable`, `NoLostExtension`, `NoDuplicatedExtension` and `CommittedIsDurable`.
+[Restore.tla](spec/Restore.tla) checks a log that grows or is rewritten, container numbering, an import that commits or vanishes, and a database put back to any earlier state while the files stay.
+Its invariants are `NoRecordedPrefixOverwritten`, over every snapshot any database state ever recorded, and `RestoredDatabaseReadable`.
+Each broken variant is a config that the gate requires TLC to reject with the invariant it names.
+`Containers-Unlocked` loses an extension without the write lock, `Containers-AppendAtEnd` duplicates bytes after a crash, and `Containers-CommitBeforeSync` commits what power loss destroys.
+`Restore-ReusedNumber` numbers a container from the database alone and replaces a file, and `Restore-OverwrittenTail` writes at the recorded length without looking past it.
+The implementation takes the lock as SQLite's immediate transaction, writes each byte at its own offset, syncs the file and then commits the rows; the models take that commit as atomic and durable.
+
+An import decides whether a source continues its container without reading the container.
+It keeps the container's length and the SHA-256 of that length from the previous import, hashes the same length of the incoming source, and compares the two digests.
+The cost is one pass over the source in memory and a write of only the bytes past the recorded length; the container is read only when the incoming bytes are shorter than it, and then only for their length.
+Equal digests prove, as far as SHA-256 does, that the source still starts with the bytes that were stored.
+They do not prove that the container file still holds those bytes: damage inside the recorded length is found when a snapshot is read, and by `ac conversations migrate-sources STORE --check`, which reads every snapshot back.
+An import does refuse to use a container file that is shorter than its record.
+An extension of a container damaged inside its recorded length succeeds and records a snapshot that will never verify.
+Conversation reads, `show`, `history` and `statements`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification.
+A failed read names the container file and the remedy.
+No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
+The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
+A rewrite that changes a received event under the same identity is still rejected as an event conflict, and that import records nothing.
+
+With this the archive's disk use is bounded by one copy of each provider log, plus one more copy for each time a log was rewritten, plus rows.
+Sources are keyed by path, so the same log imported from another path is stored again in full.
+Bytes past a recorded length, left by a killed import, are adopted by the next import of that source when they agree with it.
+An import that fails removes the container files it created; one that is killed leaves its file without a row, which is never reused and is listed by `--check` under other files, so each kill while a container is opened can leave one copy until a person removes it.
+A `.container` file listed there may instead be the only copy of what another generation of the database recorded, so remove one only when no backup or later copy of the database can exist that names it.
+A database restored from an earlier backup beside newer containers still reads its snapshots, because a container only grows.
+Imports into it are safe: a new source takes a number above the files it does not know, a source that still continues a newer file adopts its bytes, and one that does not is stored apart, so the snapshots of the newer database stay readable if it is put back.
+
+`ac conversations migrate-sources STORE` moves a store written before containers.
+Without an option or with `--check` it writes nothing and reports the original files, the containers, each snapshot and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, files it does not know, and the bytes that removing the originals would free.
+`--check` and `--apply` exit with status 1 when a snapshot or citation fails to verify or a migration step fails.
+`--apply` stores each source's original files in import order with the same store action, one source per transaction, after checking each file against the digest in its name.
+`--check` also reads every digest a container row records, in `stored`, so a file that no snapshot row names is verified too.
+`--apply` then rewrites the first bytes of any container that no longer verifies from the longest original file of that container's snapshots that still verifies, as `rebuildFrom` chooses; `rebuild_uses_a_verifying_original` and `rebuild_uses_the_longest_verifying_original` state the choice.
+Bytes past that original stay as they are, and when the container still does not verify the report says so and that `sources` must be restored from a copy.
+This is the one place recorded bytes are written again, and the claim that no byte is overwritten with different bytes is about the store action on containers this database recorded.
+Rebuild takes the file under a container's number to be the one this database recorded: it writes bytes that have a digest this database recorded for that number and does not check what another database generation recorded there, which the numbering makes the same file unless files were removed or replaced by hand.
+The container it compares a file with is the one holding that source's nearest already stored snapshot.
+An original file that no snapshot row names is kept too: it refers to the first container that already holds it, as `holds` decides, or opens its own.
+Originals stay in place, a file that fails its check is reported and left alone, and running `--apply` again continues an interrupted run.
+An import into a store that still has originals first stores the earlier snapshots of that one source the same way.
+`--drop-originals` removes the original files, and only when every snapshot, every cited digest and every original file has just been read back from a container.
+It is the only step the tool cannot undo.
+An executable from before containers reads a migrated store as before while the originals exist, because it ignores the two new tables and the container files, and the schema version is unchanged.
+After the originals are removed it still reads conversations, but it can no longer verify a journal source or continue an import of a source that grew, and an import of an unchanged source writes a whole original file again.
+
+To migrate a store that units serve, in this order, where PREVIOUS is the executable the units run, `STORE/runtime/current/ac`, and NEW is the build of this checkout before it is installed, `target/release/ac` or `target/debug/ac`; an `ac` on `PATH` may be older than both and lack `source-digest`:
+
+1. Stop the running `agent-company-*` user units; they run PREVIOUS and write the store.
+2. Copy both databases and `sources` to another place once.
+3. Run `NEW conversations migrate-sources STORE --check` and then `--apply`, and read both reports; status 1 means something failed.
+4. For each entry of `citations` in the report, run `PREVIOUS workspace source-digest STORE SESSION EVENT SNAPSHOT` with its three values; the migration does not call PREVIOUS itself.
+5. Install the new build with `make upgrade`.
+6. Run `ac conversations migrate-sources STORE --drop-originals` with the installed build.
+7. Run `--check` again; it must exit 0 with every count verified from containers.
+8. Read `other_files`: leave a `.container` listed there in place unless the copy from step 2 and every other copy of the database are known not to name it.
+
+Before step 6, going back is reinstalling the previous build: it ignores containers.
+After it, PREVIOUS reads conversations but verifies no cited source, and going back needs the copy from step 2.
+Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
 ## Codex prompt edits
 

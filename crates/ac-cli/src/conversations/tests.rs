@@ -1,6 +1,6 @@
 use super::{
     import_claude, import_codex, markdown, read,
-    test_support::{SESSION, counts, message, write_log},
+    test_support::{SESSION, containers, counts, message, stored, write_log},
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -55,15 +55,7 @@ fn exact_content_short_replies_and_question_context_survive_replay_and_export() 
     let receipt = import_codex(&store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(receipt[0].inserted, 6);
     assert_eq!(receipt[0].deferred_bytes, 0);
-    assert_eq!(
-        fs::read(
-            store
-                .join("sources")
-                .join(format!("{}.jsonl", receipt[0].snapshot))
-        )
-        .unwrap(),
-        bytes
-    );
+    assert_eq!(stored(&store, &receipt[0].snapshot).unwrap(), bytes);
     let replay = import_codex(&store, &[log]).unwrap();
     assert_eq!((replay[0].inserted, replay[0].replayed), (0, 6));
     assert_eq!(counts(&store), (6, 1, 6));
@@ -137,7 +129,7 @@ fn incomplete_tail_is_reported_then_imported_after_the_writer_finishes() {
 }
 
 #[test]
-fn source_rewrite_or_shrink_cannot_replace_the_committed_prefix_or_advance_coverage() {
+fn rewritten_source_opens_a_container_apart_and_a_shorter_one_refers_by_length() {
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
     let log = directory.path().join("source.jsonl");
@@ -146,29 +138,63 @@ fn source_rewrite_or_shrink_cannot_replace_the_committed_prefix_or_advance_cover
         &[message(1, "user", "first"), message(2, "user", "second")],
     );
     let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
-    write_log(
+    assert_eq!((first[0].stored, first[0].apart_from), ("open", None));
+    let rewritten = write_log(
         &log,
         &[
             message(9, "user", "a different prefix"),
             message(3, "user", "new"),
         ],
     );
-    assert!(
-        import_codex(&store, std::slice::from_ref(&log))
-            .unwrap_err()
-            .to_string()
-            .contains("committed prefix")
+    let apart = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!(
+        (apart[0].stored, apart[0].apart_from, apart[0].added_bytes),
+        ("apart", Some(first[0].container), rewritten.len() as u64)
     );
-    write_log(&log, &[message(1, "user", "first")]);
-    assert!(import_codex(&store, std::slice::from_ref(&log)).is_err());
-    assert_eq!(counts(&store), (2, 1, 2));
-    let connection = Connection::open(store.join("conversations.sqlite3")).unwrap();
-    let head: String = connection
-        .query_row("SELECT snapshot FROM source_heads", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(head, first[0].snapshot);
-    fs::write(&log, original).unwrap();
-    assert_eq!(import_codex(&store, &[log]).unwrap()[0].replayed, 2);
+    assert_eq!(
+        containers(&store),
+        [
+            (first[0].container, original.len() as i64, None),
+            (
+                apart[0].container,
+                rewritten.len() as i64,
+                Some(first[0].container)
+            )
+        ]
+    );
+    assert_eq!(stored(&store, &first[0].snapshot).unwrap(), original);
+    assert_eq!(stored(&store, &apart[0].snapshot).unwrap(), rewritten);
+    let shorter = write_log(&log, &[message(9, "user", "a different prefix")]);
+    let prefix = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!(
+        (prefix[0].stored, prefix[0].container, prefix[0].added_bytes),
+        ("by_length", apart[0].container, 0)
+    );
+    assert_eq!(stored(&store, &prefix[0].snapshot).unwrap(), shorter);
+    fs::write(&log, &rewritten).unwrap();
+    let known = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!((known[0].stored, known[0].replayed), ("known", 2));
+    let mut longer = rewritten.clone();
+    longer.extend_from_slice(&serde_json::to_vec(&message(4, "user", "more")).unwrap());
+    longer.push(b'\n');
+    fs::write(&log, &longer).unwrap();
+    let extended = import_codex(&store, &[log]).unwrap();
+    assert_eq!(
+        (
+            extended[0].stored,
+            extended[0].container,
+            extended[0].added_bytes
+        ),
+        (
+            "extend",
+            apart[0].container,
+            (longer.len() - rewritten.len()) as u64
+        )
+    );
+    assert_eq!(stored(&store, &extended[0].snapshot).unwrap(), longer);
+    assert_eq!(stored(&store, &prefix[0].snapshot).unwrap(), shorter);
+    assert_eq!(containers(&store).len(), 2);
+    assert_eq!(counts(&store), (5, 4, 8));
 }
 
 #[test]
@@ -176,8 +202,8 @@ fn conflicting_identity_rolls_back_new_events_and_receipts_without_rewriting_sou
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
     let original = directory.path().join("original.jsonl");
-    write_log(&original, &[message(1, "user", "original")]);
-    import_codex(&store, &[original]).unwrap();
+    let bytes = write_log(&original, &[message(1, "user", "original")]);
+    let first = import_codex(&store, &[original]).unwrap();
     let pending = directory.path().join("pending.jsonl");
     write_log(&pending, &[message(2, "user", "must roll back")]);
     let conflict = directory.path().join("conflict.jsonl");
@@ -193,11 +219,13 @@ fn conflicting_identity_rolls_back_new_events_and_receipts_without_rewriting_sou
             .content[0]["text"],
         "original"
     );
-    assert_eq!(fs::read_dir(store.join("sources")).unwrap().count(), 3);
+    assert_eq!(containers(&store).len(), 1);
+    assert_eq!(fs::read_dir(store.join("sources")).unwrap().count(), 1);
+    assert_eq!(stored(&store, &first[0].snapshot).unwrap(), bytes);
 }
 
 #[test]
-fn malformed_complete_record_and_damaged_snapshot_are_never_acknowledged() {
+fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_as_good() {
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
     let log = directory.path().join("source.jsonl");
@@ -211,38 +239,82 @@ fn malformed_complete_record_and_damaged_snapshot_are_never_acknowledged() {
         .unwrap();
     assert!(import_codex(&store, std::slice::from_ref(&log)).is_err());
     assert_eq!(counts(&store), (1, 1, 1));
-    fs::write(&log, bytes).unwrap();
-    let snapshot = store
-        .join("sources")
-        .join(format!("{}.jsonl", receipt[0].snapshot));
-    fs::write(&snapshot, "damaged").unwrap();
+    fs::write(&log, &bytes).unwrap();
+    let container = store.join("sources").join("1.container");
+    let mut damaged = bytes.clone();
+    damaged[10] ^= 1;
+    fs::write(&container, &damaged).unwrap();
     assert!(
-        import_codex(&store, &[log])
+        stored(&store, &receipt[0].snapshot)
             .unwrap_err()
             .to_string()
             .contains("damaged")
     );
-    assert_eq!(fs::read_to_string(snapshot).unwrap(), "damaged");
+    let source = crate::journal::Source {
+        session: SESSION.into(),
+        event: "message-1".into(),
+        snapshot: receipt[0].snapshot.clone(),
+    };
+    let journal = Connection::open_in_memory().unwrap();
+    assert!(
+        crate::journal::intent::preserved(&journal, &store, &source)
+            .unwrap_err()
+            .to_string()
+            .contains("damaged")
+    );
+    assert!(crate::journal::intent::streaming_event(&journal, &store, &source).is_err());
+    fs::write(&container, &bytes[..bytes.len() - 1]).unwrap();
+    assert!(stored(&store, &receipt[0].snapshot).is_err());
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .write_all(format!("{}\n", message(2, "user", "later")).as_bytes())
+        .unwrap();
+    assert!(
+        import_codex(&store, std::slice::from_ref(&log))
+            .unwrap_err()
+            .to_string()
+            .contains("shorter than its record")
+    );
     assert_eq!(counts(&store), (1, 1, 1));
+    fs::write(&container, &bytes).unwrap();
+    assert_eq!(stored(&store, &receipt[0].snapshot).unwrap(), bytes);
+    assert_eq!(
+        crate::journal::intent::preserved(&journal, &store, &source)
+            .unwrap()
+            .0
+            .id,
+        "message-1"
+    );
+    assert!(crate::journal::intent::streaming_event(&journal, &store, &source).is_ok());
+    assert_eq!(import_codex(&store, &[log]).unwrap()[0].stored, "extend");
 }
 
 #[cfg(unix)]
 #[test]
-fn replay_preserves_archived_symlink_compatibility() {
+fn a_container_moved_behind_a_symlink_is_still_read_and_extended() {
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
     let log = directory.path().join("source.jsonl");
     write_log(&log, &[message(1, "user", "same input")]);
     let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
-    let original = store
-        .join("sources")
-        .join(format!("{}.jsonl", first[0].snapshot));
-    let target = directory.path().join("backed-up.jsonl");
-    fs::rename(&original, &target).unwrap();
-    std::os::unix::fs::symlink(&target, &original).unwrap();
-    let replay = import_codex(&store, &[log]).unwrap();
+    let container = store.join("sources").join("1.container");
+    let target = directory.path().join("moved.container");
+    fs::rename(&container, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &container).unwrap();
+    let replay = import_codex(&store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((replay[0].inserted, replay[0].replayed), (0, 1));
-    assert!(original.is_symlink());
+    let longer = write_log(
+        &log,
+        &[message(1, "user", "same input"), message(2, "user", "more")],
+    );
+    let extended = import_codex(&store, &[log]).unwrap();
+    assert_eq!(extended[0].stored, "extend");
+    assert!(container.is_symlink());
+    assert_eq!(stored(&store, &extended[0].snapshot).unwrap(), longer);
+    assert_eq!(fs::read(target).unwrap(), longer);
+    assert!(stored(&store, &first[0].snapshot).is_ok());
 }
 
 #[test]
@@ -273,6 +345,7 @@ fn concurrent_imports_share_one_original_and_complete_receipts() {
         1
     );
     assert_eq!(counts(&store), (1, 1, 1));
+    assert_eq!(containers(&store).len(), 1);
 }
 
 fn claude_row(kind: &str, id: &str, content: Value, extra: Value) -> Value {
@@ -435,7 +508,11 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     assert_eq!((extended[0].inserted, extended[0].replayed), (1, 4));
     rows[2]["message"]["content"] = json!("rewritten");
     write_rows(&log, &rows);
-    assert!(import_claude(&store, std::slice::from_ref(&log)).is_err());
+    let apart = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!(
+        (apart[0].stored, apart[0].apart_from, apart[0].inserted),
+        ("apart", Some(extended[0].container), 0)
+    );
     rows[2] = typed;
     rows.push(claude_row(
         "user",

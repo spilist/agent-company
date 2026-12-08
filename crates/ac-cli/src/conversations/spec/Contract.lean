@@ -35,38 +35,6 @@ theorem preserves_existing (existing incoming value : String)
     simpa [receive, classify] using accepted.symm
   · simp [receive, classify, same] at accepted
 
-inductive SourceCheck where
-  | length
-  | prefix
-
-def SourceCheck.holds (check : SourceCheck) (previous incoming : List UInt8) : Bool :=
-  match check with
-  | .length => previous.length ≤ incoming.length
-  | .prefix => incoming.take previous.length == previous
-
-def sourceChecks : List SourceCheck := [.length, .prefix]
-
-def sourceContinues (previous incoming : List UInt8) : Bool :=
-  sourceChecks.all fun check => check.holds previous incoming
-
-theorem continued_source_preserves_prefix (previous incoming : List UInt8)
-    (accepted : sourceContinues previous incoming = true) :
-    incoming.take previous.length = previous := by
-  have conditions : previous.length ≤ incoming.length ∧ incoming.take previous.length = previous := by
-    simpa [sourceContinues, sourceChecks, SourceCheck.holds] using accepted
-  exact conditions.2
-
-theorem continued_source_cannot_shrink (previous incoming : List UInt8)
-    (accepted : sourceContinues previous incoming = true) :
-    previous.length ≤ incoming.length := by
-  have conditions : previous.length ≤ incoming.length ∧ incoming.take previous.length = previous := by
-    simpa [sourceContinues, sourceChecks, SourceCheck.holds] using accepted
-  exact conditions.1
-
-theorem complete_append_is_accepted (previous extra : List UInt8) :
-    sourceContinues previous (previous ++ extra) = true := by
-  simp [sourceContinues, sourceChecks, SourceCheck.holds]
-
 inductive HeadAction where
   | select
   | replay
@@ -139,10 +107,6 @@ theorem retained_prefix_is_complete {α : Type} (events : List (Nat × α))
     event ∈ retained events stop := by
   simp [retained, RetentionCheck.holds, original, before]
 
-def SourceCheck.rust : SourceCheck → String
-  | .length => "previous.len() <= incoming.len()"
-  | .prefix => "incoming.get(..previous.len()) == Some(previous)"
-
 def Disposition.rust : Disposition → String
   | .insert => "Insert"
   | .replay => "Replay"
@@ -166,8 +130,6 @@ def rustSource : String :=
   String.join (cases.map fun (present, identical) =>
     s!"        ({present}, {identical}) => Disposition::{(classify present identical).rust},\n") ++
   "    }\n}\n\n" ++
-  "pub fn source_continues(previous: &[u8], incoming: &[u8]) -> bool {\n" ++
-  "    " ++ String.intercalate " && " (sourceChecks.map SourceCheck.rust) ++ "\n}\n\n" ++
   "#[derive(Debug, PartialEq, Eq)]\npub enum HeadAction {\n    Select,\n    Replay,\n    Conflict,\n}\n\n" ++
   "pub fn classify_head(already_selected: bool, matches_expected: bool) -> HeadAction {\n" ++
   "    match (already_selected, matches_expected) {\n" ++
