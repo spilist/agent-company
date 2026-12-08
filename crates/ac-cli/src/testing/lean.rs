@@ -25,6 +25,8 @@ pub fn evaluate_args<T: Serialize, R: DeserializeOwned>(
     let binary = match domain {
         "docs" => "docspec".to_owned(),
         "issues" => "issuespec".to_owned(),
+        "conversations" => "conversationspec".to_owned(),
+        "slots" => "slotspec".to_owned(),
         _ => format!("{domain}spec"),
     };
     let executable = Path::new(env!("CARGO_MANIFEST_DIR"))

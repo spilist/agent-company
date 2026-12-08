@@ -14,9 +14,13 @@ RUST_VERSION := $(shell sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 LEAN_VERSION := $(shell sed 's/.*:v//' lean-toolchain)
 JOURNAL_SPEC_DIR := crates/ac-cli/src/journal/spec
 JOURNALSPEC := $(JOURNAL_SPEC_DIR)/.lake/build/bin/journalspec
+SLOT_SPEC_DIR := crates/ac-cli/src/slots/spec
+SLOTSPEC := $(SLOT_SPEC_DIR)/.lake/build/bin/slotspec
+# TLC reads the generated rule modules from the library folder only when the model path is absolute.
+TLC = java -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
+.PHONY: upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -98,6 +102,7 @@ formal:
 	cd $(ISSUE_SPEC_DIR) && lake build
 	cd $(COMPANY_SPEC_DIR) && lake build
 	cd $(JOURNAL_SPEC_DIR) && lake build
+	cd $(SLOT_SPEC_DIR) && lake build
 
 generate: formal
 	$(DOCSPEC) generate
@@ -105,6 +110,7 @@ generate: formal
 	$(ISSUESPEC) generate
 	$(COMPANYSPEC) generate
 	$(JOURNALSPEC) generate
+	$(SLOTSPEC) generate
 
 rules: formal
 	$(DOCSPEC) rules
@@ -121,10 +127,22 @@ docs-verify:
 	awiki lint -root . -recursive
 
 model-check: .tools/lib/tla2tools.jar
-	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-journal $(JOURNAL_SPEC_DIR)/Journal.tla
-	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-publication $(JOURNAL_SPEC_DIR)/Publication.tla
-	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-delivery $(JOURNAL_SPEC_DIR)/Delivery.tla
-	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-slots $(JOURNAL_SPEC_DIR)/Slots.tla
+	$(call TLC,$(JOURNAL_SPEC_DIR),journal,Journal)
+	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)
+	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
+	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
+
+# Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
+test: .tools/lib/tla2tools.jar
+	@test -d "crates/ac-cli/src/$(D)" || { echo 'Set D to a folder of crates/ac-cli/src, such as D=slots.' >&2; exit 1; }
+	@spec="crates/ac-cli/src/$(D)/spec"; if [ -d "$$spec" ]; then set -e; \
+		(cd "$$spec" && lake build); \
+		"$$spec"/.lake/build/bin/*spec check-generated; \
+		for model in "$$spec"/*.tla; do [ -e "$$model" ] || continue; name="$$(basename "$$model" .tla)"; \
+			java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" "$(CURDIR)/$$model"; \
+		done; fi
+	cargo test --locked --lib $(D)::
+	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
 verify: doctor formal hook-test context-hook-build
 	$(DOCSPEC) check-generated
@@ -132,6 +150,7 @@ verify: doctor formal hook-test context-hook-build
 	$(ISSUESPEC) check-generated
 	$(COMPANYSPEC) check-generated
 	$(JOURNALSPEC) check-generated
+	$(SLOTSPEC) check-generated
 	$(MAKE) model-check
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings

@@ -483,4 +483,4 @@ pub fn run(args: &[String]) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+mod model_tests;

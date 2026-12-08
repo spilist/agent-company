@@ -14,4 +14,4 @@ pub use types::{Projection, Request};
 pub const RULES: &str = generated::RULES;
 
 #[cfg(test)]
-mod tests;
+mod model_tests;

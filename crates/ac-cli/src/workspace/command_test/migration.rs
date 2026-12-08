@@ -7,9 +7,9 @@ fn fixture(root: &Path, input: &Value) {
     fs::create_dir_all(root).unwrap();
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
     for sql in [
-        include_str!("../journal/schema.sql"),
-        include_str!("schema.sql"),
-        include_str!("wiki/schema.sql"),
+        include_str!("../../journal/schema.sql"),
+        include_str!("../schema.sql"),
+        include_str!("../wiki/schema.sql"),
     ] {
         db.execute_batch(sql).unwrap();
     }
@@ -63,7 +63,7 @@ fn rows(db: &Connection, table: &str) -> Value {
 }
 #[test]
 fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_legacy_attempts() {
-    let input: Value = serde_json::from_str(include_str!("fixtures/schema3.json")).unwrap();
+    let input: Value = serde_json::from_str(include_str!("../fixtures/schema3.json")).unwrap();
     let mut original = Workspace::empty();
     fixture(&original.store, &input);
     let backup = original.directory.path().join("schema3-backup.sqlite3");

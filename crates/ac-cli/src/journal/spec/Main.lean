@@ -6,24 +6,21 @@ import MachineFiles
 import Provider
 import InputVisibility
 import SourceOrigin
-import Slots
 import Lean
 open AcJournal Lean
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
-  ("crates/ac-cli/src/journal/source_origin_generated.rs", AcSourceOrigin.rustSource),
+  ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
-  ("crates/ac-cli/src/workspace/provider_generated.rs", AcProvider.rustSource),
+  ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
   ("web/src/input-status.generated.ts", AcInputVisibility.tsSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
   ("crates/ac-cli/src/workspace/files/generated.rs", AcMachineFiles.rustSource),
-  ("crates/ac-cli/src/slots/generated.rs", AcSlots.rustSource),
-  ("crates/ac-cli/src/journal/spec/SlotsRules.tla", AcSlots.tlaSource),
-  ("crates/ac-cli/src/journal/spec/DeliveryRules.tla", AcDelivery.tlaSource),
-  ("crates/ac-cli/src/journal/spec/PublicationRules.tla", AcPublication.tlaSource),
-  ("crates/ac-cli/src/journal/spec/JournalRules.tla", tlaSource)]
+  ("crates/ac-cli/src/journal/spec/generated/DeliveryRules.tla", AcDelivery.tlaSource),
+  ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
+  ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -81,23 +78,6 @@ def main (args : List String) : IO UInt32 := do
       let some availability := AcDelivery.availabilities.find? (fun a => a.name.toLower == name)
         | throw "unknown availability"
       return toJson (AcDelivery.canStart availability))
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
-  | ["slots-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let slots ← (← item.getObjValAs? (Array Json) "slots").mapM fun slot => do
-        match ← (← slot.getArr?).toList.mapM (·.getBool?) with
-        | [held, lapsed, same] => pure (held, lapsed, same)
-        | _ => throw "a slot is three flags"
-      let deadline ← item.getObjValAs? Nat "deadline"
-      let now ← item.getObjValAs? Nat "now"
-      let amount ← item.getObjValAs? Nat "amount"
-      return Json.mkObj [("choose", toJson (AcSlots.choose slots.toList)),
-        ("lapsed", toJson (AcSlots.lapsed deadline now)),
-        ("renewed", toJson (AcSlots.renewed deadline now amount)),
-        ("count", toJson (AcSlots.validCount amount)), ("hours", toJson (AcSlots.validHours amount))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["workspace-fresh-eval"] =>

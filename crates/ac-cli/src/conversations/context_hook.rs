@@ -718,5 +718,4 @@ fn append_excerpt(out: &mut String, label: &str, text: &str, limit: usize) {
 }
 
 #[cfg(test)]
-#[path = "context_hook_test.rs"]
 mod tests;

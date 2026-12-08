@@ -422,7 +422,7 @@ impl Workspace {
     }
 }
 
-#[path = "files/http_test.rs"]
+#[path = "command_test/files_http.rs"]
 mod file_tests;
 
 #[test]
@@ -763,16 +763,16 @@ impl Drop for Workspace {
     }
 }
 
-#[path = "delegation_test.rs"]
+#[path = "command_test/delegation.rs"]
 mod delegation;
 
-#[path = "migration_test.rs"]
+#[path = "command_test/migration.rs"]
 mod migration;
 
-#[path = "delivery/command_test.rs"]
+#[path = "command_test/delivery.rs"]
 mod delivery;
 
-#[path = "conversation_test.rs"]
+#[path = "command_test/conversation.rs"]
 mod conversation;
 
 #[cfg(unix)]

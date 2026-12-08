@@ -90,5 +90,5 @@ Deliberate removal of coverage and authority guards produces adoption counterexa
 Within this model, removing review checks must affect preparation as well as recovery because its review state cannot change after preparation.
 Runtime review readiness can change despite immutable content: a process observation interrupts adoption after file creation, records a new blocking review, then verifies recovery supersedes the attempt without adopting or changing its file.
 A separate Rust fact-assembly mutation is required to qualify the real HTTP boundary rather than generated agreement alone.
-[Process](../command_test.rs), [delegation](../delegation_test.rs), [migration](../migration_test.rs) and [browser](../../../../../web/tests/workspace.spec.ts) observations cross the adapters, including revocation plus replacement grant, new input after file creation, changed review bases and retained original review bytes.
+[Process](../command_test.rs), [delegation](../command_test/delegation.rs), [migration](../command_test/migration.rs) and [browser](../../../../../web/tests/workspace.spec.ts) observations cross the adapters, including revocation plus replacement grant, new input after file creation, changed review bases and retained original review bytes.
 These fixtures are synthetic observations; a live consumer flow is separate shipment evidence.

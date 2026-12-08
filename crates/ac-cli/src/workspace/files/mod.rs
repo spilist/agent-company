@@ -521,4 +521,7 @@ fn bytes_url(view: &str, entry: &Entry) -> String {
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests;

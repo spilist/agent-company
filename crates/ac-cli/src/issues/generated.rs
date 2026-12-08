@@ -1,3 +1,4 @@
+// Generated from issues/spec/Contract.lean and Emit.lean.
 use super::Facts;
 
 pub const COMPARISON_COLUMNS: &[&str] = &["Option", "Capability and tradeoffs", "Evidence"];

@@ -153,12 +153,12 @@ The journal itself has no automatic failover or external-effect executor.
 | Layer | Guarantee and qualification |
 |---|---|
 | [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress. |
-| [Generated correspondence](tests.rs) | Rust and Lean agree over all phases, actions, guard combinations and matching or mismatching task tokens; fixed-width overflow is rejected. |
+| [Generated correspondence](model_tests.rs) | Rust and Lean agree over all phases, actions, guard combinations and matching or mismatching task tokens; fixed-width overflow is rejected. |
 | [TLA+](spec/Journal.tla) | Two actors retain stale observations while operations commit atomically; the bounded model checks one grant per current generation and acceptance against current mission, task and report basis. |
 | [CLI and SQLite](command_test.rs) | Independent processes exercise competing claims, identity and revision facts, latest-report checks, waiting and cancellation, history preservation, lost output, interrupted writers and rollback when receipt insertion fails. |
 | [Browser](../../../../web/tests/journal.spec.ts) | Real CLI records reach the offline Svelte view; changed requirements remove current completion while preserving history, and original text is escaped and readable on mobile and desktop. |
 
-The [generated TLA+ rule table](spec/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations.
+The [generated TLA+ rule table](spec/generated/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations.
 Receipt replay is a stuttering step in that model; SQL atomicity and identity deduplication are qualified at the actual process boundary.
 The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bounded model checking, not a proof of SQLite, the generator, the operating system or arbitrary distributed execution.
 A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.

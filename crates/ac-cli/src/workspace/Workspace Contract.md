@@ -140,7 +140,7 @@ Historical heads remain visible but cannot be represented as current evidenced k
 Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
-The [migration test](migration_test.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
+The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
 
 ## Verification boundary
 
@@ -150,7 +150,7 @@ Differential tests compare generated authority across each fact and pair, exhaus
 The journal model governs task transitions; the publication model and its limits belong to the wiki contract.
 
 [HTTP/CLI process tests](command_test.rs) cover identity spoofing, scoped and revoked grants, competing pickup, stale bases, rollback, receipt replay, interrupted publication, writer acquisition in both orders, and stopped-server behavior.
-[Delegation observations](delegation_test.rs) positively reach technical assessment and adoption after initial grants and adopt a document without a task.
+[Delegation observations](command_test/delegation.rs) positively reach technical assessment and adoption after initial grants and adopt a document without a task.
 They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.

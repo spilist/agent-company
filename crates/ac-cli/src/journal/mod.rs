@@ -1,7 +1,6 @@
 pub(crate) mod generated;
 pub(crate) mod intent;
 mod operations;
-pub(crate) mod source_origin_generated;
 mod source_record;
 pub(crate) mod store;
 pub(crate) mod types;
@@ -63,4 +62,4 @@ pub fn run(args: &[String]) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+mod model_tests;

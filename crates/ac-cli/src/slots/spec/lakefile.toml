@@ -1,0 +1,12 @@
+name = "ac_slot_contract"
+version = "0.1.0"
+defaultTargets = ["slotspec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcSlots"
+roots = ["Slots"]
+
+[[lean_exe]]
+name = "slotspec"
+root = "Main"
