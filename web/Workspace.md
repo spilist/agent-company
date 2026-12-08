@@ -72,18 +72,37 @@ SSH delivery remains separate work.
 
 ## Connect a running Claude Code session
 
-Register the session with engine `claude` and its Claude Code session UUID as the provider identity, then bootstrap its credential.
-The connector is a command hook inside that session, configured for both `Stop` and `SessionStart` with `asyncRewake` and a timeout as long as the session may stay idle:
+This path has been [observed](<../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) only for background sessions on one host against an isolated store.
+
+1. Find the session's UUID as `sessionId` in `claude agents --json`.
+2. As the commander, register it with engine `claude` and that UUID as `provider_session`, then create its credential with `ac workspace key STORE SESSION` while the controller is stopped.
+3. Add the connector to settings that session loads, such as the checkout's untracked `.claude/settings.local.json`.
+4. Send the session one prompt, or restart it, so a hook event starts the first waiter.
+
+A hook does not see shell variables set elsewhere, so write the executable, endpoint and credential path literally:
 
 ```json
-{"type": "command", "command": "ac workspace delivery wake \"$ENDPOINT\" \"$CREDENTIAL_FILE\"", "asyncRewake": true, "timeout": 86400}
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}]
+  }
+}
 ```
 
-Put it in the settings that session loads, such as the checkout's untracked `.claude/settings.local.json`; in every other session the hook exits without effect.
-One waiter per session polls Claude Code's own `claude agents --json` listing and the controller every five seconds.
-When the session is listed idle and the controller permits a send, the hook exits with status 2 and the idle session starts a turn with the notification, recorded by Claude Code as a system notification, not a person's prompt.
-A session waiting on a permission prompt or question, a busy session and an unlisted session leave the input pending.
-A waiter starts only when a turn ends or the session starts, and ends at its timeout; after that, input stays pending until the next turn.
+In every other session the hook exits without effect.
+Each hook event starts a waiter that replaces the previous one, so the timeout runs from the session's latest prompt or turn end; the prompt event keeps a waiter alive through an interrupted or failed turn.
+The waiter reads Claude Code's own `claude agents --json` listing and polls the controller every five seconds.
+When the session is listed idle with nothing awaited and the controller permits a send, the hook exits with status 2 and the idle session starts a turn with the notification, which Claude Code records as a system notification, not a person's prompt.
+A busy session, one waiting on a permission prompt, question or dialog, and one the listing does not show as a single live entry leave the input pending.
+
+The connector is working when the session's connector observation in `ac workspace show` refreshes every few seconds.
+A wrong path, an unreachable controller or a credential registered for another session ends the hook with status 1 and a line on the hook's standard output, which Claude Code shows only in its hook diagnostics.
+To stop it, remove the hook and end the running `ac workspace delivery wake` process; removing the hook alone leaves the current waiter until its timeout.
+`/clear` and a forked session have a new session UUID, which the registered identity does not follow; such a session receives nothing until it is registered itself.
+A delivery that was claimed but never acknowledged stays uncertain and blocks later input on that conversation, as for Codex; the session's transcript shows whether a `Stop hook feedback` notification naming that delivery arrived.
+
 A source-backed main commission can enroll a finite set of registered real sessions and let an enrolled successor replace the current binding.
 Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
 The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.

@@ -48,3 +48,29 @@ Both reviewers delivered **pass** for the bounded follow-up on `c761f24fcd3ce7d4
 The state reviewer, context window `01a24641-b836-76b1-a8fc-9077ac230337`, confirmed generated freshness, the repaired predicates, a separate 30-state exploration, and the delayed-claimant counterexample when quiescence is ignored.
 The intent reviewer confirmed that only four Claude probe text excerpts remain, their identities and references survive, and the old unpublished commit is outside the replacement's ancestry.
 The parent received and read both results; their pass applies to this repair boundary, not runtime qualification or human acceptance.
+
+## Claude Code connector
+
+Two fresh read-only reviewers examined commit `2688c91`, the first Claude Code wake connector; both blocked it.
+Fresh-Eye Satisfaction: parent-delegated for both; neither started a Claude Code session.
+
+The failure-ordering reviewer ran the built executable against an isolated controller and a stand-in session listing.
+
+- Wrong usage exited with status 2 through the general error path, which would wake a session with no claim. Act Before Ship: every wake outcome, including wrong usage, now sets its own status, and a process test covers it.
+- The unreachable-controller test never reached the controller. Act Before Ship: the test supplies a valid event and also covers a missing credential, a busy session and waiter replacement.
+- A closed error stream, a late failure building the read command, or a hung listing could leave a claim without a wake or stop polling. Act Before Ship: the command is prepared before the claim, the write cannot fail the exit, and the listing has a ten-second limit and a checked exit status.
+- A rejected request looped forever. Act Before Ship: a rejection ends the waiter with status 1.
+- The listing match was loose. Act Before Ship: one entry, idle, nothing awaited.
+- A lost wake blocks the route with no stated recovery evidence. Bundle Anyway: the contract names the transcript evidence; automatic flagging of an old unacknowledged claim is Valid but Defer until an installed session shows how often it occurs.
+- A lost claim response keeps polling under new keys while the committed claim blocks. Valid but Defer: the Codex connector has the same boundary, and the contract already forbids retrying a lost claim.
+
+The intent reviewer followed the operations guide as a new operator and compared the legacy runtime's Claude path.
+
+- The documented hook used shell variables a hook cannot see, omitted the settings wrapper, and did not say how to start, check or stop the connector. Act Before Ship: the guide now has a complete literal block and those steps.
+- A single waiter held by a lock made the timeout run from the first waiter, and a turn that ended without a stop event left none. Act Before Ship: the newest waiter replaces older ones and the hook also runs on prompt submission.
+- A waiter could outlive its session, and `/clear` silently un-enrolls. Bundle Anyway: a waiter ends when its starting process is gone, and the guide states the identity limit.
+- The legacy main was busy for about seventy of ninety-nine relays and needed delivery inside a running turn; about a third of its turns once started for nothing. Valid but Defer: the contract and roadmap name both before scheduled events are routed this way.
+- A woken turn that ignores the read command gets no reminder. Valid but Defer with the same condition.
+
+The repairs were verified by the process test, repository verification and three further deliveries to a real background session, without another independent review.
+The reviewers did not read the Lean source, the web interface or the native Codex adapter.

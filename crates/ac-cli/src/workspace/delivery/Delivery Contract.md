@@ -28,14 +28,20 @@ The adapter neither invokes approval-response operations nor treats provider acc
 
 `delivery wake` is the same connector for a registered Claude Code session, run as a background command hook inside that session.
 The legacy runtime reached its Claude main through an in-process plugin; this adapter uses the documented `asyncRewake` hook, which wakes an idle session when the hook exits with status 2, and `claude agents --json`, the documented outside view of session state.
-It acts only when the hook event's session identity equals the credential's registered provider identity, and one advisory file lock keeps a single waiter per session.
-Idle permits a claim; busy, a wait for a permission prompt, question or dialog, and an unlisted session leave input pending.
-After the controller commits the claim, the hook writes the notification and exits with status 2; every failure uses another status so an error cannot start a turn.
+It acts only when the hook event's session identity equals the credential's registered provider identity.
+The newest waiter serves a session: each hook event writes a new owner token, and an older waiter that no longer holds it, or whose starting process is gone, ends without effect.
+Two waiters can overlap for one poll interval; the controller's one-shot claim still permits a single send.
+Exactly one listed entry that is idle with nothing awaited permits a claim.
+Busy, a wait for a permission prompt, question or dialog, several entries with the same identity, an entry without a status and a listing that fails or exceeds ten seconds leave input pending.
+Everything that can fail is prepared before the claim; after the controller commits it, the hook writes the notification and exits with status 2 even when its error stream is closed.
+Wrong usage, a missing credential, an unreachable controller at start and a rejected request end with status 1, so an error cannot start a turn.
 The hook returns no turn identity and ends as it wakes, so the attempt stays uncertain until the receiver's receipt; no acceptance is recorded on the provider's behalf.
-A lost wake therefore blocks that route visibly instead of being repeated.
+A wake that Claude Code discards, or a waiter killed between claim and exit, leaves that uncertain attempt blocking its conversation; it is shown in the workspace's delivery view like any uncertain attempt, and nothing notifies a person.
+Evidence for a deliberate retry is the session transcript: absence of a `Stop hook feedback` notification naming the delivery, with the session listed idle and no waiter process alive.
 Observation and wake are not atomic: a turn started in between receives the notification in the provider's own order.
 `claude --resume SESSION PROMPT` is not used: it needs a terminal, opens the session, and Claude Code records the text as a person's queued prompt.
-A waiter exists only between a turn end or session start and the hook timeout; outside that window input stays pending.
+A waiter exists from a hook event until its timeout; a session that has had no prompt, turn end or start within that time, or that ended a turn without any of those events, has none, and its input stays pending.
+Input for a busy session waits for the turn to end, and every delivery starts a full turn; delivery inside a running turn and a distinction between urgent and deferrable input are not implemented.
 
 ## Reading and recovery
 
@@ -69,7 +75,7 @@ Exhaustive differential checks compare all transition and batch-exclusion inputs
 The availability predicate is also generated and compared across all four observations.
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
-A process test runs the wake hook against a stand-in session listing for its own session, another session and an unreachable controller.
+A process test runs the wake hook against a stand-in session listing: its own idle session, another session, wrong usage, a missing credential, an unreachable controller, a busy session and replacement by a newer waiter.
 [HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
 The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.

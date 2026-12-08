@@ -17,11 +17,13 @@ It never resumes a session, changes its model, edits a composer, or answers an a
 Uncertain attempts never resend automatically, including after restart or a lost response.
 --once performs one provider observation and at most one notification submission.
 
-wake is the Claude Code connector. Configure it as a Stop and SessionStart command hook with
-asyncRewake in the enrolled session; it reads the hook event on standard input and does nothing in
-any other session. It waits until Claude Code lists that session as idle and the controller permits
-one send, then exits with status 2 so the idle session starts a turn with the notification.
-The attempt stays uncertain until the receiver records its receipt; a wake is never repeated.
+wake is the Claude Code connector. Configure it as a SessionStart, UserPromptSubmit and Stop
+command hook with asyncRewake in the enrolled session, with literal paths; it reads the hook event
+on standard input and does nothing in any other session. The newest waiter replaces older ones.
+It waits until Claude Code lists that session as idle and the controller permits one send, then
+exits with status 2 so the idle session starts a turn with the notification. Every failure,
+including wrong usage, exits with status 1. The attempt stays uncertain until the receiver records
+its receipt; a wake is never repeated.
 
 read is read-only. After reading its selected messages, the receiver runs receipt_command.
 received records the authenticated receiver's assertion; it is not knowledge incorporation.
@@ -171,43 +173,83 @@ fn notification(id: &str, read: &str) -> String {
 }
 
 /// Claude Code's own listing of live sessions is its supported outside view of session state.
+/// Only one unambiguous idle entry with nothing awaited permits a claim.
 fn claude_availability(listing: &Value, provider: &str) -> (Availability, String) {
-    let session = listing
+    let matching: Vec<_> = listing
         .as_array()
         .into_iter()
         .flatten()
-        .find(|session| session["sessionId"] == provider);
-    match session.map(|session| (session["status"].as_str(), &session["waitingFor"])) {
-        Some((Some("idle"), _)) => (
+        .filter(|session| session["sessionId"] == provider)
+        .collect();
+    let [session] = matching.as_slice() else {
+        return (
+            Availability::Unavailable,
+            format!(
+                "Claude Code lists {} live sessions with the matching identity",
+                matching.len()
+            ),
+        );
+    };
+    let waiting = session["waitingFor"].as_str();
+    match (session["status"].as_str(), waiting) {
+        (Some("idle"), None) => (
             Availability::Idle,
             "Claude Code lists the matching session as idle".into(),
         ),
-        Some((Some("busy"), _)) => (
+        (Some("busy"), None) => (
             Availability::Busy,
             "Claude Code lists the matching session as busy; input remains pending".into(),
         ),
-        Some((Some("waiting"), reason)) => (
+        (Some("waiting"), _) | (Some("idle" | "busy"), Some(_)) => (
             Availability::Question,
             format!(
                 "Claude Code lists the matching session as waiting for {}; input remains pending",
-                reason.as_str().unwrap_or("an unnamed reason")
+                waiting.unwrap_or("an unnamed reason")
             ),
         ),
-        _ => (
+        (status, _) => (
             Availability::Unavailable,
-            "Claude Code does not list the matching session as live".into(),
+            format!(
+                "Claude Code lists the matching session with status {} and state {}; no wake is attempted",
+                status.unwrap_or("absent"),
+                session["state"].as_str().unwrap_or("absent")
+            ),
         ),
     }
 }
 
 fn observe_claude(provider: &str) -> (Availability, String) {
-    let program = std::env::var_os("AC_CLAUDE").unwrap_or_else(|| "claude".into());
-    let listing = std::process::Command::new(program)
-        .args(["agents", "--json"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())
-        .and_then(|output| serde_json::from_slice(&output.stdout).map_err(|e| e.to_string()));
+    let listing = (|| -> Result<Value> {
+        let program = std::env::var_os("AC_CLAUDE").unwrap_or_else(|| "claude".into());
+        let mut child = std::process::Command::new(program)
+            .args(["agents", "--json"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        // The listing is small, so it fits the pipe while the deadline is enforced here.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill()?;
+                child.wait()?;
+                return Err("it did not finish within 10 seconds".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        if !status.success() {
+            return Err(format!("it exited with {status}").into());
+        }
+        let mut output = Vec::new();
+        std::io::Read::read_to_end(
+            child.stdout.as_mut().ok_or("its output is unavailable")?,
+            &mut output,
+        )?;
+        Ok(serde_json::from_slice(&output)?)
+    })();
     match listing {
         Ok(listing) => claude_availability(&listing, provider),
         Err(error) => (
@@ -219,23 +261,36 @@ fn observe_claude(provider: &str) -> (Availability, String) {
 
 /// Runs inside the enrolled Claude Code session as a background hook and returns the
 /// notification once the controller permits one send. `None` means this is not that session,
-/// or another waiter already serves it.
+/// a newer waiter took over, or the session that started this waiter is gone.
 fn wake(endpoint: &str, credential: &Path) -> Result<Option<String>> {
     let event: Value = serde_json::from_reader(std::io::stdin().lock())?;
     let provider = event["session_id"]
         .as_str()
         .ok_or("The hook event has no session_id")?;
     let credential = credential.canonicalize()?;
+    // Everything that can fail is prepared before a claim, so a committed claim always wakes.
+    let read = invocation(&[
+        "workspace",
+        "delivery",
+        "read",
+        endpoint,
+        credential.to_str().ok_or("Credential path must be UTF-8")?,
+    ])?;
     let snapshot = json_call(endpoint, &credential, "state", None)?;
-    let enrolled = snapshot["sessions"].as_array().is_some_and(|sessions| {
-        sessions.iter().any(|session| {
-            session["id"] == snapshot["actor"]
-                && session["engine"] == "claude"
-                && session["provider_session"] == provider
-        })
+    let registered = snapshot["sessions"].as_array().and_then(|sessions| {
+        sessions
+            .iter()
+            .find(|session| session["id"] == snapshot["actor"] && session["engine"] == "claude")
     });
-    if !enrolled {
-        return Ok(None);
+    match registered {
+        Some(session) if session["provider_session"] == provider => (),
+        Some(_) => {
+            println!(
+                "Agent Company delivery wake: this credential is registered for another Claude Code session, so {provider} is not served."
+            );
+            return Ok(None);
+        }
+        None => return Ok(None),
     }
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
@@ -243,24 +298,41 @@ fn wake(endpoint: &str, credential: &Path) -> Result<Option<String>> {
         .ok_or("HOME is unavailable")?
         .join("agent-company");
     fs::create_dir_all(&state)?;
-    let digest = crate::storage::digest(provider.as_bytes());
-    let lock = fs::File::create(state.join(format!("wake-{digest}.lock")))?;
-    if lock.try_lock().is_err() {
-        return Ok(None);
-    }
+    // The newest waiter serves the session: every hook event renews it, so its timeout runs from
+    // the latest turn, and a waiter left behind by an earlier process yields.
+    let owner = state.join(format!(
+        "wake-{}.owner",
+        crate::storage::digest(provider.as_bytes())
+    ));
+    let token = key()?;
+    let pending = owner.with_extension(&token);
+    fs::write(&pending, &token)?;
+    fs::rename(&pending, &owner)?;
+    let parent = std::os::unix::process::parent_id();
     loop {
+        if fs::read_to_string(&owner).ok().as_deref() != Some(token.as_str())
+            || std::os::unix::process::parent_id() != parent
+        {
+            return Ok(None);
+        }
         let (availability, detail) = observe_claude(provider);
         let poll = Command::Poll {
             provider_session: provider.into(),
             availability,
             detail,
         };
-        // An unreachable controller or a rejected poll leaves the input pending for the next look.
-        if let Ok(receipt) = send(endpoint, &credential, key()?, poll)
-            && receipt["result"]["send"] == true
-        {
-            let (id, read) = claimed(&receipt, endpoint, &credential)?;
-            return Ok(Some(notification(&id, &read)));
+        match send(endpoint, &credential, key()?, poll) {
+            Ok(receipt) if receipt["result"]["send"] == true => {
+                if let Some(id) = receipt["result"]["delivery"]["id"].as_str() {
+                    return Ok(Some(notification(id, &format!("{read} {}", quote(id)))));
+                }
+            }
+            // A changed registration or credential will not recover by waiting.
+            Err(error) if error.to_string().starts_with("Workspace request rejected") => {
+                return Err(error);
+            }
+            // An unreachable controller or lost response leaves the input pending for the next look.
+            _ => (),
         }
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
@@ -317,18 +389,31 @@ pub fn run(args: &[&str]) -> Result<()> {
         {
             watch(endpoint, Path::new(credential), provider, !tail.is_empty())?
         }
-        // Exit status 2 is the wake itself, so no failure may use it.
-        ["wake", endpoint, credential] => match wake(endpoint, Path::new(credential)) {
-            Ok(Some(text)) => {
-                eprintln!("{text}");
-                std::process::exit(2);
-            }
-            Ok(None) => (),
-            Err(error) => {
-                println!("Agent Company delivery wake is unavailable: {error}");
-                std::process::exit(1);
-            }
-        },
+        // Exit status 2 is the wake itself, so no failure, including wrong usage, may use it.
+        ["wake", rest @ ..] => {
+            let status = match rest {
+                [endpoint, credential] => match wake(endpoint, Path::new(credential)) {
+                    Ok(Some(text)) => {
+                        // The claim is committed; a closed stderr must not turn it into a silent loss.
+                        let _ = std::io::Write::write_all(
+                            &mut std::io::stderr(),
+                            format!("{text}\n").as_bytes(),
+                        );
+                        2
+                    }
+                    Ok(None) => 0,
+                    Err(error) => {
+                        println!("Agent Company delivery wake is unavailable: {error}");
+                        1
+                    }
+                },
+                _ => {
+                    println!("usage: ac workspace delivery wake ENDPOINT CREDENTIAL_FILE");
+                    1
+                }
+            };
+            std::process::exit(status);
+        }
         ["read", endpoint, credential, id] => {
             super::super::print(&fetched(endpoint, Path::new(credential), id)?)?
         }

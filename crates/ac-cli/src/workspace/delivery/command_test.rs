@@ -35,11 +35,14 @@ fn received(record: &Value) -> Value {
     json!({"operation":"received","delivery":record["id"],"digest":record["digest"]})
 }
 fn read(w: &Workspace, id: &str) -> Value {
+    read_as(w, "worker-a", id)
+}
+fn read_as(w: &Workspace, actor: &str, id: &str) -> Value {
     success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "delivery", "read"])
             .arg(&w.endpoint)
-            .arg(w.credential("worker-a"))
+            .arg(w.credential(actor))
             .arg(id)
             .output()
             .unwrap(),
@@ -474,13 +477,17 @@ fn claude_wake_hook_claims_once_for_its_own_idle_session_and_leaves_receipt_to_t
     w.open();
     w.apply("to-claude","commander",json!({"operation":"assign","thread":"ws-request-task","generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"worker-b","reason":"Route the request to the Claude Code session"}));
     let claude = w.directory.path().join("claude");
-    fs::write(&claude, "#!/bin/sh\necho '[{\"sessionId\":\"other\",\"status\":\"busy\"},{\"sessionId\":\"fixture-worker-b\",\"status\":\"idle\"}]'\n").unwrap();
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
-    let wake = |session: &str| {
+    let list = |status: &str| {
+        fs::write(&claude, format!("#!/bin/sh\necho '[{{\"sessionId\":\"other\",\"status\":\"busy\"}},{{\"sessionId\":\"fixture-worker-b\",\"status\":\"{status}\"}}]'\n")).unwrap();
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    list("idle");
+    let credential = w.credential("worker-b");
+    let credential = credential.to_str().unwrap();
+    let hook = |args: &[&str], session: &str| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "delivery", "wake"])
-            .arg(&w.endpoint)
-            .arg(w.credential("worker-b"))
+            .args(args)
             .env("AC_CLAUDE", &claude)
             .env("XDG_STATE_HOME", w.directory.path().join("state"))
             .stdin(Stdio::piped())
@@ -495,50 +502,67 @@ fn claude_wake_hook_claims_once_for_its_own_idle_session_and_leaves_receipt_to_t
             .unwrap()
             .write_all(event.as_bytes())
             .unwrap();
-        child.wait_with_output().unwrap()
+        child
     };
-    let other = wake("another-session");
+    let enrolled = [w.endpoint.as_str(), credential];
+    let other = hook(&enrolled, "another-session")
+        .wait_with_output()
+        .unwrap();
     assert_eq!(
         other.status.code(),
         Some(0),
         "a hook in another session must stay silent"
     );
     assert!(other.stderr.is_empty());
-    let woke = wake("fixture-worker-b");
+    let woke = hook(&enrolled, "fixture-worker-b")
+        .wait_with_output()
+        .unwrap();
     assert_eq!(woke.status.code(), Some(2), "exit status 2 is the wake");
     let text = String::from_utf8(woke.stderr).unwrap();
     let id = text
         .strip_prefix("Agent Company delivery ")
         .and_then(|rest| rest.split('.').next())
         .unwrap();
-    assert!(text.contains("workspace' 'delivery' 'read'"), "{text}");
-    let batch = success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "delivery", "read"])
-            .arg(&w.endpoint)
-            .arg(w.credential("worker-b"))
-            .arg(id)
-            .output()
-            .unwrap(),
+    assert!(
+        text.contains(&format!(
+            "'delivery' 'read' '{}' '{credential}' '{id}'",
+            w.endpoint
+        )),
+        "{text}"
     );
+    let batch = read_as(&w, "worker-b", id);
     assert_eq!(batch["delivery"]["phase"], "uncertain");
     assert!(batch["receipt_command"].is_string());
     let receipt = apply(&w, "claude-read", "worker-b", received(&batch["delivery"]));
     assert_eq!(receipt["delivery"]["phase"], "received");
-    let unreachable = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args([
-            "workspace",
-            "delivery",
-            "wake",
-            "http://127.0.0.1:9/agent-company",
-        ])
-        .arg(w.credential("worker-b"))
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(
-        unreachable.status.code(),
-        Some(1),
-        "a failure must never look like a wake"
+    for args in [
+        vec!["http://127.0.0.1:9/agent-company", credential],
+        vec![w.endpoint.as_str()],
+        vec![w.endpoint.as_str(), credential, "--extra"],
+        vec![w.endpoint.as_str(), "/nonexistent/credential"],
+    ] {
+        let failed = hook(&args, "fixture-worker-b").wait_with_output().unwrap();
+        assert_eq!(
+            failed.status.code(),
+            Some(1),
+            "{args:?} must never look like a wake"
+        );
+        assert!(failed.stderr.is_empty());
+    }
+    // A busy session leaves later input pending, and a newer waiter replaces the older one.
+    w.apply("claude-later","commander",json!({"operation":"comment","thread":"ws-request-task","body":"Later input while the session is busy"}));
+    list("busy");
+    let older = hook(&enrolled, "fixture-worker-b");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let mut newer = hook(&enrolled, "fixture-worker-b");
+    assert_eq!(older.wait_with_output().unwrap().status.code(), Some(0));
+    assert!(
+        newer.try_wait().unwrap().is_none(),
+        "the newer waiter keeps waiting while busy"
     );
+    newer.kill().unwrap();
+    newer.wait().unwrap();
+    let view = w.show();
+    assert_eq!(view["delivery"]["attempts"].as_array().unwrap().len(), 1);
+    assert_eq!(view["delivery"]["connectors"][0]["availability"], "busy");
 }

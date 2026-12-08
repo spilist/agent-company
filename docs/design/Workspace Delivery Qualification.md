@@ -116,9 +116,21 @@ A background hook that exited with status 2 after 25 seconds woke the idle sessi
 `claude --resume SESSION PROMPT` was refused without a terminal; under a pseudo-terminal it sent the prompt and attached, and the transcript recorded the text with human origin and a queued prompt source.
 That last observation also bounds the archive's origin label: an outside process with a terminal can produce a human-origin row.
 
-These are two deliveries to one background session on one host in a few minutes.
+After the [review repairs](<reviews/Workspace Delivery Specification.md#claude-code-connector>), a second background session, `bd4d6c69-e473-4dd7-9113-03f42cb12b86`, was enrolled against a fresh isolated store with the hook on session start, prompt submission and stop.
+Its listing row was `{"kind": "background", "status": "idle", "state": "done"}` with a process ID; other background rows on this host carried only a state and would be treated as unavailable.
+
+| Delivery | Message | Claimed | Receipt |
+|---|---|---|---|
+| `delivery-f278d780c9e0d3a37ff3660c057bfbe4` | `request-1` | 00:32:43.651Z | 00:32:50.190Z |
+| `delivery-f7ac2f5b43bcda9792e0f1e0e558b1c8` | `comment-busy` | 00:33:52.694Z | 00:33:56.340Z |
+| `delivery-cc680ba06841c2e25bb9e2fce0ecea6f` | `comment-busy-2` | 00:35:17.824Z | 00:35:21.226Z |
+
+Each was read, acknowledged and answered with its marker; one waiter process existed between deliveries, and none remained after the session was stopped.
+The two later messages were meant to arrive during a long tool call, but the session declined to run the command and was idle both times, so delivery to a busy session remains observed only against the stand-in listing in the process test.
+
+These are five deliveries to two background sessions on one host within fifteen minutes.
 A terminal-attached interactive session, a busy or waiting session, a lost wake, the hook timeout, a session restart, concurrent sessions, sustained operation and installation against the live store are unobserved.
-The throwaway session and isolated controller were stopped and the local hook removed; the provider transcript and the isolated store remain.
+The throwaway sessions and isolated controllers were stopped and the local hook removed; the provider transcripts and the isolated stores remain.
 
 ## Remaining scope
 
