@@ -54,7 +54,7 @@ bindings:
   generated_code: ../crates/ac-cli/src/workspace/delivery/generated.rs
   storage: ../crates/ac-cli/src/workspace/delivery/store.rs
   adapter: ../crates/ac-cli/src/workspace/delivery/native.rs
-  verification: ../crates/ac-cli/src/workspace/delivery/command_test.rs
+  verification: ../crates/ac-cli/src/workspace/command_test/delivery.rs
   contract: ../crates/ac-cli/src/workspace/delivery/Delivery Contract.md
 title: The company
 concepts:
