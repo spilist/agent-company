@@ -1,4 +1,4 @@
-Local Codex delivery turns persisted workspace input into a turn on the existing idle native session and a separate authenticated receipt.
+Local Codex and Claude Code delivery turns persisted workspace input into a turn on the existing idle native session and a separate authenticated receipt.
 The [design](<../../../../../docs/design/Workspace Delivery.md>) records alternatives and the [specification review](<../../../../../docs/design/reviews/Workspace Delivery Specification.md>) retains the original blocks and repair passes.
 The [Lean definition](../../journal/spec/Delivery.lean) generates transition and batch-exclusion predicates; `ac workspace rules` renders their reference.
 
@@ -23,6 +23,19 @@ The connector does not resume a session, alter its model, answer a question, edi
 Its last observation and timestamp are evidence of a check, not proof of current liveness.
 Observation and native input are not atomic; the provider owns input ordering if another caller starts a turn in between.
 The adapter neither invokes approval-response operations nor treats provider acceptance as a receiver's receipt.
+
+## Claude Code connector
+
+`delivery wake` is the same connector for a registered Claude Code session, run as a background command hook inside that session.
+The legacy runtime reached its Claude main through an in-process plugin; this adapter uses the documented `asyncRewake` hook, which wakes an idle session when the hook exits with status 2, and `claude agents --json`, the documented outside view of session state.
+It acts only when the hook event's session identity equals the credential's registered provider identity, and one advisory file lock keeps a single waiter per session.
+Idle permits a claim; busy, a wait for a permission prompt, question or dialog, and an unlisted session leave input pending.
+After the controller commits the claim, the hook writes the notification and exits with status 2; every failure uses another status so an error cannot start a turn.
+The hook returns no turn identity and ends as it wakes, so the attempt stays uncertain until the receiver's receipt; no acceptance is recorded on the provider's behalf.
+A lost wake therefore blocks that route visibly instead of being repeated.
+Observation and wake are not atomic: a turn started in between receives the notification in the provider's own order.
+`claude --resume SESSION PROMPT` is not used: it needs a terminal, opens the session, and Claude Code records the text as a person's queued prompt.
+A waiter exists only between a turn end or session start and the hook timeout; outside that window input stays pending.
 
 ## Reading and recovery
 
@@ -56,6 +69,7 @@ Exhaustive differential checks compare all transition and batch-exclusion inputs
 The availability predicate is also generated and compared across all four observations.
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
+A process test runs the wake hook against a stand-in session listing for its own session, another session and an unreachable controller.
 [HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
 The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.

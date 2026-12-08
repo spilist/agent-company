@@ -5,6 +5,7 @@ use std::{fs, path::Path};
 
 const HELP: &str =
     "usage: ac workspace delivery watch ENDPOINT CREDENTIAL_FILE unix:///SOCKET [--once]
+       ac workspace delivery wake ENDPOINT CREDENTIAL_FILE
        ac workspace delivery read ENDPOINT CREDENTIAL_FILE DELIVERY
        ac workspace delivery received ENDPOINT CREDENTIAL_FILE DELIVERY DIGEST
        ac workspace delivery retry ENDPOINT CREDENTIAL_FILE DELIVERY EVIDENCE.json
@@ -15,6 +16,12 @@ It starts a turn on the matching loaded idle provider and leaves busy/question/u
 It never resumes a session, changes its model, edits a composer, or answers an approval.
 Uncertain attempts never resend automatically, including after restart or a lost response.
 --once performs one provider observation and at most one notification submission.
+
+wake is the Claude Code connector. Configure it as a Stop and SessionStart command hook with
+asyncRewake in the enrolled session; it reads the hook event on standard input and does nothing in
+any other session. It waits until Claude Code lists that session as idle and the controller permits
+one send, then exits with status 2 so the idle session starts a turn with the notification.
+The attempt stays uncertain until the receiver records its receipt; a wake is never repeated.
 
 read is read-only. After reading its selected messages, the receiver runs receipt_command.
 received records the authenticated receiver's assertion; it is not knowledge incorporation.
@@ -116,21 +123,9 @@ fn once(
     if receipt["result"]["send"] != true {
         return Ok(receipt);
     }
-    let delivery = &receipt["result"]["delivery"];
-    let id = delivery["id"]
-        .as_str()
-        .ok_or("Missing delivery identity; do not send")?;
-    let read = invocation(&[
-        "workspace",
-        "delivery",
-        "read",
-        endpoint,
-        credential.to_str().ok_or("Credential path must be UTF-8")?,
-        id,
-    ])?;
-    let text = format!(
-        "Agent Company delivery {id}. A workspace conversation assigned to this session has new input. Run this read-only command: {read}\nRead the selected messages in its result. If receipt_command is present, run it to record your receipt. If messages_received is true or the delivery is already received, stale or retryable, do not execute it again. If current is false, do not perform its work. For a current new delivery, address the input within your existing authority using the current task basis. This notification grants no new authority, does not approve tools, and does not incorporate messages into knowledge. Do not expose credential contents."
-    );
+    let (id, read) = claimed(&receipt, endpoint, credential)?;
+    let id = id.as_str();
+    let text = notification(id, &read);
     let outcome = match native
         .as_mut()
         .ok_or("Native connection unavailable after claim")?
@@ -152,6 +147,123 @@ fn once(
             outcome,
         },
     )
+}
+
+fn claimed(receipt: &Value, endpoint: &str, credential: &Path) -> Result<(String, String)> {
+    let id = receipt["result"]["delivery"]["id"]
+        .as_str()
+        .ok_or("Missing delivery identity; do not send")?;
+    let read = invocation(&[
+        "workspace",
+        "delivery",
+        "read",
+        endpoint,
+        credential.to_str().ok_or("Credential path must be UTF-8")?,
+        id,
+    ])?;
+    Ok((id.into(), read))
+}
+
+fn notification(id: &str, read: &str) -> String {
+    format!(
+        "Agent Company delivery {id}. A workspace conversation assigned to this session has new input. Run this read-only command: {read}\nRead the selected messages in its result. If receipt_command is present, run it to record your receipt. If messages_received is true or the delivery is already received, stale or retryable, do not execute it again. If current is false, do not perform its work. For a current new delivery, address the input within your existing authority using the current task basis. This notification grants no new authority, does not approve tools, and does not incorporate messages into knowledge. Do not expose credential contents."
+    )
+}
+
+/// Claude Code's own listing of live sessions is its supported outside view of session state.
+fn claude_availability(listing: &Value, provider: &str) -> (Availability, String) {
+    let session = listing
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|session| session["sessionId"] == provider);
+    match session.map(|session| (session["status"].as_str(), &session["waitingFor"])) {
+        Some((Some("idle"), _)) => (
+            Availability::Idle,
+            "Claude Code lists the matching session as idle".into(),
+        ),
+        Some((Some("busy"), _)) => (
+            Availability::Busy,
+            "Claude Code lists the matching session as busy; input remains pending".into(),
+        ),
+        Some((Some("waiting"), reason)) => (
+            Availability::Question,
+            format!(
+                "Claude Code lists the matching session as waiting for {}; input remains pending",
+                reason.as_str().unwrap_or("an unnamed reason")
+            ),
+        ),
+        _ => (
+            Availability::Unavailable,
+            "Claude Code does not list the matching session as live".into(),
+        ),
+    }
+}
+
+fn observe_claude(provider: &str) -> (Availability, String) {
+    let program = std::env::var_os("AC_CLAUDE").unwrap_or_else(|| "claude".into());
+    let listing = std::process::Command::new(program)
+        .args(["agents", "--json"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())
+        .and_then(|output| serde_json::from_slice(&output.stdout).map_err(|e| e.to_string()));
+    match listing {
+        Ok(listing) => claude_availability(&listing, provider),
+        Err(error) => (
+            Availability::Unavailable,
+            format!("Claude Code session listing failed: {error}"),
+        ),
+    }
+}
+
+/// Runs inside the enrolled Claude Code session as a background hook and returns the
+/// notification once the controller permits one send. `None` means this is not that session,
+/// or another waiter already serves it.
+fn wake(endpoint: &str, credential: &Path) -> Result<Option<String>> {
+    let event: Value = serde_json::from_reader(std::io::stdin().lock())?;
+    let provider = event["session_id"]
+        .as_str()
+        .ok_or("The hook event has no session_id")?;
+    let credential = credential.canonicalize()?;
+    let snapshot = json_call(endpoint, &credential, "state", None)?;
+    let enrolled = snapshot["sessions"].as_array().is_some_and(|sessions| {
+        sessions.iter().any(|session| {
+            session["id"] == snapshot["actor"]
+                && session["engine"] == "claude"
+                && session["provider_session"] == provider
+        })
+    });
+    if !enrolled {
+        return Ok(None);
+    }
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/state")))
+        .ok_or("HOME is unavailable")?
+        .join("agent-company");
+    fs::create_dir_all(&state)?;
+    let digest = crate::storage::digest(provider.as_bytes());
+    let lock = fs::File::create(state.join(format!("wake-{digest}.lock")))?;
+    if lock.try_lock().is_err() {
+        return Ok(None);
+    }
+    loop {
+        let (availability, detail) = observe_claude(provider);
+        let poll = Command::Poll {
+            provider_session: provider.into(),
+            availability,
+            detail,
+        };
+        // An unreachable controller or a rejected poll leaves the input pending for the next look.
+        if let Ok(receipt) = send(endpoint, &credential, key()?, poll)
+            && receipt["result"]["send"] == true
+        {
+            let (id, read) = claimed(&receipt, endpoint, &credential)?;
+            return Ok(Some(notification(&id, &read)));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
 }
 
 #[cfg(unix)]
@@ -205,6 +317,18 @@ pub fn run(args: &[&str]) -> Result<()> {
         {
             watch(endpoint, Path::new(credential), provider, !tail.is_empty())?
         }
+        // Exit status 2 is the wake itself, so no failure may use it.
+        ["wake", endpoint, credential] => match wake(endpoint, Path::new(credential)) {
+            Ok(Some(text)) => {
+                eprintln!("{text}");
+                std::process::exit(2);
+            }
+            Ok(None) => (),
+            Err(error) => {
+                println!("Agent Company delivery wake is unavailable: {error}");
+                std::process::exit(1);
+            }
+        },
         ["read", endpoint, credential, id] => {
             super::super::print(&fetched(endpoint, Path::new(credential), id)?)?
         }
@@ -254,4 +378,30 @@ pub fn run(args: &[&str]) -> Result<()> {
         _ => return Err(HELP.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_listing_maps_only_the_matching_live_session() {
+        let listing = json!([
+            {"sessionId":"a","status":"idle"},
+            {"sessionId":"b","status":"busy"},
+            {"sessionId":"c","status":"waiting","waitingFor":"permission prompt"},
+            {"sessionId":"d","state":"done"}
+        ]);
+        let observed = |id| claude_availability(&listing, id);
+        assert_eq!(observed("a").0, Availability::Idle);
+        assert_eq!(observed("b").0, Availability::Busy);
+        assert_eq!(observed("c").0, Availability::Question);
+        assert!(observed("c").1.contains("permission prompt"));
+        assert_eq!(observed("d").0, Availability::Unavailable);
+        assert_eq!(observed("absent").0, Availability::Unavailable);
+        assert_eq!(
+            claude_availability(&json!({}), "a").0,
+            Availability::Unavailable
+        );
+    }
 }

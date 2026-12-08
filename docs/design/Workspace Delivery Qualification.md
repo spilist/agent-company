@@ -97,7 +97,30 @@ The two actual inputs used `main-codex`; the receipts used `delivery-codex` with
 The connector supervises polling only: provider/client lifecycle remains manually owned, and an unavailable provider leaves input pending.
 The initial exploratory Codex and Claude probe processes were stopped after evidence retention; the enrolled interactive receiver remains available.
 
+## Claude Code wake
+
+On 2026-12-08 an isolated controller and store, run from the candidate build, routed a commander request to a registered Claude Code 2.1.337 background session, `670f1ed1-a51d-4fac-8f87-d63a1a7d3d5e`, started in this checkout with the Haiku model.
+The session loaded the wake hook from the checkout's untracked local settings; its waiter recorded an idle observation before any input existed.
+
+| Delivery | Message | Claimed | Receipt |
+|---|---|---|---|
+| `delivery-726c28c98318c1403db74c14c17bd94f` | `request-1` | 00:22:08.079Z | 00:22:12.833Z |
+| `delivery-2d52ba1371770d21479c9f947b0387f4` | `comment-2` | 00:23:13.455Z | 00:23:16.818Z |
+
+With no keyboard input after each message was created, the idle session started a turn, ran the read command, recorded its receipt and replied with the marker each message requested.
+Both attempts moved from uncertain to received with no native identity, and both messages show the session's acknowledgement.
+The second delivery came from the waiter started when the first delivery's turn ended.
+
+Earlier probes on the same session established the mechanism and one rejected alternative.
+A background hook that exited with status 2 after 25 seconds woke the idle session, and Claude Code recorded that input with a system prompt source and a task-notification origin.
+`claude --resume SESSION PROMPT` was refused without a terminal; under a pseudo-terminal it sent the prompt and attached, and the transcript recorded the text with human origin and a queued prompt source.
+That last observation also bounds the archive's origin label: an outside process with a terminal can produce a human-origin row.
+
+These are two deliveries to one background session on one host in a few minutes.
+A terminal-attached interactive session, a busy or waiting session, a lost wake, the hook timeout, a session restart, concurrent sessions, sustained operation and installation against the live store are unobserved.
+The throwaway session and isolated controller were stopped and the local hook removed; the provider transcript and the isolated store remain.
+
 ## Remaining scope
 
-Claude production delivery, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
+Claude Code delivery to the installed workspace, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
 No legacy trigger or main assignment is replaced.

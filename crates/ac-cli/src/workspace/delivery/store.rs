@@ -170,8 +170,10 @@ fn poll(
     at: &str,
 ) -> Result<Value> {
     let session = store::load_session(db, actor)?;
-    if session.engine != "codex" || session.provider_session != provider {
-        return Err("The connector must match its authenticated Codex session and immutable provider identity".into());
+    if !matches!(session.engine.as_str(), "codex" | "claude")
+        || session.provider_session != provider
+    {
+        return Err("The connector must match its authenticated Codex or Claude Code session and immutable provider identity".into());
     }
     nonblank(detail, "Provider observation")?;
     let observation = Connector {

@@ -25,6 +25,7 @@ A prompt whose row records a human origin has user origin; a prompt submitted th
 Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
+That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
 The exact-record attestation path reads only Codex snapshots and rejects a Claude Code source.
 `import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 

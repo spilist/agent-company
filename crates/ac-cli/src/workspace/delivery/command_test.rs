@@ -129,11 +129,14 @@ fn delivery_routing_and_provider_identity_are_checked_at_receipt_and_claim() {
         "worker-a",
         json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Wrong session"}),
     );
-    reject(
-        &w,
-        "wrong-engine",
-        "worker-b",
-        json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Unsupported Claude adapter"}),
+    assert_eq!(
+        apply(
+            &w,
+            "claude-engine",
+            "worker-b",
+            json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Claude Code session without routed input"}),
+        )["send"],
+        false
     );
     reject(&w, "commander-connector", "commander", poll());
     let old = apply(&w, "old-route", "worker-a", poll())["delivery"].clone();
@@ -461,4 +464,81 @@ fn new_provider_registration_cannot_claim_codex_delivery() {
         json!({"operation":"poll","provider_session":"future-native","availability":"idle","detail":"unsupported fixture"}),
     );
     assert_eq!(w.show()["delivery"], before);
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_wake_hook_claims_once_for_its_own_idle_session_and_leaves_receipt_to_the_reader() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Workspace::new();
+    w.open();
+    w.apply("to-claude","commander",json!({"operation":"assign","thread":"ws-request-task","generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"worker-b","reason":"Route the request to the Claude Code session"}));
+    let claude = w.directory.path().join("claude");
+    fs::write(&claude, "#!/bin/sh\necho '[{\"sessionId\":\"other\",\"status\":\"busy\"},{\"sessionId\":\"fixture-worker-b\",\"status\":\"idle\"}]'\n").unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let wake = |session: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "delivery", "wake"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-b"))
+            .env("AC_CLAUDE", &claude)
+            .env("XDG_STATE_HOME", w.directory.path().join("state"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = json!({"hook_event_name":"Stop","session_id":session}).to_string();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let other = wake("another-session");
+    assert_eq!(
+        other.status.code(),
+        Some(0),
+        "a hook in another session must stay silent"
+    );
+    assert!(other.stderr.is_empty());
+    let woke = wake("fixture-worker-b");
+    assert_eq!(woke.status.code(), Some(2), "exit status 2 is the wake");
+    let text = String::from_utf8(woke.stderr).unwrap();
+    let id = text
+        .strip_prefix("Agent Company delivery ")
+        .and_then(|rest| rest.split('.').next())
+        .unwrap();
+    assert!(text.contains("workspace' 'delivery' 'read'"), "{text}");
+    let batch = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "delivery", "read"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-b"))
+            .arg(id)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(batch["delivery"]["phase"], "uncertain");
+    assert!(batch["receipt_command"].is_string());
+    let receipt = apply(&w, "claude-read", "worker-b", received(&batch["delivery"]));
+    assert_eq!(receipt["delivery"]["phase"], "received");
+    let unreachable = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "workspace",
+            "delivery",
+            "wake",
+            "http://127.0.0.1:9/agent-company",
+        ])
+        .arg(w.credential("worker-b"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        unreachable.status.code(),
+        Some(1),
+        "a failure must never look like a wake"
+    );
 }

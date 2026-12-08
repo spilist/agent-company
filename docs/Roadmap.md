@@ -45,7 +45,8 @@ Add multiple hosts, CI resource coordination, and product adapters through the s
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
 The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
-Qualify comment and scheduled-event delivery against already-running Codex and Claude Code CLIs, with autonomous turn start in the same session and terminal.
+Codex delivery is installed; a [Claude Code wake hook](<design/Workspace Delivery Qualification.md#claude-code-wake>) has delivered isolated input to a running background session, which autonomously read and acknowledged it.
+Next enroll a Claude Code session against the installed workspace, observe terminal-attached, busy and waiting sessions, and qualify scheduled-event delivery for both CLIs.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 

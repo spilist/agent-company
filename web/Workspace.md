@@ -68,7 +68,22 @@ For restart supervision, install the [delivery user-service template](../deploy/
 Use the registered session's credential file path, not its contents, and the explicit `unix:///absolute/path` endpoint.
 Enable `agent-company-delivery@SESSION.service`; inspect its journal for connector diagnostics.
 Stopping this service stops new polling and leaves existing uncertain attempts intact.
-The local connector currently supports Codex; Claude and SSH delivery adapters remain separate work.
+SSH delivery remains separate work.
+
+## Connect a running Claude Code session
+
+Register the session with engine `claude` and its Claude Code session UUID as the provider identity, then bootstrap its credential.
+The connector is a command hook inside that session, configured for both `Stop` and `SessionStart` with `asyncRewake` and a timeout as long as the session may stay idle:
+
+```json
+{"type": "command", "command": "ac workspace delivery wake \"$ENDPOINT\" \"$CREDENTIAL_FILE\"", "asyncRewake": true, "timeout": 86400}
+```
+
+Put it in the settings that session loads, such as the checkout's untracked `.claude/settings.local.json`; in every other session the hook exits without effect.
+One waiter per session polls Claude Code's own `claude agents --json` listing and the controller every five seconds.
+When the session is listed idle and the controller permits a send, the hook exits with status 2 and the idle session starts a turn with the notification, recorded by Claude Code as a system notification, not a person's prompt.
+A session waiting on a permission prompt or question, a busy session and an unlisted session leave the input pending.
+A waiter starts only when a turn ends or the session starts, and ends at its timeout; after that, input stays pending until the next turn.
 A source-backed main commission can enroll a finite set of registered real sessions and let an enrolled successor replace the current binding.
 Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
 The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
