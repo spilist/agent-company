@@ -38,7 +38,9 @@ The fixture also showed the selection limit directly: every headless run became 
 After the review repairs, a startup event run by hand against the real store in this checkout named the preceding Codex session `01a23be2-ac17-7cf2-8a20-3ef188441a93`.
 Its 3,852-character report carried nine source inputs from that session's final turns and its closing assistant message, which is what the first Claude session had assembled by hand.
 That run was a direct hook invocation, not a session start by either CLI in this checkout.
-The person then trusted the changed Codex hook definition; no Codex session start in this checkout has been observed since.
+The person then trusted the changed Codex hook definition.
+Codex exec session `01a252f9-34cc-7c31-8419-e0466caf4202`, started in this checkout with that persisted trust and no bypass, was told not to run commands and reported the running Claude session `036fee75-d4c8-4406-a018-c8bf51aee459`, its four typed inputs and its latest assistant message verbatim; its own prompt was captured as a Codex row for this checkout.
+An interactive Codex terminal start, and a person's judgment of the restored context, remain unobserved.
 
 ## Predecessor selection and cost
 

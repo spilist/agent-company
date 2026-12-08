@@ -37,7 +37,7 @@ The checkout hook captures Codex and Claude Code input, supports compact/resume 
 A new session is offered the latest predecessor whose provider records interactive use, and the measured hook costs on the actual long Main source are recorded there.
 The archive now imports Claude Code transcripts with the same snapshot digests and event identities as Codex logs, observed on the actual first Claude session in an isolated store.
 It does not yet hand off across checkouts or machines, select among rewound Claude branches, or activate recovery for a separately running Main.
-Next observe an interactive handoff in each direction that a person accepts, then have the handoff name archived event identities, and migrate journal source admission for Codex events to the established-human-origin rule that Claude Code events already follow.
+Next have a person judge an interactive handoff in each direction, then have the handoff name archived event identities, and migrate journal source admission for Codex events to the established-human-origin rule that Claude Code events already follow.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
