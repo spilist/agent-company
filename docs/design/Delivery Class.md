@@ -11,25 +11,36 @@ A receiver's read of an event conversation stays the same size in its hundredth 
 
 The legacy gate classified every line as urgent or informational in one table.
 Urgent lines started a turn on an idle main; informational lines waited for ten idle minutes or rode on the next tool result of a running turn, and all waiting lines left in one prompt.
-In the seven days before 2026-12-08 that gate passed about 2,700 lines, of which the informational and coalescable kinds were the large majority and failed units were ten.
+In the seven days before 2026-12-08 that gate passed about 2,700 lines; about 41% were urgent kinds, mostly queue state and room asks, the rest could wait, and failed units were ten.
 The legacy records also show the cost of getting this wrong: a third of started turns were started for nothing, and a gate that failed open produced about 1,400 wakes.
 
 Today the controller claims a delivery for the first unblocked pending conversation whenever the receiver is observed idle, a batch already holds every unread message of that conversation, and a delivery read returns every comment the conversation ever received.
 
 ## Proposal
 
-Delivery class is a property of the route, not of a message: a conversation's assignment carries a hold period, zero by default.
+Delivery class is a property of the conversation, not of a message: a conversation carries a hold period, zero by default.
 
-- A conversation with a hold is claimed only when its oldest unread message is at least that old.
-  Everything that arrived meanwhile leaves in the same batch, so the hold is both the deferral and the coalescing rule, and the latency bound is the hold plus the receiver's busy time.
-- A conversation without a hold behaves as today, so a person's message and a failure event start a turn at once.
+- A conversation with a hold is due when its oldest unread message is at least that old, or when any unread message was written by a provider session or the commander.
+  New arrivals do not move the oldest message, so steady input cannot postpone a batch, and a person or an agent who writes into a held conversation is not made to wait.
+  Only identities registered as automated sources are held.
+- Everything that arrived meanwhile leaves in the same batch, so the hold is both the deferral and the coalescing rule, and the latency bound is the hold plus the receiver's busy time.
+- A conversation without a hold behaves as today, so a failure event starts a turn at once.
+- Among a receiver's due conversations, those without a hold are claimed first, then the one whose unread input is oldest; informational input never takes the idle moment from urgent input.
 - A trigger chooses its class by the conversation it posts to; one host can run an urgent event conversation and a held one.
-- The hold is set by whoever may assign the conversation, with the assignment, and changing it is a routing change like any other.
-- The projection reports held input with the time it becomes due, so the page and `ac workspace show` distinguish waiting from stuck.
-- A delivery read returns the selected messages, the conversation's first message as its standing instruction, and a bounded number of earlier messages with a count of the rest, instead of the whole conversation.
+- The hold is stored on the conversation and set by whoever may manage it, through an operation that leaves the route generation alone.
+  Reassignment and a successor's binding keep it, and retuning it does not make a delivery in flight stale.
+- Due is a fact the controller computes from its own clock when a connector polls, like current routing; a poll that finds nothing due records only its observation, as a busy poll does.
+- The projection reports held input with the time it becomes due, and reports a blocking attempt in preference to it, so the page and `ac workspace show` distinguish waiting on purpose from stuck.
+- A batch holds at most fifty messages, oldest first, and the rest leave in the next one.
+- A delivery read of a conversation that is not a task returns the selected messages, the conversation's first message as its standing instruction, and a bounded number of earlier messages with a count of the rest.
+  Task conversations keep the full read until what depends on it is checked.
 
 The formal change is one guard: a claim needs an idle receiver and a due conversation.
-The model keeps its existing proofs, and adds that a held conversation that is not due is never claimed and that a due conversation is claimed under the same conditions as today.
+The model keeps its existing proofs, and adds that a conversation that is not due is never claimed and that a due conversation is claimed under the same conditions as today.
+It needs a schema change for the hold, a held state in the input-visibility model, and a due time on pending input.
+
+Held input needs a connector that is polling when the hold ends.
+The terminal and Codex connectors poll continuously; the Claude Code wake hook polls only between a hook event and its timeout, so a held conversation is not assigned to a session served only by that hook.
 
 ## Alternatives
 
@@ -44,10 +55,34 @@ An idle receiver would start a turn for every job result, which is the cost the 
 
 ## Not covered
 
-Input that must reach a receiver inside a long turn stays open; a held conversation makes it less pressing for informational input and does nothing for an urgent event during an hour-long turn.
+The proposal carries the informational legacy kinds: successful job results, non-urgent promises and reminders, about half of the gate's volume.
+It does not carry the urgent high-volume kinds, queue state and room asks, for three reasons that are each a later decision.
+
+- Input that must reach a receiver inside a long turn stays open; the legacy runtime attached both classes to tool results, and an urgent line here waits for the turn to end.
+- Some kinds are only true for a while: a queue line is replaced by the next tick's line for the same head, and a room ask can be answered before it is read.
+  They need a subject key under which a newer unread message supersedes an older one, and the trigger remains the place that revalidates; neither is proposed here.
+- An urgent claim does not carry held input along, so a failure and a held batch for one receiver cost two turns where the legacy runtime spent one.
+  Listing a receiver's other pending conversations in the notification would close this and is left until the first held conversation shows the cost.
+
 Rotation of a standing conversation is not proposed: the bounded read removes the cost that would force it.
-Whether several due conversations should leave in one notification, to save turns across conversations, is left until two held conversations exist.
+
+## Review
+
+A fresh read-only design reviewer examined commit `e3e52f6` against the model, the code and the legacy runtime, and blocked it.
+Fresh-Eye Satisfaction: parent-delegated.
+
+- A person's comment in a held conversation would wait the whole hold. Act Before Ship: non-automated authors make the conversation due.
+- A hold on the assignment would bump the route generation on every retune, stale deliveries in flight and fall out of successor binding. Act Before Ship: the hold lives on the conversation with its own operation.
+- A due held conversation could take the idle moment from urgent input. Act Before Ship: conversations without a hold are claimed first.
+- Held and blocked would look alike. Act Before Ship: a blocking attempt is reported first.
+- The bounded read capped context and left the batch unbounded. Act Before Ship: fifty messages per batch, and the bound applies to non-task conversations only.
+- A session served only by the wake hook has no poller when a hold ends. Act Before Ship: stated as a precondition.
+- The basis overstated the informational share: about 41% of gated lines were urgent kinds. Act Before Ship: the basis and scope now say which kinds are carried.
+- Supersession by subject, revalidation and carrying held input with an urgent claim are needed for the urgent kinds. Valid but Defer: named under Not covered with their reasons.
+- The due rule cannot starve, and wall time does not disturb replay because an unsent poll is never stored. No change.
+
+One reviewer examined the design; the specification and shipment boundaries still need two each.
 
 ## First use
 
-The second trigger would be the legacy job-completion line posting to a held conversation, with failures posted to an urgent one, observed on the installed workspace against the legacy line it duplicates.
+The second trigger would be the legacy job-completion line: successes to a held conversation and failures to an urgent one, observed on the installed workspace against the legacy line it duplicates.
