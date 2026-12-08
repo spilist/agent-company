@@ -42,10 +42,17 @@ ln -sfn "$release" "$runtime/current.new"
 mv -T "$runtime/current.new" "$runtime/current"
 # shellcheck disable=SC2086
 [ -z "$units" ] || systemctl --user start $units
-sleep 3
-failed=
-for unit in $units; do
-  systemctl --user is-active --quiet "$unit" || failed="$failed $unit"
+# A connector that starts before the controller listens exits and is restarted by its unit, so
+# allow that one cycle before judging.
+waited=0
+while :; do
+  failed=
+  for unit in $units; do
+    systemctl --user is-active --quiet "$unit" || failed="$failed $unit"
+  done
+  [ -n "$failed" ] && [ "$waited" -lt 30 ] || break
+  sleep 2
+  waited=$((waited + 2))
 done
 if [ -n "$failed" ]; then
   echo "Not running after the upgrade:$failed. The backup is $backup and the previous release is $previous." >&2
