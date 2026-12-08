@@ -8,9 +8,12 @@ use std::{
 };
 
 pub struct Pane {
+    /// A tmux target as the operator wrote it until `pin` replaces it with the pane's own id.
     pub target: String,
     pub socket: Option<String>,
     pub ssh: Option<String>,
+    /// The foreground command seen when the pane was enrolled.
+    pub command: String,
 }
 
 fn quote(value: &str) -> String {
@@ -26,11 +29,34 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("{program} could not start: {error}"))?;
-    child
+    // A command that exits before reading its input still has an exit status worth reporting.
+    let _ = child
         .stdin
         .take()
         .ok_or("command input is unavailable")?
-        .write_all(input)?;
+        .write_all(input);
+    // Both pipes are drained while the command runs, so a large capture cannot stall it.
+    let drain = |stream: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut stream) = stream {
+                let _ = stream.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let output = drain(
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
+    let problem = drain(
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     let status = loop {
         if let Some(status) = child.try_wait()? {
@@ -43,16 +69,11 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let read = |stream: Option<&mut dyn Read>| -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        stream
-            .ok_or("command output is unavailable")?
-            .read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    let output = read(child.stdout.as_mut().map(|s| s as &mut dyn Read))?;
+    let output = output.join().map_err(|_| "command output is unavailable")?;
+    let problem = problem
+        .join()
+        .map_err(|_| "command output is unavailable")?;
     if !status.success() {
-        let problem = read(child.stderr.as_mut().map(|s| s as &mut dyn Read))?;
         return Err(format!(
             "{program} exited with {status}: {}",
             String::from_utf8_lossy(&problem).trim()
@@ -63,13 +84,14 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Text of one captured line without escape sequences. With `typed_only`, dim placeholder text
-/// and the reverse-video cursor cell are dropped too, leaving what a person would read as input.
+/// and the blank reverse-video cursor cell are dropped too, leaving what a person would read as
+/// input.
 fn text(line: &str, typed_only: bool) -> String {
     let (mut out, mut dim, mut reverse) = (String::new(), false, false);
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\u{1b}' {
-            if !(typed_only && (dim || reverse)) {
+            if !(typed_only && (dim || reverse && c.is_whitespace())) {
                 out.push(c);
             }
             continue;
@@ -88,13 +110,19 @@ fn text(line: &str, typed_only: bool) -> String {
         let Some(parameters) = sequence.strip_suffix('m') else {
             continue;
         };
-        for parameter in parameters.split(';') {
+        let mut parameters = parameters.split(';');
+        while let Some(parameter) = parameters.next() {
             match parameter {
                 "" | "0" => (dim, reverse) = (false, false),
                 "2" => dim = true,
                 "22" => dim = false,
                 "7" => reverse = true,
                 "27" => reverse = false,
+                // A colour's own arguments are not attributes: 5;n or 2;r;g;b follow it.
+                "38" | "48" | "58" => {
+                    let arguments = if parameters.next() == Some("2") { 3 } else { 1 };
+                    parameters.by_ref().take(arguments).for_each(drop);
+                }
                 _ => (),
             }
         }
@@ -103,7 +131,8 @@ fn text(line: &str, typed_only: bool) -> String {
 }
 
 const PROMPTS: [char; 2] = ['❯', '›'];
-const ASKING: [&str; 9] = [
+const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh"];
+const ASKING: [&str; 11] = [
     "(y/n)",
     "[y/n]",
     "press enter to confirm",
@@ -113,6 +142,8 @@ const ASKING: [&str; 9] = [
     "would you like to",
     "do you want to",
     "enter to select",
+    "enter to confirm",
+    "esc to cancel",
 ];
 
 /// Reads a styled screen capture. Only an empty composer below a screen that shows neither work
@@ -146,7 +177,8 @@ pub fn classify(screen: &str) -> (Availability, String) {
         let rest = line.strip_prefix(PROMPTS)?;
         (rest.is_empty() || rest.starts_with([' ', '\u{a0}'])).then(|| rest.trim().to_owned())
     };
-    let composer = tail
+    // The composer sits at the foot of the screen; a prompt glyph further up is transcript.
+    let composer = tail[tail.len().saturating_sub(6)..]
         .iter()
         .rev()
         .find(|line| prompt(&text(line, false)).is_some())
@@ -160,7 +192,7 @@ pub fn classify(screen: &str) -> (Availability, String) {
         ),
         Some(draft) if !draft.is_empty() => (
             Availability::Busy,
-            "The pane's input line already holds text; input remains pending".into(),
+            format!("The pane's input line {HOLDS_TEXT}; input remains pending"),
         ),
         Some(_) => (
             Availability::Idle,
@@ -169,15 +201,19 @@ pub fn classify(screen: &str) -> (Availability, String) {
     }
 }
 
+const HOLDS_TEXT: &str = "already holds text";
+
 impl Pane {
     fn tmux(&self, args: &[&str], input: &[u8]) -> Result<String> {
-        let mut command = vec!["tmux".to_owned()];
+        // Without -u a client outside a UTF-8 locale receives the prompt glyphs as underscores.
+        let mut command = vec!["tmux".to_owned(), "-u".to_owned()];
         if let Some(socket) = &self.socket {
             command.extend(["-L".to_owned(), socket.clone()]);
         }
         command.extend(args.iter().map(|arg| (*arg).to_owned()));
         let output = match &self.ssh {
-            // The remote shell receives one quoted command line; the local side never interprets it.
+            // The remote shell receives one quoted command line; the local side never interprets
+            // it. A non-interactive remote shell lacks the package manager paths tmux is often in.
             Some(host) => run(
                 "ssh",
                 &[
@@ -187,11 +223,14 @@ impl Pane {
                     "ConnectTimeout=5".into(),
                     "--".into(),
                     host.clone(),
-                    command
-                        .iter()
-                        .map(|arg| quote(arg))
-                        .collect::<Vec<_>>()
-                        .join(" "),
+                    format!(
+                        "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\" {}",
+                        command
+                            .iter()
+                            .map(|arg| quote(arg))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ),
                 ],
                 input,
             )?,
@@ -200,34 +239,116 @@ impl Pane {
         Ok(String::from_utf8_lossy(&output).into_owned())
     }
 
-    fn screen(&self) -> Result<(String, String)> {
-        let identity = self.tmux(
+    /// Resolves the operator's target once to the pane's own id, so later window changes,
+    /// renumbering or focus cannot redirect typing, and remembers which program it runs.
+    pub fn pin(&mut self) -> Result<()> {
+        let found = self.tmux(
             &[
                 "display-message",
                 "-p",
                 "-t",
                 &self.target,
-                "#{pane_id} #{pane_pid} #{pane_dead}",
+                "#{pane_id} #{pane_current_command}",
             ],
             b"",
         )?;
-        let identity = identity.trim();
-        if identity.ends_with(" 1") || identity.is_empty() {
-            return Err("the pane's program has exited".into());
+        let (id, command) = found
+            .trim()
+            .split_once(' ')
+            .filter(|(id, command)| id.starts_with('%') && !command.is_empty())
+            .ok_or("tmux did not identify one pane for this target")?;
+        if SHELLS.contains(&command) {
+            return Err(format!(
+                "pane {id} runs the shell {command}, not a CLI session; start the CLI first"
+            )
+            .into());
         }
-        let screen = self.tmux(&["capture-pane", "-p", "-e", "-t", &self.target], b"")?;
-        Ok((identity.trim_end_matches(" 0").to_owned(), screen))
+        (self.target, self.command) = (id.into(), command.into());
+        Ok(())
     }
 
-    pub fn observe(&self) -> (Availability, String) {
-        match self.screen() {
+    /// One tmux call returns the pane's identity line and its styled screen. A pane whose
+    /// program changed, exited or is being scrolled by a person is reported without a screen.
+    fn screen(&self) -> Result<std::result::Result<(String, String), (Availability, String)>> {
+        let output = self.tmux(
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                &self.target,
+                "#{pane_id} #{pane_pid} #{pane_dead} #{pane_in_mode} #{pane_current_command}",
+                ";",
+                "capture-pane",
+                "-p",
+                "-e",
+                "-t",
+                &self.target,
+            ],
+            b"",
+        )?;
+        let (identity, screen) = output.split_once('\n').unwrap_or((&output, ""));
+        let fields: Vec<&str> = identity.splitn(5, ' ').collect();
+        let [id, pid, dead, mode, command] = fields[..] else {
+            return Err("tmux did not describe the pane".into());
+        };
+        let refuse = |availability, detail: String| Ok(Err((availability, detail)));
+        if id != self.target || dead != "0" {
+            return refuse(
+                Availability::Unavailable,
+                "The pane's program has exited; no input was typed".into(),
+            );
+        }
+        if command != self.command {
+            return refuse(
+                Availability::Unavailable,
+                format!(
+                    "The pane now runs {command}, not {}; no input was typed",
+                    self.command
+                ),
+            );
+        }
+        if mode != "0" {
+            return refuse(
+                Availability::Busy,
+                "A person is scrolling the pane; input remains pending".into(),
+            );
+        }
+        Ok(Ok((format!("{id} {pid}"), screen.to_owned())))
+    }
+
+    fn read(&self) -> Result<(Availability, String, String)> {
+        Ok(match self.screen()? {
             Ok((identity, screen)) => {
                 let (availability, detail) = classify(&screen);
-                (
-                    availability,
-                    format!("{detail} (pane and process {identity})"),
-                )
+                (availability, detail, format!("{identity}\n{screen}"))
             }
+            Err((availability, detail)) => (availability, detail, String::new()),
+        })
+    }
+
+    /// Idle is reported only for a screen that stayed the same across two reads: a turn whose
+    /// progress hint is cut off still redraws its timer.
+    pub fn observe(&self) -> (Availability, String) {
+        let settled = || -> Result<(Availability, String)> {
+            let (availability, detail, first) = self.read()?;
+            if availability != Availability::Idle {
+                return Ok((availability, detail));
+            }
+            std::thread::sleep(Duration::from_millis(700));
+            let (availability, detail, second) = self.read()?;
+            if availability == Availability::Idle && first != second {
+                return Ok((
+                    Availability::Busy,
+                    "The pane's screen is changing; input remains pending".into(),
+                ));
+            }
+            Ok((availability, detail))
+        };
+        match settled() {
+            Ok((availability, detail)) => (
+                availability,
+                format!("{detail} (pane {}, {})", self.target, self.command),
+            ),
             Err(error) => (
                 Availability::Unavailable,
                 format!("The pane could not be read: {error}"),
@@ -236,35 +357,56 @@ impl Pane {
     }
 
     /// Pastes one line as a bracketed paste and presses Enter separately; a CLI may ignore an
-    /// Enter that arrives inside a paste burst. Returns the terminal identity once the text has
-    /// left the input line. Typing is not idempotent, so any failure here is uncertain.
+    /// Enter that arrives inside a paste burst. Enter is pressed only once the text is seen on the
+    /// input line, and acceptance is reported only once it has left. Typing is not idempotent, so
+    /// every failure names the step reached and is never retried.
     pub fn submit(&self, id: &str, text: &str) -> Result<String> {
+        let step = |reached: &'static str| {
+            move |error: Box<dyn std::error::Error>| format!("{reached}: {error}")
+        };
         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let buffer = format!("ac-{id}");
-        self.tmux(&["load-buffer", "-b", &buffer, "-"], line.as_bytes())?;
-        self.tmux(
-            &[
-                "paste-buffer",
-                "-p",
-                "-d",
-                "-b",
-                &buffer,
-                "-t",
-                &self.target,
-            ],
-            b"",
-        )?;
+        let (availability, detail, _) = self.read().map_err(step("Nothing was typed"))?;
+        if availability != Availability::Idle {
+            return Err(format!("Nothing was typed: {detail}").into());
+        }
+        self.tmux(&["load-buffer", "-b", &buffer, "-"], line.as_bytes())
+            .map_err(step("Nothing was typed"))?;
+        let paste = [
+            "paste-buffer",
+            "-p",
+            "-d",
+            "-b",
+            &buffer,
+            "-t",
+            &self.target,
+        ];
+        self.tmux(&paste, b"").map_err(step(
+            "The paste may or may not have arrived and Enter was not pressed",
+        ))?;
         std::thread::sleep(Duration::from_millis(500));
-        self.tmux(&["send-keys", "-t", &self.target, "Enter"], b"")?;
+        let unsent = "The text was pasted and Enter was not pressed";
+        let (_, detail, _) = self.read().map_err(step(unsent))?;
+        if !detail.contains(HOLDS_TEXT) {
+            return Err(
+                format!("{unsent}, because the input line does not show it: {detail}").into(),
+            );
+        }
+        self.tmux(&["send-keys", "-t", &self.target, "Enter"], b"")
+            .map_err(step(
+                "The text was pasted and Enter may or may not have arrived",
+            ))?;
         for _ in 0..10 {
             std::thread::sleep(Duration::from_millis(500));
-            let (identity, screen) = self.screen()?;
-            let (availability, detail) = classify(&screen);
-            if !detail.contains("already holds text") {
+            let (availability, detail, screen) = self
+                .read()
+                .map_err(step("Enter was pressed and the result could not be read"))?;
+            if !detail.contains(HOLDS_TEXT) {
+                let identity = screen.lines().next().unwrap_or(&self.target);
                 return Ok(format!("tmux {identity} then {availability:?}"));
             }
         }
-        Err("the typed text is still on the input line five seconds after Enter".into())
+        Err("Enter was pressed and the text is still on the input line five seconds later".into())
     }
 }
 
@@ -314,6 +456,18 @@ mod tests {
         );
         assert_eq!(classify(&asking).0, Availability::Question);
         assert_eq!(classify("$ \nplain shell\n").0, Availability::Unavailable);
+        // Colour arguments are not attributes, so a coloured draft is still a draft.
+        for coloured in [
+            "\u{1b}[38;2;177;185;249m/clear\u{1b}[39m",
+            "\u{1b}[38;5;7mdraft\u{1b}[39m",
+            "\u{1b}[7mx\u{1b}[27m",
+        ] {
+            assert_eq!(classify(&claude(coloured, "")).0, Availability::Busy);
+        }
+        let stale = format!("❯\n{}", "transcript line\n".repeat(7));
+        assert_eq!(classify(&stale).0, Availability::Unavailable);
+        let confirm = format!("Enter to confirm · Esc to cancel\n{}", claude("", ""));
+        assert_eq!(classify(&confirm).0, Availability::Question);
         assert_eq!(classify("").0, Availability::Unavailable);
     }
 }

@@ -154,7 +154,20 @@ Before `c2`, literal text was typed on the Claude input line.
 The connector observed the draft, left the input pending for eight seconds, and claimed one second after the line was cleared.
 Through `--ssh localhost`, which this host does not authorize, the connector recorded an unavailable observation carrying the SSH error and typed nothing.
 
-A successful SSH delivery, a pane showing a permission prompt or question, a pane whose program exited, a keystroke racing the paste, OpenCode and Muse terminals, sustained operation and the installed workspace are unobserved.
+After [review](<reviews/Workspace Delivery Specification.md#terminal-connector>) the connector pins the pane, reads colour arguments correctly, requires a still screen, and presses Enter only when the pasted text is visible.
+The repaired connector was run once more against Claude Code 2.1.337 and Codex 0.174.0 in the same isolated arrangement.
+
+| Screen | Observation or outcome |
+|---|---|
+| Claude Code with the coloured draft `/clear` on the input line | busy, input line holds text; nothing typed |
+| Claude Code pane in tmux copy mode | busy, a person is scrolling; nothing typed |
+| Claude Code, empty prompt, `delivery-4012e89378f54c4b01789f6032f3333e` | submitted as `tmux %0 2515092`; the receiver recorded its receipt and answered with the marker |
+| Bash with the prompt `❯` | enrollment refused |
+| Codex, empty prompt with placeholder | idle |
+| Codex with the one-character draft `x` | busy, input line holds text |
+
+These are one observation each, and the Codex rows observed classification only, with no delivery through the repaired connector.
+A successful SSH delivery, a pane showing a real permission prompt or question, a CLI that exits to its shell while enrolled, a narrow pane that cuts off the progress hint, a keystroke racing the paste, OpenCode and Muse terminals, sustained operation and the installed workspace are unobserved.
 The isolated tmux server, connectors and controller were stopped; the provider transcripts and the isolated store remain.
 
 ## Remaining scope

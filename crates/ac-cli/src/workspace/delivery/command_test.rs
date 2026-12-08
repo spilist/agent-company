@@ -579,8 +579,9 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
     let screen = w.directory.path().join("screen");
     // The stand-in remote shell runs the single command line it is given, as sshd would.
     let ssh = "#!/bin/sh\nfor last; do :; done\nexec sh -c \"$last\"\n";
+    // The stand-in pane shows pasted text on its input line until Enter arrives.
     let tmux = format!(
-        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \"$1\" in\n display-message) echo '%7 4242 0' ;;\n capture-pane) cat '{screen}' ;;\n load-buffer) cat > '{log}.pasted' ;;\nesac\n",
+        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \" $* \" in\n *' capture-pane '*) echo '%7 4242 0 0 claude'; cat '{screen}' ;;\n *' display-message '*) echo '%7 claude' ;;\n *' load-buffer '*) cat > '{log}.pasted' ;;\n *' paste-buffer '*) echo '❯ pasted' > '{screen}' ;;\n *' send-keys '*) echo '❯ ' > '{screen}' ;;\nesac\n",
         log = log.display(),
         screen = screen.display()
     );
@@ -623,10 +624,14 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
     assert!(pasted.starts_with(&format!("Agent Company delivery {id}.")) && !pasted.contains('\n'));
     let calls = fs::read_to_string(&log).unwrap();
     assert!(
-        calls.contains(&format!("paste-buffer|-p|-d|-b|ac-{id}|-t|{target}|")),
+        calls.contains(&format!("paste-buffer|-p|-d|-b|ac-{id}|-t|%7|")),
         "{calls}"
     );
-    assert!(calls.contains(&format!("send-keys|-t|{target}|Enter|")));
+    assert!(calls.contains("send-keys|-t|%7|Enter|"));
+    assert!(
+        calls.contains(&format!("display-message|-p|-t|{target}|")),
+        "the operator's target is resolved once: {calls}"
+    );
     assert_eq!(calls.matches("paste-buffer").count(), 1);
     assert_eq!(
         once()["result"]["send"],

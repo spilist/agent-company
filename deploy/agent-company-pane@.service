@@ -1,0 +1,16 @@
+[Unit]
+Description=Agent Company terminal delivery for %i
+After=agent-company-workspace.service
+
+[Service]
+Type=simple
+# AC_PANE names the tmux target and may add options, such as: main:0.0 --socket work
+EnvironmentFile=%h/.config/agent-company/delivery/%i.env
+ExecStart=%h/.local/share/agent-company/runtime/current/ac workspace delivery pane ${AC_WORKSPACE_ENDPOINT} ${AC_SESSION_CREDENTIAL} $AC_PANE
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -18,12 +18,14 @@ It never resumes a session, changes its model, edits a composer, or answers an a
 Uncertain attempts never resend automatically, including after restart or a lost response.
 --once performs one provider observation and at most one notification submission.
 
-pane enrolls the CLI open in a tmux pane, on this host or over SSH, whatever its engine. It reads
-the pane's screen and types only at an empty input prompt that shows no work in progress and no
-question; a draft, a dialog, a busy turn or an unrecognized screen leaves the input pending. It
-pastes the one-line notification and presses Enter separately, then records acceptance once the
-text has left the input line. The operator asserts that the pane is the registered session.
---once must come last.
+pane enrolls the CLI open in a tmux pane. At start it resolves TMUX_TARGET to one pane and its
+program, and refuses a shell. It types only at an empty input prompt on a still screen that shows
+no work in progress and no question; a draft, a dialog, a busy turn, a person scrolling, a changed
+program or an unrecognized screen leaves the input pending. It pastes the one-line notification,
+presses Enter only once the text is on the input line, then records acceptance once the text has
+left it. The operator asserts that the pane is the registered session. --ssh HOST runs tmux on
+another host; that host needs the same ac path, credential path and endpoint, and no delivery
+through it has been observed. --once must come last.
 
 wake is the Claude Code connector. Configure it as a SessionStart, UserPromptSubmit and Stop
 command hook with asyncRewake in the enrolled session, with literal paths; it reads the hook event
@@ -154,9 +156,7 @@ fn once(endpoint: &str, credential: &Path, link: &Link, provider: &str) -> Resul
     let outcome = match submitted {
         Ok(submission) => Outcome::Accepted { submission },
         Err(error) => Outcome::Uncertain {
-            problem: format!(
-                "Native submission outcome is uncertain: {error}. No automatic resend."
-            ),
+            problem: format!("Submission outcome is uncertain: {error}. No automatic resend."),
         },
     };
     send(
@@ -364,7 +364,7 @@ fn watch(endpoint: &str, credential: &Path, link: &Link, one: bool) -> Result<()
             }
             Err(error) if one => return Err(error),
             Err(error) => {
-                eprintln!("Delivery observation failed: {error}; no native send is retried")
+                eprintln!("Delivery observation failed: {error}; nothing is sent again")
             }
         }
         if one {
@@ -403,6 +403,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                 target: (*target).into(),
                 socket: None,
                 ssh: None,
+                command: String::new(),
             };
             let mut one = false;
             let mut options = options.iter();
@@ -415,6 +416,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                     _ => return Err(HELP.into()),
                 }
             }
+            pane.pin()?;
             watch(endpoint, Path::new(credential), &Link::Pane(pane), one)?
         }
         // Exit status 2 is the wake itself, so no failure, including wrong usage, may use it.

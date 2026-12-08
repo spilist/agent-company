@@ -26,16 +26,21 @@ The adapter neither invokes approval-response operations nor treats provider acc
 
 ## Terminal connector
 
-`delivery pane` serves the original delivery shape: a CLI left open in a tmux pane receives typed input, locally or through SSH, whatever its engine.
+`delivery pane` serves the original delivery shape: a CLI left open in a tmux pane receives typed input.
 The engine-specific part is one [screen reader](pane.rs); claim, uncertainty, receipt and recovery are the controller rules above.
-It reads a styled capture of the pane and reports idle only for an empty input prompt on a screen that shows neither work in progress nor a question.
-Dim placeholder text and the cursor cell are not input; any other text on the input line is a person's draft, and a draft, a dialog, a running turn, an exited program and an unrecognized screen all leave input pending.
-After the claim it loads the notification as one line into a named buffer, pastes it as a bracketed paste and sends Enter as a separate key, because a CLI can ignore an Enter that arrives inside a paste.
-Acceptance is recorded with the pane and process identity once the text has left the input line; an error or text still present after five seconds is uncertain and is never typed again.
+At start it resolves the operator's target once to tmux's own pane id and the pane's foreground program, and refuses a shell.
+Every later call addresses that id, and a closed pane or a different foreground program is an unavailable observation, so a renumbered window, a changed focus or a CLI that exited to its shell cannot redirect typing.
+It reads a styled capture of the pane and reports idle only for an empty input prompt at the foot of a screen that shows neither work in progress nor a question and did not change between two reads.
+Dim placeholder text and the blank cursor cell are not input; any other text on the input line is a person's draft, and a draft, a dialog, a running turn, a pane in tmux copy mode and an unrecognized screen all leave input pending.
+After the claim it reads the screen again, loads the notification as one line into a named buffer, pastes it as a bracketed paste, and sends Enter as a separate key only when the input line now shows text, because a CLI can ignore an Enter that arrives inside a paste and a paste can go unseen.
+Acceptance is recorded with the pane and process identity once the text has left the input line.
+Every failure after the claim is uncertain, names the step reached, and is never typed again, including a failure before anything was typed.
 Screen observation and typing are not atomic: a keystroke between them joins the same input line, and the provider owns that ordering.
-The pane names a terminal, not a provider session; the binding between the two is an operator assertion that this adapter does not verify.
+The pane names a terminal, not a provider session; the binding between the two is an operator assertion that this adapter does not verify beyond the program name.
+A draft that starts on a continuation line under an empty first line is not recognized.
 Over SSH each tmux call is one quoted remote command with a five-second connection limit and a ten-second run limit; an unreachable host is an unavailable observation.
-The connector serves engines whose screens have been checked, currently Codex and Claude Code.
+The SSH path is implemented and undemonstrated: the notification names the connector host's executable, endpoint and credential path, which the remote host must also provide.
+The connector serves engines whose screens have been checked, currently Codex and Claude Code, and it checks the registered engine label, not the program in the pane.
 
 ## Claude Code connector
 

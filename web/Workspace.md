@@ -72,21 +72,30 @@ SSH delivery remains separate work.
 
 ## Connect a CLI open in a terminal
 
-This is the general path: the receiver is whatever CLI is open in a tmux pane, on the controller's host or reached over SSH.
-Register the session and bootstrap its credential as above, then name its pane:
+The receiver is the CLI open in a tmux pane on the controller's host.
+Register the session and bootstrap its credential as above, find its pane with `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_command}'`, then name it:
 
 ```sh
-ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" main:0.0
-ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" main:0.0 --ssh worker-host
+ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" %12
 ```
 
 `--socket NAME` selects a non-default tmux server, and `--once` as the last option performs one observation and at most one submission.
-The connector reads the pane's screen every two seconds and types only at an empty input prompt that shows neither work in progress nor a question.
-A draft on the input line, a dialog, a running turn and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
-It pastes the one-line notification, presses Enter separately, and records the submission once the text has left the input line; text still on the line after five seconds is recorded as uncertain and is not typed again.
-The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a moved or reused pane receives the input.
+At start the connector resolves the target to that one pane and the program running in it, and refuses a pane that runs a shell.
+It follows the pane through window moves and renumbering, and reports it unavailable once the pane closes or runs a different program; restart the connector to enroll a pane again.
+The connector reads the pane's screen every two seconds and types only at an empty input prompt on a screen that is still and shows neither work in progress nor a question.
+A draft on the input line, a dialog, a running turn, a person scrolling the pane and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
+The reason input is not being typed is the connector's detail on the workspace page and in `ac workspace show`.
+It pastes the one-line notification, presses Enter only once the text is seen on the input line, and records the submission once the text has left it.
+Any failure after the claim is recorded as uncertain with the step that was reached and is not typed again; when the text was pasted and Enter was not pressed, the text stays on the input line for a person to submit or clear.
+The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a different session started under the same program name in that pane receives the input, and two connectors must not share a pane.
 Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace Delivery Qualification.md#terminal-panes>); other engines are refused until theirs are.
-The same user-service pattern as the Codex connector supervises it across restarts.
+
+To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service) beside the Codex unit, write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
+Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attempt stays recorded.
+
+`--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.
+The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
+The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
 
 ## Connect a running Claude Code session
 
