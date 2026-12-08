@@ -124,20 +124,28 @@ theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled :
 
 /-- A reporter's outage is an occurrence of the reporter itself: it begins when the reporter has
 been silent longer than the stated time and ends when it reports again. -/
-def outage (active silent lasted : Bool) : Change :=
-  change active (if silent then .unknown else .ok) lasted true
+def outage (active silent lasted settled : Bool) : Change :=
+  change active (if silent then .unknown else .ok) lasted settled
 
-theorem a_brief_outage_begins_nothing : outage false true false = .none := by rfl
+theorem a_brief_outage_begins_nothing (settled : Bool) : outage false true false settled = .none := by
+  cases settled <;> rfl
 
-theorem a_lasting_outage_begins : outage false true true = .begin .unknown := by rfl
+theorem a_lasting_outage_begins (settled : Bool) : outage false true true settled = .begin .unknown := by
+  cases settled <;> rfl
 
-theorem an_outage_begins_once (lasted : Bool) : outage true true lasted = .none := by cases lasted <;> rfl
+theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by
+  cases lasted <;> cases settled <;> rfl
 
-theorem a_returning_reporter_ends_its_outage (lasted : Bool) : outage true false lasted = .finish := by
-  cases lasted <;> rfl
+theorem a_returned_and_settled_reporter_ends_its_outage (lasted : Bool) :
+    outage true false lasted true = .finish := by cases lasted <;> rfl
 
-theorem a_reporting_reporter_has_no_outage (lasted : Bool) : outage false false lasted = .none := by
-  cases lasted <;> rfl
+/-- A reporter that is back but has not yet reported for the settle time keeps its outage open,
+so going down again is the same outage and no second post. -/
+theorem a_reporter_back_within_the_settle_time_keeps_its_outage (lasted : Bool) :
+    outage true false lasted false = .none := by cases lasted <;> rfl
+
+theorem a_reporting_reporter_has_no_outage (lasted settled : Bool) : outage false false lasted settled = .none := by
+  cases lasted <;> cases settled <;> rfl
 
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
@@ -323,8 +331,85 @@ theorem every_counted_occurrence_among_the_newest_is_kept (ageDays rank : Nat)
   have recent : ageDays ≤ 35 := by omega
   simp [kept, keptDays, keptRows, recent, newest]
 
+theorem nothing_old_or_beyond_the_count_is_kept (ageDays rank : Nat) (isKept : kept ageDays rank = true) :
+    ageDays ≤ keptDays ∧ rank < keptRows := by
+  simp only [kept, Bool.and_eq_true, decide_eq_true_eq] at isKept
+  exact isKept
+
+/-- Request keys that begin with `duty-` are reserved for the posts of this rule. -/
+def reservedPrefix : List Char := "duty-".toList
+def keyPrefix : List Char := "duty-occurrence-".toList
+
+/-- The key of the one post about an occurrence: the occurrence's number, then its author. The
+number comes first so that where it ends is unambiguous whatever the author is called. -/
+def keyOf (digits author : List Char) : List Char := keyPrefix ++ digits ++ '-' :: author
+
+/-- Whether a key is the actor's own post key: the prefix, at least one digit, a hyphen, and
+exactly the actor's name. -/
+def ownKey (actor key : List Char) : Bool :=
+  let digits := (key.drop keyPrefix.length).takeWhile Char.isDigit
+  !digits.isEmpty && key == keyOf digits actor
+
+/-- Whether an actor may use a request key: any key outside the reserved prefix, and inside it
+only its own post key. -/
+def keyAllowed (actor key : List Char) : Bool :=
+  !reservedPrefix.isPrefixOf key || ownKey actor key
+
+theorem digits_end_at_the_hyphen (digits rest : List Char) (numeric : ∀ c ∈ digits, c.isDigit = true) :
+    (digits ++ '-' :: rest).takeWhile Char.isDigit = digits := by
+  induction digits with
+  | nil => simp [show ('-' : Char).isDigit = false by decide]
+  | cons head tail step =>
+    have first : head.isDigit = true := numeric head (by simp)
+    simp [first, step (fun c member => numeric c (by simp [member]))]
+
+theorem the_number_of_a_key_is_read_back (digits author : List Char) (numeric : ∀ c ∈ digits, c.isDigit = true) :
+    ((keyOf digits author).drop keyPrefix.length).takeWhile Char.isDigit = digits := by
+  simp [keyOf, digits_end_at_the_hyphen digits author numeric]
+
+theorem an_actor_may_use_its_own_key (digits actor : List Char) (some : digits ≠ [])
+    (numeric : ∀ c ∈ digits, c.isDigit = true) : keyAllowed actor (keyOf digits actor) = true := by
+  simp [keyAllowed, ownKey, the_number_of_a_key_is_read_back digits actor numeric, some]
+
+/-- No actor may use the post key of another author, whether a session or the controller. -/
+theorem an_actor_cannot_take_the_key_of_another (digits actor author : List Char)
+    (numeric : ∀ c ∈ digits, c.isDigit = true) (other : actor ≠ author) :
+    keyAllowed actor (keyOf digits author) = false := by
+  have reserved : reservedPrefix.isPrefixOf (keyOf digits author) = true := by
+    simp [reservedPrefix, keyOf, keyPrefix, List.isPrefixOf]
+  have differs : (keyOf digits author == keyOf digits actor) = false := by
+    simp only [keyOf, beq_eq_false_iff_ne, ne_eq, List.append_cancel_left_eq, List.cons.injEq, true_and]
+    exact fun same => other same.symm
+  simp [keyAllowed, ownKey, reserved, the_number_of_a_key_is_read_back digits author numeric, differs]
+
+theorem a_key_outside_the_reserved_prefix_is_allowed (actor key : List Char)
+    (free : reservedPrefix.isPrefixOf key = false) : keyAllowed actor key = true := by
+  simp [keyAllowed, free]
+
+theorem a_reserved_key_of_another_shape_is_refused :
+    keyAllowed "worker".toList "duty-anything".toList = false ∧
+    keyAllowed "worker".toList "duty-occurrence--worker".toList = false ∧
+    keyAllowed "a".toList "duty-occurrence-5-a-occurrence-1".toList = false := by decide
+
+def dutyKey (number : Nat) (author : String) : String := String.ofList (keyOf (toString number).toList author.toList)
+
+/-- Characters that are not shown and can reorder or hide what follows: Unicode format
+characters and the line and paragraph separators, as inclusive code point ranges. -/
+def hiddenRanges : List (Nat × Nat) := [
+  (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD), (0x070F, 0x070F),
+  (0x0890, 0x0891), (0x08E2, 0x08E2), (0x180E, 0x180E), (0x200B, 0x200F), (0x2028, 0x202E),
+  (0x2060, 0x206F), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD),
+  (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0001, 0xE0001), (0xE0020, 0xE007F)]
+
+def hidden (code : Nat) : Bool := hiddenRanges.any fun (low, high) => low ≤ code && code ≤ high
+
+theorem separators_overrides_and_zero_width_space_are_hidden :
+    hidden 0x2028 = true ∧ hidden 0x2029 = true ∧ hidden 0x202E = true ∧ hidden 0x200B = true := by decide
+
+theorem ordinary_text_is_not_hidden : hidden 0x41 = false ∧ hidden 0x20 = false ∧ hidden 0xAC00 = false := by decide
+
 def readable : String :=
-  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. The board says beside an open occurrence whether an owner was told, main was told or nobody yet.\n"
+  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
 
 def rustBool (value : Bool) : String := if value then "true" else "false"
 
@@ -354,11 +439,20 @@ def rustSource : String :=
   String.join (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     s!"        ({rustBool a}, Seen::{s.name}, {rustBool l}, {rustBool d}) => {(change a s l d).rust},\n") ++
   "    }\n}\n\n" ++
-  "/// What the controller's sight of a reporter does to that reporter's outage.\n#[rustfmt::skip]\npub fn outage(active: bool, silent: bool, lasted: bool) -> Change {\n" ++
-  "    match (active, silent, lasted) {\n" ++
-  String.join (bools.flatMap fun a => bools.flatMap fun s => bools.map fun l =>
-    s!"        ({rustBool a}, {rustBool s}, {rustBool l}) => {(outage a s l).rust},\n") ++
+  "/// What the controller's sight of a reporter does to that reporter's outage.\n#[rustfmt::skip]\npub fn outage(active: bool, silent: bool, lasted: bool, settled: bool) -> Change {\n" ++
+  "    match (active, silent, lasted, settled) {\n" ++
+  String.join (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
+    s!"        ({rustBool a}, {rustBool s}, {rustBool l}, {rustBool d}) => {(outage a s l d).rust},\n") ++
   "    }\n}\n\n" ++
+  "/// The key of the one post about an occurrence: its number, then its author.\npub fn duty_key(number: u64, author: &str) -> String {\n    format!(" ++
+  (Lean.Json.str (String.ofList keyPrefix ++ "{number}-{author}")).compress ++ ")\n}\n\n" ++
+  "/// Whether an actor may use a request key: any key outside the reserved prefix, and inside it\n/// only the key of its own post.\npub fn key_allowed(actor: &str, key: &str) -> bool {\n" ++
+  "    if !key.starts_with(" ++ (Lean.Json.str (String.ofList reservedPrefix)).compress ++ ") {\n        return true;\n    }\n" ++
+  "    key.strip_prefix(" ++ (Lean.Json.str (String.ofList keyPrefix)).compress ++ ").is_some_and(|rest| {\n" ++
+  "        let digits = rest.chars().take_while(char::is_ascii_digit).count();\n" ++
+  "        digits > 0 && rest[digits..].strip_prefix('-') == Some(actor)\n    })\n}\n\n" ++
+  "/// Whether a character is not shown and can reorder or hide what follows.\n#[rustfmt::skip]\npub fn hidden(character: char) -> bool {\n    matches!(character as u32,\n" ++
+  String.intercalate "\n" (hiddenRanges.map fun (low, high) => s!"        | {low}..={high}") ++ "\n    )\n}\n\n" ++
   "/// Whether the session a check names owns its occurrences.\n#[rustfmt::skip]\npub fn owner(named: bool, known: bool, gone: bool, main: bool) -> bool {\n" ++
   "    match (named, known, gone, main) {\n" ++
   String.join (bools.flatMap fun n => bools.flatMap fun k => bools.flatMap fun g => bools.map fun m =>
@@ -388,10 +482,10 @@ def tlaSource : String :=
   String.intercalate "\n  [] " (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ seen = \"" ++ s.name.toLower ++ "\" /\\ lasted = " ++ tlaBool l ++
     " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n" ++
-  "Outage(active, silent, lasted) == CASE\n" ++
-  String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.map fun l =>
+  "Outage(active, silent, lasted, settled) == CASE\n" ++
+  String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ silent = " ++ tlaBool s ++ " /\\ lasted = " ++ tlaBool l ++
-    " -> \"" ++ (outage a s l).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n" ++
   "Tell(active, told, owned) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.map fun o =>
     "    active = " ++ tlaBool a ++ " /\\ told = " ++ tlaBool t ++ " /\\ owned = " ++ tlaBool o ++

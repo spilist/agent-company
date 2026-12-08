@@ -44,4 +44,19 @@ Both confirmed one post per occurrence across restarts of the reporter and the c
 - Any registered identity can comment in any conversation; the reporter needed no grant, and with its credential a reviewer posted into an unrelated conversation, shown under the reporter's name. Valid but Defer: this predates the change and belongs to the workspace's authority model; owner main, revisit before a second host or an untrusted reporter is enrolled.
 - A per-source sequence check would close the out-of-order report. Valid but Defer.
 
-The repairs after the review were not reviewed again.
+## Re-review of the repair
+
+One fresh read-only reviewer examined commit `a9057f2` and blocked.
+Fresh-Eye Satisfaction: parent-delegated.
+
+The reviewer confirmed that `controller` is a reserved name, one post per outage across restarts, the settle time, an occurrence beginning at `since`, and the model baselines.
+
+- A comment by another session that took an outage's key made every clock tick fail, left the outage unrecorded and refused the silent reporter's later reports. Act Before Ship: a key held by another author leaves the outage recorded and untold without an error, the author is part of the key, and a Lean rule refuses any `duty-` key that is not the actor's own.
+- One comment by an unrelated session moved `main_conversation` to a stale thread without a hold. Act Before Ship: only the commander's writing chooses it.
+- Silence counted toward a condition's unknown time, contrary to the contract. Act Before Ship: unknown is measured from the later of `since` and the reporter's return.
+- Down, back and down gave three outage posts in twenty seconds. Act Before Ship: an outage ends only after the reporter has been back for the settle time.
+- Format, line-separator and paragraph-separator characters passed through a summary. Bundle Anyway: removed where a summary is read and where it is stored, and refused in a subject.
+- The outage model passed with a reporter that never ends its outage, and `kept` passed its theorems with either bound alone. Bundle Anyway: the return is driven from the generated table with that variant failing, and a theorem guards both bounds.
+- An outage that ends before main has a conversation is never told. Bundle Anyway: stated in the contract.
+
+The second repair was read by the parent and not reviewed again.

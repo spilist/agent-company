@@ -30,11 +30,14 @@ def main (args : List String) : IO UInt32 := do
       match flags with
       | [a, b, c, d] =>
         return Json.mkObj [("change", toJson (change a seen b c).rust),
-          ("outage", toJson (outage a b c).rust),
+          ("outage", toJson (outage a b c d).rust),
           ("owner", toJson (owner a b c d)), ("tell", toJson (tell a b c).name),
           ("placed", toJson (placed a b).name), ("label", toJson (label c (placed a b))),
           ("lasting", toJson (lasting age limit)), ("settling", toJson (settling age limit)),
           ("kept", toJson (kept age limit)),
+          ("key", toJson (dutyKey age (← item.getObjValAs? String "actor"))),
+          ("allowed", toJson (keyAllowed (← item.getObjValAs? String "actor").toList (← item.getObjValAs? String "key").toList)),
+          ("hidden", toJson (hidden (← item.getObjValAs? Nat "code"))),
           ("valid", toJson (validUnknownSeconds age)), ("valid_settle", toJson (validSettleSeconds age))]
       | _ => throw "a case has four flags")
     (← IO.getStdout).putStrLn (Json.arr results).compress

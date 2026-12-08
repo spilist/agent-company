@@ -192,31 +192,37 @@ Its [process tests](command_test.rs) cover replacement of a set, an unchanged `s
 An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice, and this is its first step, without a provider run.
 [Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none.
 It ends when the condition has been reported fine for the reporter's `settle_seconds`, 300 when it stated none and 0 to 86400, or is no longer reported.
-A row whose reporter went quiet neither begins nor ends a condition's occurrence, and the time it was silent does not count toward the stated unknown time.
+A row whose reporter went quiet neither begins nor ends a condition's occurrence, and the time it was silent does not count toward the stated unknown time: unknown is measured from the later of the row's `since` and the reporter's return.
 Lean proves that a passage through unknown and a flap to fine shorter than the settle time end nothing, that settled fine and absence do end an occurrence, that without a settled report of fine any order of levels begins at most one, that posts never exceed occurrences however sights and the reporter's acts interleave, that a second act or a repeated sight changes nothing, and that a session that is main, gone, unknown or unnamed owns nothing.
 An occurrence that begins at attention begins at the row's `since`, so a condition that was already at attention when the record was introduced keeps its real start.
 
-A reporter's outage is an occurrence of the reporter itself: it begins when every report it made has been past its validity for longer than its `unknown_seconds`, and ends when it reports again or has no rows left.
-One outage covers all of that reporter's conditions, and Lean proves that silence shorter than the stated time begins none and that an open outage begins no second.
+A reporter's outage is an occurrence of the reporter itself: it begins when every report it made has been past its validity for longer than its `unknown_seconds`, and ends when the reporter has been back for its `settle_seconds` or has no rows left.
+One outage covers all of that reporter's conditions, and Lean proves that silence shorter than the stated time begins none, that an open outage begins no second, and that a reporter back for less than the settle time keeps its outage, so going down again is the same outage and no second post.
 
 The controller applies these rules to a source's rows inside each `observe`, before and after it stores the report, and once a second to every row from its own clock.
-Ages are whole seconds from the stored times: fine and reported unknown from `since`, silence from the end of the validity of the last report; a time that cannot be read is age zero.
-Schema 11 adds `unknown_seconds` and `settle_seconds` to the readings and the `workspace_occurrences` table, in which one index allows one open occurrence per source, kind and subject and another one outage per source and last report.
-Beginning an occurrence removes ended ones that the Lean rule does not keep: those that began more than 35 days ago or lie beyond the 2,000 newest.
+Ages are whole seconds from the stored times: fine from `since`, reported unknown from the later of `since` and the return, silence from the end of the validity of the last report, and a return from the first report after silence; a time that cannot be read is age zero.
+Schema 11 adds `unknown_seconds`, `settle_seconds` and the time of the last return to the readings and the `workspace_occurrences` table, in which one index allows one open occurrence per source, kind and subject and another one outage per source and last report.
+Beginning an occurrence removes ended ones that the Lean rule does not keep: those that began more than 35 days ago or lie beyond the 2,000 newest, and Lean proves that nothing older or further back is kept.
+
+A summary loses Unicode format characters and line and paragraph separators where the reporter reads it and again where the controller stores it, and a subject that contains one is refused; Lean holds the list of ranges.
 
 For a condition's occurrence the controller tells nobody.
 The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
 The reporter then sends one ordinary `comment` under its own identity and the existing checks for a comment: to the owner's conversation, or with no owner to main's conversation.
-Main's conversation is the one whose target is main, that follows the main role and that was written to most recently; the snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches these posts because their authors are automated sources.
+Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
+The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches these posts because their authors are automated sources.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
-Its request key is `duty-occurrence-` and the occurrence's number, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
+Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
+Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.
 A refused post is not retried by that process, and an occurrence with no conversation to go to stays on the board.
 
 For an outage only the controller can speak.
 It writes one comment per outage into main's conversation as `controller`, an identity no session can register and no credential carries, in the transaction that finds the outage or the first later one in which main has a conversation.
-The comment names the reporter, its last report and the number of its conditions, and has the same kind of key, so it is written once.
+The comment names the reporter, its last report and the number of its conditions, and its key ends in `controller`, so it is written once.
+If a comment by another author already has that key, as one stored before keys were reserved could, the outage is recorded, shown as waiting and never written, and neither the clock nor the reporter's next report fails.
+An outage that ends before main has any conversation is recorded and counted and never told.
 A reporter that returns after the stated time before the clock noticed is still told of, because its report settles the silence before it is stored.
 
 The snapshot puts the open occurrence beside its condition as `occurrence`, or the open outage beside each row of a silent reporter, with `kind`, `cause`, `began_at`, the conversation it was `told` in, a `placement` of `owner`, `main` or `waiting`, and `state`, the words the page shows.
@@ -228,8 +234,9 @@ The ownerless count that gates the design's second step is `told_main` plus `unt
 There is at most one post per occurrence, no post without an occurrence, no new occurrence before the previous one was reported fine for the settle time or dropped, and nothing open once settled fine or absence was applied.
 Setting `Fault` in [Duty.cfg](duty/spec/Duty.cfg) makes a check fail: `fresh_key`, a new request key for each attempt, and `volatile_keys`, a controller that forgets applied keys when it restarts, fail the first; `unknown_ends` and `flap_ends`, unknown or unsettled fine ending an occurrence, fail the third; `never_ends` fails the last.
 In this model the request key alone carries the once-only checks: a reporter that asks again for an occurrence already told still passes, and the Lean rule for telling is what forbids that.
-[Outage.tla](duty/spec/Outage.tla) checks one reporter that goes quiet and returns, with the controller's clock before or after the return: one post per outage, none for silence that ended before the stated time, and every silence that lasted told once the reporter is back.
-There `brief_begins`, an outage for any silence, `unkeyed`, a post whenever an outage is open, and `return_first`, a returning report stored before the silence is settled, each fail one of the three; the model assumes that main has a conversation.
+[Outage.tla](duty/spec/Outage.tla) checks one reporter that goes quiet, returns and settles, with the controller's clock before or after the return and every step taken from the generated table.
+There is one post per outage, none for silence that ended before the stated time, every silence that lasted is seen and told once the reporter is back, a new outage needs the one before it to have ended with the reporter settled, and nothing stays open once the controller has seen the reporter back and settled.
+There `brief_begins`, an outage for any silence, `unkeyed`, a post whenever an outage is open, `return_first`, a returning report stored before the silence is settled, `unsettled_ends`, a return that ends the outage at once, and `never_ends` each fail one of the five; the model assumes that main has a conversation.
 
 The interval between rounds may be one second.
 That is safe because a round reports only when a level or summary changed, the validity must still cover two rounds and ten seconds for each check, and checks run one after another, so a short interval adds runs of the checks and no stored requests.
@@ -237,12 +244,13 @@ That is safe because a round reports only when a level or summary changed, the v
 These limits are known and not closed.
 A delayed report applied after a newer one makes the controller follow the late level, which can end an occurrence or open one false untold occurrence until the next round.
 Two reporters on one credential replace each other's sets, so each round ends the other's occurrences and posts again.
-An actor that takes a `duty-occurrence-` key before the reporter does makes that post refused, and the occurrence then stays waiting.
 Any registered identity may comment in any conversation, so the reporter's credential can post anywhere under the reporter's name.
 
 One [differential test](duty/model_tests.rs) compares the emitted Rust with Lean, and `make test D=workspace/duty` runs the proofs, both models and that test.
 [Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the models cannot reach: the SQL that finds, ages and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
-They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one whose named owner is main and reaches main's held conversation once; one with nowhere to go and a named owner without a conversation; a stopped reporter; silence told once per outage in the later-written of two conversations on main and brief silence never; and pruning by age and by rank.
+They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one whose named owner is main and reaches main's held conversation once; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
+One test sends reports directly, because the controller is what acts: brief silence tells nobody, lasting silence is told once in the conversation the commander wrote to last although another session wrote elsewhere, a foreign session is refused the controller's and another reporter's key, back and down again inside the settle time is one outage, and a key already held leaves the next outage recorded and untold.
+Another shows that silence does not count toward a condition's unknown time.
 
 ## Upgrade
 

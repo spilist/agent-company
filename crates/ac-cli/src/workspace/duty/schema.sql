@@ -2,8 +2,10 @@ ALTER TABLE workspace_readings ADD COLUMN unknown_seconds INTEGER NOT NULL DEFAU
     CHECK (unknown_seconds > 0 AND unknown_seconds <= 86400);
 ALTER TABLE workspace_readings ADD COLUMN settle_seconds INTEGER NOT NULL DEFAULT 300
     CHECK (settle_seconds >= 0 AND settle_seconds <= 86400);
+ALTER TABLE workspace_readings ADD COLUMN resumed_at TEXT;
 CREATE TABLE workspace_occurrences (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE,
     kind TEXT NOT NULL CHECK (kind IN ('condition', 'outage')),
     source TEXT NOT NULL REFERENCES workspace_sessions(id),
     subject TEXT NOT NULL,

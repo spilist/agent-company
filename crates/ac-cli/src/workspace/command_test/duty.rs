@@ -291,17 +291,42 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
 }
 
 fn observe(w: &Workspace, key: &str, levels: [&str; 2]) {
-    w.apply(key,"worker-b",json!({"operation":"observe","valid_seconds":1,"unknown_seconds":3,"settle_seconds":0,"readings":[
+    w.apply(key,"worker-b",json!({"operation":"observe","valid_seconds":1,"unknown_seconds":3,"settle_seconds":4,"readings":[
         {"subject":"first","level":levels[0],"summary":""},{"subject":"second","level":levels[1],"summary":""}]}));
+}
+
+fn stored(w: &Workspace, query: &str) -> i64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.query_row(query, [], |r| r.get(0)).unwrap()
 }
 
 /// The controller is what acts here, so the reports are sent directly with a one-second validity.
 #[test]
 fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
     let w = Workspace::new();
-    main(&w);
+    let stale = main(&w);
     let recent = w.apply("later-main","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A later conversation on main.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     assert_eq!(w.show()["main_conversation"], recent.as_str());
+    // Another session writing in the older conversation does not move where these posts go.
+    w.apply(
+        "redirect",
+        "worker-b",
+        json!({"operation":"comment","thread":stale,"body":"An unrelated remark"}),
+    );
+    assert_eq!(w.show()["main_conversation"], recent.as_str());
+    // Nobody else can take the key of the controller's post or of another reporter's.
+    for key in [
+        "duty-occurrence-1-controller",
+        "duty-occurrence-1-worker-b",
+        "duty-anything",
+    ] {
+        w.reject(
+            key,
+            "worker-a",
+            json!({"operation":"comment","thread":stale,"body":"Taking a key"}),
+        );
+    }
     observe(&w, "report-1", ["ok", "ok"]);
     until("the reporter is silent", 10, || {
         w.show()["conditions"][0]["stale"] == true
@@ -312,26 +337,84 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
         posts_by(&w, "controller").len() == 1
     });
     let post = posts_by(&w, "controller")[0].clone();
+    assert_eq!(post["id"], "duty-occurrence-1-controller");
     assert_eq!(post["thread"], recent.as_str());
     let body = post["body"].as_str().unwrap();
     assert!(body.contains("Reporter worker-b has gone quiet"), "{body}");
     assert!(body.contains("2 standing condition"), "{body}");
+    // Back and down again inside the settle time is the same outage and no second post.
     observe(&w, "report-3", ["ok", "ok"]);
+    std::thread::sleep(Duration::from_secs(7));
+    assert_eq!(w.show()["occurrences"]["outages"], 1);
+    assert_eq!(posts_by(&w, "controller").len(), 1);
+    let open =
+        "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND ended_at IS NULL";
+    assert_eq!(stored(&w, open), 1);
+    let started = Instant::now();
+    let mut round = 0;
+    while stored(&w, open) == 1 {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the outage never ended"
+        );
+        round += 1;
+        observe(&w, &format!("steady-{round}"), ["ok", "ok"]);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(
+        started.elapsed() >= Duration::from_secs(3),
+        "ended before the settle time"
+    );
+    assert_eq!(w.show()["occurrences"]["began"], 0);
+    // A key that another author already holds leaves the next outage recorded and untold, and
+    // neither the clock nor the reporter's next report fails on it.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'duty-occurrence-2-controller',thread,'worker-a',body,recorded_at,source,digest FROM workspace_comments WHERE id='redirect'", []).unwrap();
+    until("the second outage is recorded", 20, || {
+        w.show()["occurrences"]["outages"] == 2
+    });
     rounds();
     let view = w.show();
+    assert_eq!(
+        view["conditions"][0]["occurrence"]["state"],
+        "reporter silent · waiting"
+    );
+    assert_eq!(view["occurrences"]["outages_told"], 1);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    assert_eq!(view["occurrences"]["outages"], 1);
-    assert_eq!(view["occurrences"]["began"], 0);
-    assert!(view["conditions"][0]["occurrence"].is_null());
-    // A second outage is a second post, and a reporter back at attention is its own occurrence.
-    until("the second outage is told", 20, || {
-        posts_by(&w, "controller").len() == 2
-    });
-    observe(&w, "report-4", ["attention", "ok"]);
+    observe(&w, "report-after", ["attention", "ok"]);
     let view = w.show();
-    assert_eq!(view["occurrences"]["outages"], 2);
     assert_eq!(view["occurrences"]["began"], 1);
     assert_eq!(view["occurrences"]["untold"], 1);
+}
+
+#[test]
+fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
+    let w = Workspace::new();
+    let report = |key: &str| {
+        w.apply(key,"worker-a",json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
+            {"subject":"probe","level":"unknown","summary":""}]}));
+    };
+    report("first");
+    std::thread::sleep(Duration::from_secs(7));
+    report("back");
+    let returned = Instant::now();
+    assert_eq!(w.show()["occurrences"]["began"], 0);
+    let mut round = 0;
+    while w.show()["occurrences"]["began"] == 0 {
+        assert!(
+            returned.elapsed() < Duration::from_secs(30),
+            "unknown never lasted"
+        );
+        round += 1;
+        report(&format!("steady-{round}"));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(
+        returned.elapsed() >= Duration::from_secs(4),
+        "counted the silence"
+    );
+    assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
 
 #[test]
@@ -372,7 +455,13 @@ fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
         tx.execute("INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','old','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-39 days'))", []).unwrap();
         tx.commit().unwrap();
     }
-    w.apply("begin","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new","level":"attention","summary":""}]}));
+    w.apply("begin","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new","level":"attention","summary":"wai\u{2028}ting \u{202e}70\u{200b} minutes"}]}));
+    assert_eq!(w.show()["conditions"][0]["summary"], "waiting 70 minutes");
+    let hidden = w
+        .command("hidden-subject","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new\u{202e}","level":"ok","summary":""}]}))
+        .output()
+        .unwrap();
+    assert!(!hidden.status.success());
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let count = |filter: &str| -> i64 {
         db.query_row(

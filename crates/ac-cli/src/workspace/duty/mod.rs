@@ -43,7 +43,7 @@ pub struct Count {
     pub kept_rows: u64,
 }
 
-const TOLD: &str = "FROM workspace_occurrences o LEFT JOIN workspace_comments c ON c.id='duty-occurrence-'||o.id AND c.actor=CASE o.kind WHEN 'outage' THEN 'controller' ELSE o.source END LEFT JOIN workspace_threads t ON t.id=c.thread";
+const TOLD: &str = "FROM workspace_occurrences o LEFT JOIN workspace_comments c ON c.id=o.key AND c.actor=CASE o.kind WHEN 'outage' THEN 'controller' ELSE o.source END LEFT JOIN workspace_threads t ON t.id=c.thread";
 
 struct Sight {
     outage: bool,
@@ -71,10 +71,10 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
     let conditions = super::readings::all(db)?;
     let mut sights = Vec::new();
     for condition in &conditions {
-        let (unknown, settle, age): (i64, i64, Option<i64>) = db.query_row(
-            "SELECT unknown_seconds,settle_seconds,CAST((julianday('now')-julianday(since))*86400 AS INTEGER) FROM workspace_readings WHERE source=?1 AND subject=?2",
+        let (unknown, settle, age, reported): (i64, i64, Option<i64>, Option<i64>) = db.query_row(
+            "SELECT unknown_seconds,settle_seconds,CAST((julianday('now')-julianday(since))*86400 AS INTEGER),CAST((julianday('now')-julianday(MAX(since,COALESCE(resumed_at,since))))*86400 AS INTEGER) FROM workspace_readings WHERE source=?1 AND subject=?2",
             params![condition.session, condition.subject],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
         let seen = match (condition.stale, condition.level) {
             (true, _) => Seen::Silent,
@@ -89,7 +89,7 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
             change: generated::change(
                 active(false, &condition.session, &condition.subject),
                 seen,
-                generated::lasting(seconds(age), seconds(Some(unknown))),
+                generated::lasting(seconds(reported), seconds(Some(unknown))),
                 age.is_some() && generated::settling(seconds(age), seconds(Some(settle))),
             ),
             began_at: (seen == Seen::Attention).then(|| condition.since.clone()),
@@ -98,10 +98,10 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
     let mut reporters: Vec<&str> = conditions.iter().map(|c| c.session.as_str()).collect();
     reporters.dedup();
     for reporter in reporters {
-        let (last, quiet, limit): (String, Option<i64>, i64) = db.query_row(
-            "SELECT MAX(observed_at),CAST((julianday('now')-julianday(MAX(observed_at)))*86400 AS INTEGER)-valid_seconds,unknown_seconds FROM workspace_readings WHERE source=?1",
+        let (last, quiet, limit, back, settle): (String, Option<i64>, i64, Option<i64>, i64) = db.query_row(
+            "SELECT MAX(observed_at),CAST((julianday('now')-julianday(MAX(observed_at)))*86400 AS INTEGER)-MAX(valid_seconds),MAX(unknown_seconds),CAST((julianday('now')-julianday(MAX(COALESCE(resumed_at,since))))*86400 AS INTEGER),MAX(settle_seconds) FROM workspace_readings WHERE source=?1",
             [reporter],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )?;
         let silent = conditions.iter().any(|c| c.session == reporter && c.stale);
         sights.push(Sight {
@@ -112,6 +112,7 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
                 active(true, reporter, ""),
                 silent,
                 generated::lasting(seconds(quiet), seconds(Some(limit))),
+                back.is_some() && generated::settling(seconds(back), seconds(Some(settle))),
             ),
             began_at: Some(last),
         });
@@ -126,7 +127,7 @@ fn changes(db: &Connection, source: Option<&str>) -> Result<Vec<Sight>> {
                 source: id.clone(),
                 subject: subject.clone(),
                 change: if *outage {
-                    generated::outage(true, false, false)
+                    generated::outage(true, false, false, true)
                 } else {
                     generated::change(true, Seen::Absent, false, false)
                 },
@@ -153,21 +154,23 @@ fn prune(db: &Connection) -> Result<()> {
 }
 
 /// The conversation on main that an ownerless occurrence is raised to: the one whose target is
-/// main, that follows the main role and that was written to most recently.
+/// main, that follows the main role and that the commander wrote to most recently. Nobody else's
+/// writing moves it, so a hold set there stays where these posts go.
 pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL ORDER BY (SELECT MAX(sequence) FROM workspace_comments c WHERE c.thread=t.id) DESC,t.rowid DESC LIMIT 1",
+            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL ORDER BY (SELECT MAX(sequence) FROM workspace_comments c WHERE c.thread=t.id AND c.actor='commander') DESC,t.rowid DESC LIMIT 1",
             [],
             |row| row.get(0),
         )
         .optional()?)
 }
 
-/// Open outages that main has not been told of: number, reporter and its last report.
+/// Open outages that main has not been told of: number, reporter and its last report. One whose
+/// key another author already holds is left untold and is never written.
 fn unannounced(db: &Connection) -> Result<Vec<(i64, String, String)>> {
     Ok(db
-        .prepare(&format!("SELECT o.id,o.source,o.began_at,c.id IS NOT NULL {TOLD} WHERE o.kind='outage' AND o.ended_at IS NULL"))?
+        .prepare(&format!("SELECT o.id,o.source,o.began_at,c.id IS NOT NULL {TOLD} WHERE o.kind='outage' AND o.ended_at IS NULL AND NOT EXISTS(SELECT 1 FROM workspace_comments held WHERE held.id=o.key AND held.actor<>'controller')"))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, bool>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?
         .into_iter()
@@ -191,7 +194,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
             "Reporter {reporter} has gone quiet: its last report arrived {last}, and its {unknown} standing condition(s) are unknown until it reports again.\nThe workspace controller posts this once per outage. It is an observation, not an instruction; the board shows the conditions."
         );
         let request = Request {
-            key: format!("duty-occurrence-{id}"),
+            key: generated::duty_key(u64::try_from(id)?, "controller"),
             actor: "controller".into(),
             command: Command::Comment {
                 thread: thread.clone(),
@@ -214,6 +217,16 @@ pub fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
                 db.execute(
                     "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at) VALUES (?1,?2,?3,?4,?5)",
                     params![kind, sight.source, sight.subject, cause.name(), sight.began_at.as_deref().unwrap_or(at)],
+                )?;
+                let id = db.last_insert_rowid();
+                let author = if sight.outage {
+                    "controller"
+                } else {
+                    &sight.source
+                };
+                db.execute(
+                    "UPDATE workspace_occurrences SET key=?2 WHERE id=?1",
+                    params![id, generated::duty_key(u64::try_from(id)?, author)],
                 )?;
                 prune(db)?;
             }
@@ -255,10 +268,9 @@ pub fn tick(root: &Path) -> Result<()> {
 /// earliest one.
 pub fn reported(db: &Connection, source: &str) -> Result<Value> {
     let open: Vec<Value> = db
-        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
+        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
         .query_map([source], |row| {
-            let id: i64 = row.get(0)?;
-            Ok(json!({"id":id,"key":format!("duty-occurrence-{id}"),"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?}))
+            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?}))
         })?
         .collect::<rusqlite::Result<_>>()?;
     if open.iter().all(|o| o["told"] == true) {
@@ -287,10 +299,9 @@ pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
         let find = |kind: &str, subject: &str| -> Result<Option<Occurrence>> {
             Ok(db
                 .query_row(
-                    &format!("SELECT o.id,o.cause,o.began_at,c.thread,c.id IS NOT NULL,COALESCE(t.target_key='main',0),COALESCE((SELECT json_extract(s.document,'$.label') FROM workspace_sessions s WHERE s.id=t.session),t.session,'') {TOLD} WHERE o.kind=?1 AND o.source=?2 AND o.subject=?3 AND o.ended_at IS NULL"),
+                    &format!("SELECT o.id,o.cause,o.began_at,c.thread,c.id IS NOT NULL,COALESCE(t.target_key='main',0),COALESCE((SELECT json_extract(s.document,'$.label') FROM workspace_sessions s WHERE s.id=t.session),t.session,''),o.key {TOLD} WHERE o.kind=?1 AND o.source=?2 AND o.subject=?3 AND o.ended_at IS NULL"),
                     params![kind, condition.session, subject],
                     |row| {
-                        let id: i64 = row.get(0)?;
                         let placement = generated::placed(row.get(4)?, row.get(5)?);
                         let label = generated::label(kind == "outage", placement);
                         let (placement, state) = match placement {
@@ -299,8 +310,8 @@ pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
                             Placement::Waiting => ("waiting", label.into()),
                         };
                         Ok(Occurrence {
-                            id,
-                            key: format!("duty-occurrence-{id}"),
+                            id: row.get(0)?,
+                            key: row.get(7)?,
                             kind: kind.into(),
                             cause: row.get(1)?,
                             began_at: row.get(2)?,

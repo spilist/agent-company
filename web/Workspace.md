@@ -126,15 +126,15 @@ Keep a summary stable while nothing changes, because every changed summary is a 
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
 The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and otherwise to main's conversation.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
-`ac workspace show` names main's conversation as `main_conversation`: the conversation on main that was written to most recently.
+`ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
 The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `no owner · waiting` when main has no conversation.
-A reporter that stays silent longer than `unknown_seconds` past its validity is one outage, and the workspace controller tells main once, under the name `controller`.
+A reporter that stays silent longer than `unknown_seconds` past its validity is one outage, and the workspace controller tells main once, under the name `controller`; the outage ends when the reporter has been back for `settle_seconds`.
 `ac workspace show` counts the occurrences of the last seven days under `occurrences`; `told_main` plus `untold` is the number nobody owned, and outages are counted apart.
 The report itself is delivered to no session.
 
 Before installing a release with occurrences on a workspace that already shows conditions, do two things, because every condition already at attention begins an occurrence and posts at the first report.
 Name an `owner` in the checks file for each check that has one, and open that owner's conversation.
-Read `main_conversation` from `ac workspace show` and set a [hold](<../docs/design/Delivery Class.md>) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each; check it again after the commander starts a new conversation on main, since the most recently written one is used.
+Read `main_conversation` from `ac workspace show` and set a [hold](<../docs/design/Delivery Class.md>) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each; check it again after the commander writes in another conversation on main, since only the commander's writing moves it.
 The legacy loop still wakes main for the same conditions, so these posts are additional until a legacy line is stopped.
 If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
 To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.

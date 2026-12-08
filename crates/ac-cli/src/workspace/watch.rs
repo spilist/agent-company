@@ -38,7 +38,8 @@ earliest conversation of the check's owner, a registered SESSION that is not mai
 conversation of its own, and otherwise into the conversation on main that `ac workspace show`
 names as main_conversation, where a hold batches it. The report itself names no owner. If this
 process stays silent longer than unknown_seconds past the validity, the controller tells main
-once for the outage, whatever the number of checks. `occurrences` in `ac workspace show`
+once for the outage, whatever the number of checks, until it has been back for settle_seconds.
+main_conversation is the conversation on main that the commander wrote to most recently. `occurrences` in `ac workspace show`
 counts the last seven days.
 --once runs the checks once, reports, posts what is owed and exits.
 Keep credential contents private. ENDPOINT is the existing /agent-company HTTP endpoint.";
@@ -121,10 +122,15 @@ fn post(
     )
 }
 
-fn summary(output: &[u8]) -> String {
+pub(super) fn summary(output: &[u8]) -> String {
     String::from_utf8_lossy(output)
         .lines()
-        .map(|line| line.replace(char::is_control, " ").trim().to_string())
+        .map(|line| {
+            line.replace(char::is_control, " ")
+                .replace(duty::hidden, "")
+                .trim()
+                .to_string()
+        })
         .find(|line| !line.is_empty())
         .unwrap_or_default()
         .chars()
