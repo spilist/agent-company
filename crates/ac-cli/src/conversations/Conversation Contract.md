@@ -22,6 +22,8 @@ Other provider records remain in the archived source; external attachments are r
 The [Claude Code adapter](claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
 It receives main-thread rows the CLI marks as submitted prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
 A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
+It also receives a prompt a person sent while a turn ran, which the CLI writes as an `attachment` row of type `queued_command` in `prompt` mode; queued task notifications are not received.
+The attachment's own `uuid` and timestamp identify the event, so rows imported before this rule keep their identities and encodings.
 Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
@@ -56,6 +58,25 @@ The expected head comes from the previous receipt or view; use `none` for an ini
 An exact replay leaves the selection unchanged, while a competing change from an old head is rejected.
 Selecting a source is explicit: callers should obtain the active path from Codex's thread state, rather than choose a file by timestamp or import order.
 Selection is a snapshot of that source, not a claim that it remains Codex's live head indefinitely.
+
+## Statements
+
+`ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
+The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only reads fields and calls them.
+A message is a person's when its provider row records a person, carries no provider mark and names no delivery.
+The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
+A row with no person record and no mark is unknown.
+A row names a delivery when its text holds the notification words followed by an identity; the match ignores how whitespace was wrapped or collapsed.
+A named delivery recorded as submitted to or received by the same provider session makes the row sent by ac, for the first unmarked row naming it only.
+A second row naming that delivery, a delivery of another session, a delivery in any other phase, and any named delivery when no delivery table can be read make the row unknown, never a person's.
+An identity that the delivery table does not hold does not change the row.
+Origin does not depend on whether a rewound branch was continued, so the read covers every archived version.
+The proofs state that a person's statement needs the recorded person and nothing else, that a named delivery or a missing person record never yields a person, that a delivery already counted is never sent or a person's again, and that the continuation flag is ignored.
+The delivery table is read through one [workspace function](../workspace/delivery/mention.rs), from `STORE` or from `--deliveries WORKSPACE_STORE`.
+`--sender person|sent-by-ac|automated|unknown` selects another class, and `--json` prints an array of `time`, `event` and `text`.
+The field reads, the notification match, the SQL and the composition order remain outside the proof; a boundary test holds one real row of each shape.
+Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as slash commands and compaction summaries, are not read.
+The read covers what was imported; nothing imports a session automatically yet.
 
 ## Views and limits
 

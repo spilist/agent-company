@@ -46,7 +46,7 @@ pub fn markdown(conversation: &Conversation) -> String {
     output
 }
 
-fn fenced(language: &str, text: &str) -> String {
+pub(super) fn fenced(language: &str, text: &str) -> String {
     let longest = text
         .split(|character| character != '`')
         .map(str::len)

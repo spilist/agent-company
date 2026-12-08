@@ -175,6 +175,15 @@ pub(crate) fn decode(record: &Value) -> Result<Option<Event>> {
     }))
 }
 
+/// Codex provenance was reduced to the event's origin at import; mixed provenance records both.
+pub(super) fn marks(event: &Event) -> super::statements::Marks {
+    super::statements::Marks {
+        person: matches!(event.origin.as_str(), "user" | "mixed"),
+        automated: matches!(event.origin.as_str(), "harness" | "mixed"),
+        ..Default::default()
+    }
+}
+
 pub(super) fn origin(payload: &Value) -> &'static str {
     if payload["role"] == "assistant" {
         return "assistant";

@@ -1,6 +1,7 @@
 use super::{
     Event, Result,
     codex::{Parsed, Snapshot, required},
+    statements::Marks,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -8,9 +9,33 @@ use std::path::Path;
 /// Whether journal admission may cite the event as a person's source. Codex events keep the
 /// role-only rule until their origin migration; a Claude Code event needs a recorded human origin.
 pub fn citable(event: &Event) -> bool {
+    event.role == "user" && (event.origin == "user" || row(event).is_none())
+}
+
+/// The original row of an event this adapter archived.
+pub(super) fn row(event: &Event) -> Option<&Value> {
     let row = &event.record["payload"];
-    event.role == "user"
-        && (event.origin == "user" || !(row["uuid"].is_string() && row["sessionId"].is_string()))
+    (row["uuid"].is_string() && row["sessionId"].is_string()).then_some(row)
+}
+
+/// Reads the origin fields of a user row or a queued-prompt attachment row.
+pub(super) fn marks(row: &Value) -> Marks {
+    let queued = &row["attachment"];
+    let kind = row["origin"]["kind"]
+        .as_str()
+        .or(queued["origin"]["kind"].as_str());
+    let source = row["promptSource"].as_str();
+    Marks {
+        person: kind == Some("human"),
+        automated: kind.is_some_and(|kind| kind != "human") || source == Some("system"),
+        meta: row["isMeta"] == true || queued["isMeta"] == true,
+        summary: row["isCompactSummary"] == true,
+        sidechain: row["isSidechain"] == true,
+        headless: source == Some("sdk")
+            || row["entrypoint"]
+                .as_str()
+                .is_some_and(|entry| entry.starts_with("sdk")),
+    }
 }
 
 /// Reads a Claude Code transcript; rows outside the main thread stay in the archived source only.
@@ -24,7 +49,41 @@ pub fn read(path: &Path) -> Result<Snapshot> {
     })
 }
 
+/// A prompt sent while a turn ran; the CLI writes it as an attachment row, not a user row.
+fn queued(record: &Value) -> Result<Option<Event>> {
+    let attachment = &record["attachment"];
+    let content = match &attachment["prompt"] {
+        Value::String(text) => vec![json!({"type": "text", "text": text})],
+        Value::Array(blocks) => blocks.clone(),
+        _ => return Ok(None),
+    };
+    if attachment["type"] != "queued_command"
+        || attachment["commandMode"] != "prompt"
+        || attachment["isMeta"] == true
+        || record["isSidechain"] == true
+    {
+        return Ok(None);
+    }
+    let origin = if attachment["origin"]["kind"] == "human" {
+        "user"
+    } else {
+        "unknown"
+    };
+    Ok(Some(Event {
+        id: required(record, "uuid")?.into(),
+        timestamp: required(record, "timestamp")?.into(),
+        kind: "message".into(),
+        role: "user".into(),
+        origin: origin.into(),
+        content,
+        record: json!({"timestamp": record["timestamp"], "payload": record}),
+    }))
+}
+
 fn decode(record: &Value) -> Result<Option<Event>> {
+    if record["type"] == "attachment" {
+        return queued(record);
+    }
     let assistant = record["type"] == "assistant";
     if !(assistant || record["type"] == "user") || record["isSidechain"] == true {
         return Ok(None);

@@ -1,4 +1,4 @@
-mod generated;
+pub(crate) mod generated;
 
 use super::Result;
 use crate::storage;

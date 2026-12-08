@@ -108,6 +108,7 @@ Each page examines at most 33 rowid-ordered rows, returns at most 32, and bounds
 Each page uses one SQLite read transaction, but the pages are not fenced together: their combined completeness, source authorship and authority are unknown, including at the end of pagination.
 This inventory neither attests a source nor authorizes, changes, or quarantines a grant or commission; activation requires a separate current, fenced revalidation.
 The source-origin decision table is derived from [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>): no verified observations means unknown, an internal observation excludes human-source eligibility, and contradictory human and internal observations remain visible as conflict.
+The same model attributes archived user events for the [conversation statements read](<../conversations/Conversation Contract.md#statements>), which reads the delivery table through one function and writes nothing.
 Its inputs must be independently validated and bound to the exact source identity and content; neither native `user` role nor the absence of a match establishes a human observation.
 The current inventory supplies no attribution observations, and the decision table is not yet an admission gate or a migration of existing authority.
 An authenticated commander can record `attest_source` with an exact preserved `source`, its `content_digest` and supporting `evidence`.
