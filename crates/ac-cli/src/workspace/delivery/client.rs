@@ -6,7 +6,6 @@ use std::{fs, path::Path};
 const HELP: &str =
     "usage: ac workspace delivery watch ENDPOINT CREDENTIAL_FILE unix:///SOCKET [--once]
        ac workspace delivery pane ENDPOINT CREDENTIAL_FILE TMUX_TARGET [--socket NAME] [--ssh HOST] [--once]
-       ac workspace delivery wake ENDPOINT CREDENTIAL_FILE
        ac workspace delivery read ENDPOINT CREDENTIAL_FILE DELIVERY
        ac workspace delivery received ENDPOINT CREDENTIAL_FILE DELIVERY DIGEST
        ac workspace delivery retry ENDPOINT CREDENTIAL_FILE DELIVERY EVIDENCE.json
@@ -26,14 +25,6 @@ presses Enter only once the text is on the input line, then records acceptance o
 left it. The operator asserts that the pane is the registered session. --ssh HOST runs tmux on
 another host; that host needs the same ac path, credential path and endpoint, and no delivery
 through it has been observed. --once must come last.
-
-wake is the Claude Code connector. Configure it as a SessionStart, UserPromptSubmit and Stop
-command hook with asyncRewake in the enrolled session, with literal paths; it reads the hook event
-on standard input and does nothing in any other session. The newest waiter replaces older ones.
-It waits until Claude Code lists that session as idle and the controller permits one send, then
-exits with status 2 so the idle session starts a turn with the notification. Every failure,
-including wrong usage, exits with status 1. The attempt stays uncertain until the receiver records
-its receipt; a wake is never repeated.
 
 read is read-only. After reading its selected messages, the receiver runs receipt_command.
 received records the authenticated receiver's assertion; it is not knowledge incorporation.
@@ -193,142 +184,6 @@ fn notification(id: &str, read: &str) -> String {
 
 /// Claude Code's own listing of live sessions is its supported outside view of session state.
 /// Only one unambiguous idle entry with nothing awaited permits a claim.
-fn claude_availability(listing: &Value, provider: &str) -> (Availability, String) {
-    let matching: Vec<_> = listing
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|session| session["sessionId"] == provider)
-        .collect();
-    let [session] = matching.as_slice() else {
-        return (
-            Availability::Unavailable,
-            format!(
-                "Claude Code lists {} live sessions with the matching identity",
-                matching.len()
-            ),
-        );
-    };
-    let waiting = session["waitingFor"].as_str();
-    match (session["status"].as_str(), waiting) {
-        (Some("idle"), None) => (
-            Availability::Idle,
-            "Claude Code lists the matching session as idle".into(),
-        ),
-        (Some("busy"), None) => (
-            Availability::Busy,
-            "Claude Code lists the matching session as busy; input remains pending".into(),
-        ),
-        (Some("waiting"), _) | (Some("idle" | "busy"), Some(_)) => (
-            Availability::Question,
-            format!(
-                "Claude Code lists the matching session as waiting for {}; input remains pending",
-                waiting.unwrap_or("an unnamed reason")
-            ),
-        ),
-        (status, _) => (
-            Availability::Unavailable,
-            format!(
-                "Claude Code lists the matching session with status {} and state {}; no wake is attempted",
-                status.unwrap_or("absent"),
-                session["state"].as_str().unwrap_or("absent")
-            ),
-        ),
-    }
-}
-
-fn observe_claude(provider: &str) -> (Availability, String) {
-    let program = std::env::var("AC_CLAUDE").unwrap_or_else(|_| "claude".into());
-    let listing = super::pane::run(&program, &["agents".into(), "--json".into()], b"")
-        .and_then(|output| Ok(serde_json::from_slice(&output)?));
-    match listing {
-        Ok(listing) => claude_availability(&listing, provider),
-        Err(error) => (
-            Availability::Unavailable,
-            format!("Claude Code session listing failed: {error}"),
-        ),
-    }
-}
-
-/// Runs inside the enrolled Claude Code session as a background hook and returns the
-/// notification once the controller permits one send. `None` means this is not that session,
-/// a newer waiter took over, or the session that started this waiter is gone.
-fn wake(endpoint: &str, credential: &Path) -> Result<Option<String>> {
-    let event: Value = serde_json::from_reader(std::io::stdin().lock())?;
-    let provider = event["session_id"]
-        .as_str()
-        .ok_or("The hook event has no session_id")?;
-    let credential = credential.canonicalize()?;
-    // Everything that can fail is prepared before a claim, so a committed claim always wakes.
-    let read = invocation(&[
-        "workspace",
-        "delivery",
-        "read",
-        endpoint,
-        credential.to_str().ok_or("Credential path must be UTF-8")?,
-    ])?;
-    let snapshot = json_call(endpoint, &credential, "state", None)?;
-    let registered = snapshot["sessions"].as_array().and_then(|sessions| {
-        sessions
-            .iter()
-            .find(|session| session["id"] == snapshot["actor"] && session["engine"] == "claude")
-    });
-    match registered {
-        Some(session) if session["provider_session"] == provider => (),
-        Some(_) => {
-            println!(
-                "Agent Company delivery wake: this credential is registered for another Claude Code session, so {provider} is not served."
-            );
-            return Ok(None);
-        }
-        None => return Ok(None),
-    }
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/state")))
-        .ok_or("HOME is unavailable")?
-        .join("agent-company");
-    fs::create_dir_all(&state)?;
-    // The newest waiter serves the session: every hook event renews it, so its timeout runs from
-    // the latest turn, and a waiter left behind by an earlier process yields.
-    let owner = state.join(format!(
-        "wake-{}.owner",
-        crate::storage::digest(provider.as_bytes())
-    ));
-    let token = key()?;
-    let pending = owner.with_extension(&token);
-    fs::write(&pending, &token)?;
-    fs::rename(&pending, &owner)?;
-    let parent = std::os::unix::process::parent_id();
-    loop {
-        if fs::read_to_string(&owner).ok().as_deref() != Some(token.as_str())
-            || std::os::unix::process::parent_id() != parent
-        {
-            return Ok(None);
-        }
-        let (availability, detail) = observe_claude(provider);
-        let poll = Command::Poll {
-            provider_session: provider.into(),
-            availability,
-            detail,
-        };
-        match send(endpoint, &credential, key()?, poll) {
-            Ok(receipt) if receipt["result"]["send"] == true => {
-                if let Some(id) = receipt["result"]["delivery"]["id"].as_str() {
-                    return Ok(Some(notification(id, &format!("{read} {}", quote(id)))));
-                }
-            }
-            // A changed registration or credential will not recover by waiting.
-            Err(error) if error.to_string().starts_with("Workspace request rejected") => {
-                return Err(error);
-            }
-            // An unreachable controller or lost response leaves the input pending for the next look.
-            _ => (),
-        }
-        std::thread::sleep(std::time::Duration::from_secs(5));
-    }
-}
-
 #[cfg(unix)]
 fn watch(endpoint: &str, credential: &Path, link: &Link, one: bool) -> Result<()> {
     let engines: &[&str] = match link {
@@ -419,31 +274,6 @@ pub fn run(args: &[&str]) -> Result<()> {
             pane.pin()?;
             watch(endpoint, Path::new(credential), &Link::Pane(pane), one)?
         }
-        // Exit status 2 is the wake itself, so no failure, including wrong usage, may use it.
-        ["wake", rest @ ..] => {
-            let status = match rest {
-                [endpoint, credential] => match wake(endpoint, Path::new(credential)) {
-                    Ok(Some(text)) => {
-                        // The claim is committed; a closed stderr must not turn it into a silent loss.
-                        let _ = std::io::Write::write_all(
-                            &mut std::io::stderr(),
-                            format!("{text}\n").as_bytes(),
-                        );
-                        2
-                    }
-                    Ok(None) => 0,
-                    Err(error) => {
-                        println!("Agent Company delivery wake is unavailable: {error}");
-                        1
-                    }
-                },
-                _ => {
-                    println!("usage: ac workspace delivery wake ENDPOINT CREDENTIAL_FILE");
-                    1
-                }
-            };
-            std::process::exit(status);
-        }
         ["read", endpoint, credential, id] => {
             super::super::print(&fetched(endpoint, Path::new(credential), id)?)?
         }
@@ -493,30 +323,4 @@ pub fn run(args: &[&str]) -> Result<()> {
         _ => return Err(HELP.into()),
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn claude_listing_maps_only_the_matching_live_session() {
-        let listing = json!([
-            {"sessionId":"a","status":"idle"},
-            {"sessionId":"b","status":"busy"},
-            {"sessionId":"c","status":"waiting","waitingFor":"permission prompt"},
-            {"sessionId":"d","state":"done"}
-        ]);
-        let observed = |id| claude_availability(&listing, id);
-        assert_eq!(observed("a").0, Availability::Idle);
-        assert_eq!(observed("b").0, Availability::Busy);
-        assert_eq!(observed("c").0, Availability::Question);
-        assert!(observed("c").1.contains("permission prompt"));
-        assert_eq!(observed("d").0, Availability::Unavailable);
-        assert_eq!(observed("absent").0, Availability::Unavailable);
-        assert_eq!(
-            claude_availability(&json!({}), "a").0,
-            Availability::Unavailable
-        );
-    }
 }

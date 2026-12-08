@@ -97,83 +97,14 @@ Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attem
 The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
 The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
 
-## Connect a running Claude Code session
+## Hold automated input
 
-For a Claude Code session without a reachable tmux pane, a hook inside the session can wake it instead.
-
-This path has been [observed](<../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) only for background sessions on one host against an isolated store.
-
-1. Find the session's UUID as `sessionId` in `claude agents --json`.
-2. As the commander, register it with engine `claude` and that UUID as `provider_session`, then create its credential with `ac workspace key STORE SESSION` while the controller is stopped.
-3. Add the connector to settings that session loads, such as the checkout's untracked `.claude/settings.local.json`.
-4. Send the session one prompt, or restart it, so a hook event starts the first waiter.
-
-A hook does not see shell variables set elsewhere, so write the executable, endpoint and credential path literally:
-
-```json
-{
-  "hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "/absolute/path/ac workspace delivery wake http://127.0.0.1:4817/agent-company /absolute/store/credentials/SESSION.key", "asyncRewake": true, "timeout": 86400}]}]
-  }
-}
-```
-
-In every other session the hook exits without effect.
-Each hook event starts a waiter that replaces the previous one, so the timeout runs from the session's latest prompt or turn end; the prompt event keeps a waiter alive through an interrupted or failed turn.
-The waiter reads Claude Code's own `claude agents --json` listing and polls the controller every five seconds.
-When the session is listed idle with nothing awaited and the controller permits a send, the hook exits with status 2 and the idle session starts a turn with the notification, which Claude Code records as a system notification, not a person's prompt.
-A busy session, one waiting on a permission prompt, question or dialog, and one the listing does not show as a single live entry leave the input pending.
-
-The connector is working when the session's connector observation in `ac workspace show` refreshes every few seconds.
-A wrong path, an unreachable controller or a credential registered for another session ends the hook with status 1 and a line on the hook's standard output, which Claude Code shows only in its hook diagnostics.
-To stop it, remove the hook and end the running `ac workspace delivery wake` process; removing the hook alone leaves the current waiter until its timeout.
-`/clear` and a forked session have a new session UUID, which the registered identity does not follow; such a session receives nothing until it is registered itself.
-A delivery that was claimed but never acknowledged stays uncertain and blocks later input on that conversation, as for Codex; the session's transcript shows whether a `Stop hook feedback` notification naming that delivery arrived.
-
-A source-backed main commission can enroll a finite set of registered real sessions and let an enrolled successor replace the current binding.
-Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
-The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
-The [conversation contract](<../docs/design/Conversation Workspace Contract.md>) defines those commands and the bounded lifecycle envelope.
-The [installed qualification](<../docs/design/Conversation Completion Qualification.md>) records same-task successor takeover and an independently discovered repair under the surviving local main; arbitrary provider restart and sustained operation remain separate scope.
-
-An uncertain send never retries automatically.
-Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.
-Recovery requires existing manage authority plus separate evidence of definitive non-submission and retirement of the old sender and in-flight effect.
-When those facts cannot be established, retain uncertainty and reconcile a later receiver receipt instead of resending.
-The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns these boundaries.
-
-## Report failed units to a session
-
-A trigger posts an automated event into a conversation, and the session that conversation is assigned to receives it like any other input.
-As the commander, register an identity for the trigger with an engine naming its source and a `provider_session` naming the host and trigger, then create its credential with `ac workspace key STORE SESSION`:
-
-```json
-{"key": "register-unit-trigger", "command": {"operation": "register", "session": "unit-trigger", "engine": "systemd", "provider_session": "HOST:failed-units", "label": "Failed units on HOST"}}
-```
-
-Open a conversation only for these events and assign it to the session that should respond; its identifier is the `thread` in the receipt and in `ac workspace show`.
-Events posted to a working conversation would invalidate open questions and proposals there, and events in an unassigned conversation wait undelivered.
-
-```sh
-ac workspace trigger failed-units "$ENDPOINT" "$TRIGGER_CREDENTIAL_FILE" "$CONVERSATION" 'ceal-*'
-```
-
-Each failure of a matching systemd user unit becomes one comment with the unit, its result, the time and the `journalctl` command that shows its log.
-The same failure is never posted twice, one unit produces at most three reports per hour, and all units together at most ten.
-Units already failed at first start are reported once, so clear ones nobody needs with `systemctl --user reset-failed` first.
-A unit that systemd keeps restarting never rests in the failed state and is not reported.
-To supervise it, install [`agent-company-trigger@.service`](../deploy/agent-company-trigger@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL`, `AC_CONVERSATION` and `AC_UNITS` to `~/.config/agent-company/trigger/NAME.env`, and start `agent-company-trigger@NAME`.
-Stop it with `systemctl --user stop agent-company-trigger@NAME`; its journal holds observation errors and held counts, which reach no conversation.
-Every event starts a turn in an idle receiver, so choose patterns for units whose failure is worth one.
-For events that may wait, give their conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
+A process registered with an engine outside the providers, such as `systemd`, posts automated input with `comment` like any other identity.
+For automated input that may wait, give its conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
 Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
 Create that conversation with `discuss` on the receiving session, and write its first comment as the standing instruction: every later delivery read shows that comment first, then the batch and a few comments before it.
 The conversation's `hold_seconds` in `ac workspace show` confirms the hold, pending input reports `due_at` while it waits on purpose, and the conversation's delivery panel on the page shows the same time.
 A hold is at most 86400 seconds, and `seconds` 0 removes it.
-Do not assign a held conversation to a session served only by the Claude Code wake hook, which is not polling when a hold ends.
-The legacy watch loop still reports failed units to its own main, so the same failure can reach two receivers.
 
 ## Run behind Tailscale
 

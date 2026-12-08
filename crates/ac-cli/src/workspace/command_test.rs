@@ -776,9 +776,6 @@ mod delivery;
 mod conversation;
 
 #[cfg(unix)]
-#[path = "trigger_test.rs"]
-mod trigger;
-
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
     let mut w = Workspace::new();

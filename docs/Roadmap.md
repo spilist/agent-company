@@ -46,14 +46,20 @@ Add multiple hosts, CI resource coordination, and product adapters through the s
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
 The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
 Codex app-server delivery is installed.
-A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft, and a [Claude Code wake hook](<design/Workspace Delivery Qualification.md#claude-code-wake>) covers sessions without a pane.
+A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft.
 The installed workspace has delivered once each to one enrolled Claude Code pane and one enrolled Codex pane.
 Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.
-The first non-human [trigger](<design/Trigger Delivery.md>) posts each failed systemd user unit once as conversation input, and one probe failure on the installed workspace reached an enrolled Codex pane and was receipted.
-A conversation can now carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
+A conversation can carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
 The installed workspace held three probe events for a minute and delivered them to an enrolled Codex pane as one batch.
-Next build the legacy job-completion line as the second trigger, with successes to a held conversation and failures to an urgent one; supersession by subject, delivery inside a turn and carrying held input with an urgent claim remain open for the urgent high-volume kinds.
-Before routing urgent high-volume events this way, decide how input reaches a session inside a long turn; the legacy runtime attached it to tool results.
+The page opens from the commander's [tailnet identity](<design/reviews/Tailnet Identity.md>) without a typed access key.
+The commander set the direction for the legacy watch loop on 2026-12-08: main's first duty is conversation with the commander, and most of what that loop sends to main is not an event that needs a turn.
+In its last seven days the loop passed 2,570 lines to main, of which 207 were the commander's comments.
+Answers to a request return to the conversation that asked; standing conditions such as a stalled queue, a red main or a stalled deployment appear on the board without waking a session; an event with no owner gets one noninteractive run that fixes it, hands it to an owner or raises it to main.
+The line that asks main to supply missing Korean titles is not migrated.
+Review-round findings stay with main, and the open question is how to make them more useful input, not fewer.
+A probe that posted failed systemd units as comments and a Claude Code wake hook were built and removed under this direction.
+Next show the standing conditions on the board beside the legacy lines they duplicate, then build the single-run duty, then trace review-round findings from finding to disposition to result.
+Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 

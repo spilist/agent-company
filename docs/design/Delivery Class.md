@@ -1,4 +1,4 @@
-Proposal for how automated input reaches a session without a turn per event, the decision the [first trigger](<Trigger Delivery.md#not-decided-here>) left open.
+Proposal for how automated input reaches a session without a turn per event.
 The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#delivery-class>) owns the implemented rule; one held batch has been [observed](#qualification) on the installed workspace, and no trigger with real volume posts to a held conversation yet.
 
 ## Consumer outcome
@@ -26,7 +26,7 @@ Delivery class is a property of the conversation, not of a message: a conversati
 - Everything that arrived meanwhile leaves in the same batch, so the hold is both the deferral and the coalescing rule, and the latency bound is the hold plus the receiver's busy time.
 - A conversation without a hold behaves as today, so a failure event starts a turn at once.
 - Among a receiver's due conversations, those without a hold are claimed first, then the one whose unread input is oldest; informational input never takes the idle moment from urgent input.
-- A trigger chooses its class by the conversation it posts to; one host can run an urgent event conversation and a held one.
+- An automated source chooses its class by the conversation it posts to; one host can run an urgent event conversation and a held one.
 - The hold is stored on the conversation and set by whoever may manage it, through an operation that leaves the route generation alone.
   Reassignment and a successor's binding keep it, and retuning it does not make a delivery in flight stale.
 - Due is a fact the controller computes from its own clock when a connector polls, like current routing; a poll that finds nothing due records only its observation, as a busy poll does.
@@ -40,15 +40,15 @@ The model keeps its existing proofs, and adds that a conversation that is not du
 It needs a schema change for the hold, a held state in the input-visibility model, and a due time on pending input.
 
 Held input needs a connector that is polling when the hold ends.
-The terminal and Codex connectors poll continuously; the Claude Code wake hook polls only between a hook event and its timeout, so a held conversation is not assigned to a session served only by that hook.
+The terminal and Codex connectors poll continuously.
 
 ## Alternatives
 
 A class on each message would let one conversation mix urgent and deferrable input.
 Every writer would then have to classify, the commander's own comments would need a default, and one urgent message would have to carry or skip the held ones in its batch; the legacy table was that classification, and it silently dropped kinds nobody had listed.
 
-Batching inside each trigger needs no controller change.
-Each trigger would then hold undelivered occurrences in its own state, the page could not show what is waiting, and occurrence identity would be lost inside a digest comment.
+Batching inside each automated source needs no controller change.
+Each source would then hold undelivered occurrences in its own state, the page could not show what is waiting, and occurrence identity would be lost inside a digest comment.
 
 Keeping one turn per batch and relying on the receiver being busy to coalesce is the present behavior.
 An idle receiver would start a turn for every job result, which is the cost the legacy runtime recorded.
@@ -60,7 +60,7 @@ It does not carry the urgent high-volume kinds, queue state and room asks, for t
 
 - Input that must reach a receiver inside a long turn stays open; the legacy runtime attached both classes to tool results, and an urgent line here waits for the turn to end.
 - Some kinds are only true for a while: a queue line is replaced by the next tick's line for the same head, and a room ask can be answered before it is read.
-  They need a subject key under which a newer unread message supersedes an older one, and the trigger remains the place that revalidates; neither is proposed here.
+  They need a subject key under which a newer unread message supersedes an older one, and the source remains the place that revalidates; neither is proposed here.
 - An urgent claim does not carry held input along, so a failure and a held batch for one receiver cost two turns where the legacy runtime spent one.
   Listing a receiver's other pending conversations in the notification would close this and is left until the first held conversation shows the cost.
 
@@ -76,7 +76,7 @@ Fresh-Eye Satisfaction: parent-delegated.
 - A due held conversation could take the idle moment from urgent input. Act Before Ship: conversations without a hold are claimed first.
 - Held and blocked would look alike. Act Before Ship: a blocking attempt is reported first.
 - The bounded read capped context and left the batch unbounded. Act Before Ship: fifty messages per batch, and the bound applies to non-task conversations only.
-- A session served only by the wake hook has no poller when a hold ends. Act Before Ship: stated as a precondition.
+- A session served only by the Claude Code wake hook had no poller when a hold ends. Act Before Ship: stated as a precondition, which ended when that hook was removed.
 - The basis overstated the informational share: about 41% of gated lines were urgent kinds. Act Before Ship: the basis and scope now say which kinds are carried.
 - Supersession by subject, revalidation and carrying held input with an urgent claim are needed for the urgent kinds. Valid but Defer: named under Not covered with their reasons.
 - The due rule cannot starve, and wall time does not disturb replay because an unsent poll is never stored. No change.
@@ -105,15 +105,18 @@ No reviewer has examined these repairs.
 On 2026-12-08 release `c2b2dc9` was installed on the workspace after a stopped-writer backup at `backups/before-holds-20261208T022623Z`.
 The store moved from schema 8 to 9 with the row counts of every earlier table unchanged, the integrity check passed, no stored comment time was unreadable, and all four connectors resumed.
 
-A standing conversation was opened on the enrolled Codex pane's session with a hold of sixty seconds, and the failed-unit trigger was pointed at it.
+A standing conversation was opened on the enrolled Codex pane's session with a hold of sixty seconds, and a probe process that posted each failed systemd user unit once, since removed, was pointed at it.
 Three probe units failed within half a minute and were posted as three events at 02:27:49Z.
 With the receiver observed idle, the projection reported three pending messages due at 02:28:49.458Z and nothing was claimed.
 The connector claimed one delivery of three messages at 02:28:51.369Z and submitted it at 02:28:52.533Z; the Codex session read the batch, recorded its receipt at 02:29:01.031Z and named the three units in one turn.
 
 This is one held batch from one automated source to one receiver.
-Direct input in a held conversation, urgent input beside a due held conversation, a batch above fifty and the page's due time were exercised only in process tests, and no trigger with real volume posts to a held conversation yet.
-The probe trigger was stopped and its failed units cleared afterwards.
+Direct input in a held conversation, urgent input beside a due held conversation, a batch above fifty and the page's due time were exercised only in process tests, and no source with real volume posts to a held conversation yet.
+The probe process was stopped and its failed units cleared afterwards.
 
 ## First use
 
-The second trigger would be the legacy job-completion line: successes to a held conversation and failures to an urgent one, observed on the installed workspace against the legacy line it duplicates.
+On 2026-12-08 the commander set the direction this rule now serves: main's first duty is conversation with the commander, standing conditions belong on the board without waking a session, and an event without an owner gets one noninteractive run.
+The failed-unit process that produced the batch above was removed under that direction, because it woke a session for a condition.
+A hold remains for automated input that does belong in a session's conversation, such as one summary per review round.
+Remove the hold and its table if no conversation carries one once the board conditions and the single-run duty exist.

@@ -90,8 +90,7 @@ pub fn transaction<'a>(
     Ok(transaction)
 }
 
-/// The rejection of a request whose key was first used with other input.
-pub const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
+const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
 
 pub fn replay<T: serde::de::DeserializeOwned>(
     connection: &rusqlite::Connection,

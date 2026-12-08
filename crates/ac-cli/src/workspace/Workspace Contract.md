@@ -164,18 +164,3 @@ The commander may register an unknown syntactically valid kind; registration doe
 The existing delivery connector remains Codex-only and rejects other kinds before claiming input.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
 Rollback to an older release and backup requires preservation and reconciliation of later work.
-
-## Triggers
-
-`ac workspace trigger` turns a host observation into ordinary conversation input; the [design](<../../../../docs/design/Trigger Delivery.md>) records the choice, its alternatives and its [review](<../../../../docs/design/reviews/Trigger Delivery.md>).
-A trigger authenticates as an identity registered for it and applies one `comment` per occurrence, so authority, provenance, delivery and receipt follow the rules above without a separate path.
-That identity is registered like a session with an engine outside the providers, such as `systemd`; such an identity is an automated source, is refused by every delivery connector and never receives input.
-`failed-units` reads the systemd user manager's failed units that match the required patterns every thirty seconds and reports each failed invocation once.
-The request key is `trigger-failed-unit-` followed by the invocation identity, and the body is built only from the host name and that invocation's unit, result and time, so an identical retry replays the original receipt.
-A key that already holds other input is left alone and logged, and an error for one unit does not stop the units after it.
-Only a unit resting in the failed state with a failure time is reported; a unit that systemd keeps restarting, a missing unit file and an abandoned scope are not.
-One process reports at most three new failures of a unit and ten in all per hour, and reports held ones later if they are still failed; the limits do not survive a restart.
-The trigger holds no durable state and never changes a unit; a failed round is retried at the next one.
-Events belong in a conversation of their own, because each one changes that conversation's coverage.
-The conversation's [hold](<delivery/Delivery Contract.md#delivery-class>) decides whether its events start a turn at once or wait and leave together.
-Its [process test](trigger_test.rs) covers one comment per invocation across repeated runs, a new invocation, pending delivery to the assigned session, a colliding key and an undescribable unit ahead of a reportable one, a unit without a failure time, and refusal without a pattern.

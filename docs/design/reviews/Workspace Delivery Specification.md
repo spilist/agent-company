@@ -51,7 +51,7 @@ The parent received and read both results; their pass applies to this repair bou
 
 ## Claude Code connector
 
-Two fresh read-only reviewers examined commit `2688c91`, the first Claude Code wake connector; both blocked it.
+Two fresh read-only reviewers examined commit `2688c91`, the first Claude Code wake connector, since [removed](<../Workspace Delivery Qualification.md#claude-code-wake>); both blocked it.
 Fresh-Eye Satisfaction: parent-delegated for both; neither started a Claude Code session.
 
 The failure-ordering reviewer ran the built executable against an isolated controller and a stand-in session listing.

@@ -15,7 +15,6 @@ mod source_inventory;
 mod store;
 mod threads;
 #[cfg(unix)]
-mod trigger;
 mod types;
 mod wiki;
 
@@ -38,7 +37,6 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace delivery --help
-       ac workspace trigger --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
        ac workspace source-inventory STORE [grants|commissions:ROWID]
@@ -103,7 +101,6 @@ pub fn run(args: &[String]) -> Result<()> {
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["delivery", tail @ ..] => delivery::run(tail)?,
         #[cfg(unix)]
-        ["trigger", tail @ ..] => trigger::run(tail)?,
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;
             println!("Saved verified image to {output}");

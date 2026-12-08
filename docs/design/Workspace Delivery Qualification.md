@@ -99,42 +99,14 @@ The initial exploratory Codex and Claude probe processes were stopped after evid
 
 ## Claude Code wake
 
-On 2026-12-08 an isolated controller and store, run from the candidate build, routed a commander request to a registered Claude Code 2.1.337 background session, `670f1ed1-a51d-4fac-8f87-d63a1a7d3d5e`, started in this checkout with the Haiku model.
-The session loaded the wake hook from the checkout's untracked local settings; its waiter recorded an idle observation before any input existed.
-
-| Delivery | Message | Claimed | Receipt |
-|---|---|---|---|
-| `delivery-726c28c98318c1403db74c14c17bd94f` | `request-1` | 00:22:08.079Z | 00:22:12.833Z |
-| `delivery-2d52ba1371770d21479c9f947b0387f4` | `comment-2` | 00:23:13.455Z | 00:23:16.818Z |
-
-With no keyboard input after each message was created, the idle session started a turn, ran the read command, recorded its receipt and replied with the marker each message requested.
-Both attempts moved from uncertain to received with no native identity, and both messages show the session's acknowledgement.
-The second delivery came from the waiter started when the first delivery's turn ended.
-
-Earlier probes on the same session established the mechanism and one rejected alternative.
-A background hook that exited with status 2 after 25 seconds woke the idle session, and Claude Code recorded that input with a system prompt source and a task-notification origin.
-`claude --resume SESSION PROMPT` was refused without a terminal; under a pseudo-terminal it sent the prompt and attached, and the transcript recorded the text with human origin and a queued prompt source.
-That last observation also bounds the archive's origin label: an outside process with a terminal can produce a human-origin row.
-
-After the [review repairs](<reviews/Workspace Delivery Specification.md#claude-code-connector>), a second background session, `bd4d6c69-e473-4dd7-9113-03f42cb12b86`, was enrolled against a fresh isolated store with the hook on session start, prompt submission and stop.
-Its listing row was `{"kind": "background", "status": "idle", "state": "done"}` with a process ID; other background rows on this host carried only a state and would be treated as unavailable.
-
-| Delivery | Message | Claimed | Receipt |
-|---|---|---|---|
-| `delivery-f278d780c9e0d3a37ff3660c057bfbe4` | `request-1` | 00:32:43.651Z | 00:32:50.190Z |
-| `delivery-f7ac2f5b43bcda9792e0f1e0e558b1c8` | `comment-busy` | 00:33:52.694Z | 00:33:56.340Z |
-| `delivery-cc680ba06841c2e25bb9e2fce0ecea6f` | `comment-busy-2` | 00:35:17.824Z | 00:35:21.226Z |
-
-Each was read, acknowledged and answered with its marker; one waiter process existed between deliveries, and none remained after the session was stopped.
-The two later messages were meant to arrive during a long tool call, but the session declined to run the command and was idle both times, so delivery to a busy session remains observed only against the stand-in listing in the process test.
-
-These are five deliveries to two background sessions on one host within fifteen minutes.
-A terminal-attached interactive session, a busy or waiting session, a lost wake, the hook timeout, a session restart, concurrent sessions, sustained operation and installation against the live store are unobserved.
-The throwaway sessions and isolated controllers were stopped and the local hook removed; the provider transcripts and the isolated stores remain.
+On 2026-12-08 a hook inside a Claude Code session, `ac workspace delivery wake`, woke two isolated background sessions for five deliveries, each read and receipted without keyboard input.
+The commander then restated the intended environment as CLIs left open in tmux and typed into, and the terminal connector below covers Claude Code that way.
+The hook was removed the same day as a second path to the same receiver; commits `2688c91` and `39f9a6a` hold its code, contract and observations, and its [review](<reviews/Workspace Delivery Specification.md#claude-code-connector>) remains.
+One observation outlives it: `claude --resume SESSION PROMPT` under a pseudo-terminal records its prompt as human-origin input, so an outside process with a terminal can produce a human-origin row in the archive.
 
 ## Terminal panes
 
-The wake hook above followed the existing provider-specific connector shape; the original request was typed input into CLIs left open in tmux, reached through SSH where needed.
+The removed wake hook followed the existing provider-specific connector shape; the original request was typed input into CLIs left open in tmux, reached through SSH where needed.
 On 2026-12-08 the terminal connector delivered to interactive Claude Code 2.1.337 and Codex 0.174.0 terminals in an isolated tmux server, against an isolated controller and store.
 
 | Delivery | Receiver | Message | Claimed | Receipt | Recorded submission |
