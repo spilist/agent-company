@@ -1,0 +1,188 @@
+use super::Result;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION
+
+upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
+STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
+rewrite to backups/TIME-before-REVISION, points runtime/current and AC_ASSETS in SETTINGS_FILE at
+the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
+release except this one and the one it replaced, and every such backup except the three newest.
+Write-once evidence and source snapshots, releases and earlier backups are not copied. If a unit
+does not come back, it reports the backup and the previous release, removes nothing and fails.
+Run it with the newly built executable; `make upgrade` builds and runs it.";
+
+/// What an upgrade never copies: write-once content, releases and earlier backups.
+const UNCOPIED: [&str; 4] = ["backups", "runtime", "evidence", "sources"];
+const BACKUPS: usize = 3;
+
+fn systemctl(args: &[&str]) -> Result<std::process::Output> {
+    let program = std::env::var("AC_SYSTEMCTL").unwrap_or_else(|_| "systemctl".into());
+    Ok(Command::new(program).arg("--user").args(args).output()?)
+}
+
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    let kind = fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
+    } else if kind.is_dir() {
+        fs::create_dir(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    } else if kind.is_file() {
+        fs::copy(from, to)?;
+    }
+    Ok(())
+}
+
+fn entries(directory: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    if directory.is_dir() {
+        for entry in fs::read_dir(directory)? {
+            found.push(entry?.path());
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn named(path: &Path) -> &str {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or("")
+}
+
+pub fn run(args: &[&str]) -> Result<()> {
+    let [store, settings, assets, revision] = args else {
+        return Err(HELP.into());
+    };
+    let (store, settings, assets) = (Path::new(store), Path::new(settings), Path::new(assets));
+    if revision.len() < 12 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(
+            "REVISION is a commit identity of at least twelve hexadecimal characters".into(),
+        );
+    }
+    if !store.join("journal.sqlite3").is_file() || !settings.is_file() {
+        return Err("STORE has no journal or SETTINGS_FILE is missing".into());
+    }
+    if !assets.join("index.html").is_file() {
+        return Err("Build the workspace assets before upgrading".into());
+    }
+    let runtime = store.join("runtime");
+    let releases = runtime.join("releases");
+    let release = releases.join(revision);
+    if !release.join("ac").is_file() {
+        let staging = releases.join(format!(".staging-{}", std::process::id()));
+        if staging.exists() {
+            fs::remove_dir_all(&staging)?;
+        }
+        fs::create_dir_all(&staging)?;
+        fs::copy(std::env::current_exe()?, staging.join("ac"))?;
+        copy(assets, &staging.join("workspace"))?;
+        fs::write(staging.join("revision"), format!("{revision}\n"))?;
+        fs::rename(&staging, &release)?;
+    }
+    let previous = fs::read_link(runtime.join("current")).ok();
+    let listed = systemctl(&[
+        "list-units",
+        "--plain",
+        "--no-legend",
+        "--state=active",
+        "agent-company-*",
+    ])?;
+    if !listed.status.success() {
+        return Err("The user units could not be listed".into());
+    }
+    let units: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+        .collect();
+    let all = |verb: &str| -> Result<bool> {
+        let mut args = vec![verb];
+        args.extend(units.iter().map(String::as_str));
+        Ok(units.is_empty() || systemctl(&args)?.status.success())
+    };
+    if !all("stop")? {
+        return Err("The running units could not be stopped; nothing was changed".into());
+    }
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let backup = store
+        .join("backups")
+        .join(format!("{seconds:010}-before-{}", &revision[..12]));
+    fs::create_dir_all(backup.join("store"))?;
+    for entry in entries(store)? {
+        if !UNCOPIED.contains(&named(&entry)) {
+            copy(&entry, &backup.join("store").join(named(&entry)))?;
+        }
+    }
+    let before = previous.as_deref().map(Path::to_string_lossy);
+    fs::write(
+        backup.join("previous-release"),
+        format!("{}\n", before.as_deref().unwrap_or("")),
+    )?;
+    fs::copy(settings, backup.join("workspace.env"))?;
+    let mut lines: Vec<String> = fs::read_to_string(settings)?
+        .lines()
+        .filter(|line| !line.starts_with("AC_ASSETS="))
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("AC_ASSETS={}", release.join("workspace").display()));
+    let rewritten = settings.with_extension("env.new");
+    fs::write(&rewritten, lines.join("\n") + "\n")?;
+    fs::rename(&rewritten, settings)?;
+    let link = runtime.join("current.new");
+    let _ = fs::remove_file(&link);
+    std::os::unix::fs::symlink(&release, &link)?;
+    fs::rename(&link, runtime.join("current"))?;
+    all("start")?;
+    // A connector that starts before the controller listens exits and is restarted by its unit,
+    // so each unit gets that one cycle before it is judged.
+    let wait = std::env::var("AC_UPGRADE_WAIT_SECONDS")
+        .ok()
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .unwrap_or(30);
+    let mut down = units.clone();
+    for _ in 0..=wait / 2 {
+        down.retain(|unit| {
+            !systemctl(&["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success())
+        });
+        if down.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    if !down.is_empty() {
+        return Err(format!(
+            "Not running after the upgrade: {}. The backup is {} and the previous release is {}; nothing was removed.",
+            down.join(" "),
+            backup.display(),
+            before.as_deref().unwrap_or("unknown")
+        )
+        .into());
+    }
+    for old in entries(&releases)? {
+        if old != release && Some(old.as_path()) != previous.as_deref() {
+            fs::remove_dir_all(old)?;
+        }
+    }
+    let made: Vec<PathBuf> = entries(&store.join("backups"))?
+        .into_iter()
+        .filter(|path| {
+            let name = named(path);
+            path.is_dir()
+                && name.len() > 18
+                && name[..10].bytes().all(|b| b.is_ascii_digit())
+                && name[10..].starts_with("-before-")
+        })
+        .collect();
+    for old in made.iter().rev().skip(BACKUPS) {
+        fs::remove_dir_all(old)?;
+    }
+    println!("Installed {revision}; backup at {}.", backup.display());
+    Ok(())
+}

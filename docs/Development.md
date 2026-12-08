@@ -87,7 +87,7 @@ This is the current operational review protocol; it does not claim GitHub branch
 Nothing this repository does may grow a disk without a bound that it enforces itself.
 Tests use temporary directories that are removed when they end.
 A manual probe or review copy goes under one `mktemp -d` directory and is purged before the work is reported, including by a delegated reviewer.
-The hook build bounds its generations and the build directory, and [`deploy/upgrade.sh`](../deploy/upgrade.sh) bounds releases and backups.
+The hook build bounds its generations and the build directory, and `ac workspace upgrade` bounds releases and backups.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
 
 ## Structural review
