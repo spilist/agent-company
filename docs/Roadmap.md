@@ -58,7 +58,8 @@ Answers to a request return to the conversation that asked; standing conditions 
 The line that asks main to supply missing Korean titles is not migrated.
 Review-round findings stay with main, and the open question is how to make them more useful input, not fewer.
 A probe that posted failed systemd units as comments and a Claude Code wake hook were built and removed under this direction.
-[Standing conditions](<design/Board Conditions.md>) now appear above the boards as current levels reported by host checks, start no turn, and turn unknown when their reporter goes quiet.
+[Standing conditions](<design/Board Conditions.md>) can now appear above the boards as current levels reported by host checks; they start no turn, notify nobody, and turn unknown when their reporter goes quiet.
+The legacy loop still wakes main for the same conditions.
 Next build the single-run duty from a change to attention, give a condition an owner, then trace review-round findings from finding to disposition to result.
 Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.

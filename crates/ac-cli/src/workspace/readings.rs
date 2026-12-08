@@ -19,6 +19,20 @@ fn line(text: &str, name: &str, limit: usize) -> Result<()> {
     Ok(())
 }
 
+/// The rule for one report's subjects: at most fifty distinct single lines.
+pub fn subjects(named: &[&str]) -> Result<()> {
+    if named.len() > LIMIT {
+        return Err(format!("One source reports at most {LIMIT} readings").into());
+    }
+    for (index, subject) in named.iter().enumerate() {
+        line(subject, "Reading subject", 120)?;
+        if named[..index].contains(subject) {
+            return Err("A subject appears once in a report".into());
+        }
+    }
+    Ok(())
+}
+
 /// Replaces the actor's standing readings with the reported set. A subject keeps its `since`
 /// while its level is unchanged, and a subject left out of the set is no longer reported.
 pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
@@ -32,19 +46,11 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !(1..=86400).contains(valid_seconds) {
         return Err("Readings are valid for 1 to 86400 seconds".into());
     }
-    if readings.len() > LIMIT {
-        return Err(format!("One source reports at most {LIMIT} readings").into());
-    }
-    for (index, reading) in readings.iter().enumerate() {
-        line(&reading.subject, "Reading subject", 120)?;
+    let named: Vec<&str> = readings.iter().map(|r| r.subject.as_str()).collect();
+    subjects(&named)?;
+    for reading in readings {
         if !reading.summary.is_empty() {
             line(&reading.summary, "Reading summary", 300)?;
-        }
-        if readings[..index]
-            .iter()
-            .any(|r| r.subject == reading.subject)
-        {
-            return Err("A subject appears once in a report".into());
         }
     }
     let mut changed = Vec::new();
@@ -84,10 +90,10 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 }
 
 /// Every standing reading as the board shows it now: one whose source has stopped reporting
-/// within its validity, or whose time cannot be read, is shown as unknown.
+/// within its validity, or whose time cannot be read or lies ahead, is shown as unknown.
 pub fn all(db: &Connection) -> Result<Vec<Condition>> {
     let rows = db
-        .prepare("SELECT source,subject,level,summary,since,observed_at,valid_seconds,CAST((julianday('now')-julianday(observed_at))*86400 AS INTEGER) FROM workspace_readings ORDER BY source,subject")?
+        .prepare("SELECT source,subject,level,summary,since,observed_at,valid_seconds,(julianday('now')-julianday(observed_at))*86400 FROM workspace_readings ORDER BY source,subject")?
         .query_map([], |row| {
             Ok((
                 Reading {
@@ -99,19 +105,20 @@ pub fn all(db: &Connection) -> Result<Vec<Condition>> {
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
                 row.get::<_, i64>(6)?,
-                row.get::<_, Option<i64>>(7)?,
+                row.get::<_, Option<f64>>(7)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows
         .into_iter()
-        .map(|(reading, source, since, observed_at, valid, age)| {
+        .map(|(reading, session, since, observed_at, valid, age)| {
             let valid = u64::try_from(valid).unwrap_or(0);
+            // A report from the future, as after a clock step back, says nothing about now.
             let stale = !age.is_some_and(|age| {
-                generated::fresh(u64::try_from(age.max(0)).unwrap_or(u64::MAX), valid)
+                age > -2.0 && generated::fresh(age.max(0.0).ceil() as u64, valid)
             });
             Condition {
-                source,
+                session,
                 subject: reading.subject,
                 level: if stale { Level::Unknown } else { reading.level },
                 reported: reading.level,

@@ -53,6 +53,8 @@ Absent configuration exposes no files; changing exposures requires a restart.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 Retry identical keys and input after an uncertain response.
+show and inbox list standing conditions under `conditions`: current levels reported by checks.
+Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 describe lists wire operation names or their generated fields and value guidance.
 It is read-only, requires no credentials or checkout, and grants no authority.
 

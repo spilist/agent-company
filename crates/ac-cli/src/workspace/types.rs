@@ -201,7 +201,7 @@ pub struct Reading {
 
 #[derive(Debug, Serialize)]
 pub struct Condition {
-    pub source: String,
+    pub session: String,
     pub subject: String,
     pub level: Level,
     pub reported: Level,

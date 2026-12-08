@@ -107,11 +107,12 @@ As the commander, register an identity for the reporter with an engine naming it
 ```
 
 Write the checks for that host in a file.
-Each command prints at most one summary line and exits 0 when nothing needs attention, 1 when something does and anything else when it cannot tell; it must only read, and it has ten seconds.
+Each command prints at most one summary line and exits 0 when nothing needs attention, 1 when something does and anything else when it cannot tell; it must only read, and it has ten seconds, after which it and anything it started are ended.
+`valid_seconds` is at least twice `every_seconds` plus ten seconds for each check.
 
 ```json
 {"every_seconds": 60, "valid_seconds": 600, "checks": [
-  {"subject": "failed units", "command": ["sh", "-c", "n=$(systemctl --user list-units --failed --no-legend 'myapp-*' | wc -l); [ \"$n\" -eq 0 ] || { echo \"$n failed\"; exit 1; }"]}
+  {"subject": "failed units", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
 ]}
 ```
 
@@ -119,11 +120,13 @@ Each command prints at most one summary line and exits 0 when nothing needs atte
 ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 ```
 
-The page lists what needs attention and what is unknown under Conditions, with the rest folded as fine, and `ac workspace show` lists the same rows under `conditions`.
+The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
+Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
+Nobody is notified, so a row that needs attention is seen only by someone who looks.
 Nothing is delivered to any session and no conversation changes.
 If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
 To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
-To remove a reporter's rows, stop it and apply `{"operation": "observe", "valid_seconds": 60, "readings": []}` with its credential; rows left alone stay listed as unknown.
+To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "command": {"operation": "observe", "valid_seconds": 60, "readings": []}}` with its credential; rows left alone stay listed as unknown.
 
 ## Hold automated input
 

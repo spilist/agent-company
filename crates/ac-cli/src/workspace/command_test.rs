@@ -898,7 +898,7 @@ fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|c| c["source"] == source && c["subject"] == subject)
+            .find(|c| c["session"] == source && c["subject"] == subject)
             .cloned()
     };
     let deployment = shown("worker-a", "deployment").unwrap();
@@ -1025,6 +1025,17 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert_eq!(level(&first, "runner")["level"], "unknown");
     assert_eq!(level(&first, "queue")["level"], "unknown");
     assert_eq!(first.as_array().unwrap().len(), 4);
+    // A summary cut at the limit must not leave the space that would refuse the whole report,
+    // and a helper left holding the output must not hold the watcher past the limit.
+    let long = format!("printf '{} b\\n'; sleep 30 & exit 1", "a".repeat(299));
+    write(&long);
+    let started = std::time::Instant::now();
+    let cut = watch();
+    assert_eq!(level(&cut, "deployment")["level"], "unknown");
+    assert!(started.elapsed() < std::time::Duration::from_secs(25));
+    write(&format!("printf '{} b\\n'; exit 1", "a".repeat(299)));
+    let cut = watch();
+    assert_eq!(level(&cut, "deployment")["summary"], "a".repeat(299));
     write("exit 0");
     let second = watch();
     assert_eq!(level(&second, "deployment")["level"], "ok");

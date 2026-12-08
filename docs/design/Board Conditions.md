@@ -23,6 +23,7 @@ A condition is not a message: nobody has to answer it, it can be read again at a
 - `ac workspace watch` is the reporter: it runs commands named in a host file and maps exit status 0, 1 and anything else to ok, attention and unknown.
 
 A person and an agent read the same rows.
+A reading is not [evidence](<../Company Vocabulary.yaml>): evidence is a retained observation of one revision that supports a claim, while a reading is the present state of a subject and is replaced by the next report.
 What is specific to a product or a host, such as which repository's main branch or which deployment, lives in the checks file and not in this repository.
 
 ## Alternatives
@@ -39,8 +40,10 @@ A reading for each subject in its own request would need a request per subject p
 
 ## Not covered
 
+- Nothing notifies anyone, so a row that needs attention waits until a person or an agent looks.
 - Nothing acts on a reading. An event with no owner is to get one noninteractive run that fixes it, hands it to an owner or raises it to main; that run would start from a change to attention here and is the next design.
 - A reading has no owner or link to a conversation yet, so the board cannot say who is dealing with it.
 - Level history is kept only as the current row and the request receipts; no view shows how long something was red last week.
 - The checks for this host are host configuration; a tracked, installable manifest for them is part of the unfinished installation work.
-- No legacy line is stopped by this change.
+- Every report is kept as a request; a reporter whose summaries change every minute adds about 1,440 rows a day, and nothing prunes them.
+- No legacy line is stopped by this change, so the legacy loop still wakes main for the same conditions.
