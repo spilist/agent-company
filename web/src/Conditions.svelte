@@ -28,6 +28,8 @@
   .conditions { padding: 6px 0; border-bottom: 1px solid #eee; font-size: 13px; }
   summary { display: flex; gap: 12px; align-items: baseline; cursor: pointer; min-width: 0; }
   summary strong { font-size: 16px; flex: none; }
+  summary::after { content: '▸'; color: #666; flex: none; order: 3; }
+  .conditions[open] summary::after { content: '▾'; }
   .line { display: flex; gap: 14px; min-width: 0; white-space: nowrap; overflow: hidden; }
   .line span { overflow: hidden; text-overflow: ellipsis; }
   .line .muted { flex: none; }
