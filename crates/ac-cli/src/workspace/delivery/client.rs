@@ -5,6 +5,7 @@ use std::{fs, path::Path};
 
 const HELP: &str =
     "usage: ac workspace delivery watch ENDPOINT CREDENTIAL_FILE unix:///SOCKET [--once]
+       ac workspace delivery pane ENDPOINT CREDENTIAL_FILE TMUX_TARGET [--socket NAME] [--ssh HOST] [--once]
        ac workspace delivery wake ENDPOINT CREDENTIAL_FILE
        ac workspace delivery read ENDPOINT CREDENTIAL_FILE DELIVERY
        ac workspace delivery received ENDPOINT CREDENTIAL_FILE DELIVERY DIGEST
@@ -16,6 +17,13 @@ It starts a turn on the matching loaded idle provider and leaves busy/question/u
 It never resumes a session, changes its model, edits a composer, or answers an approval.
 Uncertain attempts never resend automatically, including after restart or a lost response.
 --once performs one provider observation and at most one notification submission.
+
+pane enrolls the CLI open in a tmux pane, on this host or over SSH, whatever its engine. It reads
+the pane's screen and types only at an empty input prompt that shows no work in progress and no
+question; a draft, a dialog, a busy turn or an unrecognized screen leaves the input pending. It
+pastes the one-line notification and presses Enter separately, then records acceptance once the
+text has left the input line. The operator asserts that the pane is the registered session.
+--once must come last.
 
 wake is the Claude Code connector. Configure it as a SessionStart, UserPromptSubmit and Stop
 command hook with asyncRewake in the enrolled session, with literal paths; it reads the hook event
@@ -97,20 +105,30 @@ fn fetched(endpoint: &str, credential: &Path, id: &str) -> Result<Value> {
     Ok(value)
 }
 
+/// Where a notification is typed or submitted: Codex's app-server, or a terminal pane.
 #[cfg(unix)]
-fn once(
-    endpoint: &str,
-    credential: &Path,
-    provider_endpoint: &str,
-    provider: &str,
-) -> Result<Value> {
-    let observation = super::native::Native::connect(provider_endpoint).and_then(|mut native| {
-        let (availability, detail) = native.observe(provider)?;
-        Ok((native, availability, detail))
-    });
-    let (mut native, availability, detail) = match observation {
-        Ok((native, availability, detail)) => (Some(native), availability, detail),
-        Err(error) => (None, Availability::Unavailable, error.to_string()),
+enum Link {
+    Codex(String),
+    Pane(super::pane::Pane),
+}
+
+#[cfg(unix)]
+fn once(endpoint: &str, credential: &Path, link: &Link, provider: &str) -> Result<Value> {
+    let (mut native, availability, detail) = match link {
+        Link::Codex(socket) => {
+            let observed = super::native::Native::connect(socket).and_then(|mut native| {
+                let (availability, detail) = native.observe(provider)?;
+                Ok((native, availability, detail))
+            });
+            match observed {
+                Ok((native, availability, detail)) => (Some(native), availability, detail),
+                Err(error) => (None, Availability::Unavailable, error.to_string()),
+            }
+        }
+        Link::Pane(pane) => {
+            let (availability, detail) = pane.observe();
+            (None, availability, detail)
+        }
     };
     let receipt = send(
         endpoint,
@@ -128,11 +146,12 @@ fn once(
     let (id, read) = claimed(&receipt, endpoint, credential)?;
     let id = id.as_str();
     let text = notification(id, &read);
-    let outcome = match native
-        .as_mut()
-        .ok_or("Native connection unavailable after claim")?
-        .submit(provider, id, &text)
-    {
+    let submitted = match (link, native.as_mut()) {
+        (Link::Pane(pane), _) => pane.submit(id, &text),
+        (Link::Codex(_), Some(native)) => native.submit(provider, id, &text),
+        (Link::Codex(_), None) => Err("Native connection unavailable after claim".into()),
+    };
+    let outcome = match submitted {
         Ok(submission) => Outcome::Accepted { submission },
         Err(error) => Outcome::Uncertain {
             problem: format!(
@@ -219,37 +238,9 @@ fn claude_availability(listing: &Value, provider: &str) -> (Availability, String
 }
 
 fn observe_claude(provider: &str) -> (Availability, String) {
-    let listing = (|| -> Result<Value> {
-        let program = std::env::var_os("AC_CLAUDE").unwrap_or_else(|| "claude".into());
-        let mut child = std::process::Command::new(program)
-            .args(["agents", "--json"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()?;
-        // The listing is small, so it fits the pipe while the deadline is enforced here.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if std::time::Instant::now() >= deadline {
-                child.kill()?;
-                child.wait()?;
-                return Err("it did not finish within 10 seconds".into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        };
-        if !status.success() {
-            return Err(format!("it exited with {status}").into());
-        }
-        let mut output = Vec::new();
-        std::io::Read::read_to_end(
-            child.stdout.as_mut().ok_or("its output is unavailable")?,
-            &mut output,
-        )?;
-        Ok(serde_json::from_slice(&output)?)
-    })();
+    let program = std::env::var("AC_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let listing = super::pane::run(&program, &["agents".into(), "--json".into()], b"")
+        .and_then(|output| Ok(serde_json::from_slice(&output)?));
     match listing {
         Ok(listing) => claude_availability(&listing, provider),
         Err(error) => (
@@ -339,8 +330,15 @@ fn wake(endpoint: &str, credential: &Path) -> Result<Option<String>> {
 }
 
 #[cfg(unix)]
-fn watch(endpoint: &str, credential: &Path, provider_endpoint: &str, one: bool) -> Result<()> {
-    super::native::endpoint_path(provider_endpoint)?;
+fn watch(endpoint: &str, credential: &Path, link: &Link, one: bool) -> Result<()> {
+    let engines: &[&str] = match link {
+        Link::Codex(socket) => {
+            super::native::endpoint_path(socket)?;
+            &["codex"]
+        }
+        // Engines whose terminal screens the pane reader has been checked against.
+        Link::Pane(_) => &["codex", "claude"],
+    };
     let credential = credential.canonicalize()?;
     let snapshot = json_call(endpoint, &credential, "state", None)?;
     let actor = snapshot["actor"]
@@ -351,14 +349,14 @@ fn watch(endpoint: &str, credential: &Path, provider_endpoint: &str, one: bool) 
         .and_then(|sessions| {
             sessions
                 .iter()
-                .find(|s| s["id"] == actor && s["engine"] == "codex")
+                .find(|s| s["id"] == actor && engines.iter().any(|engine| s["engine"] == *engine))
         })
-        .ok_or("Delivery watch requires a registered Codex session credential")?;
+        .ok_or("This connector does not serve the credential's registered engine")?;
     let provider = session["provider_session"]
         .as_str()
         .ok_or("Missing registered provider identity")?;
     loop {
-        match once(endpoint, &credential, provider_endpoint, provider) {
+        match once(endpoint, &credential, link, provider) {
             Ok(receipt) => {
                 if one || !receipt["result"]["delivery"].is_null() {
                     super::super::print(&receipt)?;
@@ -377,7 +375,12 @@ fn watch(endpoint: &str, credential: &Path, provider_endpoint: &str, one: bool) 
 }
 
 #[cfg(not(unix))]
-fn watch(_: &str, _: &Path, _: &str, _: bool) -> Result<()> {
+enum Link {
+    Codex(String),
+}
+
+#[cfg(not(unix))]
+fn watch(_: &str, _: &Path, _: &Link, _: bool) -> Result<()> {
     Err("Native delivery currently requires a local Unix socket".into())
 }
 
@@ -387,7 +390,32 @@ pub fn run(args: &[&str]) -> Result<()> {
         ["watch", endpoint, credential, provider, tail @ ..]
             if tail.is_empty() || *tail == ["--once"] =>
         {
-            watch(endpoint, Path::new(credential), provider, !tail.is_empty())?
+            watch(
+                endpoint,
+                Path::new(credential),
+                &Link::Codex((*provider).into()),
+                !tail.is_empty(),
+            )?
+        }
+        #[cfg(unix)]
+        ["pane", endpoint, credential, target, options @ ..] => {
+            let mut pane = super::pane::Pane {
+                target: (*target).into(),
+                socket: None,
+                ssh: None,
+            };
+            let mut one = false;
+            let mut options = options.iter();
+            while let Some(option) = options.next() {
+                match (*option, options.next()) {
+                    ("--once", None) => one = true,
+                    ("--once", Some(_)) => return Err(HELP.into()),
+                    ("--socket", Some(name)) => pane.socket = Some((*name).into()),
+                    ("--ssh", Some(host)) => pane.ssh = Some((*host).into()),
+                    _ => return Err(HELP.into()),
+                }
+            }
+            watch(endpoint, Path::new(credential), &Link::Pane(pane), one)?
         }
         // Exit status 2 is the wake itself, so no failure, including wrong usage, may use it.
         ["wake", rest @ ..] => {

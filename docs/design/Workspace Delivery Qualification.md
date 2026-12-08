@@ -132,6 +132,31 @@ These are five deliveries to two background sessions on one host within fifteen 
 A terminal-attached interactive session, a busy or waiting session, a lost wake, the hook timeout, a session restart, concurrent sessions, sustained operation and installation against the live store are unobserved.
 The throwaway sessions and isolated controllers were stopped and the local hook removed; the provider transcripts and the isolated stores remain.
 
+## Terminal panes
+
+The wake hook above followed the existing provider-specific connector shape; the original request was typed input into CLIs left open in tmux, reached through SSH where needed.
+On 2026-12-08 the terminal connector delivered to interactive Claude Code 2.1.337 and Codex 0.174.0 terminals in an isolated tmux server, against an isolated controller and store.
+
+| Delivery | Receiver | Message | Claimed | Receipt | Recorded submission |
+|---|---|---|---|---|---|
+| `delivery-285f9736107490d35c6ac3b28a1f80b5` | Claude Code | `req-claude` | 01:05:35.863Z | 01:05:42.249Z | uncertain |
+| `delivery-919be753cc453c91408da8a3b53c8a9a` | Codex, read-only sandbox | `req-codex` | 01:05:35.842Z | none | `tmux %2 1677600` |
+| `delivery-bdf43cd8f1f5fcaea0ad8060b16f9fb9` | Codex, network allowed | `req-codex2` | 01:07:44.030Z | 01:07:52.809Z | `tmux %3 1921586` |
+| `delivery-95854cb3ce69022dc6381b33376ce025` | Claude Code | `c2` | 01:08:52.374Z | 01:08:56.212Z | `tmux %0 1667869` |
+
+Each typed notification started a turn in the same terminal process with no keyboard input.
+Three receivers read the batch, recorded their receipt and answered with the requested marker.
+The first Codex terminal ran with a read-only sandbox that blocked the read command's connection; it reported the unknown outcome and did not retry, so that attempt stays submitted without a receipt.
+The first Claude delivery was wrongly recorded uncertain: Claude Code draws its status hints and busy prompt dim, and the first reader discarded dim text before looking for work in progress.
+The reader now takes markers from the full text and only the draft from undimmed text; the later deliveries were recorded as submitted.
+
+Before `c2`, literal text was typed on the Claude input line.
+The connector observed the draft, left the input pending for eight seconds, and claimed one second after the line was cleared.
+Through `--ssh localhost`, which this host does not authorize, the connector recorded an unavailable observation carrying the SSH error and typed nothing.
+
+A successful SSH delivery, a pane showing a permission prompt or question, a pane whose program exited, a keystroke racing the paste, OpenCode and Muse terminals, sustained operation and the installed workspace are unobserved.
+The isolated tmux server, connectors and controller were stopped; the provider transcripts and the isolated store remain.
+
 ## Remaining scope
 
 Claude Code delivery to the installed workspace, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.

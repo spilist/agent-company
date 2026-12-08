@@ -70,7 +70,27 @@ Enable `agent-company-delivery@SESSION.service`; inspect its journal for connect
 Stopping this service stops new polling and leaves existing uncertain attempts intact.
 SSH delivery remains separate work.
 
+## Connect a CLI open in a terminal
+
+This is the general path: the receiver is whatever CLI is open in a tmux pane, on the controller's host or reached over SSH.
+Register the session and bootstrap its credential as above, then name its pane:
+
+```sh
+ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" main:0.0
+ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" main:0.0 --ssh worker-host
+```
+
+`--socket NAME` selects a non-default tmux server, and `--once` as the last option performs one observation and at most one submission.
+The connector reads the pane's screen every two seconds and types only at an empty input prompt that shows neither work in progress nor a question.
+A draft on the input line, a dialog, a running turn and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
+It pastes the one-line notification, presses Enter separately, and records the submission once the text has left the input line; text still on the line after five seconds is recorded as uncertain and is not typed again.
+The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a moved or reused pane receives the input.
+Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace Delivery Qualification.md#terminal-panes>); other engines are refused until theirs are.
+The same user-service pattern as the Codex connector supervises it across restarts.
+
 ## Connect a running Claude Code session
+
+For a Claude Code session without a reachable tmux pane, a hook inside the session can wake it instead.
 
 This path has been [observed](<../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) only for background sessions on one host against an isolated store.
 

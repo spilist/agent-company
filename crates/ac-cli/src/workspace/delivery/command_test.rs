@@ -566,3 +566,78 @@ fn claude_wake_hook_claims_once_for_its_own_idle_session_and_leaves_receipt_to_t
     assert_eq!(view["delivery"]["attempts"].as_array().unwrap().len(), 1);
     assert_eq!(view["delivery"]["connectors"][0]["availability"], "busy");
 }
+
+#[cfg(unix)]
+#[test]
+fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Workspace::new();
+    w.open();
+    let bin = w.directory.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let log = w.directory.path().join("tmux.log");
+    let screen = w.directory.path().join("screen");
+    // The stand-in remote shell runs the single command line it is given, as sshd would.
+    let ssh = "#!/bin/sh\nfor last; do :; done\nexec sh -c \"$last\"\n";
+    let tmux = format!(
+        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \"$1\" in\n display-message) echo '%7 4242 0' ;;\n capture-pane) cat '{screen}' ;;\n load-buffer) cat > '{log}.pasted' ;;\nesac\n",
+        log = log.display(),
+        screen = screen.display()
+    );
+    for (name, body) in [("ssh", ssh), ("tmux", tmux.as_str())] {
+        fs::write(bin.join(name), body).unwrap();
+        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let target = "ma'in session:0.1";
+    let once = || {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "delivery", "pane"])
+                .arg(&w.endpoint)
+                .arg(w.credential("worker-a"))
+                .args([target, "--ssh", "worker-host", "--once"])
+                .env(
+                    "PATH",
+                    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+                )
+                .output()
+                .unwrap(),
+        )
+    };
+    fs::write(&screen, "❯ a person is typing\n").unwrap();
+    assert_eq!(once()["result"]["send"], false);
+    assert_eq!(
+        w.show()["delivery"]["connectors"][0]["availability"],
+        "busy"
+    );
+    assert!(!fs::read_to_string(&log).unwrap().contains("paste-buffer"));
+    fs::write(&screen, "earlier output\n❯ \n").unwrap();
+    let recorded = once();
+    assert_eq!(recorded["result"]["delivery"]["phase"], "submitted");
+    assert_eq!(
+        recorded["result"]["delivery"]["native_id"],
+        "tmux %7 4242 then Idle"
+    );
+    let id = recorded["result"]["delivery"]["id"].as_str().unwrap();
+    let pasted = fs::read_to_string(format!("{}.pasted", log.display())).unwrap();
+    assert!(pasted.starts_with(&format!("Agent Company delivery {id}.")) && !pasted.contains('\n'));
+    let calls = fs::read_to_string(&log).unwrap();
+    assert!(
+        calls.contains(&format!("paste-buffer|-p|-d|-b|ac-{id}|-t|{target}|")),
+        "{calls}"
+    );
+    assert!(calls.contains(&format!("send-keys|-t|{target}|Enter|")));
+    assert_eq!(calls.matches("paste-buffer").count(), 1);
+    assert_eq!(
+        once()["result"]["send"],
+        false,
+        "an unacknowledged batch is not typed again"
+    );
+    assert_eq!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .matches("paste-buffer")
+            .count(),
+        1
+    );
+}

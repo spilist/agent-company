@@ -2,6 +2,7 @@ mod client;
 mod generated;
 #[cfg(unix)]
 mod native;
+mod pane;
 mod store;
 mod types;
 

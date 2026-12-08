@@ -24,6 +24,19 @@ Its last observation and timestamp are evidence of a check, not proof of current
 Observation and native input are not atomic; the provider owns input ordering if another caller starts a turn in between.
 The adapter neither invokes approval-response operations nor treats provider acceptance as a receiver's receipt.
 
+## Terminal connector
+
+`delivery pane` serves the original delivery shape: a CLI left open in a tmux pane receives typed input, locally or through SSH, whatever its engine.
+The engine-specific part is one [screen reader](pane.rs); claim, uncertainty, receipt and recovery are the controller rules above.
+It reads a styled capture of the pane and reports idle only for an empty input prompt on a screen that shows neither work in progress nor a question.
+Dim placeholder text and the cursor cell are not input; any other text on the input line is a person's draft, and a draft, a dialog, a running turn, an exited program and an unrecognized screen all leave input pending.
+After the claim it loads the notification as one line into a named buffer, pastes it as a bracketed paste and sends Enter as a separate key, because a CLI can ignore an Enter that arrives inside a paste.
+Acceptance is recorded with the pane and process identity once the text has left the input line; an error or text still present after five seconds is uncertain and is never typed again.
+Screen observation and typing are not atomic: a keystroke between them joins the same input line, and the provider owns that ordering.
+The pane names a terminal, not a provider session; the binding between the two is an operator assertion that this adapter does not verify.
+Over SSH each tmux call is one quoted remote command with a five-second connection limit and a ten-second run limit; an unreachable host is an unavailable observation.
+The connector serves engines whose screens have been checked, currently Codex and Claude Code.
+
 ## Claude Code connector
 
 `delivery wake` is the same connector for a registered Claude Code session, run as a background command hook inside that session.
@@ -75,6 +88,7 @@ Exhaustive differential checks compare all transition and batch-exclusion inputs
 The availability predicate is also generated and compared across all four observations.
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
+A process test drives the terminal connector through stand-in `ssh` and `tmux` commands: a draft leaves input pending, an empty prompt receives one bracketed paste and a separate Enter with the target quoted through the remote shell, and an unacknowledged batch is not typed again.
 A process test runs the wake hook against a stand-in session listing: its own idle session, another session, wrong usage, a missing credential, an unreachable controller, a busy session and replacement by a newer waiter.
 [HTTP and native-protocol process tests](command_test.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
