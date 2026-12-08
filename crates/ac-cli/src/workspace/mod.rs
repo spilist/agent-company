@@ -10,12 +10,14 @@ mod images;
 mod lifecycle;
 mod operations;
 mod provider_generated;
+mod readings;
 mod server;
 mod source_inventory;
 mod store;
 mod threads;
 #[cfg(unix)]
 mod types;
+mod watch;
 mod wiki;
 
 use std::{
@@ -37,6 +39,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace delivery --help
+       ac workspace watch --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
        ac workspace source-inventory STORE [grants|commissions:ROWID]
@@ -50,6 +53,8 @@ Absent configuration exposes no files; changing exposures requires a restart.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 Retry identical keys and input after an uncertain response.
+show and inbox list standing conditions under `conditions`: current levels reported by checks.
+Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 describe lists wire operation names or their generated fields and value guidance.
 It is read-only, requires no credentials or checkout, and grants no authority.
 
@@ -100,6 +105,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["delivery", tail @ ..] => delivery::run(tail)?,
+        ["watch", tail @ ..] => watch::run(tail)?,
         #[cfg(unix)]
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;

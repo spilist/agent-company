@@ -164,6 +164,54 @@ pub struct QuestionView {
     pub current: bool,
 }
 
+/// How a standing condition reads: nothing to do, something a person or an owner should look
+/// at, or not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Ok,
+    Attention,
+    Unknown,
+}
+
+impl Level {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Attention => "attention",
+            Self::Unknown => "unknown",
+        }
+    }
+    pub fn named(name: &str) -> Self {
+        match name {
+            "ok" => Self::Ok,
+            "attention" => Self::Attention,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reading {
+    pub subject: String,
+    pub level: Level,
+    pub summary: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Condition {
+    pub session: String,
+    pub subject: String,
+    pub level: Level,
+    pub reported: Level,
+    pub stale: bool,
+    pub summary: String,
+    pub since: String,
+    pub observed_at: String,
+    pub valid_seconds: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Thread {
     pub id: String,
@@ -206,4 +254,5 @@ pub struct View {
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
+    pub conditions: Vec<Condition>,
 }

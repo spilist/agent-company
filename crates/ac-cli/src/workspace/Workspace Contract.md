@@ -164,3 +164,24 @@ The commander may register an unknown syntactically valid kind; registration doe
 The existing delivery connector remains Codex-only and rejects other kinds before claiming input.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
 Rollback to an older release and backup requires preservation and reconciliation of later work.
+
+## Standing conditions
+
+`observe` replaces the authenticated identity's set of standing readings; the [design](<../../../../docs/design/Board Conditions.md>) records the choice.
+It requires a registered identity, so the commander credential cannot report, and an identity can change only the readings stored under its own name.
+A report carries `valid_seconds` from 1 to 86400 and at most fifty readings, each with a distinct one-line `subject` of at most 120 characters, a `level` of `ok`, `attention` or `unknown`, and a one-line `summary` of at most 300 characters that may be empty.
+The controller keeps one row per source and subject: `since` moves only when the level changes, `observed_at` and the summary move with every report, and a subject absent from a report is removed.
+The snapshot lists every row under `conditions` for every authenticated reader, with the reporting identity as `session`.
+`since` is when the row's present level began, so a level that passes through `unknown`, as after one check timeout, starts again, and a row that went stale and resumed at the same level keeps its earlier time.
+Every report is stored as a request, and nothing prunes them.
+A row whose last report is older than its validity, or whose time cannot be read or lies more than two seconds ahead, is listed with level `unknown`, `stale` true and its last reported level under `reported`; Lean proves that such a reading is not fresh and stays so until a new report.
+A reading writes no comment, changes no conversation's coverage or route, grants no authority and creates no delivery.
+Schema 10 adds the table; an earlier build refuses the store, so a rollback needs the backup taken before the upgrade.
+
+`ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]` is the reporter.
+It runs each check's command and reports exit status 0 as `ok`, 1 as `attention`, and any other status, a command that cannot start and one that runs longer than ten seconds as `unknown`; the first non-empty output line, cut to the summary limit, is the summary.
+A check runs in its own process group, which is ended at the ten-second limit together with anything it left holding its output, and output beyond a mebibyte is discarded.
+It reports when a level or summary changes and again early enough for a full round to finish inside the validity, and requires the validity to be at least twice the interval plus ten seconds for each check.
+It checks the subjects against the report rule before its first round, retries a report lost to an unreachable or uncertain controller, and ends when the controller refuses one.
+The checks are trusted host configuration run with the reporter's own privileges and must only read.
+Its [process tests](command_test.rs) cover replacement of a set, an unchanged `since`, silence turning readings unknown, refusal of the commander and of malformed reports, the mapping of exit statuses, a summary cut at the limit and a helper left holding a check's output; a unit test covers a late, a future and an unreadable report time.

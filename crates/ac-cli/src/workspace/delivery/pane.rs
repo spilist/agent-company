@@ -20,13 +20,35 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
-/// Runs a short command to completion, feeding `input`, and fails after ten seconds.
+/// Runs a short command to completion, feeding `input`, and fails unless it exits with success.
 pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
-    let mut child = Command::new(program)
+    let (status, output, problem) = finish(program, args, input)?;
+    if !status.success() {
+        return Err(format!(
+            "{program} exited with {status}: {}",
+            String::from_utf8_lossy(&problem).trim()
+        )
+        .into());
+    }
+    Ok(output)
+}
+
+/// Runs a short command to its exit status, output and error text. The command, anything it
+/// leaves holding its output, and the first mebibyte of each stream share one ten-second limit.
+pub fn finish(
+    program: &str,
+    args: &[String],
+    input: &[u8],
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
         .spawn()
         .map_err(|error| format!("{program} could not start: {error}"))?;
     // A command that exits before reading its input still has an exit status worth reporting.
@@ -37,13 +59,17 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
         .write_all(input);
     // Both pipes are drained while the command runs, so a large capture cannot stall it.
     let drain = |stream: Option<Box<dyn Read + Send>>| {
+        let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            if let Some(mut stream) = stream {
-                let _ = stream.read_to_end(&mut bytes);
+            if let Some(stream) = stream {
+                let mut kept = stream.take(1 << 20);
+                let _ = kept.read_to_end(&mut bytes);
+                let _ = std::io::copy(&mut kept.into_inner(), &mut std::io::sink());
             }
-            bytes
-        })
+            let _ = sender.send(bytes);
+        });
+        receiver
     };
     let output = drain(
         child
@@ -58,29 +84,39 @@ pub fn run(program: &str, args: &[String], input: &[u8]) -> Result<Vec<u8>> {
             .map(|s| Box::new(s) as Box<dyn Read + Send>),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
+    // The whole group ends with the command, so a helper it started cannot outlive the limit.
+    let end = |child: &mut std::process::Child| {
+        #[cfg(target_os = "linux")]
+        if let Some(group) = i32::try_from(child.id())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    };
+    let late = || format!("{program} did not finish within 10 seconds");
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if Instant::now() >= deadline {
-            child.kill()?;
-            child.wait()?;
-            return Err(format!("{program} did not finish within 10 seconds").into());
+            end(&mut child);
+            return Err(late().into());
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let output = output.join().map_err(|_| "command output is unavailable")?;
-    let problem = problem
-        .join()
-        .map_err(|_| "command output is unavailable")?;
-    if !status.success() {
-        return Err(format!(
-            "{program} exited with {status}: {}",
-            String::from_utf8_lossy(&problem).trim()
-        )
-        .into());
-    }
-    Ok(output)
+    let wait = |stream: std::sync::mpsc::Receiver<Vec<u8>>| {
+        stream
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+    };
+    let (Some(output), Some(problem)) = (wait(output), wait(problem)) else {
+        end(&mut child);
+        return Err(late().into());
+    };
+    Ok((status, output, problem))
 }
 
 /// Text of one captured line without escape sequences. With `typed_only`, dim placeholder text

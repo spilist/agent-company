@@ -341,3 +341,32 @@ test('the configured tailnet identity opens the workspace without an access key,
     await other.close();
   } finally { await f.close(); }
 });
+
+test('standing conditions show what needs attention above the boards and turn unknown when their source goes quiet', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
+    await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
+    const strip = page.getByRole('region', { name: 'Standing conditions' });
+    const heading = page.getByRole('heading', { name: 'Conversations', exact: true });
+    await expect(strip.locator('[data-count="attention"]')).toHaveText('▲ 1 needs attention: deployment');
+    await expect(strip.locator('[data-count="ok"]')).toHaveText('1 fine');
+    await expect(strip.locator('[data-level="attention"]')).toBeHidden();
+    const top = (await heading.boundingBox())!.y;
+    await strip.locator('summary').click();
+    await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
+    await strip.locator('summary').click();
+    await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 1, readings: [{ subject: 'main branch', level: 'ok', summary: '' }, { subject: 'runner', level: 'unknown', summary: '' }, { subject: 'queue', level: 'attention', summary: 'three pull requests wait' }] });
+    await expect(strip.locator('[data-count="unknown"]')).toHaveText('? 3 unknown: main branch, queue, runner');
+    await expect(strip.locator('[data-count="attention"]')).toHaveCount(0);
+    expect((await heading.boundingBox())!.y).toBe(top);
+    await strip.locator('summary').click();
+    await expect(strip.locator('[data-level="unknown"]').first()).toContainText('No report since');
+    await expect(strip.locator('[data-level="unknown"]').nth(1)).toContainText('last reported as needing attention');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(strip.locator('[data-level="unknown"]').first()).toBeVisible();
+    expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(f.show().comments).toEqual([]);
+  } finally { await f.close(); }
+});

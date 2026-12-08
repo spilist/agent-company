@@ -204,3 +204,73 @@ fn the_socket_table_names_one_owner_for_an_exact_loopback_connection() {
     let v6: std::net::SocketAddr = "[::1]:50000".parse().unwrap();
     assert_eq!(super::server::owner(table, v6, at(4817)), None);
 }
+
+#[test]
+fn generated_freshness_matches_lean() {
+    let cases: Vec<(u64, u64)> = [0, 1, 599, 600, 601]
+        .into_iter()
+        .flat_map(|age| [1, 600].map(|valid| (age, valid)))
+        .collect();
+    let inputs: Vec<_> = cases
+        .iter()
+        .map(|(age, valid)| json!({"age":age,"valid":valid}))
+        .collect();
+    assert_eq!(
+        cases
+            .iter()
+            .map(|(age, valid)| generated::fresh(*age, *valid))
+            .collect::<Vec<_>>(),
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>(
+            "journal",
+            "workspace-fresh-eval",
+            &inputs
+        )
+    );
+}
+
+#[test]
+fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_readable() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY); INSERT INTO workspace_sessions VALUES ('w');")
+        .unwrap();
+    db.execute_batch(include_str!("readings.sql")).unwrap();
+    for (subject, observed, valid) in [
+        (
+            "recent",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds')",
+            2,
+        ),
+        (
+            "just late",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','-2.4 seconds')",
+            2,
+        ),
+        (
+            "ahead",
+            "strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 hours')",
+            2,
+        ),
+        ("unreadable", "'not a time'", 600),
+    ] {
+        db.execute(
+            &format!("INSERT INTO workspace_readings VALUES ('w',?1,'ok','','2026-01-01T00:00:00Z',{observed},?2)"),
+            rusqlite::params![subject, valid],
+        )
+        .unwrap();
+    }
+    let shown: Vec<_> = super::readings::all(&db)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.subject, c.level, c.stale))
+        .collect();
+    use super::types::Level::{Ok, Unknown};
+    assert_eq!(
+        shown,
+        [
+            ("ahead".to_string(), Unknown, true),
+            ("just late".to_string(), Unknown, true),
+            ("recent".to_string(), Ok, false),
+            ("unreadable".to_string(), Unknown, true)
+        ]
+    );
+}

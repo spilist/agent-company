@@ -20,6 +20,7 @@ Write in the persistent **Message** composer, with optional pasted or selected i
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 Select a board's plus button for a new conversation, or open a post-it to continue that thread.
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
+The Goals line lists goals that still have unfinished work; goals whose every task is accepted or cancelled fold into one count that opens to them.
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
@@ -96,6 +97,37 @@ Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attem
 `--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.
 The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
 The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
+
+## Show standing conditions
+
+A condition that holds for a while, such as a red main branch or a stalled deployment, belongs above the boards as a current level, not in a conversation.
+As the commander, register an identity for the reporter with an engine naming its kind and create its credential with `ac workspace key`.
+
+```json
+{"key": "register-host-watch", "command": {"operation": "register", "session": "host-watch", "engine": "watch", "provider_session": "HOST:watch", "label": "Checks on HOST"}}
+```
+
+Write the checks for that host in a file.
+Each command prints at most one summary line and exits 0 when nothing needs attention, 1 when something does and anything else when it cannot tell; it must only read, and it has ten seconds, after which it and anything it started are ended.
+`valid_seconds` is at least twice `every_seconds` plus ten seconds for each check.
+
+```json
+{"every_seconds": 60, "valid_seconds": 600, "checks": [
+  {"subject": "failed units", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
+]}
+```
+
+```sh
+ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
+```
+
+The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
+Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
+Nobody is notified, so a row that needs attention is seen only by someone who looks.
+Nothing is delivered to any session and no conversation changes.
+If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
+To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
+To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "command": {"operation": "observe", "valid_seconds": 60, "readings": []}}` with its credential; rows left alone stay listed as unknown.
 
 ## Hold automated input
 
