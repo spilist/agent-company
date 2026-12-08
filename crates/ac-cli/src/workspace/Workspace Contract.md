@@ -172,4 +172,5 @@ Only a unit resting in the failed state with a failure time is reported; a unit 
 One process reports at most three new failures of a unit and ten in all per hour, and reports held ones later if they are still failed; the limits do not survive a restart.
 The trigger holds no durable state and never changes a unit; a failed round is retried at the next one.
 Events belong in a conversation of their own, because each one changes that conversation's coverage.
+The conversation's [hold](<delivery/Delivery Contract.md#delivery-class>) decides whether its events start a turn at once or wait and leave together.
 Its [process test](trigger_test.rs) covers one comment per invocation across repeated runs, a new invocation, pending delivery to the assigned session, a colliding key and an undescribable unit ahead of a reportable one, a unit without a failure time, and refusal without a pattern.

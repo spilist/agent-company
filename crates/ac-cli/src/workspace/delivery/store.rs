@@ -49,10 +49,68 @@ fn identity(db: &Connection, actor: &str, delivery: &Delivery) -> bool {
             .is_ok_and(|s| s.provider_session == delivery.provider_session)
 }
 
+/// A batch never exceeds this many messages; the rest leave in the next one.
+const BATCH: usize = 50;
+/// Earlier messages a delivery read of a standing conversation shows beside the selected ones.
+const CONTEXT: usize = 20;
+
+const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+
 fn unread(db: &Connection, thread: &str, session: &str) -> Result<Vec<Message>> {
-    Ok(db.prepare("SELECT id,digest FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2) ORDER BY sequence")?
-        .query_map(params![thread,session],|r| Ok(Message{id:r.get(0)?,digest:r.get(1)?}))?
+    Ok(db
+        .prepare(&format!("SELECT id,digest {UNREAD} ORDER BY sequence"))?
+        .query_map(params![thread, session], |r| {
+            Ok(Message {
+                id: r.get(0)?,
+                digest: r.get(1)?,
+            })
+        })?
         .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What decides whether a conversation's unread input is due: its hold, when its oldest unread
+/// message was recorded, and whether a provider session or the commander wrote any of it.
+struct Waiting {
+    hold: u64,
+    oldest: String,
+    direct: bool,
+}
+
+impl Waiting {
+    fn read(db: &Connection, thread: &str, session: &str) -> Result<Self> {
+        let (oldest, direct) = db.query_row(
+            &format!("SELECT MIN(recorded_at),COALESCE(MAX(actor='commander' OR EXISTS(SELECT 1 FROM workspace_sessions s WHERE s.id=c.actor AND json_extract(s.document,'$.engine') IN ('codex','claude'))),0) {UNREAD}"),
+            params![thread, session],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?)),
+        )?;
+        Ok(Self {
+            hold: threads::held(db, thread)?,
+            oldest: oldest.unwrap_or_default(),
+            direct,
+        })
+    }
+    fn due(&self, db: &Connection, at: &str) -> Result<bool> {
+        let age: i64 = db.query_row(
+            "SELECT CAST((julianday(?1)-julianday(?2))*86400 AS INTEGER)",
+            params![at, self.oldest],
+            |r| r.get(0),
+        )?;
+        Ok(generated::due(
+            self.hold,
+            u64::try_from(age.max(0))?,
+            self.direct,
+        ))
+    }
+    fn due_at(&self, db: &Connection) -> Result<Option<String>> {
+        if self.direct || self.hold == 0 {
+            return Ok(None);
+        }
+        Ok(Some(db.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ',?1,?2)",
+            params![self.oldest, format!("+{} seconds", self.hold)],
+            |r| r.get(0),
+        )?))
+    }
 }
 
 fn unresolved(attempt: &Attempt) -> bool {
@@ -96,6 +154,7 @@ pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
                             && unresolved(a)
                     })
                     .map(|a| a.delivery.id.clone()),
+                due_at: Waiting::read(db, &thread.id, &session)?.due_at(db)?,
                 thread: thread.id,
                 session,
                 count,
@@ -193,7 +252,17 @@ fn poll(
             transition(db, attempt, Action::Invalidate, Facts::default())?;
         }
     }
-    let Some(pending) = view.pending.iter().find(|p| p.blocked_by.is_none()) else {
+    // Due conversations without a hold are claimed first, then the one waiting longest, so held
+    // input never takes an idle moment from input that should start a turn at once.
+    let mut due = vec![];
+    for pending in view.pending.iter().filter(|p| p.blocked_by.is_none()) {
+        let waiting = Waiting::read(db, &pending.thread, actor)?;
+        if waiting.due(db, at)? {
+            due.push((waiting.hold > 0, waiting.oldest, pending));
+        }
+    }
+    due.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let Some((_, _, pending)) = due.first() else {
         return Ok(json!({"send":false,"delivery":null}));
     };
     let generation: i64 = db.query_row(
@@ -201,7 +270,8 @@ fn poll(
         [&pending.thread],
         |r| r.get(0),
     )?;
-    let messages = unread(db, &pending.thread, actor)?;
+    let mut messages = unread(db, &pending.thread, actor)?;
+    messages.truncate(BATCH);
     let digest = storage::digest(
         serde_json::to_vec(&(actor, provider, &pending.thread, generation, &messages))?.as_slice(),
     );
@@ -352,8 +422,31 @@ pub fn read(root: &Path, actor: &str, id: &str) -> Result<Value> {
     let rows = tx.prepare("SELECT id,actor,body,digest,recorded_at,source FROM workspace_comments WHERE thread=?1 ORDER BY sequence")?
         .query_map([&attempt.delivery.thread],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, actor, body, digest, recorded_at, source) in rows {
-        comments.push(json!({"selected":attempt.delivery.messages.iter().any(|m|m.id==id&&m.digest==digest),"id":id,"actor":actor,"body":body,"images":crate::workspace::images::from_source(&source)?,"recorded_at":recorded_at,"source":{"session":"ac.workspace","event":id,"snapshot":digest}}));
+    let selected = |id: &str, digest: &str| {
+        attempt
+            .delivery
+            .messages
+            .iter()
+            .any(|m| m.id == id && m.digest == digest)
+    };
+    // A task conversation is read whole. A standing conversation shows its first message, which
+    // states what it is for, the selected messages and a bounded number of the messages before
+    // them, so a read stays the same size however long the conversation has run.
+    let whole = matches!(
+        threads::target(&tx, &attempt.delivery.thread)?,
+        crate::workspace::types::Target::Task { .. }
+    );
+    let first = rows
+        .iter()
+        .position(|row| selected(&row.0, &row.3))
+        .unwrap_or(rows.len());
+    let shown = |index: usize| whole || index == 0 || index + CONTEXT >= first;
+    let omitted = (0..rows.len()).filter(|index| !shown(*index)).count();
+    for (index, (id, actor, body, digest, recorded_at, source)) in rows.into_iter().enumerate() {
+        if !shown(index) {
+            continue;
+        }
+        comments.push(json!({"selected":selected(&id,&digest),"id":id,"actor":actor,"body":body,"images":crate::workspace::images::from_source(&source)?,"recorded_at":recorded_at,"source":{"session":"ac.workspace","event":id,"snapshot":digest}}));
     }
     let thread = threads::all(&tx, None)?
         .into_iter()
@@ -369,6 +462,6 @@ pub fn read(root: &Path, actor: &str, id: &str) -> Result<Value> {
         None
     };
     Ok(
-        json!({"delivery":attempt,"thread":thread,"comments":comments,"task":task,"receipt_instruction":"After reading the selected messages, acknowledge the delivery ID and digest. Stale routing grants no work authority; current task and grant checks still apply."}),
+        json!({"delivery":attempt,"thread":thread,"comments":comments,"omitted_earlier_comments":omitted,"task":task,"receipt_instruction":"After reading the selected messages, acknowledge the delivery ID and digest. Stale routing grants no work authority; current task and grant checks still apply."}),
     )
 }

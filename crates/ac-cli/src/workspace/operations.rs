@@ -15,22 +15,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
-    let capability = match request.command {
-        Command::Open { .. }
-        | Command::Discuss { .. }
-        | Command::Interpret { .. }
-        | Command::Work { .. } => Capability::Create,
-        Command::Take { .. } | Command::Report { .. } | Command::Wait { .. } => Capability::Work,
-        Command::Context { .. }
-        | Command::Assign { .. }
-        | Command::Revise { .. }
-        | Command::Cancel { .. }
-        | Command::Frame { .. }
-        | Command::Question { .. }
-        | Command::Reconcile { .. } => Capability::Manage,
-        Command::Assess { .. } => Capability::Assess,
-        Command::Publish { .. } | Command::Dispose { .. } => Capability::Publish,
-        _ => return Ok((request.actor == "commander").then_some(Authority::Commander)),
+    let Some(capability) = request.command.action().capability() else {
+        return Ok((request.actor == "commander").then_some(Authority::Commander));
     };
     authority::find(
         db,
@@ -232,6 +218,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             target,
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
+        Command::Hold { .. } => threads::hold(db, request, at),
         Command::Comment {
             thread,
             body,

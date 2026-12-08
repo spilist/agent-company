@@ -172,6 +172,8 @@ pub struct Thread {
     pub generation: u64,
     pub session: Option<String>,
     pub route_role: Option<String>,
+    /// Seconds automated input waits here before it may start a turn; zero starts one at once.
+    pub hold_seconds: u64,
     pub coverage: super::wiki::Coverage,
     pub basis: super::wiki::Basis,
 }

@@ -80,6 +80,16 @@ def main (args : List String) : IO UInt32 := do
       return toJson (AcDelivery.canStart availability))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["delivery-due-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let hold ← (← item.getObjVal? "hold").getNat?
+      let age ← (← item.getObjVal? "age").getNat?
+      let direct ← (← item.getObjVal? "direct").getBool?
+      return toJson (AcDelivery.due hold age direct))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
   | ["delivery-blocks-eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?

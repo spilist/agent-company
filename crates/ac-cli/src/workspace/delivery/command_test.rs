@@ -646,3 +646,103 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
         1
     );
 }
+
+#[test]
+fn a_held_conversation_waits_for_automated_input_but_not_for_a_person() {
+    let w = Workspace::new();
+    w.open();
+    let first = apply(&w, "first", "worker-a", poll())["delivery"].clone();
+    apply(&w, "first-received", "worker-a", received(&first));
+    w.apply("reg-source","commander",json!({"operation":"register","session":"unit-trigger","engine":"systemd","provider_session":"fixture:units","label":"Units"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("unit-trigger")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    // A standing conversation for events, held for two seconds, and an urgent one beside it.
+    let held = w.apply("events","commander",json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"Standing instruction for events","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
+    let opened = apply(&w, "opened", "worker-a", poll())["delivery"].clone();
+    apply(&w, "opened-received", "worker-a", received(&opened));
+    let set = w.apply("hold","commander",json!({"operation":"hold","thread":held,"seconds":2,"reason":"Informational events may wait"}));
+    assert_eq!(set["result"]["seconds"], 2);
+    let generation = |w: &Workspace| {
+        w.show()["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == held.as_str())
+            .unwrap()["generation"]
+            .clone()
+    };
+    let before = generation(&w);
+    for n in 0..3 {
+        w.apply(
+            &format!("event-{n}"),
+            "unit-trigger",
+            json!({"operation":"comment","thread":held,"body":format!("event {n}")}),
+        );
+    }
+    let early = apply(&w, "early", "worker-a", poll());
+    assert_eq!(
+        early["send"], false,
+        "held automated input is not claimed early"
+    );
+    let pending = w.show()["delivery"]["pending"][0].clone();
+    assert_eq!(pending["count"], 3);
+    assert!(pending["due_at"].is_string(), "{pending}");
+    // Urgent input in another conversation is claimed while the held one waits.
+    let thread = first["thread"].as_str().unwrap();
+    w.apply(
+        "urgent",
+        "commander",
+        json!({"operation":"comment","thread":thread,"body":"urgent"}),
+    );
+    let urgent = apply(&w, "urgent-claim", "worker-a", poll())["delivery"].clone();
+    assert_eq!(urgent["thread"], thread);
+    apply(&w, "urgent-received", "worker-a", received(&urgent));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let batch = apply(&w, "due", "worker-a", poll())["delivery"].clone();
+    assert_eq!(batch["thread"], held.as_str());
+    assert_eq!(
+        batch["messages"].as_array().unwrap().len(),
+        3,
+        "one batch carries the held events"
+    );
+    let shown = read(&w, batch["id"].as_str().unwrap());
+    assert_eq!(
+        shown["comments"][0]["body"],
+        "Standing instruction for events"
+    );
+    assert_eq!(shown["omitted_earlier_comments"], 0);
+    apply(&w, "due-received", "worker-a", received(&batch));
+    // A person writing into the held conversation does not wait, and takes waiting events along.
+    w.apply(
+        "event-late",
+        "unit-trigger",
+        json!({"operation":"comment","thread":held,"body":"event late"}),
+    );
+    assert_eq!(apply(&w, "late-early", "worker-a", poll())["send"], false);
+    w.apply(
+        "person",
+        "commander",
+        json!({"operation":"comment","thread":held,"body":"What happened?"}),
+    );
+    let direct = apply(&w, "direct", "worker-a", poll())["delivery"].clone();
+    assert_eq!(direct["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        generation(&w),
+        before,
+        "a hold leaves the route generation alone"
+    );
+    let cleared = w.apply(
+        "unhold",
+        "commander",
+        json!({"operation":"hold","thread":held,"seconds":0,"reason":"Events now start a turn"}),
+    );
+    assert_eq!(cleared["result"]["previous"], 2);
+}

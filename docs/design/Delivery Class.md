@@ -1,5 +1,5 @@
 Proposal for how automated input reaches a session without a turn per event, the decision the [first trigger](<Trigger Delivery.md#not-decided-here>) left open.
-It is a proposal under design review; nothing here is implemented, and the [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) still starts one turn per batch.
+The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#delivery-class>) owns the implemented rule; it has not been observed on the installed workspace, and no trigger posts to a held conversation yet.
 
 ## Consumer outcome
 
@@ -81,7 +81,8 @@ Fresh-Eye Satisfaction: parent-delegated.
 - Supersession by subject, revalidation and carrying held input with an urgent claim are needed for the urgent kinds. Valid but Defer: named under Not covered with their reasons.
 - The due rule cannot starve, and wall time does not disturb replay because an unsent poll is never stored. No change.
 
-One reviewer examined the design; the specification and shipment boundaries still need two each.
+One reviewer examined the design.
+The implementation follows the amended proposal, with a Lean definition of due, its proofs and a process test; no reviewer has examined it.
 
 ## First use
 

@@ -167,6 +167,8 @@ A unit that systemd keeps restarting never rests in the failed state and is not 
 To supervise it, install [`agent-company-trigger@.service`](../deploy/agent-company-trigger@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL`, `AC_CONVERSATION` and `AC_UNITS` to `~/.config/agent-company/trigger/NAME.env`, and start `agent-company-trigger@NAME`.
 Stop it with `systemctl --user stop agent-company-trigger@NAME`; its journal holds observation errors and held counts, which reach no conversation.
 Every event starts a turn in an idle receiver, so choose patterns for units whose failure is worth one.
+For events that may wait, give their conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
+Automated input then waits until its oldest message is that old and leaves as one batch, while anything a person or an agent writes there is still delivered at once; `ac workspace show` reports `due_at` for input that is waiting on purpose.
 The legacy watch loop still reports failed units to its own main, so the same failure can reach two receivers.
 
 ## Run behind Tailscale
@@ -198,6 +200,7 @@ A successful replay returns its original receipt, so the subsequent shared snaps
 For a binary upgrade, stop the service, back up the persistent directory and retain the current release.
 Start the new binary with its matching assets and verify the original records before admitting new work.
 Schema 4 preserves original records while exposing general conversations and delegated authority; schema 5 adds delivery records, schema 6 permits multiple conversations per parent and adds commissions, interpretations, questions and images; schema 7 permits provider-neutral session identifiers while retaining the existing Codex-only delivery boundary.
+Schema 8 adds retained source attestations and schema 9 adds conversation holds; both only add a table.
 Schema 6 retains all old conversation identities and routes; it does not infer main routing from a matching session identity.
 Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
 Rollback requires restoring a consistent previous store and reconciling later work.

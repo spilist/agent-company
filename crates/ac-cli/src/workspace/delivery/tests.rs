@@ -1,4 +1,4 @@
-use super::generated::{Action, Availability, Facts, Phase, can_start, step};
+use super::generated::{Action, Availability, Facts, Phase, can_start, due, step};
 use serde_json::{Value, json};
 
 #[test]
@@ -82,6 +82,33 @@ fn generated_native_start_eligibility_matches_lean() {
             "journal",
             "delivery-availability-eval",
             &cases
+        )
+    );
+}
+
+#[test]
+fn generated_due_rule_matches_lean() {
+    let mut cases = vec![];
+    for hold in [0_u64, 1, 600] {
+        for age in [0_u64, 1, 599, 600, 601] {
+            for direct in [false, true] {
+                cases.push((hold, age, direct));
+            }
+        }
+    }
+    let inputs: Vec<_> = cases
+        .iter()
+        .map(|(hold, age, direct)| serde_json::json!({"hold":hold,"age":age,"direct":direct}))
+        .collect();
+    assert_eq!(
+        cases
+            .iter()
+            .map(|(hold, age, direct)| due(*hold, *age, *direct))
+            .collect::<Vec<_>>(),
+        crate::test_lean::evaluate_operation::<_, Vec<bool>>(
+            "journal",
+            "delivery-due-eval",
+            &inputs
         )
     );
 }
