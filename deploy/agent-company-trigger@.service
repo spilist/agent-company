@@ -9,6 +9,8 @@ EnvironmentFile=%h/.config/agent-company/trigger/%i.env
 ExecStart=%h/.local/share/agent-company/runtime/current/ac workspace trigger failed-units ${AC_WORKSPACE_ENDPOINT} ${AC_SESSION_CREDENTIAL} ${AC_CONVERSATION} $AC_UNITS
 Restart=on-failure
 RestartSec=5
+# Wrong usage or a rejected request will not improve by restarting.
+RestartPreventExitStatus=2
 UMask=0077
 NoNewPrivileges=true
 

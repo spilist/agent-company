@@ -25,11 +25,21 @@ A trigger is a process that observes a host fact and applies one `comment` per o
 - The occurrence is the systemd invocation that failed.
   The request key is derived from the invocation identity and the comment body from properties fixed for that invocation, so the controller's existing replay rule makes a retry, a process restart and a duplicate trigger harmless.
 - The trigger keeps no durable state.
-  After a restart it applies the still-failed invocations again and receives their original receipts.
-- At most three new failures of one unit are reported per hour by one process; further ones are counted on its error stream.
-  This limit is process memory, so a restart can admit up to three more.
+  After a restart it applies the still-failed invocations again and receives their original receipts, which it tells from new reports by their time.
+- An occurrence whose key already holds other input, from an earlier wording, another conversation or another trigger identity, is left alone and logged.
+  An error for one unit never hides the units listed after it.
+- One process reports at most three new failures of one unit and ten in all per hour.
+  Held failures are reported when the hour allows if they are still failed, and the limits are process memory, so a restart admits more.
+- Units still failed when the trigger first starts are reported once; clear ones nobody needs with `systemctl --user reset-failed` first.
+- Only a unit resting in the failed state with a failure time is an occurrence.
+  A unit systemd keeps restarting is never listed as failed, and a missing unit file or an abandoned scope has no run that ended; the legacy line had the same bounds.
+- Events go to a conversation of their own.
+  Every comment changes a conversation's coverage, so an event in a working conversation would invalidate an open question or a proposal there.
 - Unit patterns are required, so an installation states which units it owns.
 - Host execution is a systemd user service from a [template](../../deploy/agent-company-trigger@.service), as for the connectors.
+
+This shape is accepted for events that are rare and always worth a turn.
+It is not yet the shape for the legacy runtime's high-volume kinds: a delivery read returns the whole conversation, each batch starts a turn, and nothing coalesces or holds informational events.
 
 ## Alternatives
 
@@ -45,10 +55,15 @@ Its sources depend on legacy state files and writers that are still live, and th
 
 ## Not decided here
 
-Every comment in an assigned conversation starts a turn when the receiver is idle, so this trigger suits only events worth a turn.
-Input that may wait for the receiver's next turn, and input that must reach a receiver inside a long turn, remain open; the legacy runtime needed both and most of its volume was the first kind.
+The next decision, before a second trigger, is the delivery class of automated input: whether it starts a turn now or waits for the receiver's next turn, where that is recorded, and how a standing event conversation is bounded or rotated.
+Input that must reach a receiver inside a long turn also remains open; the legacy runtime needed both, and most of its volume could wait.
+A trigger that stops is silent: its errors and held counts reach only its own journal, and it cannot report the controller it posts through.
+A held failure's later report cannot say how many were held, because the body must stay fixed for its key.
 The legacy failed-unit line in the legacy watch loop stays active: nothing is retired, and both may report the same failure to different receivers.
 
 ## Qualification
 
-Not yet observed against the installed workspace.
+On 2026-12-08 the first build ran against this host's systemd user manager and an isolated controller.
+A transient unit made to fail was reported once at 02:01:00.772Z; a second run replayed the same receipt and added no comment.
+After `reset-failed` and a second failure the new invocation was reported as a second comment, and both were pending for the assigned session.
+The [review](<reviews/Trigger Delivery.md>) then found that one rejected occurrence hid later ones and that units without a failure time were reported; the repaired build is covered by its process test and has not been run against real units or the installed workspace.

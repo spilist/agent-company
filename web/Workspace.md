@@ -147,16 +147,27 @@ The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contra
 ## Report failed units to a session
 
 A trigger posts an automated event into a conversation, and the session that conversation is assigned to receives it like any other input.
-As the commander, register an identity for the trigger with an engine naming its source, create its credential, and open or choose the conversation that should receive the events:
+As the commander, register an identity for the trigger with an engine naming its source and a `provider_session` naming the host and trigger, then create its credential with `ac workspace key STORE SESSION`:
+
+```json
+{"key": "register-unit-trigger", "command": {"operation": "register", "session": "unit-trigger", "engine": "systemd", "provider_session": "HOST:failed-units", "label": "Failed units on HOST"}}
+```
+
+Open a conversation only for these events and assign it to the session that should respond; its identifier is the `thread` in the receipt and in `ac workspace show`.
+Events posted to a working conversation would invalidate open questions and proposals there, and events in an unassigned conversation wait undelivered.
 
 ```sh
-ac workspace trigger failed-units "$ENDPOINT" "$TRIGGER_CREDENTIAL_FILE" "$CONVERSATION" 'agent-company-*'
+ac workspace trigger failed-units "$ENDPOINT" "$TRIGGER_CREDENTIAL_FILE" "$CONVERSATION" 'ceal-*'
 ```
 
 Each failure of a matching systemd user unit becomes one comment with the unit, its result, the time and the `journalctl` command that shows its log.
-The same failure is never posted twice, and one unit produces at most three reports per hour.
+The same failure is never posted twice, one unit produces at most three reports per hour, and all units together at most ten.
+Units already failed at first start are reported once, so clear ones nobody needs with `systemctl --user reset-failed` first.
+A unit that systemd keeps restarting never rests in the failed state and is not reported.
 To supervise it, install [`agent-company-trigger@.service`](../deploy/agent-company-trigger@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL`, `AC_CONVERSATION` and `AC_UNITS` to `~/.config/agent-company/trigger/NAME.env`, and start `agent-company-trigger@NAME`.
+Stop it with `systemctl --user stop agent-company-trigger@NAME`; its journal holds observation errors and held counts, which reach no conversation.
 Every event starts a turn in an idle receiver, so choose patterns for units whose failure is worth one.
+The legacy watch loop still reports failed units to its own main, so the same failure can reach two receivers.
 
 ## Run behind Tailscale
 

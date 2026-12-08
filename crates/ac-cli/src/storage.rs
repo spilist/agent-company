@@ -90,6 +90,9 @@ pub fn transaction<'a>(
     Ok(transaction)
 }
 
+/// The rejection of a request whose key was first used with other input.
+pub const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
+
 pub fn replay<T: serde::de::DeserializeOwned>(
     connection: &rusqlite::Connection,
     query: &str,
@@ -101,8 +104,10 @@ pub fn replay<T: serde::de::DeserializeOwned>(
         .query_row(query, [key], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     match previous {
-        Some((original, receipt)) if original == encoded => Ok(Some(serde_json::from_str(&receipt)?)),
-        Some(_) => Err("The request key already identifies different input; recover the original or use a new key for new work.".into()),
+        Some((original, receipt)) if original == encoded => {
+            Ok(Some(serde_json::from_str(&receipt)?))
+        }
+        Some(_) => Err(DIFFERENT_INPUT.into()),
         None => Ok(None),
     }
 }

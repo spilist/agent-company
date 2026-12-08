@@ -63,6 +63,25 @@ fn a_unit_failure_becomes_one_comment_delivered_to_the_assigned_session() {
     fs::write(&invocation, "fedcba9876543210fedcba9876543210").unwrap();
     once();
     assert_eq!(events().0.len(), 2, "a new failure is a new occurrence");
+    // An occurrence another identity already reported, and a unit that cannot be described, must
+    // not hide the failure listed after them.
+    let other = "00000000000000000000000000000001";
+    w.apply(
+        "trigger-failed-unit-00000000000000000000000000000001",
+        "worker-b",
+        json!({"operation":"comment","thread":thread,"body":"reported by another identity"}),
+    );
+    fs::write(
+        &systemctl,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in\n *' list-units '*) printf 'a.service x\\nb.service x\\nc.timer x\\nz.service x\\n' ;;\n *' a.service '*) printf 'ActiveState=failed\\nResult=exit-code\\nInactiveEnterTimestamp=T\\nInvocationID={other}\\n' ;;\n *' b.service '*) exit 1 ;;\n *' c.timer '*) printf 'ActiveState=failed\\nResult=resources\\nInactiveEnterTimestamp=n/a\\nInvocationID=00000000000000000000000000000003\\n' ;;\n *' show '*) printf 'ActiveState=failed\\nResult=signal\\nInactiveEnterTimestamp=T\\nInvocationID=00000000000000000000000000000002\\n' ;;\nesac\n"
+        ),
+    )
+    .unwrap();
+    once();
+    let (found, _) = events();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[2].contains("z.service failed (signal)"), "{found:?}");
     let refused = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "trigger", "failed-units"])
         .arg(&w.endpoint)
