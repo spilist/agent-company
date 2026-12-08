@@ -28,6 +28,7 @@ fn emitted_slot_rules_match_lean() {
             "renewed": generated::renewed(deadline, now, amount),
             "count": generated::valid_count(amount),
             "hours": generated::valid_hours(amount),
+            "overgrown": generated::overgrown(deadline, amount),
         }));
     }
     assert_eq!(

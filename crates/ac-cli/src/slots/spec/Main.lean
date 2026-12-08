@@ -32,7 +32,8 @@ def main (args : List String) : IO UInt32 := do
       return Json.mkObj [("choose", toJson (choose slots.toList)),
         ("lapsed", toJson (lapsed deadline now)),
         ("renewed", toJson (renewed deadline now amount)),
-        ("count", toJson (validCount amount)), ("hours", toJson (validHours amount))])
+        ("count", toJson (validCount amount)), ("hours", toJson (validHours amount)),
+        ("overgrown", toJson (overgrown deadline amount))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | _ =>

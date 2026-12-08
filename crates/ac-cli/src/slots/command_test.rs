@@ -138,7 +138,10 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
     fs::write(tree.join("stray.txt"), "dropped\n").unwrap();
     fs::create_dir(tree.join("nested")).unwrap();
     git(&tree.join("nested"), &["init", "--quiet"]);
-    fixture.ok(&["release", token, "--discard"]);
+    assert_eq!(
+        fixture.ok(&["release", token, "--discard"])["caches_dropped"],
+        false
+    );
     assert!(fixture.refused(&["release", token]).contains("no longer"));
 
     let second = fixture.claim("second worker");
@@ -163,6 +166,25 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
         "new"
     );
     assert!(fixture.refused(&["renew", token]).contains("no longer"));
+}
+
+#[test]
+fn a_released_slot_over_its_size_limit_drops_ignored_files() {
+    let fixture = Fixture::new();
+    let claimed = fixture.claim("worker");
+    let tree = path(&claimed["tree"]);
+    fs::create_dir(tree.join("cache")).unwrap();
+    fs::write(tree.join("cache/built"), vec![0u8; 3 * 1024 * 1024]).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "release", claimed["token"].as_str().unwrap()])
+        .env("AC_SLOTS", fixture.slots())
+        .env("AC_SLOT_COUNT", "2")
+        .env("AC_SLOT_MEGABYTES", "2")
+        .output()
+        .unwrap();
+    let released: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(released["caches_dropped"], true);
+    assert!(!tree.join("cache").exists() && tree.join("source.txt").exists());
 }
 
 #[test]
