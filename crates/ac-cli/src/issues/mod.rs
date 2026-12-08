@@ -28,6 +28,8 @@ pub struct Facts {
     title: bool,
     summary: bool,
     design: bool,
+    #[serde(rename = "existingPractice")]
+    existing_practice: bool,
     proposal: bool,
     alternatives: usize,
     #[serde(rename = "comparisonEvidence")]
@@ -65,11 +67,14 @@ pub fn note_template() -> &'static str {
     generated::NOTE_TEMPLATE
 }
 
-pub fn note_errors(metadata: Option<&Value>, body: &str) -> Vec<String> {
+pub const NOTE_BASELINE: &str = generated::NOTE_BASELINE;
+
+pub fn note_errors(listed: bool, note: Option<(Option<&Value>, &str)>) -> Vec<String> {
     let (key, value) = generated::NOTE_MARKER;
+    let (metadata, body) = note.unwrap_or_default();
     let marked = metadata.and_then(|data| data.get(key)?.as_str()) == Some(value);
     match markdown::facts(true, marked, if marked { body } else { "" }) {
-        Ok(facts) => generated::check_note(&facts)
+        Ok(facts) => generated::check_note(note.is_some(), listed, &facts)
             .into_iter()
             .map(String::from)
             .collect(),

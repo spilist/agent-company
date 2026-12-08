@@ -30,6 +30,7 @@ pub fn facts(title: bool, design: bool, body: &str) -> Result<Facts> {
             Some(Event::Start(Tag::Paragraph))
         ) && meaningful(summary),
         design,
+        existing_practice: meaningful(section(generated::PRACTICE_SECTION)),
         proposal: rows.first().is_some_and(complete),
         alternatives: if distinct.len() == rows.len() {
             rows.len().saturating_sub(1)

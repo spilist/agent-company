@@ -22,6 +22,7 @@ structure Facts where
   title : Bool
   summary : Bool
   design : Bool
+  existingPractice : Bool
   proposal : Bool
   alternatives : Nat
   comparisonEvidence : Bool
@@ -33,11 +34,11 @@ structure Facts where
   deriving Repr, Lean.FromJson
 
 inductive Rule where
-  | title | summary | acceptance | proposal | alternatives | comparisonEvidence | smallerAlternative
+  | title | summary | acceptance | existingPractice | proposal | alternatives | comparisonEvidence | smallerAlternative
   | rulesStated | rulesPlaced | recommendation
   deriving Repr, DecidableEq
 
-def rules : List Rule := [.title, .summary, .acceptance, .proposal, .alternatives, .comparisonEvidence,
+def rules : List Rule := [.title, .summary, .acceptance, .existingPractice, .proposal, .alternatives, .comparisonEvidence,
   .smallerAlternative, .rulesStated, .rulesPlaced, .recommendation]
 
 def Rule.holds (rule : Rule) (facts : Facts) : Bool :=
@@ -45,6 +46,7 @@ def Rule.holds (rule : Rule) (facts : Facts) : Bool :=
   | .title => facts.title
   | .summary => facts.summary
   | .acceptance => facts.acceptance
+  | .existingPractice => !facts.design || facts.existingPractice
   | .proposal => !facts.design || facts.proposal
   | .alternatives => !facts.design || minimumAlternatives ≤ facts.alternatives
   | .comparisonEvidence => !facts.design || facts.comparisonEvidence
@@ -55,7 +57,20 @@ def Rule.holds (rule : Rule) (facts : Facts) : Bool :=
 
 def admits (facts : Facts) : Bool := rules.all fun rule => rule.holds facts
 
-def admitsNote (facts : Facts) : Bool := !facts.design || admits facts
+inductive NoteRule where
+  | designOrListed | liveEntry | admission
+  deriving Repr, DecidableEq
+
+def noteRules : List NoteRule := [.designOrListed, .liveEntry, .admission]
+
+def NoteRule.holds (rule : NoteRule) (present listed : Bool) (facts : Facts) : Bool :=
+  match rule with
+  | .designOrListed => !present || facts.design || listed
+  | .liveEntry => !listed || (present && !facts.design)
+  | .admission => !(present && facts.design) || admits facts
+
+def admitsNote (present listed : Bool) (facts : Facts) : Bool :=
+  noteRules.all fun rule => rule.holds present listed facts
 
 theorem design_requires_alternatives (facts : Facts)
     (accepted : admits facts = true) (design : facts.design = true) :
@@ -73,6 +88,12 @@ theorem design_requires_proposal (facts : Facts)
     (accepted : admits facts = true) (design : facts.design = true) :
     facts.proposal = true := by
   have checked := List.all_eq_true.mp accepted .proposal (by simp [rules])
+  simpa [Rule.holds, design] using checked
+
+theorem design_requires_existing_practice (facts : Facts)
+    (accepted : admits facts = true) (design : facts.design = true) :
+    facts.existingPractice = true := by
+  have checked := List.all_eq_true.mp accepted .existingPractice (by simp [rules])
   simpa [Rule.holds, design] using checked
 
 theorem design_requires_smaller_alternative (facts : Facts)
@@ -106,24 +127,35 @@ theorem placed_rule_has_a_declared_home (row : RuleRow) (placed : row.placed = t
   · exact Or.inl model
   · exact Or.inr handwritten.1.1
 
-theorem unmarked_note_is_admitted (facts : Facts) (unmarked : facts.design = false) :
-    admitsNote facts = true := by
-  simp [admitsNote, unmarked]
+theorem unlisted_note_is_an_admitted_design (listed : Bool) (facts : Facts)
+    (accepted : admitsNote true listed facts = true) (unlisted : listed = false) :
+    facts.design = true ∧ admits facts = true := by
+  simp [admitsNote, noteRules, NoteRule.holds, unlisted] at accepted
+  exact ⟨accepted.1, by simpa [accepted.1] using accepted.2⟩
 
-theorem marked_note_requires_design_admission (facts : Facts)
-    (accepted : admitsNote facts = true) (design : facts.design = true) :
-    admits facts = true := by
-  simpa [admitsNote, design] using accepted
+theorem listed_entry_is_a_present_unmarked_note (present : Bool) (facts : Facts)
+    (accepted : admitsNote present true facts = true) :
+    present = true ∧ facts.design = false := by
+  simp [admitsNote, noteRules, NoteRule.holds] at accepted
+  exact accepted.1
+
+theorem listed_unmarked_note_is_admitted (facts : Facts) (unmarked : facts.design = false) :
+    admitsNote true true facts = true := by
+  simp [admitsNote, noteRules, NoteRule.holds, unmarked]
+
+theorem absent_unlisted_path_is_admitted (facts : Facts) :
+    admitsNote false false facts = true := by
+  simp [admitsNote, noteRules, NoteRule.holds]
 
 theorem complete_work_is_admitted :
-    admits ⟨true, true, false, false, 0, false, false, false, [], false, true⟩ = true := by decide
+    admits ⟨true, true, false, false, false, 0, false, false, false, [], false, true⟩ = true := by decide
 
 theorem complete_design_is_admitted :
-    admits ⟨true, true, true, true, 2, true, true, false,
+    admits ⟨true, true, true, true, true, 2, true, true, false,
       [⟨true, "Lean", false, false⟩, ⟨true, "Handwritten", true, true⟩], true, true⟩ = true := by decide
 
 theorem design_without_rules_is_admitted :
-    admits ⟨true, true, true, true, 2, true, true, true, [], true, true⟩ = true := by decide
+    admits ⟨true, true, true, true, true, 2, true, true, true, [], true, true⟩ = true := by decide
 
 def RuleRow.rust : String :=
   s!"row.rule && ({(Lean.toJson modelHomes).compress}.contains(&row.home.as_str()) || row.home == {(Lean.toJson handwrittenHome).compress} && row.reason && row.test)"
@@ -132,6 +164,7 @@ def Rule.rust : Rule → String
   | .title => "facts.title"
   | .summary => "facts.summary"
   | .acceptance => "facts.acceptance"
+  | .existingPractice => "!facts.design || facts.existing_practice"
   | .proposal => "!facts.design || facts.proposal"
   | .alternatives => s!"!facts.design || facts.alternatives >= {minimumAlternatives}"
   | .comparisonEvidence => "!facts.design || facts.comparison_evidence"
@@ -148,6 +181,7 @@ def Rule.remedy : Rule → String
   | .title => "title must contain nonblank text."
   | .summary => "body must start with a paragraph describing the problem and affected consumer."
   | .acceptance => "Acceptance must describe an observable consumer outcome."
+  | .existingPractice => "Existing practice must say how the legacy runtime or an existing tool already handles this and what is taken from it, or that none was found and where the author looked."
   | .proposal => "Comparison must contain a complete proposal row."
   | .alternatives => s!"Comparison must include at least {minimumAlternatives} distinct alternatives after the proposal."
   | .comparisonEvidence => "Each Comparison row must include its option, capability and tradeoffs, and evidence."
@@ -157,7 +191,23 @@ def Rule.remedy : Rule → String
   | .recommendation => "Recommendation must explain the choice and what could change it."
 
 def Rule.reference : Rule → String
-  | .smallerAlternative | .rulesStated | .rulesPlaced => "docs/Development.md#writing-work"
+  | .existingPractice | .smallerAlternative | .rulesStated | .rulesPlaced => "docs/Development.md#writing-work"
   | _ => "docs/adr/Issue Admission and Structure.md"
+
+def noteKey : String := "profile"
+
+def noteValue : String := "design"
+
+def baselineName : String := "design-baseline.txt"
+
+def NoteRule.rust : NoteRule → String
+  | .designOrListed => "!present || facts.design || listed"
+  | .liveEntry => "!listed || present && !facts.design"
+  | .admission => "!(present && facts.design)"
+
+def NoteRule.remedy : NoteRule → Option String
+  | .designOrListed => some s!"A note directly in the design directory must start with {noteKey}: {noteValue} frontmatter; start from ac docs template design, and put a qualification record or other non-design record in a subfolder. See docs/Documentation.md#metadata-and-links."
+  | .liveEntry => some s!"A {baselineName} entry must name an existing note without {noteKey}: {noteValue}; remove this entry. See docs/Documentation.md#metadata-and-links."
+  | .admission => none
 
 end AcIssues

@@ -6,15 +6,13 @@ open Lean
 
 def comparisonColumns : List String := ["Option", "Capability and tradeoffs", "Evidence"]
 
+def practiceSection : String := "Existing practice"
+
 def smallerSection : String := "Smaller alternative"
 
 def rulesSection : String := "Rule placement"
 
 def ruleColumns : List String := ["Rule", "Lives in", "Why a model cannot hold it", "Remaining test"]
-
-def noteKey : String := "profile"
-
-def noteValue : String := "design"
 
 def quoted (text : String) : String := (toJson text).compress
 
@@ -25,6 +23,8 @@ def tableHead (columns : List String) : String :=
 
 def designBody : String :=
   "Describe the problem, affected consumer, and constraints that make this decision necessary.\n\n" ++
+  s!"## {practiceSection}\n\nSay how the legacy runtime or an existing tool already handles this problem and what is taken from it.\n" ++
+  "When none was found, say so and where you looked.\n\n" ++
   "## Comparison\n\nCompare the proposal with at least " ++ toString minimumAlternatives ++
   " other alternatives using relevant evidence and costs; consider reuse or a manual approach where useful.\n\n" ++
   tableHead comparisonColumns ++ "| Proposal | | |\n" ++
@@ -45,17 +45,24 @@ def noteTemplate : String := s!"---\n{noteKey}: {noteValue}\n---\n\n" ++ designB
 def rustSource : String :=
   "use super::Facts;\n\n" ++
   s!"pub const COMPARISON_COLUMNS: &[&str] = {strings comparisonColumns};\n" ++
+  s!"pub const PRACTICE_SECTION: &str = {quoted practiceSection};\n" ++
   s!"pub const SMALLER_SECTION: &str = {quoted smallerSection};\n" ++
   s!"pub const RULES_SECTION: &str = {quoted rulesSection};\n" ++
   s!"#[rustfmt::skip]\npub const RULE_COLUMNS: &[&str] = {strings ruleColumns};\n" ++
   s!"#[rustfmt::skip]\npub const NO_RULES: &str = {quoted noRulesStatement};\n" ++
   s!"pub const NOTE_MARKER: (&str, &str) = ({quoted noteKey}, {quoted noteValue});\n" ++
+  s!"pub const NOTE_BASELINE: &str = {quoted baselineName};\n" ++
   s!"pub const NOTE_TEMPLATE: &str = {quoted noteTemplate};\n\n" ++
   "#[allow(clippy::nonminimal_bool)]\n#[rustfmt::skip]\npub fn check(facts: &Facts) -> Vec<&'static str> {\n    let mut errors = Vec::new();\n" ++
   String.join (rules.map fun rule =>
     s!"    if !({rule.rust}) \{ errors.push({quoted s!"{rule.remedy} See {rule.reference}."}); }\n") ++
   "    errors\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn check_note(facts: &Facts) -> Vec<&'static str> {\n" ++
-  "    if !facts.design { Vec::new() } else { check(facts) }\n}\n"
+  "#[allow(clippy::nonminimal_bool)]\n#[rustfmt::skip]\npub fn check_note(present: bool, listed: bool, facts: &Facts) -> Vec<&'static str> {\n    let mut errors = Vec::new();\n" ++
+  String.join (noteRules.map fun rule =>
+    let failed := match rule.remedy with
+      | some remedy => s!"errors.push({quoted remedy});"
+      | none => "errors.extend(check(facts));"
+    s!"    if !({rule.rust}) \{ {failed} }\n") ++
+  "    errors\n}\n"
 
 end AcIssues

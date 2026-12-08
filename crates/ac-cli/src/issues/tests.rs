@@ -3,7 +3,7 @@ use super::*;
 fn design() -> Draft {
     Draft {
         key: "design-contract".into(), title: "Preserve intent".into(), labels: vec!["Design".into()], expected: None,
-        body: "Keep a request connected to its implementation.\n\n## Comparison\n\n| Option | Capability and tradeoffs | Evidence |\n|---|---|---|\n| SQLite | Atomic intake | Transaction probe |\n| Files | Easy reading, own locking | Interruption probe |\n| Remote store | Shared access, remote dependency | Availability probe |\n\n## Smaller alternative\n\nConsidered an append-only file; dropped because retries duplicate lines.\n\n## Rule placement\n\n| Rule | Lives in | Why a model cannot hold it | Remaining test |\n|---|---|---|---|\n| A retry replays its receipt | Lean | | |\n| Busy database backoff | Handwritten | SQLite timing is outside the model | Process test |\n\n## Recommendation\n\nUse SQLite while one controller owns writes.\n\n## Acceptance\n\nA retry preserves the request without duplication.".into(),
+        body: "Keep a request connected to its implementation.\n\n## Existing practice\n\nThe legacy journal already uses SQLite for intake.\n\n## Comparison\n\n| Option | Capability and tradeoffs | Evidence |\n|---|---|---|\n| SQLite | Atomic intake | Transaction probe |\n| Files | Easy reading, own locking | Interruption probe |\n| Remote store | Shared access, remote dependency | Availability probe |\n\n## Smaller alternative\n\nConsidered an append-only file; dropped because retries duplicate lines.\n\n## Rule placement\n\n| Rule | Lives in | Why a model cannot hold it | Remaining test |\n|---|---|---|---|\n| A retry replays its receipt | Lean | | |\n| Busy database backoff | Handwritten | SQLite timing is outside the model | Process test |\n\n## Recommendation\n\nUse SQLite while one controller owns writes.\n\n## Acceptance\n\nA retry preserves the request without duplication.".into(),
     }
 }
 
@@ -35,6 +35,9 @@ fn actual_markdown_boundary_rejects_missing_or_disguised_comparison_evidence() {
             .replace("## Recommendation", "```\n\n## Recommendation"),
         valid.body.replace("## Acceptance", "## Not acceptance"),
         valid.body.replace("## Smaller alternative", "## Other"),
+        valid
+            .body
+            .replace("## Existing practice", "## Other practice"),
         valid.body.replace("## Rule placement", "## Other"),
         valid.body.replace(table, "No rules."),
         valid
@@ -93,13 +96,14 @@ fn generated_admission_matches_lean_across_flags_alternative_boundaries_and_rule
         vec![row(true, "", false, false)],
     ];
     let mut facts = Vec::new();
-    for flags in 0..512 {
+    for flags in 0..1024 {
         for alternatives in 1..4 {
             for rule_rows in &tables {
                 facts.push(Facts {
                     title: flags & 1 != 0,
                     summary: flags & 2 != 0,
                     design: flags & 4 != 0,
+                    existing_practice: flags & 512 != 0,
                     proposal: flags & 8 != 0,
                     alternatives,
                     comparison_evidence: flags & 16 != 0,
@@ -112,14 +116,17 @@ fn generated_admission_matches_lean_across_flags_alternative_boundaries_and_rule
             }
         }
     }
-    let expected: Vec<[bool; 2]> = crate::test_lean::evaluate("issues", &facts);
+    let expected: Vec<[bool; 5]> = crate::test_lean::evaluate("issues", &facts);
     assert_eq!(
         expected,
         facts
             .iter()
             .map(|f| [
                 generated::check(f).is_empty(),
-                generated::check_note(f).is_empty()
+                generated::check_note(false, false, f).is_empty(),
+                generated::check_note(false, true, f).is_empty(),
+                generated::check_note(true, false, f).is_empty(),
+                generated::check_note(true, true, f).is_empty(),
             ])
             .collect::<Vec<_>>()
     );

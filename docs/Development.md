@@ -79,7 +79,9 @@ The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` 
 Scale detail to the decision; link existing rationale instead of repeating it.
 The [admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) checks writes made through ac; it does not prevent external GitHub edits.
 The design template is generated with its checks; update the Lean source and run `make generate`.
-Start a design note under `docs/design` from `ac docs template design`; its `profile: design` frontmatter selects the same admission through `ac docs check --profile design`, as the [design template note](<design/Design Template.md>) explains.
+Start a design note under `docs/design` from `ac docs template design`; `ac docs check --profile design` requires its `profile: design` frontmatter and applies the same admission, as the [design template note](<design/Design Template.md>) explains.
+A design first states the existing practice: how the legacy runtime or an existing tool already handles the problem and what is taken from it, or that none was found and where the author looked.
+For this repository the legacy runtime at `~/.cache/ceal-orchestration` is the first place to look.
 A design lists every decision, transition or selection it introduces or changes under Rule placement: decisions live in Lean, concurrency in TLA+, and Rust is generated from them.
 Adding a handwritten decision, transition or selection requires the design to state why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 A design also names the smaller alternative that was tried or considered and why it was dropped.

@@ -1,8 +1,8 @@
 /target/
-/.tools/
+/.tools
 **/.lake/
 /AGENTS.local.md
-/web/node_modules/
+/web/node_modules
 /web/build/
 /web/dist/
 /web/test-results/

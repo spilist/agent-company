@@ -6,6 +6,11 @@ labels: design
 
 Describe the problem, affected consumer, and constraints that make this decision necessary.
 
+## Existing practice
+
+Say how the legacy runtime or an existing tool already handles this problem and what is taken from it.
+When none was found, say so and where you looked.
+
 ## Comparison
 
 Compare the proposal with at least 2 other alternatives using relevant evidence and costs; consider reuse or a manual approach where useful.

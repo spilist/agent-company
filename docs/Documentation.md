@@ -20,7 +20,9 @@ Repository documentation uses awiki's path-based identity and a short summary be
 
 - Ordinary topic pages need no frontmatter; use metadata when a consumer needs it.
 - `ac docs check` validates frontmatter when present; `--profile adr` adds required decision metadata.
-- A new design note starts from `ac docs template design` and keeps its `profile: design` frontmatter; `--profile design` applies [design admission](<../crates/ac-cli/src/issues/Issue Contract.md>) to notes carrying it and leaves other notes alone.
+- A Markdown file directly in `docs/design` is a design: it starts from `ac docs template design`, keeps its `profile: design` frontmatter and passes [design admission](<../crates/ac-cli/src/issues/Issue Contract.md>) under `--profile design`.
+- Put new qualification records and other records that are not designs in a subfolder, using `docs/design/qualification/` for qualifications; existing files stay where they are.
+- `docs/design/design-baseline.txt` names the notes that predate the design profile, one filename per line; remove a line when its note is removed or adopts the profile, and do not add lines.
 - Use the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>) for typed frontmatter and rich links; `ac docs graph` checks their shared semantics and `ac docs rules` renders the vocabulary.
 - ADRs use YAML for decision state, date, and source links; the [Lean rules](../crates/ac-cli/src/docs/spec/Rules.lean) own the currently checked fields.
 - Git records revisions, and paths identify repository pages; runtime object identities and product terminology belong to the [company vocabulary](<Company Vocabulary.yaml>).

@@ -122,16 +122,26 @@ fn graph_command_explains_real_claims_and_withholds_inference_after_a_cycle() {
 }
 
 #[test]
-fn design_profile_admits_real_notes_and_rejects_an_unfilled_or_incomplete_marked_note() {
+fn design_profile_requires_a_marked_admitted_note_or_a_live_baseline_entry() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let check = |path: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["docs", "check", "--profile", "design", "--json"])
             .arg(path)
             .output()
-            .unwrap()
+            .unwrap();
+        let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let messages: Vec<String> = reports
+            .iter()
+            .flat_map(|report| report["errors"].as_array().unwrap())
+            .map(|error| {
+                assert_eq!(error["rule"], "design.admission");
+                error["message"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        (output.status.code(), messages)
     };
-    assert!(check(&root.join("docs/design")).status.success());
+    assert_eq!(check(&root.join("docs/design")), (Some(0), Vec::new()));
 
     let directory = tempfile::tempdir().unwrap();
     let note = directory.path().join("Note.md");
@@ -141,24 +151,38 @@ fn design_profile_admits_real_notes_and_rejects_an_unfilled_or_incomplete_marked
         .unwrap();
     assert!(template.status.success());
     fs::write(&note, &template.stdout).unwrap();
-    assert_eq!(check(&note).status.code(), Some(1));
+    assert_eq!(check(directory.path()).0, Some(1));
 
     let valid = fs::read_to_string(root.join("docs/design/Design Template.md")).unwrap();
+    fs::write(&note, &valid).unwrap();
+    fs::create_dir(directory.path().join("qualification")).unwrap();
+    fs::write(
+        directory.path().join("qualification/Record.md"),
+        "Record.\n",
+    )
+    .unwrap();
+    assert_eq!(check(directory.path()), (Some(0), Vec::new()));
+
     let section = "## Smaller alternative";
-    assert!(valid.contains(section));
     fs::write(&note, valid.replace(section, "## Other")).unwrap();
-    let output = check(&note);
-    assert_eq!(output.status.code(), Some(1));
-    let reports: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(reports[0]["errors"][0]["rule"], "design.admission");
-    assert!(
-        reports[0]["errors"][0]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Smaller alternative must")
-    );
+    let (status, messages) = check(directory.path());
+    assert_eq!(status, Some(1));
+    assert!(messages[0].starts_with("Smaller alternative must"));
 
     let unmarked = valid.replace("profile: design", "profile: other");
-    fs::write(&note, unmarked.replace(section, "## Other")).unwrap();
-    assert!(check(&note).status.success());
+    fs::write(&note, &unmarked).unwrap();
+    let (status, messages) = check(directory.path());
+    assert_eq!(status, Some(1));
+    assert!(messages[0].starts_with("A note directly in the design directory must"));
+
+    let baseline = directory.path().join("design-baseline.txt");
+    fs::write(&baseline, "Note.md\n").unwrap();
+    assert_eq!(check(directory.path()), (Some(0), Vec::new()));
+    for stale in ["Note.md\nGone.md\n", "Note.md\n"] {
+        fs::write(&baseline, stale).unwrap();
+        let (status, messages) = check(directory.path());
+        assert_eq!(status, Some(1));
+        assert!(messages[0].starts_with("A design-baseline.txt entry must"));
+        fs::write(&note, &valid).unwrap();
+    }
 }
