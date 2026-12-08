@@ -33,6 +33,32 @@ pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
+pub fn open_regular(
+    path: &Path,
+    follow_symlink: bool,
+) -> Result<fs::File, Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    let file = {
+        use rustix::fs::{Mode, OFlags};
+        let mut flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        if !follow_symlink {
+            flags |= OFlags::NOFOLLOW;
+        }
+        fs::File::from(rustix::fs::open(path, flags, Mode::empty())?)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let file = {
+        if !follow_symlink && path.is_symlink() {
+            return Err("Preserved source is a symlink".into());
+        }
+        fs::File::open(path)?
+    };
+    if !file.metadata()?.is_file() {
+        return Err("Preserved source must be a regular file".into());
+    }
+    Ok(file)
+}
+
 /// Every journal/workspace writer holds this descriptor until all recovery ends.
 pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> {
     create_directory(root)?;
@@ -64,6 +90,8 @@ pub fn transaction<'a>(
     Ok(transaction)
 }
 
+const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
+
 pub fn replay<T: serde::de::DeserializeOwned>(
     connection: &rusqlite::Connection,
     query: &str,
@@ -75,8 +103,10 @@ pub fn replay<T: serde::de::DeserializeOwned>(
         .query_row(query, [key], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     match previous {
-        Some((original, receipt)) if original == encoded => Ok(Some(serde_json::from_str(&receipt)?)),
-        Some(_) => Err("The request key already identifies different input; recover the original or use a new key for new work.".into()),
+        Some((original, receipt)) if original == encoded => {
+            Ok(Some(serde_json::from_str(&receipt)?))
+        }
+        Some(_) => Err(DIFFERENT_INPUT.into()),
         None => Ok(None),
     }
 }

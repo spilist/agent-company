@@ -14,6 +14,32 @@ theorem only_observed_idle_can_start (availability : Availability) :
     canStart availability = true ↔ availability = .idle := by
   cases availability <;> decide
 
+/-- A conversation is due when a non-automated author wrote unread input (`direct`) or its
+oldest unread input has waited at least the conversation's hold. -/
+def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
+
+def claimable (availability : Availability) (hold age : Nat) (direct : Bool) : Bool :=
+  canStart availability && due hold age direct
+
+theorem held_input_is_not_claimed_early (availability : Availability) (hold age : Nat)
+    (early : age < hold) : claimable availability hold age false = false := by
+  simp [claimable, due]; intro _; omega
+
+theorem direct_input_is_never_held (hold age : Nat) : due hold age true = true := by simp [due]
+
+theorem without_a_hold_every_input_is_due (age : Nat) (direct : Bool) :
+    due 0 age direct = true := by simp [due]
+
+theorem a_due_conversation_starts_as_before (availability : Availability) (hold age : Nat)
+    (direct : Bool) (isDue : due hold age direct = true) :
+    claimable availability hold age direct = canStart availability := by simp [claimable, isDue]
+
+theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
+    (isDue : due hold age direct = true) (after : age ≤ later) : due hold later direct = true := by
+  simp [due] at *; rcases isDue with h | h
+  · exact Or.inl h
+  · exact Or.inr (by omega)
+
 def Availability.name : Availability → String
   | .idle => "Idle" | .busy => "Busy" | .question => "Question" | .unavailable => "Unavailable"
 
@@ -112,7 +138,7 @@ def facts (i r o e q : Bool) : Guard → Bool
   | .quiescent => q
 
 def readable : String :=
-  "A new native attempt requires the intended authenticated identity, current routing and an observed idle provider. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
+  "A new native attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
 def rustEnum (name : String) (variants : List String) : String :=
   "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
@@ -126,6 +152,7 @@ def rustSource : String :=
   "pub fn can_start(availability: Availability) -> bool {\n    match availability {\n" ++
   String.join (availabilities.map fun a => s!"        Availability::{a.name} => {canStart a},\n") ++
   "    }\n}\n\n" ++
+  "/// Whether a conversation's unread input may be claimed: a non-automated author wrote some of it,\n/// or its oldest message has waited at least the conversation's hold.\npub fn due(hold_seconds: u64, age_seconds: u64, direct: bool) -> bool {\n    direct || hold_seconds <= age_seconds\n}\n\n" ++
   rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
   "#[derive(Default)]\npub struct Facts {\n" ++
   String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++

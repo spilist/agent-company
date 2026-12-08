@@ -32,6 +32,12 @@ The [workspace delivery contract](<design/Workspace Delivery.md>) now has an [in
 The [conversation workspace](<design/Conversation Completion Qualification.md>) now has an actual local Codex observation from ordinary input through claimed work, same-task successor takeover and an independently discovered repair under standing responsibility.
 The earlier [pilot](<design/Conversation Workspace Qualification.md>) and [recovery attempt](<design/Conversation Pilot Recovery Qualification.md>) remain failed windows; the later [direct-start correction](<design/Workspace Delivery Qualification.md#direct-start-correction>) reused the established native path.
 Extend this bounded result to sustained operation and provider recovery, measure aggregate coordination cost, and add MCP only for a demonstrated consumer need.
+The [session recovery design](<design/Session Recovery.md>) and [long-session scaling work](<design/Conversation Scaling.md>) record the current recovery boundary, measurements and remaining work.
+The checkout hook captures Codex and Claude Code input, supports compact/resume recovery for both, and gives a new session of either CLI the latest other session in the same checkout; the [qualification](<design/Context Recovery Qualification.md#cross-provider-handoff>) records the observed bounds.
+A new session is offered the latest predecessor whose provider records interactive use, and the measured hook costs on the actual long Main source are recorded there.
+The archive now imports Claude Code transcripts with the same snapshot digests and event identities as Codex logs, observed on the actual first Claude session in an isolated store.
+It does not yet hand off across checkouts or machines, select among rewound Claude branches, or activate recovery for a separately running Main.
+Next have a person judge an interactive handoff in each direction, then have the handoff name archived event identities, and migrate journal source admission for Codex events to the established-human-origin rule that Claude Code events already follow.
 The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
 Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
 The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
@@ -39,7 +45,21 @@ Add multiple hosts, CI resource coordination, and product adapters through the s
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
 The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
-Qualify comment and scheduled-event delivery against already-running Codex and Claude Code CLIs, with autonomous turn start in the same session and terminal.
+Codex app-server delivery is installed.
+A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft.
+The installed workspace has delivered once each to one enrolled Claude Code pane and one enrolled Codex pane.
+Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.
+A conversation can carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
+The installed workspace held three probe events for a minute and delivered them to an enrolled Codex pane as one batch.
+The page opens from the commander's [tailnet identity](<design/reviews/Tailnet Identity.md>) without a typed access key.
+The commander set the direction for the legacy watch loop on 2026-12-08: main's first duty is conversation with the commander, and most of what that loop sends to main is not an event that needs a turn.
+In its last seven days the loop passed 2,570 lines to main, of which 207 were the commander's comments.
+Answers to a request return to the conversation that asked; standing conditions such as a stalled queue, a red main or a stalled deployment appear on the board without waking a session; an event with no owner gets one noninteractive run that fixes it, hands it to an owner or raises it to main.
+The line that asks main to supply missing Korean titles is not migrated.
+Review-round findings stay with main, and the open question is how to make them more useful input, not fewer.
+A probe that posted failed systemd units as comments and a Claude Code wake hook were built and removed under this direction.
+Next show the standing conditions on the board beside the legacy lines they duplicate, then build the single-run duty, then trace review-round findings from finding to disposition to result.
+Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 

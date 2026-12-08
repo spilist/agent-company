@@ -97,7 +97,68 @@ The two actual inputs used `main-codex`; the receipts used `delivery-codex` with
 The connector supervises polling only: provider/client lifecycle remains manually owned, and an unavailable provider leaves input pending.
 The initial exploratory Codex and Claude probe processes were stopped after evidence retention; the enrolled interactive receiver remains available.
 
+## Claude Code wake
+
+On 2026-12-08 a hook inside a Claude Code session, `ac workspace delivery wake`, woke two isolated background sessions for five deliveries, each read and receipted without keyboard input.
+The commander then restated the intended environment as CLIs left open in tmux and typed into, and the terminal connector below covers Claude Code that way.
+The hook was removed the same day as a second path to the same receiver; commits `2688c91` and `39f9a6a` hold its code, contract and observations, and its [review](<reviews/Workspace Delivery Specification.md#claude-code-connector>) remains.
+One observation outlives it: `claude --resume SESSION PROMPT` under a pseudo-terminal records its prompt as human-origin input, so an outside process with a terminal can produce a human-origin row in the archive.
+
+## Terminal panes
+
+The removed wake hook followed the existing provider-specific connector shape; the original request was typed input into CLIs left open in tmux, reached through SSH where needed.
+On 2026-12-08 the terminal connector delivered to interactive Claude Code 2.1.337 and Codex 0.174.0 terminals in an isolated tmux server, against an isolated controller and store.
+
+| Delivery | Receiver | Message | Claimed | Receipt | Recorded submission |
+|---|---|---|---|---|---|
+| `delivery-285f9736107490d35c6ac3b28a1f80b5` | Claude Code | `req-claude` | 01:05:35.863Z | 01:05:42.249Z | uncertain |
+| `delivery-919be753cc453c91408da8a3b53c8a9a` | Codex, read-only sandbox | `req-codex` | 01:05:35.842Z | none | `tmux %2 1677600` |
+| `delivery-bdf43cd8f1f5fcaea0ad8060b16f9fb9` | Codex, network allowed | `req-codex2` | 01:07:44.030Z | 01:07:52.809Z | `tmux %3 1921586` |
+| `delivery-95854cb3ce69022dc6381b33376ce025` | Claude Code | `c2` | 01:08:52.374Z | 01:08:56.212Z | `tmux %0 1667869` |
+
+Each typed notification started a turn in the same terminal process with no keyboard input.
+Three receivers read the batch, recorded their receipt and answered with the requested marker.
+The first Codex terminal ran with a read-only sandbox that blocked the read command's connection; it reported the unknown outcome and did not retry, so that attempt stays submitted without a receipt.
+The first Claude delivery was wrongly recorded uncertain: Claude Code draws its status hints and busy prompt dim, and the first reader discarded dim text before looking for work in progress.
+The reader now takes markers from the full text and only the draft from undimmed text; the later deliveries were recorded as submitted.
+
+Before `c2`, literal text was typed on the Claude input line.
+The connector observed the draft, left the input pending for eight seconds, and claimed one second after the line was cleared.
+Through `--ssh localhost`, which this host does not authorize, the connector recorded an unavailable observation carrying the SSH error and typed nothing.
+
+After [review](<reviews/Workspace Delivery Specification.md#terminal-connector>) the connector pins the pane, reads colour arguments correctly, requires a still screen, and presses Enter only when the pasted text is visible.
+The repaired connector was run once more against Claude Code 2.1.337 and Codex 0.174.0 in the same isolated arrangement.
+
+| Screen | Observation or outcome |
+|---|---|
+| Claude Code with the coloured draft `/clear` on the input line | busy, input line holds text; nothing typed |
+| Claude Code pane in tmux copy mode | busy, a person is scrolling; nothing typed |
+| Claude Code, empty prompt, `delivery-4012e89378f54c4b01789f6032f3333e` | submitted as `tmux %0 2515092`; the receiver recorded its receipt and answered with the marker |
+| Bash with the prompt `❯` | enrollment refused |
+| Codex, empty prompt with placeholder | idle |
+| Codex with the one-character draft `x` | busy, input line holds text |
+
+These are one observation each, and the Codex rows observed classification only, with no delivery through the repaired connector.
+A successful SSH delivery, a pane showing a real permission prompt or question, a CLI that exits to its shell while enrolled, a narrow pane that cuts off the progress hint, a keystroke racing the paste, OpenCode and Muse terminals, sustained operation and the installed workspace are unobserved.
+The isolated tmux server, connectors and controller were stopped; the provider transcripts and the isolated store remain.
+
+## Installed upgrade
+
+On 2026-12-08 at 01:26Z the installed workspace moved from release `a74cf248` to `6f00c80`, which carries the terminal connector.
+A rehearsal on a copy of the journal first migrated schema 7 to 8, added only `workspace_source_observations`, kept the row count of all 24 earlier tables and passed the integrity check.
+The services were stopped, the store without releases and backups was copied to `backups/before-pane-connector-20261208T012603Z` with the previous release path and environment, and the release link and `AC_ASSETS` were pointed at the new release.
+After restart the live journal reported schema 8 with the same row counts as the backup, the page and an asset answered 200, and both installed Codex connectors reported idle observations at 01:26:22Z.
+The Claude Code session of this checkout, open in pane `%87` of the default tmux server, was then registered as `claude-agent-company` and enrolled through the `agent-company-pane@claude-agent-company` user service.
+While that session was in a turn the connector reported work in progress and left the probe message `open-live-pane-probe-20261208` pending.
+When the turn ended it claimed `delivery-dd74dcaa0c32f6e59101b26e056ea706` at 01:32:49.900Z, recorded the submission `tmux %87 171650` at 01:32:51.063Z, and the same session read the message and recorded its receipt at 01:32:56.697Z.
+A Codex 0.174.0 session started in a new tmux session, pane `%261`, 65 columns wide, was registered as `codex-worker` and enrolled the same way.
+Its first delivery, `delivery-51c4ecbf714610b2f7a37d7a2bc1cc50`, was recorded uncertain at the pasted step: Codex wrapped the notification over about twenty lines, and the reader required the prompt glyph within the last six lines, so it saw no input line and withheld Enter.
+The text stayed on the input line as designed; Enter was then pressed by hand, and the session read the message and recorded its receipt at 01:44:15.638Z.
+The reader now treats a prompt glyph with text anywhere above the footer as a draft, and release `bc6f5e9` replaced the connector executable without restarting the controller.
+The second delivery, `delivery-69e479b57ec8d895d64969bdbae3aa09`, was claimed at 01:46:32.051Z, submitted as `tmux %261 4022601` at 01:46:33.206Z and received at 01:46:42.144Z with no keyboard input.
+These are one unattended installed delivery to each of one Claude Code and one Codex pane; SSH, sustained operation and a person's draft in an enrolled pane remain unobserved on the installed workspace.
+
 ## Remaining scope
 
-Claude production delivery, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
+Claude Code delivery to the installed workspace, SSH, scheduling, stable-main ownership and lifecycle, remote authentication and legacy-trigger retirement remain outside this slice.
 No legacy trigger or main assignment is replaced.

@@ -5,11 +5,13 @@ import Delivery
 import MachineFiles
 import Provider
 import InputVisibility
+import SourceOrigin
 import Lean
 open AcJournal Lean
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
+  ("crates/ac-cli/src/journal/source_origin_generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/provider_generated.rs", AcProvider.rustSource),
   ("web/src/input-status.generated.ts", AcInputVisibility.tsSource),
@@ -36,6 +38,16 @@ def main (args : List String) : IO UInt32 := do
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?
     let results ← IO.ofExcept (cases.mapM fun item => do return toJson (AcProvider.valid (← item.getStr?)))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["source-origin-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let human ← item.getObjValAs? Bool "human"
+      let internal ← item.getObjValAs? Bool "internal"
+      return Json.mkObj [("origin", toJson (AcSourceOrigin.classify human internal).name.toLower),
+        ("permitted", toJson (AcSourceOrigin.permitsHumanSource human internal))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["files-eval"] =>
@@ -66,6 +78,16 @@ def main (args : List String) : IO UInt32 := do
       let some availability := AcDelivery.availabilities.find? (fun a => a.name.toLower == name)
         | throw "unknown availability"
       return toJson (AcDelivery.canStart availability))
+    (← IO.getStdout).putStrLn (Json.arr results).compress
+    return 0
+  | ["delivery-due-eval"] =>
+    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
+    let cases ← IO.ofExcept parsed.getArr?
+    let results ← IO.ofExcept (cases.mapM fun item => do
+      let hold ← (← item.getObjVal? "hold").getNat?
+      let age ← (← item.getObjVal? "age").getNat?
+      let direct ← (← item.getObjVal? "direct").getBool?
+      return toJson (AcDelivery.due hold age direct))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["delivery-blocks-eval"] =>

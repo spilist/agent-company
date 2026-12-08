@@ -3,7 +3,7 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 ## Setup
 
-Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum and Java 11 or newer available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum, Linux `flock` and Java 11 or newer available:
 
 ```sh
 make bootstrap
@@ -12,6 +12,8 @@ make install
 ac --help
 make company-view
 ```
+
+`make bootstrap` installs the repository pre-commit hook; `make hooks` installs it separately. The hook rejects commits that change the root `AGENTS.md`. It preserves an existing `core.hooksPath` instead of replacing it; integrate the hook there if one is already configured. Git permits deliberate bypass with `--no-verify`, so this is a local guard rather than a server-side policy.
 
 `make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
@@ -49,6 +51,7 @@ ac issues template design > /tmp/decision-draft.md
 ```
 
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
+`ac conversations import-claude STORE TRANSCRIPT...` archives Claude Code transcripts beside Codex logs.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
@@ -92,3 +95,21 @@ Cargo-deny checks the locked dependency graph with all features enabled against 
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
 Run it through `make web-verify`, which first produces the generated company input and Svelte build.
 The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.
+
+Codex and Claude Code sessions in this checkout share one context hook, configured in `.codex/hooks.json` and `.claude/settings.json`.
+It retains submitted prompt text in the local user state directory, reads recent inputs from the session's own provider source after compaction or resume, and gives a new session the latest other session captured in this checkout from either CLI.
+The entry commands resolve this checkout through Git or the Claude project directory and are not a hook installation for separate session directories or nested repositories.
+Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
+On Linux, builds serialize with `flock` and atomically select one generation.
+The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
+An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
+A hook that fails while running is reported the same way in both CLIs.
+Old generations remain available to in-flight hooks; a build removes generations older than seven days other than the selected one and its predecessor, and reports without failing when removal does not succeed.
+The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
+A session of either CLI that was already running may need to be restarted or resumed to load a changed hook configuration.
+The hook store only covers submissions captured after activation, not all historical input.
+The compact hook reads at most the last 8 MiB of the observed rollout and compares at most 12 retained inputs; the source may refer to an ancestor after a prompt edit.
+It reports gaps and does not inject unmatched stored text as current instructions.
+Use `ac conversations inputs SESSION [AFTER_ID]` to inspect captured excerpts and follow the returned cursor; each page leaves selected membership unknown.
+Read a complete entry with `ac conversations input SESSION ID [OFFSET]` and follow `next_offset_chars`.
+This input log does not replace the conversation archive's explicit snapshot import or selection.

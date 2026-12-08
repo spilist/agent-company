@@ -15,22 +15,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
-    let capability = match request.command {
-        Command::Open { .. }
-        | Command::Discuss { .. }
-        | Command::Interpret { .. }
-        | Command::Work { .. } => Capability::Create,
-        Command::Take { .. } | Command::Report { .. } | Command::Wait { .. } => Capability::Work,
-        Command::Context { .. }
-        | Command::Assign { .. }
-        | Command::Revise { .. }
-        | Command::Cancel { .. }
-        | Command::Frame { .. }
-        | Command::Question { .. }
-        | Command::Reconcile { .. } => Capability::Manage,
-        Command::Assess { .. } => Capability::Assess,
-        Command::Publish { .. } | Command::Dispose { .. } => Capability::Publish,
-        _ => return Ok((request.actor == "commander").then_some(Authority::Commander)),
+    let Some(capability) = request.command.action().capability() else {
+        return Ok((request.actor == "commander").then_some(Authority::Commander));
     };
     authority::find(
         db,
@@ -100,6 +86,27 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         )?)?)
     };
     match &request.command {
+        Command::AttestSource {
+            source,
+            content_digest,
+            evidence,
+        } => {
+            if !journal::evidence(evidence) {
+                return Err("Source attestation requires retained supporting evidence".into());
+            }
+            let event = journal::intent::bounded_event(db, root, source)?;
+            let digest = storage::digest(&serde_json::to_vec(&event.content)?);
+            if *content_digest != digest {
+                return Err("Source content digest does not match the preserved event".into());
+            }
+            db.execute(
+                "INSERT INTO workspace_source_observations(id,session,event,snapshot,content_digest,kind,actor,evidence,recorded_at) VALUES (?1,?2,?3,?4,?5,'human_attestation',?6,?7,?8)",
+                params![request.key,source.session,source.event,source.snapshot,digest,request.actor,serde_json::to_string(evidence)?,at],
+            )?;
+            Ok(
+                json!({"source":source,"content_digest":digest,"kind":"human_attestation","actor":request.actor,"recorded_at":at,"authority_effect":"none; source enforcement is not enabled"}),
+            )
+        }
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             super::lifecycle::execute(db, root, request, at)
         }
@@ -211,6 +218,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             target,
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
+        Command::Hold { .. } => threads::hold(db, request, at),
         Command::Comment {
             thread,
             body,

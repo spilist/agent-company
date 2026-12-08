@@ -16,15 +16,27 @@ JOURNAL_SPEC_DIR := crates/ac-cli/src/journal/spec
 JOURNALSPEC := $(JOURNAL_SPEC_DIR)/.lake/build/bin/journalspec
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: bootstrap install doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
+.PHONY: bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check journal-view workspace-view
 
-bootstrap: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
+bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"
 	$(MAKE) doctor
 	$(MAKE) web-bootstrap web-browser
+	$(MAKE) context-hook-build
+
+hooks:
+	@current="$$(git config --get core.hooksPath || :)"; \
+	if [ -z "$$current" ]; then git config --local core.hooksPath .githooks; \
+	elif [ "$$current" != .githooks ]; then echo "Existing core.hooksPath '$$current' was preserved; integrate .githooks/pre-commit before committing." >&2; exit 1; fi
+
+hook-test:
+	sh .githooks/test-pre-commit
+
+context-hook-build:
+	sh .codex/build-context-hook.sh
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
@@ -104,7 +116,7 @@ model-check: .tools/lib/tla2tools.jar
 	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-publication $(JOURNAL_SPEC_DIR)/Publication.tla
 	java -XX:+UseParallelGC -Xmx512m -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-delivery $(JOURNAL_SPEC_DIR)/Delivery.tla
 
-verify: doctor formal
+verify: doctor formal hook-test context-hook-build
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated
 	$(ISSUESPEC) check-generated

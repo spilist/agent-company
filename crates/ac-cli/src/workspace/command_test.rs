@@ -4,8 +4,9 @@ mod process_support;
 mod requests;
 use process_support::json as success;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
 
@@ -16,18 +17,269 @@ struct Workspace {
     server: Option<Child>,
 }
 
+fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
+    std::fs::write(
+        log,
+        records.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    let result = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["conversations", "import-codex"])
+            .arg(&w.store)
+            .arg(log)
+            .output()
+            .unwrap(),
+    );
+    result[0]["snapshot"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn authenticated_source_attestation_is_exact_idempotent_and_preserves_authority() {
+    let mut w = Workspace::new();
+    w.open();
+    let before = w.show();
+    let source = before["comments"][0]["source"].clone();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let encoded: String = db
+        .query_row(
+            "SELECT source FROM workspace_comments WHERE id='request'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let event: Value = serde_json::from_str(&encoded).unwrap();
+    let digest: String = Sha256::digest(serde_json::to_vec(&event["content"]).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let digest_result = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "source-digest"])
+            .arg(&w.store)
+            .args([
+                source["session"].as_str().unwrap(),
+                source["event"].as_str().unwrap(),
+                source["snapshot"].as_str().unwrap(),
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(digest_result["content_digest"], digest);
+    let evidence = json!([{"reference":"reviewed source","observation":"Commander observed the original input."}]);
+    let cmd = json!({"operation":"attest_source","source":source,"content_digest":digest,"evidence":evidence});
+    assert!(
+        !w.command("other", "worker-a", cmd.clone())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let mut wrong = cmd.clone();
+    wrong["content_digest"] = json!("0".repeat(64));
+    assert!(
+        !w.command("wrong", "commander", wrong)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let first = w.apply("attest", "commander", cmd.clone());
+    let replay = w.apply("attest", "commander", cmd);
+    assert_eq!(first, replay);
+    assert_eq!(
+        first["result"]["authority_effect"],
+        "none; source enforcement is not enabled"
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM workspace_source_observations",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(w.show()["grants"], before["grants"]);
+    w.stop();
+    w.start();
+    let observation = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "source-observation", &w.endpoint])
+            .arg(w.credential("commander"))
+            .arg("attest")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(observation["evidence"], evidence);
+    assert_eq!(observation["selection"], "unknown");
+    assert!(
+        !Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "source-observation", &w.endpoint])
+            .arg(w.credential("worker-a"))
+            .arg("attest")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM workspace_source_observations",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(w.show()["grants"], before["grants"]);
+}
+
+#[test]
+fn codex_source_attestation_checks_archive_identity_and_size_limit() {
+    let w = Workspace::new();
+    let log = w.directory.path().join("source.jsonl");
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"source-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"original"}]}}),
+    ];
+    let snapshot_owned = import_records(&w, &log, &records);
+    let snapshot = snapshot_owned.as_str();
+    let digest_call = |session: &str, snapshot: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "source-digest"])
+            .arg(&w.store)
+            .args([session, "source-event", snapshot])
+            .output()
+            .unwrap()
+    };
+    let found = success(digest_call("source-session", snapshot));
+    assert!(!digest_call("wrong-session", snapshot).status.success());
+    let later_meta = w.directory.path().join("later-meta.jsonl");
+    let later_records = [
+        json!({"type":"unrelated"}),
+        json!({"type":"session_meta","payload":{"id":"later-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"later metadata"}]}}),
+    ];
+    let later_snapshot = import_records(&w, &later_meta, &later_records);
+    assert!(
+        digest_call("later-session", &later_snapshot)
+            .status
+            .success()
+    );
+    let cmd = json!({"operation":"attest_source","source":{"session":"source-session","event":"source-event","snapshot":snapshot},"content_digest":found["content_digest"],"evidence":[{"reference":"original","observation":"Observed source"}]});
+    assert_eq!(
+        w.apply("codex-attest", "commander", cmd.clone())["result"]["kind"],
+        "human_attestation"
+    );
+    let archive = rusqlite::Connection::open(w.store.join("conversations.sqlite3")).unwrap();
+    assert_eq!(
+        archive
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    let original: String = archive.query_row("SELECT event_json FROM events WHERE session_id='source-session' AND event_id='source-event'", [], |r| r.get(0)).unwrap();
+    let mut forged: Value = serde_json::from_str(&original).unwrap();
+    forged["content"][0]["text"] = json!("forged");
+    archive.execute("UPDATE events SET event_json=?1 WHERE session_id='source-session' AND event_id='source-event'", [forged.to_string()]).unwrap();
+    let mismatch = digest_call("source-session", snapshot);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("does not match"));
+    archive.execute("UPDATE events SET event_json=?1 WHERE session_id='source-session' AND event_id='source-event'", [&original]).unwrap();
+    let (line, sequence): (i64, i64) = archive
+        .query_row(
+            "SELECT line,event_sequence FROM occurrences WHERE snapshot=?1",
+            [snapshot],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    archive
+        .execute("DELETE FROM occurrences WHERE snapshot=?1", [snapshot])
+        .unwrap();
+    for index in 0..33 {
+        let id = if index == 0 {
+            "d".repeat(100_000)
+        } else {
+            format!("dummy-{index:02}")
+        };
+        archive.execute("INSERT INTO snapshots(digest,original_path,session_id,source_bytes,consumed_bytes,records,selected_events) VALUES (?1,'fixture','source-session',0,0,0,0)", [&id]).unwrap();
+        archive
+            .execute(
+                "INSERT INTO occurrences(snapshot,line,event_sequence) VALUES (?1,1,?2)",
+                rusqlite::params![id, sequence],
+            )
+            .unwrap();
+    }
+    archive
+        .execute(
+            "INSERT INTO occurrences(snapshot,line,event_sequence) VALUES (?1,?2,?3)",
+            rusqlite::params![snapshot, line, sequence],
+        )
+        .unwrap();
+    assert!(digest_call("source-session", snapshot).status.success());
+    assert_eq!(
+        w.apply("indexed-attest", "commander", cmd.clone())["result"]["kind"],
+        "human_attestation"
+    );
+    archive
+        .execute_batch("DROP INDEX occurrence_exact_source;")
+        .unwrap();
+    let unavailable = digest_call("source-session", snapshot);
+    assert!(!unavailable.status.success());
+    assert!(String::from_utf8_lossy(&unavailable.stderr).contains("membership is unknown"));
+    assert!(
+        !w.command("bounded-attest", "commander", cmd)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    w.apply("still-responsive", "commander", json!({"operation":"register","session":"other","engine":"codex","provider_session":"other-native","label":"Other"}));
+    let oversized = "a".repeat(64);
+    let file =
+        std::fs::File::create(w.store.join("sources").join(format!("{oversized}.jsonl"))).unwrap();
+    file.set_len(8 * 1024 * 1024 + 1).unwrap();
+    let out = digest_call("source-session", &oversized);
+    assert!(!out.status.success());
+}
+
+#[test]
+fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
+    let w = Workspace::new();
+    let log = w.directory.path().join("large-source.jsonl");
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"large-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"request","content":[{"type":"input_text","text":"original"}]}}),
+        json!({"type":"unrelated","payload":{"padding":"x".repeat(9 * 1024 * 1024)}}),
+    ];
+    let snapshot_owned = import_records(&w, &log, &records);
+    let snapshot = snapshot_owned.as_str();
+    let output = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "source-digest"])
+            .arg(&w.store)
+            .args(["large-session", "request", snapshot])
+            .output()
+            .unwrap(),
+    );
+    let cmd = json!({"operation":"attest_source","source":{"session":"large-session","event":"request","snapshot":snapshot},"content_digest":output["content_digest"],"evidence":[{"reference":"original","observation":"Observed source"}]});
+    let denied = w
+        .command("large-attest", "commander", cmd)
+        .output()
+        .unwrap();
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("8 MiB"));
+}
+
 impl Workspace {
     fn empty() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let store = directory.path().join("store");
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let endpoint = format!("http://{address}/agent-company");
         Self {
             directory,
             store,
-            endpoint,
+            endpoint: String::new(),
             server: None,
         }
     }
@@ -50,11 +302,24 @@ impl Workspace {
         fixture
     }
     fn start(&mut self) {
+        // Keep other fixtures from selecting this port until this server binds it.
+        static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _start = START.lock().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        self.endpoint = format!("http://{address}/agent-company");
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
         let origin = self.endpoint.trim_end_matches("/agent-company");
         let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
+        server.env("AC_COMMANDER_LOGIN", "commander@fixture.test");
+        if !self.directory.path().join("root-proxy").exists() {
+            use std::os::unix::fs::MetadataExt;
+            let uid = std::fs::metadata(self.directory.path()).unwrap().uid();
+            server.env("AC_IDENTITY_PROXY_UID", uid.to_string());
+        }
         let files = self.directory.path().join("files.json");
         if files.exists() {
             server.env("AC_FILES_CONFIG", files);
@@ -510,6 +775,7 @@ mod delivery;
 #[path = "conversation_test.rs"]
 mod conversation;
 
+#[cfg(unix)]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
     let mut w = Workspace::new();
@@ -537,4 +803,69 @@ fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
     for kind in ["muse", "opencode", "future-cli2"] {
         assert!(sessions.iter().any(|s| s["engine"] == kind));
     }
+}
+
+fn identity(w: &Workspace, headers: &str) -> (String, String) {
+    get(w, "identity", headers)
+}
+
+fn get(w: &Workspace, route: &str, headers: &str) -> (String, String) {
+    use std::io::{Read, Write};
+    let address = w
+        .endpoint
+        .trim_start_matches("http://")
+        .trim_end_matches("/agent-company");
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.write_all(format!("GET /agent-company/api/{route} HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n").as_bytes()).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    (head.lines().next().unwrap().into(), body.into())
+}
+
+#[test]
+fn only_the_configured_tailnet_login_receives_the_commander_credential() {
+    let w = Workspace::new();
+    let login = "Tailscale-User-Login: commander@fixture.test\r\n";
+    for refused in [
+        String::new(),
+        "Tailscale-User-Login: visitor@fixture.test\r\n".into(),
+        "Tailscale-User-Login: Commander@fixture.test\r\n".into(),
+        format!("{login}Tailscale-User-Login: visitor@fixture.test\r\n"),
+    ] {
+        let (status, body) = identity(&w, &refused);
+        assert!(status.contains("404"), "{refused:?} {status}");
+        assert!(!body.contains("credential"));
+    }
+    let (status, body) = identity(&w, &format!("{login}Origin: https://elsewhere.test\r\n"));
+    assert!(status.contains("403"), "{status}");
+    assert!(!body.contains("credential"));
+    let (status, body) = identity(&w, &format!("{login}Sec-Fetch-Site: cross-site\r\n"));
+    assert!(status.contains("403"), "{status}");
+    assert!(!body.contains("credential"));
+    let (status, _) = get(&w, "state", login);
+    assert!(status.contains("401"), "{status}");
+    let (status, body) = identity(&w, login);
+    assert!(status.contains("200"), "{status}");
+    let start = body.find('{').unwrap();
+    let end = body.rfind('}').unwrap();
+    let granted: Value = serde_json::from_str(&body[start..=end]).unwrap();
+    assert_eq!(
+        granted["credential"].as_str().unwrap(),
+        std::fs::read_to_string(w.credential("commander")).unwrap()
+    );
+}
+
+#[test]
+fn a_local_client_that_is_not_the_proxy_user_receives_no_credential() {
+    use std::os::unix::fs::MetadataExt;
+    let mut w = Workspace::empty();
+    std::fs::write(w.directory.path().join("root-proxy"), "").unwrap();
+    if std::fs::metadata(w.directory.path()).unwrap().uid() == 0 {
+        return;
+    }
+    w.start();
+    let (status, body) = identity(&w, "Tailscale-User-Login: commander@fixture.test\r\n");
+    assert!(status.contains("404"), "{status}");
+    assert!(!body.contains("credential"));
 }

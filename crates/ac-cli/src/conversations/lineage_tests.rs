@@ -89,7 +89,7 @@ fn nested_edits_preserve_original_evidence_and_migrate_an_existing_archive() {
     let original_event =
         serde_json::to_value(&read(&store, SESSION, None).unwrap().entries[2].event).unwrap();
     Connection::open(store.join("conversations.sqlite3")).unwrap().execute_batch(
-        "DROP TABLE conversation_selection; DROP TABLE conversation_heads; PRAGMA user_version = 1;"
+        "DROP INDEX occurrence_exact_source; DROP TABLE conversation_selection; DROP TABLE conversation_heads; PRAGMA user_version = 1;"
     ).unwrap();
     assert_eq!(read(&store, SESSION, None).unwrap().view, "archive");
     let first = rollout(

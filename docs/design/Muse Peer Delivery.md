@@ -116,7 +116,6 @@ No legacy cutover is implied by the prototype.
 
 The existing services and legacy triggers remain active; no provider is migrated and no scheduler is retired by this proposal.
 
-
 ## Evidence and independent review
 
 The retained local probe manifest `muse-peer-probe-manifest.json` has SHA-256 `aa9484456d9b606abb16e214bc5b32d1aee14c8bc10284e5e76aee60149c4c8d` and binds 22 files in the private `provider-runtime-20261206` evidence directory.

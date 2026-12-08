@@ -317,3 +317,27 @@ test('registered provider identity is visible before a connector is observed', a
     await expect(panel.getByText('native-future-1')).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('the configured tailnet identity opens the workspace without an access key, and another identity is asked for one', async ({ browser }) => {
+  const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
+  try {
+    await f.start();
+    const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test' } });
+    const page = await known.newPage();
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+    await f.say(page, 'Signed in by tailnet identity.');
+    await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+    await known.close();
+    const other = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'visitor@fixture.test' } });
+    const visitor = await other.newPage();
+    await visitor.goto(`${f.origin}/agent-company/`);
+    await expect(visitor.getByLabel('Access key', { exact: true })).toBeVisible();
+    await expect(visitor.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
+    await other.close();
+  } finally { await f.close(); }
+});

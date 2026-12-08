@@ -1,12 +1,13 @@
 use super::{
-    import_codex, markdown, read,
+    import_claude, import_codex, markdown, read,
     test_support::{SESSION, counts, message, write_log},
 };
 use rusqlite::Connection;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
+    path::Path,
     sync::{Arc, Barrier},
 };
 
@@ -225,6 +226,25 @@ fn malformed_complete_record_and_damaged_snapshot_are_never_acknowledged() {
     assert_eq!(counts(&store), (1, 1, 1));
 }
 
+#[cfg(unix)]
+#[test]
+fn replay_preserves_archived_symlink_compatibility() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    let log = directory.path().join("source.jsonl");
+    write_log(&log, &[message(1, "user", "same input")]);
+    let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let original = store
+        .join("sources")
+        .join(format!("{}.jsonl", first[0].snapshot));
+    let target = directory.path().join("backed-up.jsonl");
+    fs::rename(&original, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &original).unwrap();
+    let replay = import_codex(&store, &[log]).unwrap();
+    assert_eq!((replay[0].inserted, replay[0].replayed), (0, 1));
+    assert!(original.is_symlink());
+}
+
 #[test]
 fn concurrent_imports_share_one_original_and_complete_receipts() {
     let directory = tempfile::tempdir().unwrap();
@@ -253,4 +273,177 @@ fn concurrent_imports_share_one_original_and_complete_receipts() {
         1
     );
     assert_eq!(counts(&store), (1, 1, 1));
+}
+
+fn claude_row(kind: &str, id: &str, content: Value, extra: Value) -> Value {
+    let mut row = json!({"type": kind, "uuid": id, "sessionId": "claude-session", "timestamp": format!("2026-12-08T00:00:0{}.000Z", id.len()), "message": {"content": content}});
+    for (key, value) in extra.as_object().into_iter().flatten() {
+        row[key] = value.clone();
+    }
+    row
+}
+
+fn write_rows(path: &Path, rows: &[Value]) {
+    let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
+    fs::write(path, lines).unwrap();
+}
+
+#[test]
+fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let (store, log) = (
+        directory.path().join("store"),
+        directory.path().join("claude.jsonl"),
+    );
+    let typed = claude_row(
+        "user",
+        "a",
+        json!("keep  the\ttabs"),
+        json!({"origin": {"kind": "human"}, "promptSource": "typed"}),
+    );
+    let mut rows = vec![
+        json!({"type": "mode", "mode": "normal"}),
+        claude_row("user", "ab", json!("caveat"), json!({"isMeta": true})),
+        claude_row(
+            "user",
+            "abcdefghij",
+            json!("<task-notification>"),
+            json!({"rowSource": "recorded", "promptSource": "system"}),
+        ),
+        typed.clone(),
+        claude_row(
+            "user",
+            "abc",
+            json!("print prompt"),
+            json!({"rowSource": "local", "promptSource": "sdk"}),
+        ),
+        claude_row(
+            "assistant",
+            "abcd",
+            json!([{"type": "thinking", "thinking": "hidden"}]),
+            json!({}),
+        ),
+        claude_row(
+            "assistant",
+            "abcde",
+            json!([{"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "ok"}]),
+            json!({}),
+        ),
+        claude_row(
+            "assistant",
+            "abcdef",
+            json!([{"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": ["which?"]}}]),
+            json!({}),
+        ),
+        claude_row(
+            "user",
+            "abcdefg",
+            json!([{"type": "tool_result", "content": "answer"}]),
+            json!({}),
+        ),
+        claude_row(
+            "assistant",
+            "abcdefgh",
+            json!([{"type": "text", "text": "side"}]),
+            json!({"isSidechain": true}),
+        ),
+    ];
+    write_rows(&log, &rows);
+    let receipt = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!(
+        (
+            receipt[0].session.as_str(),
+            receipt[0].inserted,
+            receipt[0].deferred_bytes
+        ),
+        ("claude-session", 4, 0)
+    );
+    let view = read(&store, "claude-session", None).unwrap();
+    assert_eq!((view.view, view.head.as_deref()), ("archive", None));
+    let seen: Vec<_> = view
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.event.id.as_str(),
+                entry.event.kind.as_str(),
+                entry.event.origin.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("a", "message", "user"),
+            ("abc", "message", "unknown"),
+            ("abcde", "message", "assistant"),
+            ("abcdef", "question", "assistant")
+        ]
+    );
+    assert_eq!(view.entries[0].event.record["payload"], typed);
+    assert_eq!(
+        view.entries[0].event.content,
+        [json!({"type": "text", "text": "keep  the\ttabs"})]
+    );
+    assert_eq!(
+        view.entries[2].event.content,
+        [json!({"type": "text", "text": "ok"})]
+    );
+    assert!(markdown(&view).contains("which?"));
+    let journal = Connection::open_in_memory().unwrap();
+    let cite = |event: &str| {
+        let source = crate::journal::Source {
+            session: "claude-session".into(),
+            event: event.into(),
+            snapshot: receipt[0].snapshot.clone(),
+        };
+        crate::journal::intent::preserved(&journal, &store, &source)
+    };
+    assert_eq!(cite("a").unwrap().0.id, "a");
+    assert!(
+        cite("abc").is_err(),
+        "an unknown-origin prompt is not a person's source"
+    );
+    assert!(cite("abcde").is_err());
+    // Some CLI versions write command, interrupt and teammate rows without any marker.
+    rows.push(claude_row(
+        "user",
+        "abcdefghijk",
+        json!("[Request interrupted by user]"),
+        json!({}),
+    ));
+    rows.push(claude_row(
+        "user",
+        "abcdefghijkl",
+        json!("<command-name>/compact</command-name>"),
+        json!({"origin": {"kind": "human"}}),
+    ));
+    rows.push(claude_row(
+        "assistant",
+        "abcdefghijklm",
+        json!([{"type": "text", "text": "API Error"}]),
+        json!({"isApiErrorMessage": true}),
+    ));
+    rows.push(claude_row(
+        "user",
+        "abcdefghi",
+        json!("next"),
+        json!({"origin": {"kind": "human"}, "promptSource": "queued"}),
+    ));
+    write_rows(&log, &rows);
+    let extended = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!((extended[0].inserted, extended[0].replayed), (1, 4));
+    rows[2]["message"]["content"] = json!("rewritten");
+    write_rows(&log, &rows);
+    assert!(import_claude(&store, std::slice::from_ref(&log)).is_err());
+    rows[2] = typed;
+    rows.push(claude_row(
+        "user",
+        "other",
+        json!("x"),
+        json!({"sessionId": "another"}),
+    ));
+    write_rows(&log, &rows);
+    let error = import_claude(&store, &[log]).unwrap_err().to_string();
+    assert!(error.contains("only one session identity"), "{error}");
 }

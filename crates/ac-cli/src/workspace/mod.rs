@@ -11,8 +11,10 @@ mod lifecycle;
 mod operations;
 mod provider_generated;
 mod server;
+mod source_inventory;
 mod store;
 mod threads;
+#[cfg(unix)]
 mod types;
 mod wiki;
 
@@ -37,6 +39,9 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace delivery --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
+       ac workspace source-inventory STORE [grants|commissions:ROWID]
+       ac workspace source-digest STORE SESSION EVENT SNAPSHOT
+       ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
@@ -54,6 +59,10 @@ admin-apply is trusted local administration with key, actor and command.
 It refuses while the controller or another administrative writer owns the store.
 Administration is not authenticated delegated workflow evidence.
 admin-show is a read-only local snapshot.
+source-inventory pages local grant and commission source references for migration preflight.
+Its observations do not establish human origin, current authority or a complete concurrent scan.
+source-digest validates a preserved event and computes the attestation content digest.
+source-observation retrieves a retained attestation for the authenticated commander.
 
 inbox filters the shared snapshot to a registered session's assignments.
 WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
@@ -91,6 +100,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["delivery", tail @ ..] => delivery::run(tail)?,
+        #[cfg(unix)]
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;
             println!("Saved verified image to {output}");
@@ -120,6 +130,21 @@ pub fn run(args: &[String]) -> Result<()> {
             &serde_json::from_slice(&fs::read(file)?)?,
         )?)?,
         ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None)?)?)?,
+        ["source-inventory", root, tail @ ..] if tail.len() <= 1 => print(
+            &source_inventory::read(Path::new(root), tail.first().copied())?,
+        )?,
+        ["source-digest", root, session, event, snapshot] => print(
+            &source_inventory::source_digest(Path::new(root), session, event, snapshot)?,
+        )?,
+        ["source-observation", endpoint, credential, id] => {
+            crate::journal::store::validate_key(id)?;
+            print(&client::call(
+                endpoint,
+                Path::new(credential),
+                &format!("source-observations/{id}"),
+                None,
+            )?)?
+        }
         ["inbox", endpoint, credential, session, tail @ ..] if tail.len() <= 1 => {
             crate::journal::store::validate_key(session)?;
             let wait: u64 = tail.first().map_or(Ok(0), |s| s.parse())?;

@@ -106,6 +106,7 @@ pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
         .filter(|r| session.is_none_or(|s| r.4.as_deref() == Some(s)))
         .map(|(id, target, revision, generation, session, route_role)| {
             let basis = basis(db, &id)?;
+            let hold_seconds = held(db, &id)?;
             Ok(Thread {
                 id,
                 target: serde_json::from_str(&target)?,
@@ -113,6 +114,7 @@ pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
                 generation: u64::try_from(generation)?,
                 session,
                 route_role,
+                hold_seconds,
                 coverage: basis.coverage.clone(),
                 basis,
             })
@@ -185,4 +187,49 @@ pub fn context(
         params![thread, i64::try_from(revision + 1)?, record.to_string()],
     )?;
     Ok(record)
+}
+
+/// Sets how long automated input waits in a conversation before it may start a turn. The route
+/// generation is untouched, so a delivery in flight and a successor's binding are unaffected.
+pub fn hold(
+    db: &Connection,
+    request: &super::types::Request,
+    at: &str,
+) -> Result<serde_json::Value> {
+    let super::generated::Command::Hold {
+        thread,
+        seconds,
+        reason,
+    } = &request.command
+    else {
+        return Err("Not a hold request".into());
+    };
+    let seconds = *seconds;
+    super::operations::nonblank(reason, "Hold reason")?;
+    self::target(db, thread)?;
+    if seconds > 86400 {
+        return Err("A hold is at most 86400 seconds".into());
+    }
+    let record = serde_json::json!({"thread":thread,"seconds":seconds,"previous":held(db, thread)?,"actor":request.actor,"reason":reason,"recorded_at":at});
+    if seconds == 0 {
+        db.execute("DELETE FROM workspace_holds WHERE thread=?1", [thread])?;
+    } else {
+        db.execute(
+            "INSERT INTO workspace_holds(thread,seconds,document) VALUES (?1,?2,?3) ON CONFLICT(thread) DO UPDATE SET seconds=excluded.seconds,document=excluded.document",
+            params![thread, i64::try_from(seconds)?, record.to_string()],
+        )?;
+    }
+    Ok(record)
+}
+
+pub fn held(db: &Connection, thread: &str) -> Result<u64> {
+    use rusqlite::OptionalExtension;
+    let seconds: Option<i64> = db
+        .query_row(
+            "SELECT seconds FROM workspace_holds WHERE thread=?1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(u64::try_from(seconds.unwrap_or(0))?)
 }

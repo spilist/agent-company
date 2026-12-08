@@ -12,5 +12,9 @@ pub mod workspace;
 mod test_lean;
 
 #[cfg(test)]
+#[path = "testing/io.rs"]
+mod test_io;
+
+#[cfg(test)]
 #[path = "testing/process.rs"]
 mod test_process;

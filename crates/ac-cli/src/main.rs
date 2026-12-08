@@ -13,7 +13,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let usage = "usage: ac company|docs|conversations|issues|journal|workspace COMMAND ...\n\n  workspace       Serve browser intake and durable session inboxes.\n  journal         Trace missions, sorties, evidence and consumer acceptance.\n  company         Describe the company vocabulary and structure.\n  docs            Check document metadata and typed relations.\n  conversations   Preserve Codex messages and select edited conversation history.\n  issues          Check drafts and record recoverable GitHub writes.\n\nUse ac COMMAND --help for inputs, effects and recovery instructions.\nExit status: 0 success, 1 rejected checks, 2 unavailable input or an operation error.";
+    let usage = "usage: ac company|docs|conversations|issues|journal|workspace COMMAND ...\n\n  workspace       Serve browser intake and durable session inboxes.\n  journal         Trace missions, sorties, evidence and consumer acceptance.\n  company         Describe the company vocabulary and structure.\n  docs            Check document metadata and typed relations.\n  conversations   Preserve Codex and Claude Code messages and hand sessions over.\n  issues          Check drafts and record recoverable GitHub writes.\n\nUse ac COMMAND --help for inputs, effects and recovery instructions.\nExit status: 0 success, 1 rejected checks, 2 unavailable input or an operation error.";
     if args.first().is_some_and(|arg| arg == "workspace") {
         return workspace::run(&args[1..])
             .map(|()| true)

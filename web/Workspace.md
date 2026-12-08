@@ -68,18 +68,43 @@ For restart supervision, install the [delivery user-service template](../deploy/
 Use the registered session's credential file path, not its contents, and the explicit `unix:///absolute/path` endpoint.
 Enable `agent-company-delivery@SESSION.service`; inspect its journal for connector diagnostics.
 Stopping this service stops new polling and leaves existing uncertain attempts intact.
-The local connector currently supports Codex; Claude and SSH delivery adapters remain separate work.
-A source-backed main commission can enroll a finite set of registered real sessions and let an enrolled successor replace the current binding.
-Replacement reroutes main conversations and fences the old generation; it does not transfer a running sortie or resolve an uncertain effect automatically.
-The successor reads retained responsibilities, reconciles pending publications against their original authority, and revises unfinished work before claiming a new sortie.
-The [conversation contract](<../docs/design/Conversation Workspace Contract.md>) defines those commands and the bounded lifecycle envelope.
-The [installed qualification](<../docs/design/Conversation Completion Qualification.md>) records same-task successor takeover and an independently discovered repair under the surviving local main; arbitrary provider restart and sustained operation remain separate scope.
+SSH delivery remains separate work.
 
-An uncertain send never retries automatically.
-Use `ac workspace delivery --help` for read, receipt and deliberate recovery commands.
-Recovery requires existing manage authority plus separate evidence of definitive non-submission and retirement of the old sender and in-flight effect.
-When those facts cannot be established, retain uncertainty and reconcile a later receiver receipt instead of resending.
-The [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns these boundaries.
+## Connect a CLI open in a terminal
+
+The receiver is the CLI open in a tmux pane on the controller's host.
+Register the session and bootstrap its credential as above, find its pane with `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_command}'`, then name it:
+
+```sh
+ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" %12
+```
+
+`--socket NAME` selects a non-default tmux server, and `--once` as the last option performs one observation and at most one submission.
+At start the connector resolves the target to that one pane and the program running in it, and refuses a pane that runs a shell.
+It follows the pane through window moves and renumbering, and reports it unavailable once the pane closes or runs a different program; restart the connector to enroll a pane again.
+The connector reads the pane's screen every two seconds and types only at an empty input prompt on a screen that is still and shows neither work in progress nor a question.
+A draft on the input line, a dialog, a running turn, a person scrolling the pane and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
+The reason input is not being typed is the connector's detail on the workspace page and in `ac workspace show`.
+It pastes the one-line notification, presses Enter only once the text is seen on the input line, and records the submission once the text has left it.
+Any failure after the claim is recorded as uncertain with the step that was reached and is not typed again; when the text was pasted and Enter was not pressed, the text stays on the input line for a person to submit or clear.
+The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a different session started under the same program name in that pane receives the input, and two connectors must not share a pane.
+Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace Delivery Qualification.md#terminal-panes>); other engines are refused until theirs are.
+
+To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service) beside the Codex unit, write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
+Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attempt stays recorded.
+
+`--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.
+The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
+The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
+
+## Hold automated input
+
+A process registered with an engine outside the providers, such as `systemd`, posts automated input with `comment` like any other identity.
+For automated input that may wait, give its conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
+Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
+Create that conversation with `discuss` on the receiving session, and write its first comment as the standing instruction: every later delivery read shows that comment first, then the batch and a few comments before it.
+The conversation's `hold_seconds` in `ac workspace show` confirms the hold, pending input reports `due_at` while it waits on purpose, and the conversation's delivery panel on the page shows the same time.
+A hold is at most 86400 seconds, and `seconds` 0 removes it.
 
 ## Run behind Tailscale
 
@@ -88,6 +113,11 @@ The [user-service template](../deploy/agent-company-workspace.service) reads `AC
 Point its release symlink at a directory containing `ac` and `workspace/`; set `AC_ASSETS` to that release's workspace directory and use a loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin shown by Tailscale, without a slash or repository path.
 Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
+Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
+The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device or a direct loopback visit.
+Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
+The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
+Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 
@@ -98,7 +128,7 @@ tailscale serve --bg --set-path /agent-company http://127.0.0.1:4817/agent-compa
 Verify the resulting URL, asset requests and API calls from a tailnet client; inspect `tailscale serve status --json` to confirm the exact handler.
 This deployment uses Serve's tailnet scope, without enabling Funnel.
 Do not reset unrelated Serve handlers when deploying or removing this service.
-The browser capability remains required in addition to tailnet membership.
+Without `AC_COMMANDER_LOGIN`, the browser capability remains required in addition to tailnet membership.
 
 ## Recovery
 
@@ -110,6 +140,7 @@ A successful replay returns its original receipt, so the subsequent shared snaps
 For a binary upgrade, stop the service, back up the persistent directory and retain the current release.
 Start the new binary with its matching assets and verify the original records before admitting new work.
 Schema 4 preserves original records while exposing general conversations and delegated authority; schema 5 adds delivery records, schema 6 permits multiple conversations per parent and adds commissions, interpretations, questions and images; schema 7 permits provider-neutral session identifiers while retaining the existing Codex-only delivery boundary.
+Schema 8 adds retained source attestations and schema 9 adds conversation holds; both only add a table.
 Schema 6 retains all old conversation identities and routes; it does not infer main routing from a matching session identity.
 Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
 Rollback requires restoring a consistent previous store and reconciling later work.

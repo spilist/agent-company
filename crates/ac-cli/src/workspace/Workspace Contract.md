@@ -29,6 +29,11 @@ Both controller startup and administrative mutation refuse while another writer 
 The server binds to loopback and serves built assets only under `/agent-company`.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
 Authenticated non-browser clients may omit Origin; the server grants no CORS access.
+When `AC_COMMANDER_LOGIN` is set, `GET /api/identity` returns the commander credential and is the one API route that needs no credential.
+It answers only a loopback IPv4 connection whose client socket the kernel's table attributes to the proxy's OS user, `AC_IDENTITY_PROXY_UID` or root when unset, carrying exactly one `Tailscale-User-Login` header equal to the configured value.
+Tailscale Serve, running as that user, sets the header from the tailnet identity and removes a copy supplied by the client; a tagged device, a public Funnel request and another tailnet or shared user carry no matching value.
+Every other local client, including one owned by the controller's own OS user and a browser page rebound to the loopback port, is refused whatever header it writes; a foreign Origin or a `Sec-Fetch-Site` other than `same-origin` is refused too.
+The login identifies a tailnet account, not a browser: any untagged device signed in to that account, and any page served from the same HTTPS origin, can obtain the credential, so the variable belongs only on an origin that serves nothing else.
 General workspace APIs use no ambient authentication cookie; the [machine-file contract](<files/Files Contract.md>) defines a narrowly scoped, revocable cookie for native file GET/HEAD only.
 Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
@@ -98,6 +103,24 @@ All prior requirements, reports and assessments remain readable.
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
 It includes existing journal tasks even if no workspace route was recorded.
 `inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]` filters assignments and waits up to 60 seconds for ready work or unacknowledged input from another actor.
+`source-inventory STORE [KIND:ROWID]` is a trusted filesystem-owner, read-only migration preflight for grant and commission source references; follow `next_cursor` through both tables.
+Each page examines at most 33 rowid-ordered rows, returns at most 32, and bounds individual document and reference sizes; oversized or missing references remain unknown and do not block later rows.
+Each page uses one SQLite read transaction, but the pages are not fenced together: their combined completeness, source authorship and authority are unknown, including at the end of pagination.
+This inventory neither attests a source nor authorizes, changes, or quarantines a grant or commission; activation requires a separate current, fenced revalidation.
+The source-origin decision table is derived from [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>): no verified observations means unknown, an internal observation excludes human-source eligibility, and contradictory human and internal observations remain visible as conflict.
+Its inputs must be independently validated and bound to the exact source identity and content; neither native `user` role nor the absence of a match establishes a human observation.
+The current inventory supplies no attribution observations, and the decision table is not yet an admission gate or a migration of existing authority.
+An authenticated commander can record `attest_source` with an exact preserved `source`, its `content_digest` and supporting `evidence`.
+`source-digest STORE SESSION EVENT SNAPSHOT` streams the archived source with a fixed-size buffer, verifies its digest and computes SHA-256 of the compact JSON serialization of the preserved event's `content`; it is a read-time observation and does not establish authorship, selected lineage, or future immutability.
+It checks the original source line against the indexed event and requires session metadata among the first 64 complete source records; missing, incomplete, mismatched, nonregular or unsupported input is unavailable.
+The separate attestation mutation still verifies at most an 8 MiB snapshot under the controller transaction; both paths currently limit individual encoded events to 1 MiB.
+The original event record and records scanned for session metadata are also each limited to 1 MiB, and bounded source opening is currently supported on Linux.
+An optional composite occurrence index resolves exact source membership regardless of how often the event was archived without changing the existing conversation schema version; archives without it inspect at most 33 occurrences and report unknown if no match is found within that bound.
+Attestations for snapshots larger than 8 MiB are unavailable until a separately qualified large-source mutation path exists.
+The controller validates the digest and retains the attestation and request receipt in one transaction; identical request replay returns the same receipt.
+The authenticated commander can retrieve one retained assertion by ID with `source-observation ENDPOINT CREDENTIAL_FILE ID`; the result includes its evidence and leaves selection unknown.
+The authenticated commander is making a retained assertion, not supplying cryptographic proof of a person; local administrative writes and other session credentials cannot make this assertion.
+This observation does not enable the admission gate or change existing grants, commissions or accepted facts; internal attribution and conflict handling remain to be implemented before that gate is activated.
 Reading it does not claim work, wake a model or establish that a provider is online.
 The separate [delivery connector](<delivery/Delivery Contract.md>) can notify an enrolled local Codex session and record its explicit receipt after a content read.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.

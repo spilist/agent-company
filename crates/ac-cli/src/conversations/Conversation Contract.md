@@ -1,4 +1,4 @@
-Conversation import preserves explicit Codex log snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
+Conversation import preserves explicit Codex log and Claude Code transcript snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
 [Development](../../../../docs/Development.md) owns the commands; [state ownership](<../../../../docs/adr/State Ownership.md>) distinguishes original conversations from authored knowledge.
 
 ## Contract and proof boundary
@@ -19,11 +19,26 @@ Provenance distinguishes operator input, harness context, and unknown attributio
 Original content blocks and provider payloads are retained without trimming, translation, or merging messages that happen to have the same text.
 Other provider records remain in the archived source; external attachments are references, not copied attachment bytes.
 
+The [Claude Code adapter](claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
+It receives main-thread rows the CLI marks as submitted prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
+A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
+Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
+Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
+Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
+That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
+The exact-record attestation path reads only Codex snapshots and rejects a Claude Code source.
+`import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
+
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
 Changed consumed prefixes require investigation; malformed complete records fail the import.
 Source selection is explicit and preserves each full snapshot, including history excluded from the selected conversation.
 
 Snapshot files are published before the transaction; events, occurrences, source heads, and receipts commit together under the [schema](schema.sql).
+Existing archived files are checked through a fixed-size buffer; exact replay compares all original bytes, and continuation also checks the prior full digest and committed prefix.
+Replay supports a symlink to a regular archived target as before; a changed target, damaged source or incomplete committed prefix is rejected.
+On Linux the archived target is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
+The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
+The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining full-snapshot import, storage and verification costs.
 A failed transaction may leave an unreferenced snapshot, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
 
@@ -52,4 +67,35 @@ Existing message references remain `(session, event ID)`; use the history reader
 Context views report their range and total size; Markdown fences preserve literal content as a reading aid, while JSON retains the original content blocks.
 CLI and future MCP adapters share the domain operations rather than implementing their own storage rules.
 Selection currently supports uncompressed paginated sources for edits within one thread, with recognizable original rollout filenames.
-Foreign-thread ancestry, legacy rollback interpretation, compressed logs, live capture, source discovery, processing assignments, and MCP remain outside this adapter.
+Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude Code branch selection and subagent transcripts, live capture, source discovery, processing assignments, and MCP remain outside these adapters.
+
+## Context hook recovery
+
+The optional `context-hook codex|claude` records submitted prompt text from either CLI in one separate local SQLite input log, including multiple submissions with the same turn ID.
+Each new row also records its provider, the checkout the hook ran in, the provider transcript path when the event supplies one, and the capture time.
+The log keeps its original `codex-inputs.sqlite3` name and columns so hook generations built before this change keep writing to it; their rows are Codex inputs with an unknown checkout, source and time.
+At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
+This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
+After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
+It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
+For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
+For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries and every row without a submitted-prompt mark are excluded; ancestry that leaves the inspected tail is not followed.
+Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
+When a session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
+It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin row or a terminal entry point.
+Codex exec and subagent threads, and Claude transcripts with only other prompts, are headless; any other or unreadable source is unknown.
+Without an interactive session it offers the latest unknown one, then the latest of any kind, and the emitted text states which rule applied.
+The provider's record is an observation of how a session was started, not proof that a person wrote its inputs or that it is the session the person means.
+That report includes the previous source's last assistant message as an unverified claim and presents everything as earlier work rather than instructions for the new session.
+The fullest report stays below Claude Code's 10,000-character hook context limit.
+When no predecessor is found, sessions still without a checkout are counted as unknown, not treated as absent.
+Only a regular file is read as a source, and lines that are not JSON are skipped.
+A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.
+Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
+The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
+`ac conversations inputs SESSION [AFTER_ID]` reads the separate input log as bounded excerpt pages with stable row IDs and unknown selection, without inferring authority or completion.
+`ac conversations input SESSION ID [OFFSET]` retrieves original text in bounded character-offset chunks, preserving even long entries without hiding a page cursor.
+The hook does not determine whether an input was answered or whether a task is complete.
+The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
+The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
+The [qualification record](<../../../../docs/design/Context Recovery Qualification.md>) distinguishes actual compact, resume, prompt-edit and cross-provider new-session observations from remaining sustained-operation work.

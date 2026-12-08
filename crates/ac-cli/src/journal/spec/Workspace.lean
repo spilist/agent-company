@@ -4,7 +4,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold
   deriving Repr, DecidableEq, BEq
 
 inductive Guard where
@@ -19,21 +19,21 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold]
 def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent]
 def capabilities : List Capability := [.create, .work, .manage, .assess, .publish]
 
 def required : Action → List Guard
-  | .register | .grant | .revoke | .commission | .revokeCommission => [.commander]
+  | .register | .grant | .revoke | .commission | .revokeCommission | .attestSource => [.commander]
   | .bind => [.lifecycle, .enrolled]
   | .frame | .question => [.manage, .basis, .covered, .previous]
   | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .revise | .cancel => [.manage]
+  | .context | .assign | .revise | .cancel | .hold => [.manage]
   | .comment | .acknowledge => [.participant]
   | .review => [.participant, .proposal]
   | .dispose => [.publish, .proposal]
@@ -142,7 +142,7 @@ def Action.name : Action → String
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
-  | .work => "Work" | .reconcile => "Reconcile"
+  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .session => "session"
@@ -153,6 +153,16 @@ def Guard.name : Guard → String
 
 def Capability.name : Capability → String
   | .create => "Create" | .work => "Work" | .manage => "Manage" | .assess => "Assess" | .publish => "Publish"
+
+def Guard.capability : Guard → Option Capability
+  | .create => some .create | .work => some .work | .manage => some .manage
+  | .assess => some .assess | .publish => some .publish | _ => none
+
+/-- The delegated capability an action's decision rests on, if its rule names one. -/
+def Action.capability (a : Action) : Option Capability := (required a).findSome? Guard.capability
+
+theorem an_action_without_a_capability_guard_rests_on_none :
+    Action.capability .comment = none ∧ Action.capability .register = none := by decide
 
 def Action.operation (a : Action) : String :=
   String.ofList (a.name.toList.foldl (fun out c =>
@@ -187,6 +197,8 @@ def Action.fields : Action → List (String × String)
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
+  | .attestSource => [("source", "crate::journal::Source"), ("content_digest", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
+  | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
 
 def commandDescriptions : Lean.Json := Lean.Json.arr (actions.map fun a => Lean.Json.mkObj [
   ("operation", Lean.toJson a.operation),
@@ -225,6 +237,10 @@ def rustSource : String :=
   String.join (capabilities.map fun c => "    " ++ c.name ++ ",\n") ++ "}\n\n" ++
   "#[derive(Default)]\npub struct Facts {\n" ++
   String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
+  "impl Action {\n    /// The delegated capability this action's decision rests on, if its rule names one.\n    #[rustfmt::skip]\n    pub fn capability(self) -> Option<Capability> {\n        match self {\n" ++
+  String.join (actions.map fun a => "            Self::" ++ a.name ++ " => " ++
+    (match a.capability with | some c => "Some(Capability::" ++ c.name ++ ")" | none => "None") ++ ",\n") ++
+  "        }\n    }\n}\n\n" ++
   "#[rustfmt::skip]\npub fn allowed(action: Action, facts: Facts) -> bool {\n" ++
   "    facts.authenticated && match action {\n" ++
   String.join (actions.map fun a => "        Action::" ++ a.name ++ " => " ++

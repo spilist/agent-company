@@ -1,0 +1,81 @@
+#!/bin/sh
+set -eu
+
+source_dir=$(git rev-parse --show-toplevel)
+test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ac-hook-test.XXXXXX")
+trap 'rm -rf "$test_dir"' EXIT HUP INT TERM
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL="$test_dir/global-config"
+
+git init -q "$test_dir/repo"
+cd "$test_dir/repo"
+git config user.name 'Hook test'
+git config user.email 'hook-test@example.invalid'
+printf 'protected\n' > AGENTS.md
+printf 'original\n' > ordinary.txt
+git add AGENTS.md ordinary.txt
+git commit -qm 'Initial files'
+mkdir .githooks
+cp "$source_dir/.githooks/pre-commit" .githooks/pre-commit
+cp "$source_dir/Makefile" "$source_dir/tools.mk" "$source_dir/rust-toolchain.toml" "$source_dir/lean-toolchain" .
+git config --global core.hooksPath global-hooks
+if make -s hooks >out 2>err; then
+  echo 'An inherited hooks path was silently replaced.' >&2
+  exit 1
+fi
+[ "$(git config --get core.hooksPath)" = global-hooks ]
+git config --global --unset core.hooksPath
+make -s hooks
+[ "$(git config --local --get core.hooksPath)" = .githooks ]
+make -s hooks
+
+a=$(git rev-parse HEAD)
+printf 'edited but unstaged\n' > AGENTS.md
+printf 'ordinary change\n' > ordinary.txt
+git add ordinary.txt
+git commit -qm 'Ordinary staged change'
+[ "$(git rev-parse HEAD)" != "$a" ]
+
+git add AGENTS.md
+printf 'another change\n' > ordinary.txt
+git add ordinary.txt
+before=$(git rev-parse HEAD)
+if git commit -qm 'Protected change' >out 2>err; then
+  echo 'A staged AGENTS.md edit was committed.' >&2
+  exit 1
+fi
+[ "$(git rev-parse HEAD)" = "$before" ]
+[ -s err ]
+git reset -q
+git restore AGENTS.md ordinary.txt
+
+git rm -q AGENTS.md
+if git commit -qm 'Protected deletion' >out 2>err; then
+  echo 'A staged AGENTS.md deletion was committed.' >&2
+  exit 1
+fi
+git reset -q
+git restore AGENTS.md
+
+git mv AGENTS.md renamed.md
+if git commit -qm 'Protected rename' >out 2>err; then
+  echo 'A staged AGENTS.md rename was committed.' >&2
+  exit 1
+fi
+git reset -q
+git restore AGENTS.md
+rm -f renamed.md
+
+printf 'specific commit\n' > AGENTS.md
+if git commit -qm 'Protected explicit path' -- AGENTS.md >out 2>err; then
+  echo 'An explicit AGENTS.md commit was accepted.' >&2
+  exit 1
+fi
+
+git config --local core.hooksPath custom-hooks
+if make -s hooks >out 2>err; then
+  echo 'An existing hooks path was silently replaced.' >&2
+  exit 1
+fi
+[ "$(git config --local --get core.hooksPath)" = custom-hooks ]
+printf '%s\n' 'Pre-commit hook tests passed.'

@@ -1,14 +1,9 @@
-use super::{
-    Receipt, Result, SelectionReceipt,
-    codex::{Snapshot, digest},
-    generated,
-    lineage::Selection,
-};
+use super::{Receipt, Result, SelectionReceipt, codex::Snapshot, generated, lineage::Selection};
 use crate::storage::{create_directory, database, transaction};
 use rusqlite::{OptionalExtension, params};
 use std::{
     collections::HashSet,
-    fs::{self, File},
+    fs::File,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -30,6 +25,15 @@ pub fn select_codex(
         head: selection.head,
         imports,
     })
+}
+
+/// Preserves Claude Code transcripts; selecting among rewound branches is not yet supported.
+pub fn import_claude(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
+    let snapshots = paths
+        .iter()
+        .map(|path| super::claude::read(path))
+        .collect::<Result<Vec<_>>>()?;
+    ingest(root, &snapshots, None)
 }
 
 fn read_snapshots(paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
@@ -57,6 +61,10 @@ fn ingest(
         "conversation",
         &[include_str!("schema.sql"), include_str!("selection.sql")],
     )?;
+    transaction.execute_batch(include_str!("occurrence_lookup.sql"))?;
+    if !super::reader::exact_index(&transaction)? {
+        return Err("Conversation occurrence index has an unexpected definition".into());
+    }
     let action = if let Some((selected, expected)) = selection {
         let current: Option<String> = transaction
             .query_row(
@@ -82,20 +90,15 @@ fn ingest(
             "SELECT s.digest, s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path = ?1",
             [&snapshot.path], |row| Ok((row.get(0)?, row.get(1)?)),
         ).optional()?;
-        if let Some((hash, consumed)) = previous {
-            let bytes = fs::read(archive.join(format!("{hash}.jsonl")))?;
-            if digest(&bytes) != hash {
-                return Err(format!(
-                    "source snapshot {hash} is damaged; restore it before importing"
-                )
-                .into());
-            }
-            let previous_prefix = bytes
-                .get(..usize::try_from(consumed)?)
-                .ok_or("preserved source coverage exceeds its snapshot")?;
-            if !generated::source_continues(previous_prefix, &snapshot.bytes[..snapshot.consumed]) {
-                return Err(format!("{} no longer extends its committed prefix; inspect the changed source before retrying", snapshot.path).into());
-            }
+        if let Some((hash, consumed)) = previous
+            && !super::archive_verify::verify_prefix(
+                &archive.join(format!("{hash}.jsonl")),
+                &hash,
+                &snapshot.bytes[..snapshot.consumed],
+                usize::try_from(consumed)?,
+            )?
+        {
+            return Err(format!("{} no longer extends its committed prefix; inspect the changed source before retrying", snapshot.path).into());
         }
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events)
@@ -202,7 +205,7 @@ fn preserve(directory: &Path, snapshot: &Snapshot) -> Result<()> {
     match temporary.persist_noclobber(&destination) {
         Ok(_) => (),
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if fs::read(&destination)? != snapshot.bytes {
+            if !super::archive_verify::equal_file(&destination, &snapshot.bytes)? {
                 return Err(format!(
                     "source snapshot {} is damaged; restore it before importing",
                     snapshot.digest

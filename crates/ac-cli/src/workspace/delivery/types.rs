@@ -88,6 +88,9 @@ pub struct Pending {
     pub session: String,
     pub count: usize,
     pub blocked_by: Option<String>,
+    /// When held input becomes claimable; absent when the conversation is due already.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<String>,
 }
 
 #[derive(Serialize)]

@@ -1,0 +1,10 @@
+#!/bin/sh
+
+git diff --cached --quiet --no-ext-diff --no-renames -- ':(top,literal)AGENTS.md'
+status=$?
+case "$status" in
+  0) exit 0 ;;
+  1) printf '%s\n' 'AGENTS.md is a protected entry point. Remove it from this commit; deliberate changes require an explicit hook bypass.' >&2 ;;
+  *) printf '%s\n' 'Could not inspect the staged AGENTS.md change; the commit was stopped.' >&2 ;;
+esac
+exit 1
