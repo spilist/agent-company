@@ -151,6 +151,11 @@ Disconnect returns to that form, where a session credential can be entered; relo
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
 Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
+To install a later revision, run [`deploy/upgrade.sh`](../deploy/upgrade.sh) from a clean checkout of it.
+It builds the release, stops the running `agent-company-*` user units, copies the store without its write-once evidence and source snapshots to `backups/TIME-before-REVISION`, switches the release, starts the same units and reports any that did not come back.
+It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk.
+To roll back, stop the units, restore the copied entries over the store and point `runtime/current` and `AC_ASSETS` at the release named in the backup's `previous-release`.
+
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 
 ```sh
