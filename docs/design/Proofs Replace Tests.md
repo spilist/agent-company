@@ -24,7 +24,7 @@ All three are checked by per-domain differential tests, including the tables tha
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Translate the elaborated Lean term of a definition to Rust, checked by one shared sample test | A rule has one text, the Lean definition its theorems are about. The translator is unproved, so it is the trusted base; one test compares every translated function with its Lean original over enumerated samples, exhaustively where the domain is finite. An unsupported construct fails the Lean build. | A 540-line translator emitted the 17 board functions and 5 types; the shared test passed on the first run over 8 MB of rows, and the 177-line board comparison file and its 43-line Lean evaluator were deleted. |
+| Translate the elaborated Lean term of a definition to Rust, checked by one shared sample test | A rule has one text, the Lean definition its theorems are about. The translator is unproved, so it is the trusted base; one test compares every translated function with its Lean original over enumerated samples, exhaustively where the domain is finite. An unsupported construct fails the Lean build. | A 646-line translator emits 58 functions in six Rust modules of two specs; 687 lines of comparison tests and 159 lines of evaluator commands in the two `Main.lean` files were deleted, and 15 of 15 single-operator mutations of emitted functions failed the comparison. |
 | Aeneas, Rust to Lean | Proves properties of the Rust that runs, with no translator to trust beyond Aeneas and Charon. It goes from code to model, the direction the commander rejected, and the theorems would be restated over its monadic output with bounded integers. It needs an OCaml 5 build, a pinned Charon, and its Lean package on a matching toolchain. | Read from the project's README; it was not installed or run here, so whether it accepts the iterator closures in `frame_current` on Lean v4.36.0 is not established. |
 | A deeply embedded expression language interpreted in Lean and printed as Rust | The printer is ordinary Lean and could be proved against an evaluator. Every rule and theorem would be rewritten over the embedded syntax, and `simp`, `decide` and `omega` would work through an interpreter. | Not built; the 40 theorems in `Board.lean` are stated over ordinary definitions. |
 | Keep hand-typed emitters and share only the harness | Removes the repeated harness code. The second copy of each rule remains, and so does the need for samples chosen per rule. | The surviving mutation was in an emitter's text. |
@@ -42,13 +42,28 @@ This design introduces or changes no decision, transition or selection.
 
 Adopt the translator in `crates/ac-cli/spec/Translate.lean` as a Lake dependency of each domain's spec.
 A spec lists its types and definitions in a `rust_module` command; the command walks each definition's elaborated term and produces the Rust source, a test-only reader for each type, and the rows of each rule over its samples.
-The supported shape is Bool, Nat, String, Option, List, pairs, enumerations and structures, with `match`, `if`, Boolean and comparison operators, and the list and option combinators a converted rule has needed.
+The supported shape is Bool, Nat, String, Option, List, pairs, enumerations and structures, with `match`, `if`, Boolean and comparison operators, the list and option combinators a converted rule has needed, structural recursion over a list, and facts read as a function from an enumeration of guards.
 Samples come from the types: every value of a finite type, numbers around each literal the definition mentions, strings from its literals, and lists up to two elements.
-The single test `every_translated_rule_matches_its_lean_definition_on_every_sample` in `crates/ac-cli/src/testing/lean.rs` runs each spec's `cases` command and calls the generated reader, so a domain adds one line to its table and no harness.
+One harness, `compare` in `crates/ac-cli/src/testing/lean.rs`, runs a spec's `cases` command and calls the generated reader; each spec has one test, `every_translated_rule_matches_its_lean_definition_on_every_sample`, that names its modules, so a domain adds one line and no harness.
 
-The recipe for a domain is: import `Translate`, list the definitions under `rust_module`, replace the typed text in the emitter by the module's `rust`, add the module to the spec's `cases` command and to the test's table, then delete the domain's `model_tests.rs`, its Lean evaluator and its `Main.lean` commands.
+The recipe for a domain is: require the translator in the spec's `lakefile.toml`, import `Translate`, list the types and definitions under `rust_module`, replace the typed text in the emitter by the module's `rust`, add the module to the spec's `cases` command and to the domain's test, then delete the domain's `model_tests.rs`, its Lean evaluator and its `Main.lean` commands.
 A test in `tests.rs` or a command test that only restates a theorem is deleted with the theorem named; where a test stood in for a missing theorem, the theorem is added as an equivalence that pins the definition.
 Tests of files, SQLite, processes, HTTP and systemd stay.
+A survey of the unit and process tests outside the slot and duty folders found none that only restates a theorem: each has a parser, a store, a process or a socket as its subject, so the reduction comes from the comparison files.
+
+The board, authority, delivery, publication and file rules of the journal spec and the conversation rules are converted.
+The rest keep their comparison files until converted.
+
+| Domain | Comparison lines left | What conversion needs |
+|---|---|---|
+| Source origin | 104 | `attributeAll` recurses once per archived row and copies what it has seen; restate it as a fold with a proof of equivalence so the Rust is a loop, and name deliveries by string. |
+| Journal transition | 79 | The Rust returns a message for each refusal and checks overflow; model the refusal reasons in Lean first. |
+| Provider name | 29 | A character automaton; the translator has no characters. |
+| Duty | 68 | Ten of fourteen rules are in the supported shape; the key and hidden-character rules read characters. |
+| Documents and relations | 211 | The rules are interpreted from an intermediate language over JSON values; the translator has no JSON value type. |
+| Issues | 62 | `Rule.rust` is a second copy of `Rule.holds`; emit `Facts` from Lean and sample a wide structure by varying two fields at a time, since its full product is too large. |
+| Slots | 38 | Left to the work that owns the slot folder. |
+| Company | 26 | Not examined. |
 
 What the translation does not carry is stated here and not hidden: a Lean `Nat` becomes a `u64`, so addition and multiplication agree only below 2^64, and subtraction is emitted saturating as in Lean.
 The assumption most likely to change this choice is that rules stay inside the supported shape; a rule that needs recursion or a function-valued argument keeps its emitted table until the translator covers it.
@@ -57,6 +72,6 @@ The request is the commander's founding instruction to use Lean 4 and TLA+ so th
 
 ## Acceptance
 
-`make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`, counted per domain in the change's report.
-Changing one operator in a generated function fails the single test, and so does changing the Lean definition without regenerating.
+`make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`: Rust test lines went from 10,102 to 9,498, comparison files from 1,304 to 617, and lines of emitter text in the journal and conversation specs from 290 to 155.
+Changing one operator in a generated function fails the comparison, and so does changing a Lean definition without regenerating; where a theorem pins the definition, the change fails the Lean build first.
 Every deleted test is listed with the theorem or generated artefact that covers it.
