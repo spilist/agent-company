@@ -1,12 +1,16 @@
 <script lang="ts">
   import Squares from './Squares.svelte';
   import Composer from './Composer.svelte';
+  import { written } from './input-status.ts';
   import { addressOf, contextOf, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let composing = $state('');
+  const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
+  function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   const context = (board: Whiteboard) => `board.${targetKey(targetOf(board)!)}`;
   // The input stays open while the board holds something written, so a written message is never hidden.
-  const drafting = (board: Whiteboard) => composing === board.key || outbox.items.some(item => contextOf(item.command) === context(board));
+  const holding = (board: Whiteboard) => outbox.items.some(item => contextOf(item.command) === context(board));
+  const drafting = (board: Whiteboard) => composing === board.key || holding(board);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
@@ -30,12 +34,12 @@
       {#if board.kind !== 'area'}
         <ul class="notes" aria-label="Conversations">
           {#each notes(board) as thread (thread.id)}
-            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}{threadTitle(data, thread)}</a></li>
+            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}{threadTitle(data, thread)}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
           {:else}<li class="line">No conversation yet.</li>{/each}
         </ul>
       {/if}
       {#if targetOf(board)}
-        <button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting(board)} onclick={() => composing = composing === board.key ? '' : board.key}>＋ New post-it</button>
+        <button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting(board)} onclick={() => note(board)}>＋ New post-it</button>
         {#if drafting(board)}<div class="new-note"><Composer context={context(board)} thread={null} target={targetOf(board)!} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = ''} /></div>{/if}
       {/if}
       {#if board.kind === 'other'}<p class="line">{area.threads} of {data.threads.length} conversations and {area.goals} of {data.goals.length} goals have no area yet.</p>{/if}

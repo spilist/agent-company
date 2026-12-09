@@ -9,8 +9,8 @@ test('saved boards and the conversation remain readable around a notice and the 
     const first = await f.say(page, 'First original conversation and its status');
     const second = await f.say(page, 'Second original conversation and its status');
     await page.getByRole('button', { name: 'Close conversation' }).click();
-    await page.evaluate(([a, b]) => localStorage.setItem('ac.board.main', JSON.stringify({ [a]: { x: 0, y: 0 }, [b]: { x: 246, y: 0 } })), [first, second]);
-    await page.reload();
+    await page.evaluate(([a, b]) => localStorage.setItem('ac.board.other', JSON.stringify({ [a]: { x: 0, y: 0 }, [b]: { x: 246, y: 0 } })), [first, second]);
+    await page.reload(); await f.zoom(page);
     const firstCard = page.locator(`[data-thread="${first}"]`); const secondCard = page.locator(`[data-thread="${second}"]`);
     await expect(firstCard).toHaveAttribute('style', /left: 0px; top: 0px/);
     await expect(secondCard).toHaveAttribute('style', /left: 246px; top: 0px/);
@@ -55,17 +55,15 @@ test('long and prefix-sharing messages retain their meaningful content on the bo
   try {
     await f.start(); await f.connect(page);
     const first = await f.say(page, `Start ${'alpha '.repeat(10)}CRITICAL RESTRICTION ${'omega '.repeat(15)}`);
-    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await f.zoom(page);
     const firstCard = page.locator(`[data-thread="${first}"]`);
     const summary = firstCard.locator('.summary'); await expect(summary).toContainText('CRITICAL RESTRICTION');
     const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('CRITICAL RESTRICTION'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'CRITICAL RESTRICTION'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
     expect(visibleTail).toBe(true); await page.screenshot({ path: info.outputPath('long-message-card.png') });
-    await page.getByRole('button', { name: 'Overview', exact: true }).click();
-    await expect(firstCard.locator('h3')).toContainText('CRITICAL RESTRICTION');
-    await page.getByRole('button', { name: 'Working', exact: true }).click();
+    await page.getByRole('link', { name: '← Company', exact: true }).click();
     const second = await f.say(page, 'Hello');
     await f.reply(page, 'Hello, this is a distinct new instruction');
-    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await f.zoom(page);
     await expect(page.locator(`[data-thread="${second}"] .summary`)).toHaveText('Hello, this is a distinct new instruction');
   } finally { await f.close(); }
 });
@@ -103,8 +101,8 @@ test('a populated board compacts ordinary notes around saved positions without o
     await page.getByRole('button', { name: 'Close conversation' }).click();
     for (let i = 2; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Conversation ${i}`, session: null });
     await expect(page.locator('[data-thread]')).toHaveCount(8);
-    await page.evaluate(id => localStorage.setItem('ac.board.main', JSON.stringify({ [id]: { x: 0, y: 0 } })), first);
-    await page.reload(); await page.setViewportSize({ width: 1100, height: 900 });
+    await page.evaluate(id => localStorage.setItem('ac.board.other', JSON.stringify({ [id]: { x: 0, y: 0 } })), first);
+    await page.reload(); await f.zoom(page); await page.setViewportSize({ width: 1100, height: 900 });
     const cards = page.locator('[data-thread]'); await expect(cards).toHaveCount(8);
     await expect(page.locator(`[data-thread="${first}"]`)).toHaveAttribute('style', /left: 0px; top: 0px; height: 216px/);
     const geometry = await cards.evaluateAll(items => items.map(el => { const r=el.getBoundingClientRect(); return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, height:r.height }; }));

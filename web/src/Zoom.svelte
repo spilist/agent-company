@@ -18,7 +18,7 @@
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
 </script>
 
-<section class="zoom" data-zoom={board.key} aria-label={`${board.title} whiteboard`}>
+<section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
   <p class="up"><a href={root} onclick={e => inside(e, up)}>← Company</a></p>
   <h1>{board.title}</h1>
   {#if goal}

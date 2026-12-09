@@ -9,7 +9,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const threadId = await f.say(page, 'The original input');
+    const threadId = await f.say(page, 'The original input'); await f.zoom(page, 'Everything else', threadId);
     const snapshot = f.show();
     const thread = snapshot.threads.find(t => t.id === threadId)!;
     const message = snapshot.comments.find(c => c.thread === threadId)!;
@@ -57,7 +57,7 @@ test('the real controller changes the visible message state without navigation',
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const thread = await f.say(page, 'A real controller input');
+    const thread = await f.say(page, 'A real controller input'); await f.zoom(page, 'Everything else', thread);
     await f.enroll();
     const note = page.locator(`[data-thread="${thread}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
@@ -81,7 +81,7 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
   const oldRequest = new Promise<void>(resolve => { oldStarted = resolve; });
   const newRequest = new Promise<void>(resolve => { newStarted = resolve; });
   try {
-    await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input');
+    await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input'); await f.zoom(page, 'Everything else', thread);
     await page.route('**/api/state', async route => {
       const response = await route.fetch();
       if (first) { first = false; oldStarted(); await oldGate; }
@@ -150,7 +150,7 @@ test('long card title and waiting reason remain readable at both depths and widt
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const threadId = await f.say(page, 'A very long original message title that should remain readable even while delivery recovery requires careful attention');
+    const threadId = await f.say(page, 'A very long original message title that should remain readable even while delivery recovery requires careful attention'); await f.zoom(page, 'Everything else', threadId);
     const snapshot = f.show(); const thread = snapshot.threads.find(t => t.id === threadId)!;
     thread.session = 'fixture-codex';
     snapshot.delivery.receivers = [{ session: thread.session, receiver: 'ambiguous', label: 'Waiting: more than one pane runs the registered session', detail: '', observed_at: new Date().toISOString() }];
@@ -162,8 +162,7 @@ test('long card title and waiting reason remain readable at both depths and widt
     await page.getByRole('button', { name: 'Close conversation' }).click();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
-      for (const depth of ['Overview', 'Working']) {
-        await page.getByRole('button', { name: depth, exact: true }).click();
+      for (const depth of ['Working']) {
         const card = page.locator(`[data-thread="${threadId}"]`);
         const fits = await card.evaluate((el, mode) => {
           const title = el.querySelector('h3')!; const status = el.querySelector('[aria-label="Latest input delivery"]')!;
@@ -202,9 +201,9 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: f.thread(thread).basis.task!.expected });
     const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: f.thread(thread).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
     await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Accepted independently.' }] });
-    const card = page.locator(`[data-thread="${thread}"]`);
+    const card = page.locator(`article[data-thread="${thread}"]`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
-    await expect(card).toBeVisible(); await card.getByRole('button', { name: /^Open conversation:/ }).click();
+    await f.zoom(page, 'Completed earlier work', thread);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.locator('.status')).toHaveText('Work · Complete');

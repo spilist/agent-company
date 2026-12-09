@@ -12,21 +12,20 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     const f = await started(page);
     try {
       await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox')).toHaveCount(1);
-      await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
+      await expect(page.getByRole('textbox')).toHaveCount(0);
       const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
       await expect(note).toBeFocused();
-      expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThan(Math.min(width, 534) - 60);
+      expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
       await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh).toBeHidden();
       await f.fresh(page);
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
-      await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).focus();
+      await page.getByRole('link', { name: 'Agent Company', exact: true }).focus();
       await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
       await expect(note, 'and the button leads to it').toBeFocused();
@@ -127,17 +126,16 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   });
 });
 
-test('an empty board shows its invitation or its open input, never both', async ({ page }) => {
+test('an empty board shows its open input or none, and the button toggles it', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const invitation = page.getByRole('button', { name: /No conversations yet/ });
-    await expect(invitation).toBeVisible();
-    await invitation.click();
+    const add = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await add.click();
     await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
-    await expect(invitation).toHaveCount(0);
-    await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
-    await expect(invitation).toBeVisible();
+    await add.click();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
   } finally { await f.close(); }
 });
 

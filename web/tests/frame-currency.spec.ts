@@ -38,7 +38,9 @@ test('the board and conversation follow the reported currency of an interpretati
   await page.getByLabel('Access key', { exact: true }).fill('read-only-browser-test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const card = page.locator(`article[data-thread="${thread.id}"]`);
-  await expect(page.locator('.goals .goal')).toContainText('0 of 1 met'); await expect(page.locator('.goals .work')).toContainText('Awaiting judgement · judge consumer');
+  await expect(page.locator('[data-board="mission:goal"] [data-square="unmet"]')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Goal', exact: true }).click(); await expect(page.locator('.doing')).toContainText('Awaiting judgement'); await expect(page.locator('.doing')).toContainText('judge consumer'); await page.getByRole('link', { name: '← Company', exact: true }).click();
+  await page.getByRole('link', { name: 'Everything else', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
   await card.locator('.note-content').click();
   await expect(pane.getByText('CURRENT INTERPRETATION', { exact: true })).toBeVisible();
@@ -48,7 +50,6 @@ test('the board and conversation follow the reported currency of an interpretati
   data.journal.entries.push(entry(task.id, assessed));
   thread.interpretation = { frame: frame.id, current: false }; thread.status = { state: 'new_input', label: 'New input to consider', needs_me: false, also_needs_me: false };
   await expect(card.locator('.status')).toHaveText('New input to consider');
-  await expect(page.locator('.goals .work')).toContainText('Your decision · judge consumer'); await expect(page.locator('.goals details')).toHaveCount(0);
   await expect(pane.getByText('EARLIER INTERPRETATION · NEW CONTEXT', { exact: true })).toBeVisible();
   await expect(pane.getByText('CURRENT INTERPRETATION', { exact: true })).toHaveCount(0);
   await expect(card.locator('.next')).toContainText('EARLIER INTERPRETATION');

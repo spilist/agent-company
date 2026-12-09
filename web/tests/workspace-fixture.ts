@@ -82,6 +82,14 @@ export class Fixture {
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     return this.show().comments.at(-1)!.thread;
   }
+  /** Zooms into a whiteboard from level 0, and opens a conversation on it when one is named. */
+  async zoom(page: Page, board = 'Everything else', thread?: string) {
+    const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+    if (await close.isVisible()) await close.click();
+    await page.getByRole('link', { name: board, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: board, exact: true })).toBeVisible();
+    if (thread) await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+  }
   /** Continues the open conversation from the input at its bottom. */
   async reply(page: Page, body: string) {
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
