@@ -22,16 +22,24 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 ## Hosted measurement
 
 The private-repository runner has two vCPUs and left them idle during wait-bound tests, so the hosted workflow runs Rust tests with eight threads and Playwright with four workers, while local runs keep their defaults.
+Playwright expectations wait ten seconds because the page polls every three.
+A Cargo.lock change used to miss the Cargo cache, which cost 70 seconds of cold bootstrap build and 40 seconds to save the new entry.
+The workflow now restores the nearest earlier entry, builds without incremental data and saves caches only from main.
 
-| Step (seconds) | Before, main run 48209939361 | After, PR 60 run 48231153183 |
-|---|---|---|
-| Cache restores | 64 | 63 |
-| Bootstrap | 78 | 59 |
-| Lean | 47 (sources changed, partial cache) | 18 |
-| TLC models | 111 | 98 |
-| Rust tests | 104 | 52 |
-| Playwright | 196 | 65 |
-| Whole job | 10m49s | 6m34s |
+| Step (seconds) | Warm, PR 60 | Lock change, PR 63 | Fallback restore, PR 65 | Warm, PR 65 |
+|---|---|---|---|---|
+| Cache restores | 63 | 6 | 64 | 65 |
+| Bootstrap | 59 | 130 | 57 | 47 |
+| Lean | 18 | 50 | 64 | 20 |
+| TLC models | 98 | 129 | 108 | 98 |
+| Rust tests | 52 | 56 | 54 | 65 |
+| Playwright | 65 | 69 | 67 | 66 |
+| Cache save | 0 | 36 | 47 | 0 |
+| Whole job | 6m34s | 9m0s | 8m21s | 6m43s |
+
+The fallback column predates saving only from main, so its 47 seconds of saving no longer occur and its job time would be about 7m30s.
+A change to Lean specs adds the 30 to 45 seconds of Lake rebuild to a warm run, which puts that case at about 7m20s.
+The floor is CPU: Lean, TLC, Clippy, tests and browsers need about 450 CPU-seconds, which is 225 seconds on two vCPUs, plus about 110 seconds of cache restore and bootstrap.
 
 ## Smaller alternative
 
