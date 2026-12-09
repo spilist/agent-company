@@ -1,7 +1,5 @@
 use super::{
-    Result,
-    generated::{self, Identity, Source},
-    store,
+    Result, store,
     types::{ClientRequest, Request},
 };
 use crate::storage;
@@ -17,9 +15,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    fs,
-    io::ErrorKind,
-    net::{IpAddr, SocketAddr, UdpSocket},
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime},
@@ -27,6 +23,7 @@ use std::{
 use tower_http::services::ServeDir;
 
 mod drafts;
+pub(super) mod identity;
 
 struct App {
     root: PathBuf,
@@ -122,7 +119,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/images/{id}", get(image_read))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
-        .route("/identity", get(identity))
+        .route("/identity", get(identity::identity))
         .route(
             "/{*other}",
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
@@ -220,85 +217,6 @@ async fn authenticate(
     }
     request.extensions_mut().insert(Actor(actor));
     next.run(request).await
-}
-
-async fn identity(
-    State(app): State<Arc<App>>,
-    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
-    headers: axum::http::HeaderMap,
-) -> ApiResult {
-    let refused = |status, text: &str| Err((status, Json(json!({"error": text}))));
-    let proxied = fs::read_to_string("/proc/net/tcp")
-        .is_ok_and(|table| owner(&table, peer, app.address) == Some(app.proxy_uid));
-    let sent = |name| {
-        let values = headers.get_all(name).iter();
-        let texts = values.map(|value| value.to_str().ok().map(str::to_owned));
-        texts.collect::<Option<Vec<_>>>().unwrap_or_default()
-    };
-    let site = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
-    match generated::identity(
-        proxied,
-        &app.commander_login,
-        &sent("tailscale-user-login"),
-        source(&sent("x-forwarded-for")),
-        same_origin(&app.origin, &headers),
-        site.is_none_or(|site| site == b"same-origin"),
-    ) {
-        Identity::Nobody => refused(
-            StatusCode::NOT_FOUND,
-            "No commander identity accompanies this request.",
-        ),
-        Identity::Foreign => refused(
-            StatusCode::FORBIDDEN,
-            "The browser origin must match the configured workspace origin.",
-        ),
-        Identity::Credential => match super::credentials::key(&app.root, None) {
-            Ok(credential) => Ok(Json(json!({"credential": credential}))),
-            Err(_) => refused(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "The commander credential is unavailable.",
-            ),
-        },
-    }
-}
-
-pub fn source(sent: &[String]) -> Source {
-    let [only] = sent else {
-        return Source::Unknown;
-    };
-    let Ok(ip) = only.parse::<IpAddr>() else {
-        return Source::Unknown;
-    };
-    let tailnet = match ip {
-        IpAddr::V4(ip) => ip.octets()[0] == 100 && ip.octets()[1] & 0xC0 == 0x40,
-        IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
-    };
-    match UdpSocket::bind((ip, 0)) {
-        Ok(_) => Source::Here,
-        Err(error) if tailnet && error.kind() == ErrorKind::AddrNotAvailable => Source::Elsewhere,
-        _ => Source::Unknown,
-    }
-}
-
-pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32> {
-    let cell = |address: SocketAddr| match address {
-        SocketAddr::V4(v4) => Some(format!(
-            "{:08X}:{:04X}",
-            u32::from_le_bytes(v4.ip().octets()),
-            v4.port()
-        )),
-        SocketAddr::V6(_) => None,
-    };
-    let (local, remote) = (cell(client)?, cell(server)?);
-    let mut found = table.lines().filter_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() > 7 && fields[1] == local && fields[2] == remote)
-            .then(|| fields[7].parse::<u32>().ok())
-    });
-    match (found.next(), found.next()) {
-        (Some(uid), None) => uid,
-        _ => None,
-    }
 }
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
