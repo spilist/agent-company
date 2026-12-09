@@ -57,7 +57,7 @@
   .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
-  time { color: var(--need); font-weight: 600; white-space: nowrap; }
+  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
   .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
