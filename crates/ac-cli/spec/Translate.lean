@@ -64,7 +64,7 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let nats := (state.nats ++ called.flatMap (·.nats)).eraseDups
   let strs := (state.strs ++ called.flatMap (·.strs)).eraseDups
   let around := if readsNats then
-      ((baseNats ++ nats.flatMap fun n => [n - 1, n, n + 1]).eraseDups).mergeSort (· ≤ ·) else baseNats
+      (((baseNats ++ nats.flatMap fun n => [n - 1, n, n + 1]).filter (· < 2 ^ 64)).eraseDups).mergeSort (· ≤ ·) else baseNats
   let words := if readsStrs then (baseStrs ++ strs).eraseDups else baseStrs
   if around.length > 10 || words.length > 8 then
     throwError "Translate: {declName} would be sampled at {around.length} numbers and {words.length} strings, over the limits of 10 and 8"

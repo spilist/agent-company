@@ -24,15 +24,17 @@ pub enum Action {
     Revise,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct State {
-    pub phase: Phase,
-    pub revision: u64,
-    pub generation: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Guard {
+    Mission,
+    Owner,
+    Consumer,
+    Report,
+    Evidence,
 }
 
-#[derive(Default)]
+/// The facts a decision reads, one for each guard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
     pub mission: bool,
     pub owner: bool,
@@ -41,114 +43,310 @@ pub struct Facts {
     pub evidence: bool,
 }
 
-pub struct Transition {
-    pub state: State,
+#[rustfmt::skip]
+impl Facts {
+    #[allow(dead_code)]
+    pub fn get(&self, guard: Guard) -> bool {
+        match guard {
+            Guard::Mission => self.mission,
+            Guard::Owner => self.owner,
+            Guard::Consumer => self.consumer,
+            Guard::Report => self.report,
+            Guard::Evidence => self.evidence,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub action: Action,
+    pub phases: Vec<Phase>,
+    pub into: Phase,
+    pub guards: Vec<Guard>,
+    pub revision: bool,
+    pub generation: bool,
     pub clear_owner: bool,
 }
 
 #[rustfmt::skip]
-pub fn transition(state: State, action: Action, revision: u64, generation: u64, facts: Facts) -> Result<Transition, &'static str> {
-    if state.revision != revision || state.generation != generation {
-        return Err("Expected task revision and generation must match; read the task before issuing a new command.");
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn action_rule(x: Action) -> Rule {
+    match x {
+        Action::Claim => Rule { action: Action::Claim, phases: vec![Phase::Ready], into: Phase::Running, guards: vec![Guard::Mission], revision: false, generation: true, clear_owner: false },
+        Action::Report => Rule { action: Action::Report, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Reported, guards: vec![Guard::Mission, Guard::Owner, Guard::Evidence], revision: false, generation: false, clear_owner: false },
+        Action::Wait => Rule { action: Action::Wait, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Waiting, guards: vec![Guard::Mission, Guard::Owner], revision: false, generation: false, clear_owner: false },
+        Action::Accept => Rule { action: Action::Accept, phases: vec![Phase::Reported], into: Phase::Accepted, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence], revision: false, generation: false, clear_owner: false },
+        Action::Reject => Rule { action: Action::Reject, phases: vec![Phase::Reported], into: Phase::Ready, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence], revision: false, generation: false, clear_owner: true },
+        Action::Cancel => Rule { action: Action::Cancel, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Cancelled, guards: vec![Guard::Mission], revision: false, generation: false, clear_owner: true },
+        Action::Revise => Rule { action: Action::Revise, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported, Phase::Accepted, Phase::Cancelled], into: Phase::Ready, guards: vec![Guard::Mission], revision: true, generation: false, clear_owner: true },
     }
-    let (phase, advance_revision, advance_generation, clear_owner) = match action {
-        Action::Claim => {
-            if !matches!(state.phase, Phase::Ready) {
-                return Err("The task phase must allow claim; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            (Phase::Running, false, true, false)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct State {
+    pub phase: Phase,
+    pub revision: u64,
+    pub generation: u64,
+}
+
+/// The largest revision or generation the journal stores.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn limit() -> u64 {
+    18446744073709551615
+}
+
+/// The number after a Action.rule has or has not advanced it; none when it has no next.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn bump(n: u64, advances: bool) -> Option<u64> {
+    if advances {
+        if n < limit() {
+            Some(n.checked_add(1).expect("a number past a u64"))
+        } else {
+            None
         }
-        Action::Report => {
-            if !matches!(state.phase, Phase::Running | Phase::Waiting | Phase::Reported) {
-                return Err("The task phase must allow report; inspect journal rules.");
+    } else {
+        Some(n)
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tokens_match(s: &State, revision: u64, generation: u64) -> bool {
+    (s.revision == revision) && (s.generation == generation)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn advance(s: &State, action: Action) -> Option<State> {
+    match (bump(s.revision, (&action_rule(action)).revision), bump(s.generation, (&action_rule(action)).generation)) {
+        (Some(revision), Some(generation)) => Some(State { phase: (&action_rule(action)).into, revision, generation }),
+        (_, _) => None,
+    }
+}
+
+/// Why a command is refused, in the order the journal says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Tokens,
+    Phase,
+    Guard(Guard),
+    Revision,
+    Generation,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn refusal(s: &State, action: Action, matching: bool, facts: &Facts) -> Option<Refusal> {
+    if !matching {
+        Some(Refusal::Tokens)
+    } else if !(&(&action_rule(action)).phases).contains(&s.phase) {
+        Some(Refusal::Phase)
+    } else {
+        match (&(&action_rule(action)).guards).iter().find(|&&g| !facts.get(g)).cloned() {
+            Some(missing) => Some(Refusal::Guard(missing)),
+            None => {
+                match (bump(s.revision, (&action_rule(action)).revision), bump(s.generation, (&action_rule(action)).generation)) {
+                    (None, _) => Some(Refusal::Revision),
+                    (Some(_), None) => Some(Refusal::Generation),
+                    (Some(_), Some(_)) => None,
+                }
             }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            if !facts.owner {
-                return Err("The actor and sortie must match the current owner and generation.");
-            }
-            if !facts.evidence {
-                return Err("Evidence must contain at least one nonblank reference and observation.");
-            }
-            (Phase::Reported, false, false, false)
         }
-        Action::Wait => {
-            if !matches!(state.phase, Phase::Running | Phase::Waiting | Phase::Reported) {
-                return Err("The task phase must allow wait; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            if !facts.owner {
-                return Err("The actor and sortie must match the current owner and generation.");
-            }
-            (Phase::Waiting, false, false, false)
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn guard_meaning(x: Guard) -> String {
+    match x {
+        Guard::Mission => "The expected mission revision must match the current mission.".to_owned(),
+        Guard::Owner => "The actor and sortie must match the current owner and generation.".to_owned(),
+        Guard::Consumer => "The actor must be the consumer named in the current task revision.".to_owned(),
+        Guard::Report => "The assessment must name the latest delivered report for this sortie and both current revisions.".to_owned(),
+        Guard::Evidence => "Evidence must contain at least one nonblank reference and observation.".to_owned(),
+    }
+}
+
+/// The word a refusal names an action by.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn action_word(x: Action) -> String {
+    match x {
+        Action::Claim => "claim".to_owned(),
+        Action::Report => "report".to_owned(),
+        Action::Wait => "wait".to_owned(),
+        Action::Accept => "accept".to_owned(),
+        Action::Reject => "reject".to_owned(),
+        Action::Cancel => "cancel".to_owned(),
+        Action::Revise => "revise".to_owned(),
+    }
+}
+
+/// What the actor is told when a command is refused.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn refusal_message(refused: Refusal, action: Action) -> String {
+    match refused {
+        Refusal::Tokens => "Expected task revision and generation must match; read the task before issuing a new command.".to_owned(),
+        Refusal::Phase => [["The task phase must allow ".to_owned(), action_word(action)].concat(), "; inspect journal rules.".to_owned()].concat(),
+        Refusal::Guard(missing) => guard_meaning(missing),
+        Refusal::Revision => "Task revision exhausted".to_owned(),
+        Refusal::Generation => "Sortie generation exhausted".to_owned(),
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Phase {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Ready" => Self::Ready,
+            "Running" => Self::Running,
+            "Waiting" => Self::Waiting,
+            "Reported" => Self::Reported,
+            "Accepted" => Self::Accepted,
+            "Cancelled" => Self::Cancelled,
+            other => panic!("{other}"),
         }
-        Action::Accept => {
-            if !matches!(state.phase, Phase::Reported) {
-                return Err("The task phase must allow accept; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            if !facts.consumer {
-                return Err("The actor must be the consumer named in the current task revision.");
-            }
-            if !facts.report {
-                return Err("The assessment must name the latest delivered report for this sortie and both current revisions.");
-            }
-            if !facts.evidence {
-                return Err("Evidence must contain at least one nonblank reference and observation.");
-            }
-            (Phase::Accepted, false, false, false)
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Ready => serde_json::json!(["Ready"]),
+            Self::Running => serde_json::json!(["Running"]),
+            Self::Waiting => serde_json::json!(["Waiting"]),
+            Self::Reported => serde_json::json!(["Reported"]),
+            Self::Accepted => serde_json::json!(["Accepted"]),
+            Self::Cancelled => serde_json::json!(["Cancelled"]),
         }
-        Action::Reject => {
-            if !matches!(state.phase, Phase::Reported) {
-                return Err("The task phase must allow reject; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            if !facts.consumer {
-                return Err("The actor must be the consumer named in the current task revision.");
-            }
-            if !facts.report {
-                return Err("The assessment must name the latest delivered report for this sortie and both current revisions.");
-            }
-            if !facts.evidence {
-                return Err("Evidence must contain at least one nonblank reference and observation.");
-            }
-            (Phase::Ready, false, false, true)
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Action {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Claim" => Self::Claim,
+            "Report" => Self::Report,
+            "Wait" => Self::Wait,
+            "Accept" => Self::Accept,
+            "Reject" => Self::Reject,
+            "Cancel" => Self::Cancel,
+            "Revise" => Self::Revise,
+            other => panic!("{other}"),
         }
-        Action::Cancel => {
-            if !matches!(state.phase, Phase::Ready | Phase::Running | Phase::Waiting | Phase::Reported) {
-                return Err("The task phase must allow cancel; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            (Phase::Cancelled, false, false, true)
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Claim => serde_json::json!(["Claim"]),
+            Self::Report => serde_json::json!(["Report"]),
+            Self::Wait => serde_json::json!(["Wait"]),
+            Self::Accept => serde_json::json!(["Accept"]),
+            Self::Reject => serde_json::json!(["Reject"]),
+            Self::Cancel => serde_json::json!(["Cancel"]),
+            Self::Revise => serde_json::json!(["Revise"]),
         }
-        Action::Revise => {
-            if !matches!(state.phase, Phase::Ready | Phase::Running | Phase::Waiting | Phase::Reported | Phase::Accepted | Phase::Cancelled) {
-                return Err("The task phase must allow revise; inspect journal rules.");
-            }
-            if !facts.mission {
-                return Err("The expected mission revision must match the current mission.");
-            }
-            (Phase::Ready, true, false, true)
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Guard {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Mission" => Self::Mission,
+            "Owner" => Self::Owner,
+            "Consumer" => Self::Consumer,
+            "Report" => Self::Report,
+            "Evidence" => Self::Evidence,
+            other => panic!("{other}"),
         }
-    };
-    Ok(Transition {
-        state: State {
-            phase,
-            revision: state.revision.checked_add(u64::from(advance_revision)).ok_or("Task revision exhausted")?,
-            generation: state.generation.checked_add(u64::from(advance_generation)).ok_or("Sortie generation exhausted")?,
-        },
-        clear_owner,
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Mission => serde_json::json!(["Mission"]),
+            Self::Owner => serde_json::json!(["Owner"]),
+            Self::Consumer => serde_json::json!(["Consumer"]),
+            Self::Report => serde_json::json!(["Report"]),
+            Self::Evidence => serde_json::json!(["Evidence"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Facts {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { mission: crate::test_lean::Case::read(&value[0]), owner: crate::test_lean::Case::read(&value[1]), consumer: crate::test_lean::Case::read(&value[2]), report: crate::test_lean::Case::read(&value[3]), evidence: crate::test_lean::Case::read(&value[4]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([self.mission, self.owner, self.consumer, self.report, self.evidence])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Rule {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { action: crate::test_lean::Case::read(&value[0]), phases: crate::test_lean::Case::read(&value[1]), into: crate::test_lean::Case::read(&value[2]), guards: crate::test_lean::Case::read(&value[3]), revision: crate::test_lean::Case::read(&value[4]), generation: crate::test_lean::Case::read(&value[5]), clear_owner: crate::test_lean::Case::read(&value[6]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.action), crate::test_lean::Case::show(&self.phases), crate::test_lean::Case::show(&self.into), crate::test_lean::Case::show(&self.guards), crate::test_lean::Case::show(&self.revision), crate::test_lean::Case::show(&self.generation), crate::test_lean::Case::show(&self.clear_owner)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for State {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { phase: crate::test_lean::Case::read(&value[0]), revision: crate::test_lean::Case::read(&value[1]), generation: crate::test_lean::Case::read(&value[2]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.revision), crate::test_lean::Case::show(&self.generation)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Refusal {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Tokens" => Self::Tokens,
+            "Phase" => Self::Phase,
+            "Guard" => Self::Guard(crate::test_lean::Case::read(&value[1])),
+            "Revision" => Self::Revision,
+            "Generation" => Self::Generation,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Tokens => serde_json::json!(["Tokens"]),
+            Self::Phase => serde_json::json!(["Phase"]),
+            Self::Guard(a0) => serde_json::json!(["Guard", crate::test_lean::Case::show(a0)]),
+            Self::Revision => serde_json::json!(["Revision"]),
+            Self::Generation => serde_json::json!(["Generation"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "action_rule" => action_rule(Case::read(&args[0])).show(),
+        "limit" => limit().show(),
+        "bump" => bump(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "tokens_match" => tokens_match(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "advance" => advance(&<State>::read(&args[0]), Case::read(&args[1])).show(),
+        "refusal" => refusal(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Facts>::read(&args[3])).show(),
+        "guard_meaning" => guard_meaning(Case::read(&args[0])).show(),
+        "action_word" => action_word(Case::read(&args[0])).show(),
+        "refusal_message" => refusal_message(Case::read(&args[0]), Case::read(&args[1])).show(),
+        _ => return None,
     })
 }

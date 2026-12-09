@@ -168,10 +168,10 @@ pub fn run(args: &[&str]) -> Result<()> {
     let round = checks.every_seconds + 10 * checks.checks.len() as u64;
     let limit = checks
         .unknown_seconds
-        .unwrap_or(duty::DEFAULT_UNKNOWN_SECONDS);
+        .unwrap_or(duty::default_unknown_seconds());
     let settle = checks
         .settle_seconds
-        .unwrap_or(duty::DEFAULT_SETTLE_SECONDS);
+        .unwrap_or(duty::default_settle_seconds());
     if !(1..=3600).contains(&checks.every_seconds)
         || !duty::valid_unknown_seconds(limit)
         || !duty::valid_settle_seconds(settle)

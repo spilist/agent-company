@@ -8,22 +8,26 @@ pub enum Origin {
     Conflict,
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn classify(human: bool, internal: bool) -> Origin {
-    match (human, internal) {
-        (false, false) => Origin::Unknown,
-        (false, true) => Origin::Internal,
-        (true, false) => Origin::Human,
-        (true, true) => Origin::Conflict,
+    if human {
+        if internal {
+            Origin::Conflict
+        } else {
+            Origin::Human
+        }
+    } else if internal {
+        Origin::Internal
+    } else {
+        Origin::Unknown
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn permits_human_source(human: bool, internal: bool) -> bool {
-    match (human, internal) {
-        (false, false) => false,
-        (false, true) => false,
-        (true, false) => true,
-        (true, true) => false,
-    }
+    classify(human, internal) == Origin::Human
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -52,119 +56,252 @@ pub enum Claim {
     Doubtful,
 }
 
+/// Whether a stored phase name says the provider took the delivery.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn certain(phase: &str) -> bool {
+    (*phase == *(&"submitted".to_owned())) || (*phase == *(&"received".to_owned()))
+}
+
 /// What the delivery table records about an identity a row names; `phase` is the stored name.
 #[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn standing(table_read: bool, recorded: bool, same_session: bool, phase: &str) -> Standing {
-    let certain = matches!(phase, "submitted" | "received");
-    match (table_read, recorded, same_session, certain) {
-        (false, false, false, false) => Standing::Uncertain,
-        (false, false, false, true) => Standing::Uncertain,
-        (false, false, true, false) => Standing::Uncertain,
-        (false, false, true, true) => Standing::Uncertain,
-        (false, true, false, false) => Standing::Uncertain,
-        (false, true, false, true) => Standing::Uncertain,
-        (false, true, true, false) => Standing::Uncertain,
-        (false, true, true, true) => Standing::Uncertain,
-        (true, false, false, false) => Standing::Unrecorded,
-        (true, false, false, true) => Standing::Unrecorded,
-        (true, false, true, false) => Standing::Unrecorded,
-        (true, false, true, true) => Standing::Unrecorded,
-        (true, true, false, false) => Standing::Foreign,
-        (true, true, false, true) => Standing::Foreign,
-        (true, true, true, false) => Standing::Uncertain,
-        (true, true, true, true) => Standing::Claimed,
-    }
-}
-
-pub fn marked(automated: bool, meta: bool, summary: bool, sidechain: bool, headless: bool) -> bool {
-    automated || meta || summary || sidechain || headless
-}
-
-#[rustfmt::skip]
-pub fn mention_claim(standing: Standing, seen: bool) -> Claim {
-    match (standing, seen) {
-        (Standing::Unrecorded, false) => Claim::None,
-        (Standing::Unrecorded, true) => Claim::None,
-        (Standing::Claimed, false) => Claim::Sent,
-        (Standing::Claimed, true) => Claim::Doubtful,
-        (Standing::Foreign, false) => Claim::Doubtful,
-        (Standing::Foreign, true) => Claim::Doubtful,
-        (Standing::Uncertain, false) => Claim::Doubtful,
-        (Standing::Uncertain, true) => Claim::Doubtful,
+    if !table_read {
+        Standing::Uncertain
+    } else if !recorded {
+        Standing::Unrecorded
+    } else if !same_session {
+        Standing::Foreign
+    } else if certain(phase) {
+        Standing::Claimed
+    } else {
+        Standing::Uncertain
     }
 }
 
 #[rustfmt::skip]
-pub fn merge(left: Claim, right: Claim) -> Claim {
-    match (left, right) {
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn mention_claim(state: Standing, seen: bool) -> Claim {
+    match state {
+        Standing::Unrecorded => Claim::None,
+        Standing::Claimed => {
+            if seen {
+                Claim::Doubtful
+            } else {
+                Claim::Sent
+            }
+        }
+        Standing::Foreign => Claim::Doubtful,
+        Standing::Uncertain => Claim::Doubtful,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn merge(x: Claim, x_1: Claim) -> Claim {
+    match (x, x_1) {
+        (Claim::Doubtful, _) => Claim::Doubtful,
+        (_, Claim::Doubtful) => Claim::Doubtful,
+        (Claim::Sent, _) => Claim::Sent,
+        (_, Claim::Sent) => Claim::Sent,
         (Claim::None, Claim::None) => Claim::None,
-        (Claim::None, Claim::Sent) => Claim::Sent,
-        (Claim::None, Claim::Doubtful) => Claim::Doubtful,
-        (Claim::Sent, Claim::None) => Claim::Sent,
-        (Claim::Sent, Claim::Sent) => Claim::Sent,
-        (Claim::Sent, Claim::Doubtful) => Claim::Doubtful,
-        (Claim::Doubtful, Claim::None) => Claim::Doubtful,
-        (Claim::Doubtful, Claim::Sent) => Claim::Doubtful,
-        (Claim::Doubtful, Claim::Doubtful) => Claim::Doubtful,
     }
 }
 
 #[rustfmt::skip]
-pub fn attribute(person: bool, marked: bool, claim: Claim) -> Sender {
-    match (person, marked, claim) {
-        (false, false, Claim::None) => Sender::Unknown,
-        (false, false, Claim::Sent) => Sender::SentByAc,
-        (false, false, Claim::Doubtful) => Sender::Unknown,
-        (false, true, Claim::None) => Sender::Automated,
-        (false, true, Claim::Sent) => Sender::Automated,
-        (false, true, Claim::Doubtful) => Sender::Automated,
-        (true, false, Claim::None) => Sender::Person,
-        (true, false, Claim::Sent) => Sender::SentByAc,
-        (true, false, Claim::Doubtful) => Sender::Unknown,
-        (true, true, Claim::None) => Sender::Unknown,
-        (true, true, Claim::Sent) => Sender::Unknown,
-        (true, true, Claim::Doubtful) => Sender::Unknown,
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn marked(automated: bool, meta_row: bool, summary: bool, sidechain: bool, headless: bool) -> bool {
+    (((automated || meta_row) || summary) || sidechain) || headless
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn sender_of(person: bool, mark: bool, claim: Claim) -> Sender {
+    match classify(person, mark || !(claim == Claim::None)) {
+        Origin::Human => Sender::Person,
+        Origin::Unknown => Sender::Unknown,
+        Origin::Internal => {
+            if mark {
+                Sender::Automated
+            } else if claim == Claim::Sent {
+                Sender::SentByAc
+            } else {
+                Sender::Unknown
+            }
+        }
+        Origin::Conflict => {
+            if !mark && (claim == Claim::Sent) {
+                Sender::SentByAc
+            } else {
+                Sender::Unknown
+            }
+        }
     }
 }
 
 #[rustfmt::skip]
-pub fn counts(marked: bool, standing: Standing) -> bool {
-    match (marked, standing) {
-        (false, Standing::Unrecorded) => false,
-        (false, Standing::Claimed) => true,
-        (false, Standing::Foreign) => false,
-        (false, Standing::Uncertain) => false,
-        (true, Standing::Unrecorded) => false,
-        (true, Standing::Claimed) => false,
-        (true, Standing::Foreign) => false,
-        (true, Standing::Uncertain) => false,
-    }
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn counts(mark: bool, state: Standing) -> bool {
+    !mark && (state == Standing::Claimed)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {
     pub delivery: String,
     pub standing: Standing,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub person: bool,
     pub marked: bool,
     pub mentions: Vec<Mention>,
 }
 
-/// Attributes rows in archive order; a delivery counts for the first unmarked row naming it.
 #[rustfmt::skip]
-pub fn attribute_all(rows: &[Row]) -> Vec<Sender> {
-    let mut seen = std::collections::HashSet::new();
-    rows.iter().map(|row| {
-        let claim = row.mentions.iter().fold(Claim::None, |claim, mention| {
-            merge(claim, mention_claim(mention.standing, seen.contains(mention.delivery.as_str())))
-        });
-        for mention in &row.mentions {
-            if counts(row.marked, mention.standing) {
-                seen.insert(mention.delivery.as_str());
-            }
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn row_claim(seen: &[String], mentions: &[Mention]) -> Claim {
+    mentions.iter().fold(Claim::None, |claim, m| merge(claim, mention_claim(m.standing, seen.iter().any(|candidate| *candidate == *(&m.delivery)))))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn row_sender(seen: &[String], row: &Row) -> Sender {
+    sender_of(row.person, row.marked, row_claim(seen, &row.mentions))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn row_counted(row: &Row) -> Vec<String> {
+    (&(&row.mentions).iter().filter(|&m| counts(row.marked, m.standing)).cloned().collect::<Vec<_>>()).iter().map(|x| x.delivery.to_owned()).collect::<Vec<_>>()
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Origin {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Human" => Self::Human,
+            "Internal" => Self::Internal,
+            "Conflict" => Self::Conflict,
+            other => panic!("{other}"),
         }
-        attribute(row.person, row.marked, claim)
-    }).collect()
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Human => serde_json::json!(["Human"]),
+            Self::Internal => serde_json::json!(["Internal"]),
+            Self::Conflict => serde_json::json!(["Conflict"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Sender {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Person" => Self::Person,
+            "SentByAc" => Self::SentByAc,
+            "Automated" => Self::Automated,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Person => serde_json::json!(["Person"]),
+            Self::SentByAc => serde_json::json!(["SentByAc"]),
+            Self::Automated => serde_json::json!(["Automated"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Standing {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unrecorded" => Self::Unrecorded,
+            "Claimed" => Self::Claimed,
+            "Foreign" => Self::Foreign,
+            "Uncertain" => Self::Uncertain,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unrecorded => serde_json::json!(["Unrecorded"]),
+            Self::Claimed => serde_json::json!(["Claimed"]),
+            Self::Foreign => serde_json::json!(["Foreign"]),
+            Self::Uncertain => serde_json::json!(["Uncertain"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Claim {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "None" => Self::None,
+            "Sent" => Self::Sent,
+            "Doubtful" => Self::Doubtful,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::None => serde_json::json!(["None"]),
+            Self::Sent => serde_json::json!(["Sent"]),
+            Self::Doubtful => serde_json::json!(["Doubtful"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Mention {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { delivery: crate::test_lean::Case::read(&value[0]), standing: crate::test_lean::Case::read(&value[1]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.delivery), crate::test_lean::Case::show(&self.standing)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Row {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { person: crate::test_lean::Case::read(&value[0]), marked: crate::test_lean::Case::read(&value[1]), mentions: crate::test_lean::Case::read(&value[2]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.person), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.mentions)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "classify" => classify(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "permits_human_source" => permits_human_source(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "certain" => certain(&<String>::read(&args[0])).show(),
+        "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3])).show(),
+        "mention_claim" => mention_claim(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "merge" => merge(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "marked" => marked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "sender_of" => sender_of(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "counts" => counts(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "row_claim" => row_claim(&<Vec<String>>::read(&args[0]), &<Vec<Mention>>::read(&args[1])).show(),
+        "row_sender" => row_sender(&<Vec<String>>::read(&args[0]), &<Row>::read(&args[1])).show(),
+        "row_counted" => row_counted(&<Row>::read(&args[0])).show(),
+        _ => return None,
+    })
 }

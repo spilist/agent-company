@@ -1,9 +1,35 @@
 import Duty
-import Lean
+import Translate
 open AcDuty Lean
 
+rust_module rules where
+  emit_fn defaultUnknownSeconds
+  emit_fn maximumUnknownSeconds
+  emit_fn defaultSettleSeconds
+  emit_fn maximumSettleSeconds
+  emit_fn countDays
+  emit_fn keptDays
+  emit_fn keptRows
+  emit_fn validUnknownSeconds
+  emit_fn validSettleSeconds
+  emit_fn settling
+  emit_fn lasting
+  emit_type Seen
+  emit_type Cause
+  emit_fn Cause.stored
+  emit_type Change
+  emit_fn change
+  emit_fn outage
+  emit_fn owner
+  emit_type Telling
+  emit_fn tell
+  emit_type Placement
+  emit_fn placed
+  emit_fn label
+
 def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/workspace/duty/generated.rs", rustSource),
+  ("crates/ac-cli/src/workspace/duty/generated.rs", "// Generated from workspace/duty/spec/Duty.lean.\n" ++
+    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust),
   ("crates/ac-cli/src/workspace/duty/spec/generated/DutyRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -22,26 +48,17 @@ def main (args : List String) : IO UInt32 := do
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?
     let results ← IO.ofExcept (cases.mapM fun item => do
-      let flags ← (← item.getObjValAs? (Array Json) "flags").toList.mapM (·.getBool?)
-      let name ← item.getObjValAs? String "seen"
-      let some seen := seens.find? (fun s => s.name.toLower == name) | throw "unknown sight"
       let age ← item.getObjValAs? Nat "age"
-      let limit ← item.getObjValAs? Nat "limit"
-      match flags with
-      | [a, b, c, d] =>
-        return Json.mkObj [("change", toJson (change a seen b c).rust),
-          ("outage", toJson (outage a b c d).rust),
-          ("owner", toJson (owner a b c d)), ("tell", toJson (tell a b c).name),
-          ("placed", toJson (placed a b).name), ("label", toJson (label c (placed a b))),
-          ("lasting", toJson (lasting age limit)), ("settling", toJson (settling age limit)),
-          ("kept", toJson (kept age limit)),
-          ("key", toJson (dutyKey age (← item.getObjValAs? String "actor"))),
-          ("allowed", toJson (keyAllowed (← item.getObjValAs? String "actor").toList (← item.getObjValAs? String "key").toList)),
-          ("hidden", toJson (hidden (← item.getObjValAs? Nat "code"))),
-          ("valid", toJson (validUnknownSeconds age)), ("valid_settle", toJson (validSettleSeconds age))]
-      | _ => throw "a case has four flags")
+      let actor ← item.getObjValAs? String "actor"
+      return Json.mkObj [("kept", toJson (kept age (← item.getObjValAs? Nat "rank"))),
+        ("key", toJson (dutyKey age actor)),
+        ("allowed", toJson (keyAllowed actor.toList (← item.getObjValAs? String "key").toList)),
+        ("hidden", toJson (hidden (← item.getObjValAs? Nat "code")))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
+  | ["cases"] =>
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules)])).compress
+    return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | duty-eval"
+    (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases | duty-eval"
     return 2

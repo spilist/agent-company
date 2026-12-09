@@ -1,5 +1,5 @@
 import Contract
-import Lean
+import Translate
 namespace AcJournal
 
 def Phase.name : Phase → String
@@ -23,11 +23,6 @@ def Guard.meaning : Guard → String
 
 def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence]
 
-def rustEnum (name : String) (variants : List String) : String :=
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
-  "#[serde(rename_all = \"snake_case\")]\npub enum " ++ name ++ " {\n" ++
-  String.join (variants.map fun s => "    " ++ s ++ ",\n") ++ "}\n\n"
-
 def readable : String :=
   "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n" ++
   "| Action | Allowed phases | Result | Required facts |\n|---|---|---|---|\n" ++
@@ -40,30 +35,43 @@ def readable : String :=
   String.join (guards.map fun g => "- " ++ g.meaning ++ "\n")
 
 
+/-- The word a refusal names an action by. -/
+def Action.word : Action → String
+  | .claim => "claim" | .report => "report" | .wait => "wait" | .accept => "accept"
+  | .reject => "reject" | .cancel => "cancel" | .revise => "revise"
+
+#guard actions.all fun action => action.word == action.name.toLower
+
+/-- What the actor is told when a command is refused. -/
+def Refusal.message (refused : Refusal) (action : Action) : String :=
+  match refused with
+  | .tokens => "Expected task revision and generation must match; read the task before issuing a new command."
+  | .phase => "The task phase must allow " ++ action.word ++ "; inspect journal rules."
+  | .guard missing => missing.meaning
+  | .revision => "Task revision exhausted"
+  | .generation => "Sortie generation exhausted"
+
+rust_module translated where
+  emit_type Phase "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Guard
+  emit_facts Guard
+  emit_type Rule
+  emit_fn Action.rule
+  emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"
+  emit_fn limit
+  emit_fn bump
+  emit_fn tokensMatch
+  emit_fn advance
+  emit_type Refusal
+  emit_fn refusal
+  emit_fn Guard.meaning
+  emit_fn Action.word
+  emit_fn Refusal.message
+
 def rustSource : String :=
   "// Generated from journal/spec/Contract.lean and Emit.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
-  rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
-  "#[serde(deny_unknown_fields)]\npub struct State {\n    pub phase: Phase,\n    pub revision: u64,\n    pub generation: u64,\n}\n\n" ++
-  "#[derive(Default)]\npub struct Facts {\n" ++
-  String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
-  "pub struct Transition {\n    pub state: State,\n    pub clear_owner: bool,\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn transition(state: State, action: Action, revision: u64, generation: u64, facts: Facts) -> Result<Transition, &'static str> {\n" ++
-  "    if state.revision != revision || state.generation != generation {\n        return Err(\"Expected task revision and generation must match; read the task before issuing a new command.\");\n    }\n" ++
-  "    let (phase, advance_revision, advance_generation, clear_owner) = match action {\n" ++
-  String.join (rules.map fun r =>
-    "        Action::" ++ r.action.name ++ " => {\n" ++
-    "            if !matches!(state.phase, " ++ String.intercalate " | " (r.phases.map fun p => "Phase::" ++ p.name) ++ ") {\n" ++
-    "                return Err(\"The task phase must allow " ++ r.action.name.toLower ++ "; inspect journal rules.\");\n            }\n" ++
-    String.join (r.guards.map fun g =>
-      "            if !facts." ++ g.name ++ " {\n                return Err(\"" ++ g.meaning ++ "\");\n            }\n") ++
-    "            (Phase::" ++ r.into.name ++ s!", {r.revision}, {r.generation}, {r.clearOwner})\n        " ++ "}\n") ++
-  "    };\n    Ok(Transition {\n        state: State {\n            phase,\n" ++
-  "            revision: state.revision.checked_add(u64::from(advance_revision)).ok_or(\"Task revision exhausted\")?,\n" ++
-  "            generation: state.generation.checked_add(u64::from(advance_generation)).ok_or(\"Sortie generation exhausted\")?,\n" ++
-  "        },\n        clear_owner,\n    })\n}\n"
-
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ translated.rust
 
 def tlaSet (values : List String) : String :=
   "{" ++ String.intercalate ", " (values.map fun v => "\"" ++ v.toLower ++ "\"") ++ "}"

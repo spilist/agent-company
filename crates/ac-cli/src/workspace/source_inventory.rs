@@ -6,6 +6,17 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub(crate) fn attribute_all(rows: &[generated::Row]) -> Vec<generated::Sender> {
+    let mut seen = Vec::new();
+    rows.iter()
+        .map(|row| {
+            let sender = generated::row_sender(&seen, row);
+            seen.extend(generated::row_counted(row));
+            sender
+        })
+        .collect()
+}
+
 pub fn source_digest(root: &Path, session: &str, event: &str, snapshot: &str) -> Result<Value> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let source = crate::journal::Source {
@@ -112,9 +123,6 @@ fn page(db: &Connection, cursor: Option<&str>) -> Result<Value> {
         "coverage":"unknown across pages; concurrent changes are not fenced",
         "authority":"not evaluated", "classification":"no human or internal attribution established"}))
 }
-
-#[cfg(test)]
-mod model_tests;
 
 #[cfg(test)]
 mod tests;

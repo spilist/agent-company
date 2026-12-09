@@ -198,6 +198,8 @@ partial def tr (e : Expr) : M String := do
   | ``Max.max, #[type, inst, a, b] => numeric type inst *> return s!"{← tr a}.max({bare (← tr b)})"
   | ``ToString.toString, #[type, inst, a] => numeric type inst *> return s!"{← tr a}.to_string()"
   | ``String.intercalate, #[separator, items] => return s!"{← place items}.join(&{← tr separator})"
+  | ``HAdd.hAdd, #[type, _, _, inst, a, b] =>
+    numeric type inst *> return s!"{← tr a}.checked_add({bare (← tr b)}).expect(\"a number past a u64\")"
   | ``HAppend.hAppend, #[_, _, _, _, a, b] => return s!"[{← tr a}, {← tr b}].concat()"
   | ``Option.some, #[_, a] => return s!"Some({bare (← tr a)})"
   | ``Option.none, #[_] => return "None"
@@ -214,14 +216,22 @@ partial def tr (e : Expr) : M String := do
   | ``List.map, #[_, _, f, items] => iterate items f .ref "map" ".collect::<Vec<_>>()"
   | ``List.flatMap, #[_, _, f, items] => iterate items f .ref "flat_map" ".collect::<Vec<_>>()"
   | ``List.findSome?, #[_, _, f, items] => iterate items f .ref "find_map" ""
+  | ``List.foldl, #[_, _, f, start, items] =>
+    let .lam total type (.lam item itemType body _) _ := f | throwError "Translate: the fold step {f} is not written as a function of two"
+    withLocalDeclD total type fun reached => withLocalDeclD item itemType fun next => do
+      let copy := (← toTy itemType).copy
+      let total ← bind reached .owned
+      let item ← bind next (if copy then .owned else .ref)
+      let body ← tr (body.instantiateRev #[reached, next])
+      return s!"{← place items}.iter().fold({bare (← tr start)}, |{total}, {if copy then "&" else ""}{item}| {body})"
   | ``List.find?, #[_, f, items] => iterate items f .refRef "find" ".cloned()"
   | ``List.findIdx?, #[_, f, items] => iterate items f .ref "position" ".map(|index| index as u64)"
   | ``List.contains, #[type, inst, items, item] =>
     lawful type inst
+    if (← toTy type).copy then return s!"{← place items}.contains(&{← tr item})"
     withLocalDeclD `candidate type fun candidate => do
       let name ← bind candidate .ref
-      let item ← if (← toTy type).copy then tr item else pure ("*" ++ (← place item))
-      return s!"{← place items}.iter().any(|{name}| *{name} == {item})"
+      return s!"{← place items}.iter().any(|{name}| *{name} == *{← place item})"
   | ``List.isEmpty, #[_, items] => return s!"{← place items}.is_empty()"
   | ``Option.toList, #[_, option] => return s!"{← tr option}.into_iter().collect::<Vec<_>>()"
   | ``Option.any, #[_, f, option] => optional option f .value "is_some_and"
@@ -232,6 +242,10 @@ partial def tr (e : Expr) : M String := do
     if let some read ← projection e then
       return if (← typeOf e).copy then read else read ++ ".to_owned()"
     if let some (.ctorInfo ctor) := (← getEnv).find? fn then
+      if args.size == ctor.numParams + ctor.numFields && isStructure (← getEnv) ctor.induct then
+        let fields := (getStructureFields (← getEnv) ctor.induct).toList.map fun field => snake field.getString!
+        let values := (← (args.extract ctor.numParams args.size).toList.mapM tr).map bare
+        return s!"{← rustType ctor.induct} \{ {", ".intercalate ((fields.zip values).map fun (field, value) => if field == value then field else s!"{field}: {value}")} }"
       if args.size == ctor.numParams + ctor.numFields && !isStructure (← getEnv) ctor.induct then
         let values := (← (args.extract ctor.numParams args.size).toList.mapM tr).map bare
         return s!"{← rustType ctor.induct}::{variant fn}" ++
@@ -313,6 +327,8 @@ partial def pattern (p body : Expr) (byValue : Bool) : M String := do
   let .const fn _ := p.getAppFn | throwError "Translate: the pattern {p} has no Rust form"
   let args := p.getAppArgs
   match fn, args with
+  | ``Bool.true, _ => return "true"
+  | ``Bool.false, _ => return "false"
   | ``Option.none, _ => return "None"
   | ``Option.some, #[_, a] => return s!"Some({← pattern a body byValue})"
   | ``Prod.mk, #[_, _, a, b] => return s!"({← pattern a body byValue}, {← pattern b body byValue})"

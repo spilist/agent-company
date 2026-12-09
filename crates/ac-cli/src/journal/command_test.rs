@@ -179,7 +179,9 @@ fn cli_enforces_real_identity_revision_and_report_boundaries_while_retaining_his
     let mut cancel = f.change("cancel");
     cancel["reason"] = "Stop this sortie.".into();
     f.ok("cancelled", "officer", cancel);
-    f.reject("cancelled-report", "worker", cancelled_report);
+    let refused = f.run("cancelled-report", "worker", cancelled_report);
+    let told = String::from_utf8_lossy(&refused.stderr);
+    assert!(told.contains("The task phase must allow report; inspect journal rules."));
     f.ok("reopened", "officer", f.revise());
     f.ok("sortie-3", "worker", f.change("claim"));
     let mission_stale = f.report("sortie-3");

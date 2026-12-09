@@ -42,48 +42,11 @@ def main (args : List String) : IO UInt32 := do
     let results ← IO.ofExcept (cases.mapM fun item => do return toJson (AcProvider.valid (← item.getStr?)))
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
-  | ["source-origin-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let human ← item.getObjValAs? Bool "human"
-      let internal ← item.getObjValAs? Bool "internal"
-      return Json.mkObj [("origin", toJson (AcSourceOrigin.classify human internal).name.toLower),
-        ("permitted", toJson (AcSourceOrigin.permitsHumanSource human internal))])
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
-  | ["statement-origin-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM AcSourceOrigin.evaluate)
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules),
       ("files", AcMachineFiles.rules)])).compress
     return 0
-  | ["eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let phaseName ← item.getObjValAs? String "phase"
-      let actionName ← item.getObjValAs? String "action"
-      let some phase := phases.find? (fun p => p.name.toLower == phaseName) | throw "unknown phase"
-      let some action := actions.find? (fun a => a.name.toLower == actionName) | throw "unknown action"
-      let revision ← item.getObjValAs? Nat "revision"
-      let generation ← item.getObjValAs? Nat "generation"
-      let expectedRevision ← item.getObjValAs? Nat "expected_revision"
-      let expectedGeneration ← item.getObjValAs? Nat "expected_generation"
-      let facts ← guards.mapM fun g => do return (g, ← item.getObjValAs? Bool g.name)
-      let result := step ⟨phase, revision, generation⟩
-        ⟨action, expectedRevision, expectedGeneration, fun g => (facts.lookup g).getD false⟩
-      return match result with
-      | none => Json.null
-      | some s => Json.mkObj [("phase", toJson s.phase.name.toLower),
-          ("revision", toJson s.revision), ("generation", toJson s.generation)])
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | eval"
+    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases | provider-eval"
     return 2
