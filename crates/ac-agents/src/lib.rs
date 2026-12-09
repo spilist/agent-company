@@ -3,7 +3,7 @@ mod codex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{ffi::OsString, path::PathBuf};
+use std::{collections::HashMap, ffi::OsString, path::PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -73,21 +73,22 @@ pub struct Turn {
     pub text: String,
 }
 
-pub type Vars<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
+pub type Vars = HashMap<OsString, OsString>;
 
-pub type Tail<'a> = dyn Fn() -> Option<Vec<Value>> + 'a;
+#[derive(Default)]
+pub struct Located {
+    pub path: Option<PathBuf>,
+    pub checkout: Option<String>,
+    pub kind: Option<&'static str>,
+}
 
 pub trait Agent: Sync {
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
     fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
-    fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Result<PathBuf>;
-    fn checkout(&self, _: &Vars, _: &str) -> Option<String> {
-        None
-    }
-    fn session_kind(&self, vars: &Vars, session: &str, tail: &Tail) -> &'static str;
-    fn turns(&self, records: &[Value]) -> Vec<Turn>;
+    fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Located;
+    fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>);
 }
 
 type Named = (&'static str, &'static dyn Agent);

@@ -1,8 +1,9 @@
-use super::{Agent, Base, Decoded, Event, Lineage, Marks, Result, Turn, Vars, required};
+use super::{Agent, Base, Decoded, Event, Lineage, Located, Marks, Result, Turn, Vars, required};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    ffi::OsStr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -53,23 +54,22 @@ impl Agent for Codex {
         }
     }
 
-    fn locate(&self, vars: &Vars, session: &str, _: Option<&str>) -> Result<PathBuf> {
-        Ok(thread(vars, "rollout_path", session, 3)?.into())
-    }
-
-    fn checkout(&self, vars: &Vars, session: &str) -> Option<String> {
-        thread(vars, "cwd", session, 3).ok()
-    }
-
-    fn session_kind(&self, vars: &Vars, session: &str, _: &super::Tail) -> &'static str {
-        match thread(vars, "source", session, 5).as_deref() {
-            Ok("cli") => "interactive",
-            Ok(source) if source == "exec" || source.starts_with('{') => "headless",
+    fn locate(&self, vars: &Vars, session: &str, _: Option<&str>) -> Located {
+        let kind = |source: String| match source.as_str() {
+            "cli" => "interactive",
+            source if source == "exec" || source.starts_with('{') => "headless",
             _ => "unknown",
+        };
+        Located {
+            path: thread(vars, "rollout_path", session, 3)
+                .ok()
+                .map(Into::into),
+            checkout: thread(vars, "cwd", session, 3).ok(),
+            kind: thread(vars, "source", session, 5).ok().map(kind),
         }
     }
 
-    fn turns(&self, records: &[Value]) -> Vec<Turn> {
+    fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>) {
         let turn = |record: &Value| {
             let (kind, role, origin, content) = message(record).ok()??;
             let part = if role == "assistant" {
@@ -89,14 +89,15 @@ impl Agent for Codex {
                 && (role == "assistant" || !harness.iter().any(|prefix| text.starts_with(prefix)));
             shown.then_some(Turn { origin, text })
         };
-        records.iter().filter_map(turn).collect()
+        (records.iter().filter_map(turn).collect(), None)
     }
 }
 
 fn thread(vars: &Vars, column: &str, session: &str, wait: u64) -> Result<String> {
-    let home = match vars("CODEX_HOME") {
+    let var = |name: &str| vars.get(OsStr::new(name));
+    let home = match var("CODEX_HOME") {
         Some(home) => PathBuf::from(home),
-        None => PathBuf::from(vars("HOME").ok_or("HOME is unavailable")?).join(".codex"),
+        None => PathBuf::from(var("HOME").ok_or("HOME is unavailable")?).join(".codex"),
     };
     let state = home.join("state_5.sqlite");
     let threads = Connection::open_with_flags(state, OpenFlags::SQLITE_OPEN_READ_ONLY)?;

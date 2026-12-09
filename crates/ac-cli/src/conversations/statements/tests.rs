@@ -362,33 +362,47 @@ fn a_crafted_import_under_another_name_cannot_change_the_reading_of_an_earlier_s
     let (store, log) = (root.path().join("store"), root.path().join("log.jsonl"));
     let row = shape("typed", "owned", 1, "a session on this row").to_string();
     fs::write(&log, format!("{row}\n")).unwrap();
-    let crafted = root.path().join("crafted.jsonl");
-    let meta = json!({"type": "session_meta", "payload": {"id": "crafted"}});
-    fs::write(&crafted, format!("{meta}\n{row}\n")).unwrap();
     let first = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    let other = import("codex", &store, std::slice::from_ref(&crafted)).unwrap();
-    let again = import("claude", &store, std::slice::from_ref(&crafted)).unwrap();
-    assert_eq!((other[0].selected_events, again[0].replayed), (0, 1));
+    let real = &first[0].snapshot;
+    let crafted = |before: bool| {
+        let text = |nonce: &u32| {
+            let meta =
+                json!({"type": "session_meta", "payload": {"id": format!("crafted-{nonce}")}});
+            format!("{meta}\n{row}\n")
+        };
+        let sorts =
+            |nonce: &u32| (crate::storage::digest(text(nonce).as_bytes()) < *real) == before;
+        let path = root.path().join(format!("crafted-{before}.jsonl"));
+        fs::write(&path, text(&(0..).find(sorts).unwrap())).unwrap();
+        let other = import("codex", &store, std::slice::from_ref(&path)).unwrap();
+        let again = import("claude", &store, &[path]).unwrap();
+        assert_eq!((other[0].selected_events, again[0].replayed), (0, 1));
+        again[0].snapshot.clone()
+    };
+    let forged = [crafted(true), crafted(false)];
+    assert!(forged[0] < *real && *real < forged[1]);
     let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
     let agents = "SELECT group_concat(agent) FROM (SELECT agent FROM snapshots ORDER BY rowid)";
     let agents: String = archive.query_row(agents, [], |row| row.get(0)).unwrap();
-    assert_eq!(
-        agents, "claude,codex",
-        "a recorded agent is never overwritten"
-    );
+    assert_eq!(agents, "claude,codex,codex", "a recorded agent stays");
     let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
     assert_eq!(found.statements.len(), 1);
+    let cited = |snapshot: &str| cited(&store, SESSION, "owned", snapshot);
+    assert_eq!(cited(real), (true, true));
+    assert_eq!(cited(&forged[0]), (false, false));
+    assert_eq!(cited(&forged[1]), (false, false));
+}
+
+fn cited(store: &std::path::Path, session: &str, event: &str, snapshot: &str) -> (bool, bool) {
     let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = |snapshot: &str| crate::journal::Source {
-        session: SESSION.into(),
-        event: "owned".into(),
+    let source = crate::journal::Source {
+        session: session.into(),
+        event: event.into(),
         snapshot: snapshot.into(),
     };
-    let (kept, forged) = (source(&first[0].snapshot), source(&again[0].snapshot));
-    assert!(crate::journal::intent::preserved(&journal, &store, &kept).is_ok());
-    assert!(crate::journal::intent::streaming_event(&journal, &store, &kept).is_ok());
-    assert!(crate::journal::intent::preserved(&journal, &store, &forged).is_err());
-    assert!(crate::journal::intent::streaming_event(&journal, &store, &forged).is_err());
+    let context = crate::journal::intent::preserved(&journal, store, &source).is_ok();
+    let exact = crate::journal::intent::streaming_event(&journal, store, &source).is_ok();
+    (context, exact)
 }
 
 #[test]
@@ -401,17 +415,7 @@ fn the_adapter_recorded_on_the_cited_snapshot_decides_whether_its_row_is_a_sourc
             "content": [{"type": "input_text", "text": "owned by either shape"}]}});
     fs::write(&log, format!("{meta}\n{both}\n")).unwrap();
     let snapshot = import("codex", &store, &[log]).unwrap().remove(0).snapshot;
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = crate::journal::Source {
-        session: "thread".into(),
-        event: "m".into(),
-        snapshot,
-    };
-    let cited = || {
-        let context = crate::journal::intent::preserved(&journal, &store, &source).is_ok();
-        let exact = crate::journal::intent::streaming_event(&journal, &store, &source).is_ok();
-        (context, exact)
-    };
+    let cited = || cited(&store, "thread", "m", &snapshot);
     assert_eq!(cited(), (true, true));
     let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
     let unrecorded = "UPDATE snapshots SET agent = NULL";

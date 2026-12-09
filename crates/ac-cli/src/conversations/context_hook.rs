@@ -29,7 +29,7 @@ struct Tail {
 
 struct Env<'a> {
     state: &'a Path,
-    vars: Box<ac_agents::Vars<'a>>,
+    vars: ac_agents::Vars,
     checkout: &'a str,
     now: i64,
 }
@@ -47,7 +47,7 @@ pub fn run(name: &str) -> Result<()> {
     let checkout = env::current_dir()?;
     let env = Env {
         state: &state,
-        vars: Box::new(|name| env::var_os(name)),
+        vars: env::vars_os().collect(),
         checkout: checkout.to_str().ok_or("Checkout path is not UTF-8")?,
         now: SystemTime::now()
             .duration_since(UNIX_EPOCH)?
@@ -193,8 +193,8 @@ fn adopt_checkouts(db: &Connection, env: &Env) -> Result<()> {
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
     for (session, name) in sessions {
-        let known = ac_agents::agent(&name).and_then(|agent| agent.checkout(&*env.vars, &session));
-        if let Some(checkout) = known {
+        let located = ac_agents::agent(&name).map(|agent| agent.locate(&env.vars, &session, None));
+        if let Some(checkout) = located.and_then(|located| located.checkout) {
             db.execute(
                 "UPDATE input_event SET checkout=?1 WHERE session=?2 AND checkout IS NULL",
                 params![checkout, session],
@@ -205,13 +205,13 @@ fn adopt_checkouts(db: &Connection, env: &Env) -> Result<()> {
 }
 
 /// Whether a person drove the session, as far as its agent records it.
-fn session_kind(env: &Env, name: &str, session: &str, source: Option<&str>) -> &'static str {
+fn session_kind(env: &Env, name: &str, id: &str, log: Option<&str>) -> Option<&'static str> {
+    let agent = ac_agents::agent(name)?;
+    let located = agent.locate(&env.vars, id, log);
     // The session being left is often still being written; one changed read is retried.
-    let read = |path: &str| tail_records(Path::new(path)).ok();
-    let tail = || Some(source.and_then(|path| read(path).or_else(|| read(path)))?.0);
-    ac_agents::agent(name).map_or("unknown", |agent| {
-        agent.session_kind(&*env.vars, session, &tail)
-    })
+    let read = |path: &PathBuf| tail_records(path).ok();
+    let shown = |path: &PathBuf| agent.turns(&read(path).or_else(|| read(path))?.0).1;
+    located.kind.or_else(|| shown(located.path.as_ref()?))
 }
 
 fn handoff(db: &Connection, env: &Env, session: &str) -> Result<String> {
@@ -247,7 +247,7 @@ fn handoff(db: &Connection, env: &Env, session: &str) -> Result<String> {
     // Headless and review runs are captured too; examine sessions from the newest until one shows interactive use.
     let mut kinds = Vec::new();
     for (session, provider, source, ..) in &rows {
-        kinds.push(session_kind(env, provider, session, source.as_deref()));
+        kinds.push(session_kind(env, provider, session, source.as_deref()).unwrap_or("unknown"));
         if kinds.last() == Some(&"interactive") {
             break;
         }
@@ -313,7 +313,7 @@ fn recover(
         .to_str()
         .ok_or("Hook executable path is not UTF-8")?;
     out.push_str(&format!("Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}.\n", quote(executable), quote(session), env.state.join(STORE).display()));
-    let locate = || adapter.locate(&*env.vars, session, source);
+    let locate = || adapter.locate(&env.vars, session, source).path;
     let tail = match checked_source(&locate, |path| read_tail(adapter, path)) {
         Ok((path, tail)) => {
             out.push_str(&format!("Observed {name} source: {}, {} bytes long when read. Only its last 8 MiB were inspected; the head may change. Read the selected source and any retained ancestor for full context.\n", path.display(), tail.bytes));
@@ -421,13 +421,13 @@ fn saved_inputs(db: &Connection, session: &str) -> Result<Vec<String>> {
     Ok(rows)
 }
 
-fn checked_source<F>(locate: &dyn Fn() -> Result<PathBuf>, read: F) -> Result<(PathBuf, Tail)>
+fn checked_source<F>(locate: &dyn Fn() -> Option<PathBuf>, read: F) -> Result<(PathBuf, Tail)>
 where
     F: FnOnce(&Path) -> Result<Tail>,
 {
-    let path = locate()?;
+    let path = locate().ok_or("The session's source is unknown")?;
     let rows = read(&path)?;
-    if locate()? != path {
+    if locate().as_ref() != Some(&path) {
         return Err("The active source changed while reading".into());
     }
     Ok((path, rows))
@@ -437,7 +437,7 @@ fn read_tail(agent: &dyn Agent, path: &Path) -> Result<Tail> {
     let (records, bytes) = tail_records(path)?;
     let mut found = VecDeque::new();
     let mut reply = None;
-    for turn in agent.turns(&records) {
+    for turn in agent.turns(&records).0 {
         if turn.origin == "assistant" {
             reply = Some(turn.text);
             continue;

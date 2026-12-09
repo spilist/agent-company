@@ -23,7 +23,10 @@ fn the_hook_shows_a_row_exactly_when_an_import_would_archive_it() {
     };
     let rollout = tmp.path().join("analysis.jsonl");
     let rows = input("analysis task", "user") + &said("final words", "final");
-    fs::write(&rollout, rows + &said("private reasoning", "analysis")).unwrap();
+    let phase =
+        said("private phase", "final").replace("\"role\"", "\"phase\":\"analysis\",\"role\"");
+    let rows = rows + &said("private reasoning", "analysis") + &phase;
+    fs::write(&rollout, rows).unwrap();
     let _db = bind(&codex, &rollout);
     let env = env(&state, &codex);
     let shown = |out: String| out.lines().skip(3).collect::<Vec<_>>().join("\n");

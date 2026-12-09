@@ -15,7 +15,7 @@ fn input(text: &str, provenance: &str) -> String {
 fn env<'a>(state: &'a Path, codex: &'a Path) -> Env<'a> {
     Env {
         state,
-        vars: Box::new(|name| (name == "CODEX_HOME").then(|| codex.into())),
+        vars: [("CODEX_HOME".into(), codex.into())].into(),
         checkout: "/checkout",
         now: 7_200,
     }
@@ -114,7 +114,7 @@ fn refuses_source_when_selected_head_changes_during_read() {
     fs::write(&second, input("newer", "user")).unwrap();
     let db = bind(&codex, &first);
     let env = env(tmp.path(), &codex);
-    let locate = || agent("codex")?.locate(&*env.vars, "s", None);
+    let locate = || agent("codex").unwrap().locate(&env.vars, "s", None).path;
     let result = checked_source(&locate, |path| {
         let rows = read_tail(agent("codex")?, path)?;
         db.execute(

@@ -1,4 +1,4 @@
-use super::{Agent, Decoded, Event, Lineage, Marks, Result, Tail, Turn, Vars, required};
+use super::{Agent, Decoded, Event, Lineage, Located, Marks, Result, Turn, Vars, required};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -47,36 +47,16 @@ impl Agent for Claude {
         }
     }
 
-    fn locate(&self, _: &Vars, _: &str, transcript: Option<&str>) -> Result<PathBuf> {
-        Ok(transcript.ok_or("missing transcript_path")?.into())
-    }
-
-    /// Notifications can fill the tail after the person's last prompt; the terminal entry point
-    /// still shows how the session was started.
-    fn session_kind(&self, _: &Vars, _: &str, tail: &Tail) -> &'static str {
-        let Some(tail) = tail() else {
-            return "unknown";
-        };
-        let terminal = |row: &Value| {
-            row["isSidechain"] != true
-                && (row["origin"]["kind"] == "human" || row["entrypoint"] == "cli")
-        };
-        if tail.iter().any(terminal) {
-            "interactive"
-        } else if self
-            .turns(&tail)
-            .iter()
-            .all(|turn| turn.origin == "assistant")
-        {
-            "unknown"
-        } else {
-            "headless"
+    fn locate(&self, _: &Vars, _: &str, transcript: Option<&str>) -> Located {
+        Located {
+            path: transcript.map(PathBuf::from),
+            ..Default::default()
         }
     }
 
     /// Follows parent links from the last main-thread record, so rewound branches are excluded.
     /// Records whose ancestry leaves the given records are not reached.
-    fn turns(&self, records: &[Value]) -> Vec<Turn> {
+    fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>) {
         let by_id: HashMap<&str, &Value> = records
             .iter()
             .filter_map(|row| Some((row["uuid"].as_str()?, row)))
@@ -103,7 +83,19 @@ impl Agent for Claude {
             }
         }
         turns.reverse();
-        turns
+        // Notifications can fill the tail after the person's last prompt; the terminal entry
+        // point still shows how the session was started.
+        let terminal = |row: &Value| {
+            row["isSidechain"] != true
+                && (row["origin"]["kind"] == "human" || row["entrypoint"] == "cli")
+        };
+        let kind = if records.iter().any(terminal) {
+            Some("interactive")
+        } else {
+            let prompted = turns.iter().any(|turn| turn.origin != "assistant");
+            prompted.then_some("headless")
+        };
+        (turns, kind)
     }
 }
 
