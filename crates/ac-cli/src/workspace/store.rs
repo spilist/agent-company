@@ -159,14 +159,19 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         [],
     )?;
     let questions = super::conversation::questions(&tx, &threads, viewer)?;
-    let mut goals = match session {
+    let whole = match session {
         Some(_) => {
             let all = super::threads::all(&tx, None)?;
             let asked = super::conversation::questions(&tx, &all, viewer)?;
-            super::board::goals(&journal, &all, &asked)
+            Some((all, asked))
         }
-        None => super::board::goals(&journal, &threads, &questions),
+        None => None,
     };
+    let (every, asked) = whole
+        .as_ref()
+        .map_or((&threads, &questions), |(all, asked)| (all, asked));
+    let mut goals = super::board::goals(&journal, every, asked);
+    let decisions = super::board::decisions(&journal, every, asked);
     let mut conditions = super::readings::all(&tx)?;
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
@@ -227,6 +232,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         commissions: super::lifecycle::all(&tx)?,
         frames,
         questions,
+        decisions,
         interpretations,
         goals,
         journal,

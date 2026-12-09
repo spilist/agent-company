@@ -265,6 +265,8 @@ pub struct View {
     pub commissions: Vec<CommissionView>,
     pub frames: Vec<Frame>,
     pub questions: Vec<QuestionView>,
+    /// The questions waiting for the viewer's decision, longest waiting first.
+    pub decisions: Vec<super::board::Decision>,
     pub interpretations: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.

@@ -14,6 +14,17 @@ pub struct Status {
     pub state: String,
     pub label: String,
     pub needs_me: bool,
+    /// Needs the viewer without holding a question for them; level 0 lists it beside the decisions.
+    pub also_needs_me: bool,
+}
+
+/// A question waiting for the viewer's decision, as level 0 lists it first.
+#[derive(Debug, Serialize)]
+pub struct Decision {
+    pub question: String,
+    pub thread: String,
+    /// The mission the question's conversation is about, directly or through its task.
+    pub goal: Option<String>,
 }
 
 /// The interpretation a conversation is read by, and whether it still stands.
@@ -137,14 +148,9 @@ pub fn threads(
         .iter()
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
         .collect();
-    let journal: Vec<generated::Work> = sources
-        .journal
-        .tasks
-        .iter()
-        .map(|task| generated::Work {
-            task: task.id.clone(),
-            mission: task.mission.clone(),
-        })
+    let journal = works(sources.journal);
+    let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
+        .map(|(_, thread)| thread.id.clone())
         .collect();
     threads
         .into_iter()
@@ -170,7 +176,7 @@ pub fn threads(
                 .iter()
                 .find(|p| p.publication.thread == thread.id && p.head);
             let facts = generated::Thread {
-                asked: asks(Asking::Yours),
+                asked: decided.contains(&thread.id),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
                 outdated: asks(Asking::Stale),
@@ -198,10 +204,52 @@ pub fn threads(
                     state: generated::status_name(status),
                     label: generated::status_label(spoken, status),
                     needs_me: generated::needs_me(&facts),
+                    also_needs_me: generated::also_needs_me(&facts),
                 },
                 interpretation,
                 thread,
             })
+        })
+        .collect()
+}
+
+/// The questions the viewer must decide, in the order they were asked, each with its conversation.
+fn deciding<'a>(
+    journal: &'a Journal,
+    threads: &'a [Thread],
+    questions: &'a [QuestionView],
+) -> impl Iterator<Item = (&'a QuestionView, &'a Thread)> {
+    questions.iter().filter_map(move |q| {
+        let thread = threads.iter().find(|t| t.id == q.question.thread)?;
+        let work = match &thread.target {
+            Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
+            _ => None,
+        };
+        generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+    })
+}
+
+fn works(journal: &Journal) -> Vec<generated::Work> {
+    let work = |task: &crate::journal::types::Task| generated::Work {
+        task: task.id.clone(),
+        mission: task.mission.clone(),
+    };
+    journal.tasks.iter().map(work).collect()
+}
+
+/// The questions waiting for the viewer, longest waiting first; `questions` are in asked order.
+pub fn decisions(
+    journal: &Journal,
+    threads: &[Thread],
+    questions: &[QuestionView],
+) -> Vec<Decision> {
+    let works = works(journal);
+    let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
+    deciding(journal, threads, questions)
+        .map(|(asked, thread)| Decision {
+            goal: generated::goal_of(&object(&thread.target), &missions, &works),
+            question: asked.question.id.clone(),
+            thread: thread.id.clone(),
         })
         .collect()
 }

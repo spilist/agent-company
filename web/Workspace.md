@@ -46,7 +46,17 @@ New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
 **Overview** and **Working** set how much each post-it shows, not where you are; opening a conversation retains the surrounding board and its arrangement.
-**Needs me** and search state their omitted scope.
+Search states its omitted scope.
+The page starts with **Decisions**: every question that waits for the connected identity, the one that has waited longest first, each with its text, its choices as buttons, how long it has waited, the goal it belongs to or else its board, and a link to the post-it it was asked in.
+A written answer is given in the post-it, so a question without choices shows **Answer in the conversation** in their place.
+A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
+One tap answers and cannot be withdrawn.
+When the server refuses the choice because the question changed or was answered elsewhere, the list is read again and the card's place says **This question changed; open the conversation**.
+A question whose context changed, that a later question replaced, or whose work was cancelled is not listed; it leaves the list without a notice, and a question asked again is listed last with its new waiting time.
+The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
+A conversation that needs the connected identity without a question, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
+With no question waiting the head reads **No decision is waiting for you.**
+The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
 Technical assessment remains distinct from human acceptance.

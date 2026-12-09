@@ -3,6 +3,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 
+#[path = "decisions.rs"]
+mod decisions;
 #[path = "intent.rs"]
 mod intent;
 
@@ -375,7 +377,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     );
     assert_eq!(
         after["status"],
-        json!({"state":"new_input","label":"New input to consider","needs_me":false})
+        json!({"state":"new_input","label":"New input to consider","needs_me":false,"also_needs_me":false})
     );
     assert_eq!(current(&w, &side)["current"], false);
     let view = w.show();
@@ -402,7 +404,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(view["questions"][0]["state"], "yours");
     assert_eq!(
         thread(&w, &main)["status"],
-        json!({"state":"your_decision","label":"Your decision","needs_me":true})
+        json!({"state":"your_decision","label":"Your decision","needs_me":true,"also_needs_me":false})
     );
     assert_eq!(inbox(&w, "worker-a")["questions"][0]["state"], "waiting");
     let marks: Vec<_> = view["comments"]

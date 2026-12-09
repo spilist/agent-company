@@ -137,6 +137,42 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
       (answered = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
   cases answered <;> cases superseded <;> cases current <;> cases mine <;> decide
 
+/-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
+whose work, if it has any, was not cancelled. -/
+def decides (state : Asking) (work : Option Phase) : Bool := state == .yours && !(work == some .cancelled)
+
+theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_stands
+    (answered superseded current mine : Bool) (work : Option Phase) :
+    decides (asking answered superseded current mine) work = true ↔
+      answered = false ∧ superseded = false ∧ current = true ∧ mine = true ∧
+        work ≠ some .cancelled := by
+  cases answered <;> cases superseded <;> cases current <;> cases mine <;> cases work <;>
+    simp [decides, asking] <;> decide
+
+theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
+    decides state (some .cancelled) = false := by simp [decides]
+
+/-- The goal a question belongs to: the mission its conversation is about, or the mission of the
+task it is about. -/
+def goalOf (target : Option String) (missions : List String) (journal : List Work) : Option String :=
+  match target with
+  | some id =>
+    if !(missions.filter (· == id)).isEmpty then some id
+    else journal.findSome? fun work => if work.task == id then some work.mission else none
+  | none => none
+
+theorem a_question_about_a_goal_or_its_work_belongs_to_that_goal (id : String)
+    (missions : List String) (journal : List Work) (goal : String)
+    (found : goalOf (some id) missions journal = some goal) :
+    (goal = id ∧ id ∈ missions) ∨ ∃ work ∈ journal, work.task = id ∧ work.mission = goal := by
+  simp only [goalOf] at found
+  split at found
+  · next named => exact Or.inl ⟨by simpa using found.symm, by simpa [List.filter_eq_nil_iff] using named⟩
+  · obtain ⟨work, recorded, about⟩ := List.exists_of_findSome?_eq_some found
+    split at about
+    · next named => exact Or.inr ⟨work, recorded, by simpa using named, by simpa using about⟩
+    · cases about
+
 /-- A question nobody has settled: neither answered nor replaced by a later one. -/
 def unsettled : Asking → Bool
   | .answered | .superseded => false
@@ -190,7 +226,8 @@ inductive Status where
 
 /-- The facts a conversation's standing is read from, for the one looking at it. -/
 structure Thread where
-  /-- A current open question names the viewer as its respondent. -/
+  /-- One of the conversation's questions `decides` for the viewer; Rust reads it from the same
+  questions it lists as decisions. -/
   asked : Bool
   /-- The viewer is the consumer named by the conversation's task. -/
   consumer : Bool
@@ -232,6 +269,17 @@ def status (t : Thread) : Status :=
 /-- Whether the conversation is counted among those that need the viewer. -/
 def needsMe (t : Thread) : Bool :=
   t.asked || (t.commander && t.framed && t.raised == .commander) || assessing t
+
+/-- What needs the viewer without a question: an assessment that is theirs to give, or an
+interpretation that asks the commander to look. -/
+def alsoNeedsMe (t : Thread) : Bool := !t.asked && needsMe t
+
+theorem what_needs_the_viewer_is_a_decision_or_listed_beside_the_decisions (t : Thread) :
+    needsMe t = true ↔ t.asked = true ∨ alsoNeedsMe t = true := by
+  cases asked : t.asked <;> simp [alsoNeedsMe, needsMe, asked]
+
+theorem a_decision_is_never_listed_again_beside_the_decisions (t : Thread) (asked : t.asked = true) :
+    alsoNeedsMe t = false := by simp [alsoNeedsMe, asked]
 
 theorem a_decision_asked_of_the_viewer_comes_first (t : Thread) (asked : t.asked = true) :
     status t = .yourDecision := by simp [status, asked]
@@ -336,6 +384,8 @@ rust_module rules where
   emit_fn concerned
   emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn asking
+  emit_fn decides
+  emit_fn goalOf
   emit_fn unsettled
   emit_fn undecided
   emit_fn met
@@ -346,6 +396,7 @@ rust_module rules where
   emit_fn assessing
   emit_fn status
   emit_fn needsMe
+  emit_fn alsoNeedsMe
   emit_fn phaseLabel
   emit_fn workLabel
   emit_fn Status.name
