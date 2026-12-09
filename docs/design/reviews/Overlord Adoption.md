@@ -1,0 +1,36 @@
+Independent review of the [overlord adoption](<../Overlord Adoption.md>) design before any implementation.
+
+## Overlord adoption
+
+Two fresh read-only reviewers examined commit `7baf34d`; both accepted it with changes.
+Fresh-Eye Satisfaction: parent-delegated for both.
+The facts reviewer read overlord's source on branch `linux-support` and the sessions and tmux servers of this host, and ran nothing against overlord; the second reviewer looked for what else could be deleted and counted the installed store's attempts.
+The author's dispositions below are in the revised note; the line estimates of the second review were checked against the source and are marked exact or estimate there.
+
+### Facts and use
+
+- The note argued that overlord needs no authentication because local agents can already run `tmux send-keys`; the machine has nine accounts and the tailnet two user identities, and whoever reaches the port gets a shell as the commander's OS user. Act Before Ship: a connection check by socket owner and `Tailscale-User-Login` is required before install, multi-host waits for it, and the note relates it to workspace authority.
+- Overlord sees only the default tmux server and only CLIs that hold their own rollout, so two of six registered sessions resolve and main does not. Act Before Ship: the note states both limits, lists the host's sessions, moves main to the Claude Code pane and retires the app-server sessions.
+- The typed line embeds the receiver's credential path, which came from the env files the runbook deletes. Act Before Ship: the typed text is now the message and names no credential.
+- The input box guard was one upstream change among four, and "one typist" was false. Act Before Ship: the check is a stated precondition of the step that types into a person's pane, the claim is corrected, and the note says who clears ac's leftover text.
+- Every `/api/keys` request suppresses phone pushes for 12 s on the host. Bundle Anyway: proposed upstream, a request without `Origin` is not a person.
+- The proposed guard would hold the global input lock across its screen reads. Bundle Anyway: the proposal names a per-pane lock.
+- "Files are scoped to a pane's working directory", "up to 16 MiB" and "3,195 lines" were wrong. Bundle Anyway: corrected to host-wide paths, the three size limits and about 4,400 lines with tests.
+- The runbook did not set the tailnet machine name, `NO_STATUSLINE` or `?watcher=1`. Bundle Anyway: all three are in step 2 and the boundary table.
+- No polling cadence, no rule for `state_approx`, and nobody polling for acceptance. Bundle Anyway: two seconds while input is pending or an attempt is unseen, and an approximate state is not ready.
+- A `"duplicate":true` answer has no consumer because ac never resends. Bundle Anyway: dropped, with the API version.
+- The commander's questions were only in the report. Bundle Anyway: they are in the note, rewritten; two origins, main's session and the branch location are settled there.
+- The Codex and Claude Code cases in which `session_id` is absent were not stated. Bundle Anyway: stated under existing practice.
+- Delivering into a busy Claude Code pane through its own queue, and acceptance for queued prompts. Valid but Defer: ac sends only to an idle pane; a queued prompt reads sent and not seen until the archive import.
+- Machine files replacement. Valid but Defer: a separate step with its own count and one question.
+- Forged or colliding delivery ids, a pending tmux prefix from the page, and the id memory flushed by page typing. Over-Worry.
+
+### Delete more
+
+- Six phases, blocking, staleness, retry with two assertions and the conflict rule guard a case the installed store never showed: 24 attempts, 23 received, 1 stale, none uncertain, none retried. Act Before Ship: an attempt keeps `sent_at` and `seen_at`, is never sent again, and its messages are acknowledged when the send is recorded; the author checked that reassignment and separate acknowledgement already exit an unresolved attempt without retry.
+- The receiver's `delivery read` and `received`, the batch digest and the receipt command exist because the typed line carries no message. Act Before Ship: the typed text is the message, recommended and left for the commander to confirm; the author added quoting of bodies and removal of control characters, so that a body can neither forge a header nor end the paste.
+- The four-valued `Availability` and a modelled rule for when to ask overlord. Act Before Ship: one `ready` conjunction in Lean and an `if` in the loop.
+- Overlord caches its scan for 800 ms, so a second send to one session could follow a stale idle. Act Before Ship: no second send to a session until the first is seen or 30 seconds pass.
+- The deletion table said "web 0" and missed about 1,150 lines. Act Before Ship: recounted per category with confidence, net about −1,950 before machine files.
+- The order of work began with the Linux port. Act Before Ship: step 0 deletes the native connector now, step 1 the retry path, and each code step removes more than it adds.
+- Keep record before send, hold and due, `mention.rs` with `SourceOrigin.lean`, and `finish`. Accepted as written.

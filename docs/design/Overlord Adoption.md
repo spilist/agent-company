@@ -2,205 +2,208 @@
 profile: design
 ---
 
-ac carries its own terminal layer: a connector process per session that reads a tmux screen, a Codex app-server client, their systemd units and a machine file browser.
-[Overlord](https://github.com/corca-ai/overlord) already is that layer: one daemon per host that detects agents in tmux panes, reads their state from the providers' own files, types into panes, and serves the live terminal, files and push.
+ac carries its own terminal layer: a connector process per session that reads a tmux screen, a Codex app-server client, their systemd units, a receipt protocol around them, and a machine file browser.
+[Overlord](https://github.com/corca-ai/overlord) already detects agents in tmux panes, reads their state from the providers' own files, types into panes, and serves the live terminal, files and push.
 The commander decided on 2026-12-09 that ac uses it: "corca-ai/overlord -> the multiplexer we talked about in the initial plan. We will use this too ... it is the key of our plan. There will be a lot of code to delete inside ours."
-The same day they settled three points: Linux support is added to overlord, the Codex native queue delivery in ac is removed, and overlord may be changed, "open the pull request, but use it without waiting for it to be merged".
-Earlier standing direction still binds: the real environment is CLIs open in tmux with messages typed into them, ac records what it sends because logs cannot tell its input from a person's, and ac is extremely efficient, less but better.
-The original statements are in conversation `036fee75-d4c8-4406-a018-c8bf51aee459`, events `d1c25c6a-e668-43b8-866f-2a9d28448465`, `6b74c552-5fb0-43b0-a468-6ab0abdbee09` and `94da8d66-9495-4e92-bf47-6c7471b4b522`.
+The same day they settled that Linux support is added to overlord, that the Codex native queue delivery in ac is removed, and that overlord may be changed: "open the pull request, but use it without waiting for it to be merged".
+Earlier direction still binds: the real environment is CLIs open in tmux with messages typed into them, ac records what it sends because logs cannot tell its input from a person's, main's first duty is conversation with the commander, and ac is extremely efficient, less but better.
+The statements are in conversation `036fee75-d4c8-4406-a018-c8bf51aee459`, events `d1c25c6a-e668-43b8-866f-2a9d28448465`, `6b74c552-5fb0-43b0-a468-6ab0abdbee09` and `94da8d66-9495-4e92-bf47-6c7471b4b522`.
 The consumers are the commander, who gets one place to watch and type into agents, and every session that receives workspace input.
-This note fixes the boundary, the integration, what is deleted and the order of work; it implements nothing.
+This note fixes the boundary, a smaller delivery, what is deleted and the order of work; it implements nothing, and its [review record](<reviews/Overlord Adoption.md>) holds the findings that reshaped it.
 
 ## Existing practice
 
 ### ac today
 
-`ac workspace delivery pane` runs once per session under `agent-company-pane@NAME`, classifies a styled `capture-pane` by prompt glyphs and marker phrases, pastes one line and presses Enter (`crates/ac-cli/src/workspace/delivery/pane.rs`, 456 lines).
+`ac workspace delivery pane` runs once per session under `agent-company-pane@NAME`, classifies a styled `capture-pane`, pastes one line and presses Enter (`crates/ac-cli/src/workspace/delivery/pane.rs`, 456 lines).
 `ac workspace delivery watch` does the same through the Codex app-server socket under `agent-company-delivery@SESSION` (`delivery/native.rs`, 145 lines, the only user of `tungstenite`).
-Each connector polls the controller every two seconds with its session's credential, whether or not anything is pending.
-The pane is an operator assertion: "nothing verifies that the CLI in it is the registered session" ([operations guide](<../../web/Workspace.md#connect-a-cli-open-in-a-terminal>)).
-The controller side, which decides what is due, records uncertainty before a send and takes receipts, is generated from [`Delivery.lean`](../../crates/ac-cli/src/journal/spec/Delivery.lean) and checked by [`Delivery.tla`](../../crates/ac-cli/src/journal/spec/Delivery.tla).
+Each connector polls every two seconds with its session's credential, and the pane is an operator's assertion.
+The typed line carries no message: it names a read command with the receiver's credential path, and the receiver then runs `delivery read` and `delivery received`.
+Around that sit six phases, a blocking rule, and a retry that needs manage authority and two recovery assertions ([`Delivery.lean`](../../crates/ac-cli/src/journal/spec/Delivery.lean), [`Delivery.tla`](../../crates/ac-cli/src/journal/spec/Delivery.tla)).
+The installed store holds 24 attempts since 2026-12-05: 23 received, 1 stale, none uncertain, none retried.
+An unresolved attempt already has two exits without retry: reassignment gives the conversation a new generation (`workspace/threads.rs:129`, `lifecycle.rs:131`), and a separate acknowledgement clears `blocks`.
 
 ### Overlord
 
-Read at `corca-ai/overlord` commit `e7654c2`, eight commits by one author, MIT, a macOS-only binary crate with no library target; nothing was run, and no daemon answers on this host yet.
+Read from source at `e7654c2`, eight commits by one author, MIT, a binary crate with no `[lib]`; the Linux port is `9d61291`, pull request corca-ai/overlord#1, CI green, not installed here, and nothing was run.
 
-- `GET /api/sessions` returns `host`, `now` and one entry per pane with `pane`, `agent`, `pid`, `started`, `cwd`, `state` (`idle`, `working`, `needs_you`, or `running` when unknown), `state_approx`, `state_source`, `pending_questions`, `latest_request` and `session_id` (`src/daemon/scan.rs:196-246`).
-- `session_id` is the provider's own identity: Claude Code's `sessionId` from `~/.claude/sessions/<pid>.json`, accepted only when pid and process birth time match (`src/file_state/sessions.rs:89-111`), and Codex's thread id from the rollout the process holds open; a Codex pane known only by its title has none (`src/file_state/codex.rs:38-46`).
-- `POST /api/keys` takes `pane`, `text`, `submit`, `raw`, `key` and `id`; it pastes with bracketed paste, sleeps 150 ms and sends Enter without looking at the screen (`src/daemon/input.rs:50-66`).
-- `id` is remembered in memory for the last 256 requests; a repeat returns `{"ok":true}` without typing and without saying it was a repeat, and the memory is lost when the daemon restarts (`input.rs:81-104`).
-- Access: the `Host` header must be in the allowed set, a request with no `Origin` and no `Sec-Fetch-Site` passes, and every POST needs the header `X-Overlord` (`src/daemon/routes.rs:90-110`, `http_util.rs:87-90`).
-  The allowed hosts are `127.0.0.1`, `localhost` and `[::1]` at the listen port plus the host part of every `--peer` URL (`src/daemon/mod.rs:63-93`), so a loopback client needs no credential and a peer is reached as `https://NAME.TAILNET.ts.net:7377` with that name as `Host`.
-- There is no login; the tailnet is the boundary ([its security policy](https://github.com/corca-ai/overlord/blob/main/SECURITY.md)).
-- The page route `/t/<host>/<pane>` opens one terminal (`web/src/route.ts:36-46`).
-- Files are scoped to a pane's working directory, served by extension up to 16 MiB with no `Range`, hide dot-paths outside that directory for source types, and can be written (`src/files.rs`, `src/daemon/files_api.rs`).
-- Not found in its source: any reading of the input box, so a person's unsent draft is invisible to it; any guard on `/api/keys` by state or session; an API version.
+- `GET /api/sessions` returns `host`, `now` and, per pane, `pane`, `agent`, `pid`, `state` (`idle`, `working`, `needs_you`, or `running` when unknown), `state_approx`, `pending_questions`, `latest_request` and `session_id` (`src/daemon/scan.rs:196-246`); the scan is cached 800 ms (`scan.rs:177`), and without `?watcher=1` a read starts quota collection.
+- `session_id` for Claude Code is `sessionId` in `~/.claude/sessions/<pid>.json`, accepted when pid matches and birth time is within ten seconds, and absent when the file's status is unrecognised or older than the process (`src/file_state/sessions.rs:68-111`).
+- For Codex it is the thread id of the rollout the process itself holds open, once that rollout has a turn event; a pane known only by title or matched only by working directory has none or is marked `state_approx` (`src/file_state/codex.rs:38-90`).
+- `codex app-server` is not classified as an agent, and the terminal client attached to one holds no rollout, so such a session is never matched.
+- Pending questions are tracked for Codex only; for Claude Code a question is `needs_you`.
+- `latest_request` is whitespace-collapsed and cut to 240 characters; text starting with an injected-message tag, and a prompt Claude Code queued during a turn, never appear in it (`src/file_state/parse.rs:69-134`).
+- `POST /api/keys` takes `pane`, `text` up to 16 KiB, `submit` and `id`; it pastes with bracketed paste, sleeps 150 ms and sends Enter without reading the screen, under one lock for all panes (`src/daemon/input.rs:50-66,81-104,134`).
+- Every POST to it counts as a person being present, and state-change pushes for every pane are dropped for the next 12 s (`src/daemon/routes.rs:199-201`, `src/push.rs:28-31,345-352`).
+- Access: `Host` must be loopback at the listen port or a `--peer` host, a request without `Origin` passes, a POST needs an `X-Overlord` header of any value, and there is no login (`routes.rs:90-110`, `http_util.rs:87-90`, `mod.rs:63-93`).
+  `/api/keys` also runs tmux prefix commands, `/api/terminal-create` opens a shell, and `/api/file` writes.
+- It talks only to the default tmux server; there is no socket option (`src/tmux.rs:38-50`).
+- Files: the pane gives only the base for relative names, and absolute and `~/` paths anywhere are served and writable; text and source stop at 2 MiB, images and PDF at 16 MiB, HTML at 32 MiB, with no `Range` and no media types; source types on a dot-path outside the pane's directory are refused (`src/files.rs:11-13,87-110`).
+- The page route is `/t/<host>/<pane number>` (`web/src/route.ts:36-46`), and the page refuses framing.
+- Its installer adds a status line to `~/.claude/settings.json` unless `NO_STATUSLINE=1` and names the host by `hostname -s`, which here differs from the tailnet machine name.
+- Not in its source: any reading of the input box, any guard on `/api/keys` by state or session, any check of who connects.
 
-Taken from it: everything on the left of the boundary below.
-Not taken: its files as a replacement for ac's machine files until the gaps under [deletion](#deletion-list) are judged.
+### This host
+
+Six provider sessions are registered and two resolve under overlord's rules: `claude-agent-company` (pane `%87`) and `codex-worker` (`%261`), both on the default tmux server.
+Main, `conversation-main-b`, does not: it is on the tmux socket `agent-company`, its rollout is held by a `codex app-server`, and its terminal client has neither rollout nor thread id.
+Nothing in ac creates that socket; operators started those panes with `tmux -L agent-company` and named it in the unit's `AC_PANE`.
+The machine has nine accounts, and the tailnet shows eight nodes under two user identities.
 
 ## Comparison
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| The controller is a loopback HTTP client of the local overlord daemon | One small client replaces both connectors and their units, identity comes from the provider's files instead of an operator's assertion, the commander's terminal and ac's typing go through one typist, and a second host costs a URL. Costs a second daemon per host and an API that can change under us. | `ureq` is already a dependency; `check_access` admits a request without `Origin`; `/api/sessions` carries `session_id`. |
-| Link overlord as a crate | No daemon to supervise and no HTTP. Overlord has no library target, its modules are private to a binary that owns global state and a `tiny_http` server, and the commander would still run the daemon for the page, so two copies would type into the same panes. | `Cargo.toml` declares no `[lib]`; `src/main.rs` declares every module privately and `src/daemon/mod.rs` builds `Http` around the server. |
-| Vendor the detection and tmux modules into ac | No runtime dependency. Copies about 3,200 lines that ac would then own, against "a greater share of open source", and forks from the daemon the commander looks at. | `src/file_state`, `src/procs.rs`, `src/tmux.rs` and `src/questions.rs` are 3,195 lines at `e7654c2`. |
-| ac keeps driving tmux itself | Nothing new to install. Keeps a connector and a unit per session, screen-scraped state for two engines only, an asserted pane, and leaves SSH delivery, other engines, the terminal page and push for ac to build. | The roadmap lists SSH delivery, OpenCode and Muse screens and terminal integration as open work. |
+| The controller is a loopback HTTP client of the local overlord daemon, and the typed text is the message | One small client replaces both connectors, their units and the receipt protocol; identity comes from the provider's files; a second host costs a URL. Costs a second daemon per host, an API that can change, and an access check overlord lacks. | `ureq` is already a dependency; a request without `Origin` is admitted; `/api/sessions` carries `session_id`. |
+| Link overlord as a crate | No daemon and no HTTP. There is no library target, the modules are private to a binary that owns the server, and the commander would still run the daemon for the page. | `Cargo.toml`, `src/main.rs:1-22`. |
+| Vendor its detection and tmux modules | No runtime dependency. Copies about 4,400 lines with their tests that ac would then own, against "a greater share of open source". | `src/file_state`, `src/procs.rs`, `src/tmux.rs`, `src/questions.rs` at `e7654c2`. |
+| ac keeps driving tmux itself | Nothing to install. Keeps a connector and unit per session, screen-read state for two engines, an asserted pane, and leaves other engines, the terminal page and push to build. | The roadmap lists those as open work. |
 
 ## Smaller alternative
 
-Considered: keep `delivery/pane.rs` for typing, delete only the Codex native connector, and link to overlord from the page for viewing.
-It deletes 145 lines and one unit and needs no upstream change.
-Dropped because two programs would then judge pane state and type into the same input box by different rules, the per-session units and the asserted pane stay, and the commander named overlord the key of the plan and not a viewer beside it.
+Considered: keep `pane.rs` and the receipt protocol, delete only the Codex native connector, and link to overlord for viewing.
+That is step 0 below and is done first, since it needs nothing from overlord.
+Stopping there was dropped because two programs would judge pane state by different rules, the per-session units and asserted panes stay, and the commander named overlord the key of the plan.
 
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| The availability of a receiver from what overlord reports: reachable, compatible API version, exactly one pane whose `session_id` and `agent` equal the registered provider session and engine, `state`, `pending_questions` and the input box check; only all-clear is idle, a question or `needs_you` is question, `working` or a draft is busy, everything else unavailable; this replaces the `Availability` a connector reports in `Delivery.lean` | Lean | | |
-| The identity guard of `begin` and `submit` is that same match at the moment of the claim, no longer the caller's credential; `receive` keeps the session's credential | Lean | | |
-| Overlord is asked only while some routed conversation has unblocked unread input, or a relief or the page asks | Lean | | |
-| A receiver runs, for the relief designed on branch `work/relieve`, when the controller's observation within ten seconds shows the session as one matching pane | Lean | | |
-| Phases, `blocks`, `due`, `shown`, `note` and the one-shot claim stay as `Delivery.lean` has them | Lean | | |
-| Controller stop between the committed claim, the POST and the acceptance observation never produces a second POST; a late acceptance never undoes a receipt; `Delivery.tla` holds this already, with `permit` now the controller's | TLA+ | | |
-| Acceptance is observed when `latest_request` of the matched pane starts with the notice and the delivery id | Handwritten | It is a prefix match on text the provider has wrapped and overlord has cut to 240 characters. | The mention tests in `delivery/mention/tests.rs` gain overlord's normalized form. |
-| The HTTP boundary: the two requests, their time limits, and mapping a refused, failed or late answer to an observation or an uncertain attempt | Handwritten | The proofs start from declared facts; sockets and time limits are outside the model. | One process test against a stand-in overlord, listed under acceptance. |
+| A receiver is `ready` exactly when overlord answered, exactly one pane has the registered provider session as `session_id` and the registered engine as `agent`, `state` is `idle` and not approximate, no question is pending, and the input box check passes; this replaces the four-valued `Availability` | Lean | | |
+| A send is claimed for a conversation that is due and a session that is ready and has no attempt that is unseen and younger than 30 seconds; hold, due, ordering and batch size stay as they are | Lean | | |
+| An attempt has two facts, `sent_at` and `seen_at`; phases, `blocks`, `stale`, invalidation, retry and the conflict rule are removed, and the input label becomes unassigned, waiting, sent or seen | Lean | | |
+| `sent_at` and the acknowledgement of the batch for that session commit before the request, and no interleaving of a controller stop, a late answer and an observation sends an attempt twice | TLA+ | | |
+| Which messages the typed text holds, their order, the byte limit, the fallback line, quoting of bodies and removal of control characters | Handwritten | It is text assembly for a terminal; the model holds only which messages are selected. | Unit tests of the renderer: a body cannot forge a header or end a bracketed paste, and an oversize message becomes the fallback line. |
+| `seen_at` is set when a matched pane's `latest_request`, or later an archived row, names the delivery id | Handwritten | It is a word match on text a provider wrapped; `SourceOrigin.lean` already proves what such a row means. | The mention tests gain overlord's cut form. |
+| The HTTP boundary: two requests, strict parsing of the five fields, time limits, and that any failure is an unready observation or an unseen attempt | Handwritten | Sockets and time limits are outside the model. | One process test against a stand-in overlord. |
+
+Asking overlord only while input is pending or an attempt is unseen is one `if` in the loop, not a rule.
 
 ## Recommendation
 
-Adopt the first option, with our branch of overlord pinned by commit.
+Adopt the first option on our branch of overlord, pinned by commit.
+The simplified delivery in this section is recommended, commander to confirm.
 
 ### Boundary
 
 | Responsibility | Owner | What ac reads or sends | Overlord down or late |
 |---|---|---|---|
-| Panes, agent detection and state, pending questions, live terminal, typing mechanics, files and diff and editor, push, quotas, multi-host view | overlord | | |
-| Conversations and preserved originals, authority, journal, board, duty | ac | nothing | unaffected |
-| When to deliver: due, holds, ordering, batches | ac | nothing; decided from the store as today | unaffected |
-| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions`: `sessions[].pane`, `agent`, `state`, `state_approx`, `pending_questions`, `session_id`; then the input box check proposed below for the one pane | No answer in 2 s is an unavailable observation; nothing is claimed, the input stays pending with that reason, and a standing condition `overlord` turns unknown on the board. |
-| The record of what ac sent | ac | The attempt row is written as uncertain, with host, pane, pid and provider session, before any request; the typed line starts with the notice and the delivery id | unaffected; the record precedes the send |
-| The send | ac asks, overlord types | `POST /api/keys` with `X-Overlord: 1` and `{"pane","text","submit":true,"id":DELIVERY}` plus the guard proposed below | No answer in 10 s, a dropped connection or any non-refusal error leaves the attempt uncertain and it is never sent again; a 4xx refusal that names its guard is recorded as the problem and is also not sent again. |
-| Provider acceptance | ac | `latest_request` of the same pane on later reads of `/api/sessions` | Never observed means the attempt stays uncertain until the receiver's receipt, which already reconciles a lost submission. |
-| Receipt | ac | nothing; the receiver runs `ac workspace delivery read` and `received` with its own credential as today | unaffected |
-| Who holds main, and that it can hear | ac | the same observation as availability | Relief is refused as today's missing unit would refuse it. |
+| Panes, agent detection and state, questions, live terminal, typing mechanics, files and editor, push, quotas, multi-host view | overlord | | |
+| Conversations and originals, authority, journal, board, duty; hold, due, ordering, batches | ac | nothing | unaffected |
+| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions?watcher=1` every two seconds while input is pending or an attempt is unseen: `pane`, `agent`, `state`, `state_approx`, `pending_questions`, `session_id`, `latest_request` | No answer in 2 s, or a field that does not parse, is not ready; nothing is recorded as sent, the conversation shows the reason and overlord's own state word, and a standing condition `overlord` turns unknown. |
+| The record of what ac sent | ac | The attempt with `sent_at`, host, pane and provider session, and the acknowledgement of its messages for that session, commit before the request; the typed text names the delivery id | unaffected |
+| The send | ac asks, overlord types | `POST /api/keys` with `X-Overlord` and `{"pane","text","submit":true,"id":DELIVERY,"expect_session_id"}` | No answer in 10 s or any error leaves the attempt sent and not seen; it is never sent again. |
+| That the provider took it | ac | `latest_request` naming the id sets `seen_at`; so does the later archive import | Never seen stays "sent, not seen" on the page, and the sender or a person posts again. |
 
-### Integration
+A controller stop between the record and the request also reads "sent, not seen"; that is the accepted cost of never typing twice.
+There is no receipt by the receiver, no `delivery read`, no batch digest and no credential path in a pane.
 
-The controller holds one setting, `AC_OVERLORD=http://127.0.0.1:7378`; without it nothing is delivered and pending input says so.
-It calls only its local daemon at first.
-For another host it calls that host's daemon directly at the URL the local daemon lists in `GET /api/peers`, because overlord has no proxy between daemons and the browser already works that way; that step needs each peer's daemon to be started with its own tailnet name among its `--peer` arguments, which `scripts/install.sh` does for every host in its list.
-The loop that claims and sends runs inside the controller, so `poll` and `record` stop being HTTP operations, the per-session connector credential is no longer used for sending, and the reply to a lost claim response has no caller left.
+### The typed text
 
-### Session identity
+The first line is the notice `Agent Company delivery` followed by the delivery id, then the conversation's label and id, and the count of earlier comments with `ac workspace show` as the way to read them.
+Then each selected message, oldest first: a header with actor and time, marked automated when its author is not a person or an agent session, and the body with every line quoted so that a body cannot write a header.
+Control characters other than newline and tab are removed, so a body cannot end the paste.
+No standing instruction and no earlier comments are included.
+A batch is the oldest unread messages that fit 12 KiB, at most fifty; a single message over that is replaced by one line naming its id and `ac workspace show`.
+The whole row names a recorded delivery, so the archive never reads it as a person's statement, including the commander's own words inside it.
 
-A registered session already stores `provider_session`; overlord reports the same value as `session_id`.
-The mapping is that equality plus the engine, resolved on every observation, so host and pane are never configured and may change across restarts.
-Zero or several matches are unavailable, with the reason shown.
-Registration stays an explicit act, because it creates an identity and a credential under [workspace authority](<Workspace Authority.md>), but its pane step disappears: no env file, no unit, no target.
-`ac workspace sessions` may list agents overlord sees that are not registered, with the command that registers each; discovery proposes, a person or an authorized session registers.
-A provider that gives a session a new identity leaves its registration unmatched and visible, which is today's rule for an immutable provider identity.
-`ac workspace relieve` checks, in place of the units `agent-company-pane@SESSION` and `agent-company-delivery@SESSION` and the connector's report, that the incoming session is observed as one matching pane within ten seconds; its watcher check is unchanged.
+### Integration and identity
 
-### One delivery
+The controller holds `AC_OVERLORD=http://127.0.0.1:7378`; without it nothing is sent and pending input says so.
+The loop runs inside the controller, so the connector processes, their credentials for sending, the `/delivery` routes and the request replay table have no caller.
+A registered session's `provider_session` equals overlord's `session_id`; that and the engine are resolved on every observation, so host and pane are never configured.
+Registration stays an explicit act under [workspace authority](<Workspace Authority.md>); its env file, unit and pane target disappear.
+`ac workspace relieve` checks that the incoming session is observed as one matching pane within ten seconds, in place of its unit and connector report.
+The commander decided that main becomes the Claude Code pane `claude-agent-company` through `relieve`.
+`conversation-main-b`, `delivery-codex`, `conversation-main-a` and `main-codex` are retired as receivers: no conversation is routed to them, their units are removed, and they read as unmatched; a Codex receiver is a direct `codex` in a pane on the default tmux server, as `codex-worker` is.
+Agent panes run on the default tmux server, which needs no code; the `agent-company` socket goes with the sessions on it.
+Whether `/clear`, resume or compaction change a provider's session id is not verified; if one does, the session reads unmatched until registered again, where today's pane address would have kept delivering.
 
-1. The store shows unblocked unread input that is due; otherwise overlord is not called.
-2. Read `/api/sessions` and match the session; require `idle`, no pending question, and an empty, still input box.
-3. Commit the attempt as uncertain with the pane it was matched to.
-4. `POST /api/keys` with the delivery id as `id` and the expected session and empty-box guard.
-5. On later reads, a `latest_request` that starts with the notice and id records acceptance.
-6. The receiver reads the batch and records its receipt, which acknowledges the messages.
+### Before overlord types for ac
 
-What disappears from the model's surroundings: `Availability` as a value a connector reports, the rule that a connector matches its authenticated session, the lost-claim-response replay, and the Codex `turn/start` path with its turn id.
-What stays: all six phases and five actions, the blocking and due rules, retry with two assertions, and the bounded model.
+| Change to overlord | Needed before | Why | Size |
+|---|---|---|---|
+| Linux support | anything | Done in pull request #1; not installed. | done |
+| Connection check: accept a loopback connection only from the daemon's own OS user or the proxy's, and on the proxy's require `Tailscale-User-Login` to equal a configured login | install on this host | Nine accounts share the machine and the tailnet has two user identities; whoever reaches the port types into agents that run without permission prompts, and so runs commands as the commander's OS user. ac does this for its identity route: `owner` reads `/proc/net/tcp` for the socket's user (`crates/ac-cli/src/workspace/server.rs:157-200`, `AC_IDENTITY_PROXY_UID`). | About 60 lines, Linux only, plus a tailnet rule limiting port 7377. |
+| `expect_session_id` on `/api/keys` | any delivery | A CLI that exits between the observation and the request would have the text pasted into its shell and Enter run it. | About 15 lines. |
+| Input box check, under a per-pane lock and not the global one | step 3, since main is a pane a person types in | A draft glued to ac's batch is archived as ac's words, which breaks the recording rule; overlord is not the only typist, because a tmux client bypasses its lock and its page sends each keystroke as its own request. ac's leftover text after a failed Enter reads as a draft until a person clears it, as today. | About 200 lines moved from `pane.rs`. |
+| A request without `Origin` does not count as a person present | not blocking | Each delivery would otherwise drop the commander's phone pushes for 12 s on that host. | About 3 lines. |
 
-### Proposed upstream changes
-
-Each goes to our branch and to a pull request; ac uses the branch.
-
-| Change | Why | Size |
-|---|---|---|
-| Linux support | Nothing runs here without it. | In progress on `linux-support` by another agent. |
-| An input box check: `GET /api/composer?pane=` answering empty, draft, question, busy or unknown from one styled capture read twice, and `guard` on `/api/keys` that repeats it under the input lock, checks `expect_session_id`, refuses a pane in copy mode, and presses Enter only once the text is on the input line | Overlord cannot see a draft and presses Enter blind; ac's qualification found both matter. It moves `classify` and `submit` of `pane.rs` upstream, where every engine's screen is already known. | About 250 lines and the 64-line test moved with it. |
-| `/api/keys` answers `"duplicate":true` for a repeated `id` | A repeat is otherwise indistinguishable from a send. | About 5 lines. |
-| `api` version number in `/api/sessions` | ac refuses to deliver on a mismatch instead of misreading fields. | About 10 lines. |
-
-Not proposed: a per-delivery acknowledgement, because the transcript prefix and the receiver's receipt cover it; reopen if attempts stay uncertain because a person typed right after a delivery.
-Not proposed: authentication in overlord, because every agent on a host runs as the same user and can already run `tmux send-keys`.
+Without the connection check, the [attested commander speech](<Workspace Authority.md>) stops at whoever can reach main's pane, because that design makes the pane the commander's fallback voice.
+Dropped from the first draft: a duplicate-id answer and an API version, because ac sends each id once, parses its fields strictly and pins the installed commit.
 
 ### Deletion list
 
-Line counts are `wc -l` at `e3a6812`.
+Line counts are `wc -l` at `e3a6812`; "exact" rows are whole files or line ranges, "estimate" rows are what remains after a rewrite.
 
-| What goes | Category | Lines |
-|---|---|---|
-| `delivery/pane.rs` except `run` and `finish` (lines 36-120, moved beside their remaining user `watch.rs`) | rust | 371 |
-| `delivery/native.rs`, and `tungstenite` from `Cargo.toml` | rust | 145 |
-| `delivery/client.rs` lines 102-162, 164-177, 188-241, 246-277 and the `watch` and `pane` help | rust | 176 |
-| `deploy/agent-company-delivery@.service`, `deploy/agent-company-pane@.service` | deploy | 31 |
-| `delivery/pane/tests.rs` | rust-test | 64 |
-| `command_test/delivery.rs` lines 247-446 (native protocol) and 472-550 (pane through stand-in `ssh` and `tmux`) | rust-test | 279 |
-| `web/Workspace.md` lines 52-100, and `Delivery Contract.md` lines 14-25, 48-64 and 98 | docs | 79 |
-| `Delivery.lean`, `Delivery.tla` | lean, tla | 0 |
+| What goes | Category | Lines | Confidence |
+|---|---|---|---|
+| `delivery/pane.rs` except `run` and `finish` (lines 36-120, moved beside `watch.rs`); `delivery/native.rs`; `delivery/client.rs` | rust | 371 + 145 + 327 | exact |
+| `delivery/store.rs` 495 to about 270: `apply` replay, `transition`, `evidence`, `change`, `read`, `identity`, `unresolved`, replaced by the claim and a renderer; `delivery/types.rs` 105 to about 45; the two routes in `server.rs` | rust | 225 + 60 + 17 | estimate |
+| `delivery/pane/tests.rs`; `command_test/delivery.rs` lines 52-551 | rust-test | 64 + 500 | exact |
+| `delivery/model_tests.rs` 142 to about 55 | rust-test | 85 | estimate |
+| `Delivery.lean` 233 to about 100; `InputVisibility.lean` 45 to about 25; the delivery evaluators in `Main.lean` | lean | 133 + 20 + 45 | estimate |
+| `Delivery.tla` 63 to about 30 | tla | 33 | estimate |
+| `Delivery.svelte`, `InputStatus.svelte`, `input-status.ts`; `input-status.spec.ts` | web | 38 + 60 | estimate |
+| `deploy/agent-company-delivery@.service`, `deploy/agent-company-pane@.service` | deploy | 31 | exact |
+| `web/Workspace.md` lines 52-100; `Delivery Contract.md` 104 to about 35 | docs | 49 + 69 | estimate |
 
-No unit installer exists in ac; `upgrade.rs` stops and starts whatever `agent-company-*` units are active and needs no change.
-New code: the overlord client and the controller loop, about 180 lines of Rust; one process test, about 120; the availability rule, about 25 of Lean; about 30 of docs.
-Verified totals: rust −692, rust-test −343, deploy −31, docs −79, lean 0, tla 0, web 0; about −1,145 removed and 355 added, net about −790.
-The larger gain is work ac no longer has to write: SSH delivery, screens for other engines, the terminal page and push.
+Totals: rust −1,145, rust-test −649, lean −198, tla −33, web −98, deploy −31, docs −118, together about −2,270.
+Added: client and loop about 110, schema change 15, one process test and renderer tests about 150, docs about 40; net about −1,950.
+Generated files shrink by about 440 more (`delivery/generated.rs` 331, `DeliveryRules.tla` 158) and are not counted.
+Kept: record before send, hold and due, `mention.rs` with `SourceOrigin.lean`, and `finish` for `watch.rs`.
+`upgrade.rs` handles whatever `agent-company-*` units are active and needs no change.
 
-Unverified, and not counted: replacing machine files.
-Overlord's files need a pane, serve no video or audio and no `Range`, stop at 16 MiB, hide dot-paths such as the store's `evidence` folder for source types, and allow writing; ac's are read-only, rooted at configured exposures and stream with `Range`.
-If the commander accepts those differences, these go: `workspace/files/` without tests 1,520 (rust), `files/tests.rs`, `files/model_tests.rs` and `command_test/files_http.rs` 794 (rust-test), `MachineFiles.lean` 209 and its part of `Main.lean` (lean), `FilePane.svelte`, `files.ts` and `FileLink.svelte` 283 with `files.spec.ts` and `files-fixture.ts` 289 (web), and `Files Contract.md` 67 with `web/Workspace.md` lines 200-234 (docs), about 3,200 lines.
+Machine files are a separate later step: `workspace/files/` 1,520 (rust), its tests and `command_test/files_http.rs` 794 (rust-test), `MachineFiles.lean` 209 (lean), `FilePane.svelte`, `files.ts`, `FileLink.svelte` 283 and their tests 289 (web), `Files Contract.md` and `web/Workspace.md` lines 200-234 102 (docs), about −3,200 with no remnant.
+The recommendation is to delete all of it.
+The real losses are `.json` and `.log` files under a dot-path, which is 163 of about 330 stored path references, and `Range` and media, of which the stored references have none.
 
 ### Page
 
-The ac page keeps conversations, boards, conditions, delivery status and the reason input is waiting.
-Each session and each attempt gains one link, `https://HOST.TAILNET.ts.net:7377/t/<host>/<pane>`, built from the observed host and pane; ac draws no terminal.
-The commander uses two origins on the same machine name, ac on 443 and overlord on 7377.
-One origin was considered and dropped: overlord's origin can type into agents, and ac's page renders text written by agents, so the two must not share one.
-For the same reason ac's origin is never added to overlord's peers, and overlord refuses to be framed.
+The ac page keeps conversations, boards, conditions and each conversation's delivery line: waiting with overlord's state word, sent, or seen.
+Each session gains a link `https://HOST.TAILNET.ts.net:7377/t/<host>/<pane number>`; ac draws no terminal.
+The commander uses two origins, ac on 443 and overlord on 7377, with links only; this is settled, because overlord's origin can type into agents and ac's page renders text agents wrote.
 
 ### Order of work
 
-1. Linux port first: on this host `overlord scan` lists a Claude Code and a Codex pane, `/api/sessions` gives each a `session_id` equal to the provider's own file, and `state` follows a turn from idle to working and back.
-2. Prove the path by hand, with no ac code: read `/api/sessions`, start a throwaway CLI in its own pane, send one line with an `id` through `/api/keys`, and see it in `latest_request`; record it under `docs/design/qualification/`.
-3. Add the three upstream changes to our branch, open the pull requests, pin the commit.
-4. One ac change: client, controller loop, availability rule, and every verified deletion above; it removes more than it adds.
-5. Switch the relief check to the observation.
-6. Migrate the installed workspace by the runbook below.
-7. Add the terminal links to the page.
-8. Decide machine files from the commander's answer, then other hosts through `/api/peers`.
+| Step | What | Expected lines |
+|---|---|---|
+| 0 | Now, without overlord: relieve main to the Claude Code pane, then delete `native.rs`, the Codex arms of `client.rs`, its unit, `command_test/delivery.rs` lines 247-446, `tungstenite` and its guide section | about −400 |
+| 1 | Delete the never-used retry path: `Retry`, its evidence, the `retryable` phase and the conflict rule, in Rust, Lean, TLA+, page and tests; reassignment and separate acknowledgement remain as exits | about −200 |
+| 2 | Connection check and `expect_session_id` on our overlord branch, install with `NO_STATUSLINE=1` and the tailnet machine name, then qualify by hand on a throwaway pane: multi-line paste size, Enter timing, `latest_request` showing the id for both engines, session id across `/clear`, resume and compaction | a qualification record, about +40 |
+| 3 | After the input box check: one ac change to the overlord client with the simplified delivery; stop and remove the pane units and env files in the same upgrade, old senders quiet before the new one starts | about −1,350 |
+| 4 | Machine files, after the commander's answer | about −3,200 |
+| 5 | Other hosts through `/api/peers`, only where the connection check is installed | about +30 |
 
-Runbook outline for step 6:
+Rollback at any step is the previous release with its units; an attempt already recorded as sent is not typed again in either direction.
 
-1. Install overlord as a user service listening on `127.0.0.1:7378` and expose it with `tailscale serve --https=7377`.
-2. Main is today a Codex app-server session with no pane, so first relieve it to a session open in a tmux pane.
-3. List attempts that are uncertain or submitted and resolve or leave each one recorded; none is resent.
-4. Stop and disable every `agent-company-delivery@*` and `agent-company-pane@*` unit and confirm none is active, so the old senders are quiet before the new one starts.
-5. Upgrade ac with `AC_OVERLORD` set, then deliver one message to a throwaway session and read its receipt.
-6. Remove the unit files and the `~/.config/agent-company/delivery/*.env` files.
-7. Rollback is the previous release with the units re-enabled; an uncertain attempt is not replayed in either direction.
+### Risks and questions
 
-### Risks
+- Overlord is young and has one author; ac pins a commit, parses strictly and treats a parse failure as not ready.
+- Our branch drifts if the connection and input box checks are not merged; the cost is a rebase of about 300 lines.
+- The controller types for every session, so its fault reaches every registered pane; `expect_session_id` keeps it to those.
+- Typed messages put other agents' words in the input box; quoting and the automated mark are what keep them from reading as the commander's.
 
-- Overlord is eight commits by one author; the API can change without notice, so ac pins a commit, reads the `api` number, and on a mismatch delivers nothing and says why.
-- Our branch can drift from upstream if the input box guard is not merged; the cost is a rebase of about 300 lines at each upgrade.
-- Overlord authenticates nobody, and its page can type into and edit files of any pane for anyone on the tailnet; ac's authority is unaffected because it rests on ac's records and credentials, but a tailnet member can act as any agent's keyboard.
-- The controller now types for every session, so a controller fault can reach every pane; the guard by expected session narrows it to the registered one.
-- A provider session id that changes on clear or resume unregisters a receiver silently for the provider; ac shows it as unmatched.
+Questions only the commander can answer:
 
-The assumption most likely to change this choice is that overlord on Linux reports `session_id` and idle for Claude Code and Codex as dependably as it does on macOS; if Codex panes are often known only by title, the mapping falls back to an asserted pane and the identity gain is lost, though the deletions still hold.
+1. Confirm that the typed text is the message, with no receipt by the receiver.
+2. May `.json` and `.log` evidence be opened through an agent, or moved out of a dot-path, so that machine files can be deleted?
+3. Is every tailnet node and user yours? There are two user identities over eight nodes; the connection check is recommended either way.
+4. May overlord's installer edit `~/.claude/settings.json` for its quota status line? The default here is no.
 
-This design follows [company and conversations](<../adr/Company and Conversations.md>) and replaces the adapter half of [workspace delivery](<Workspace Delivery.md>); the [delivery class](<Delivery Class.md>), the [duty run](<Duty Run.md>) and the boundaries of the [interactive runtime migration](<Interactive Runtime Migration.md>) stand.
+Settled without asking: two origins, main as the Claude Code pane, and our branch in corca-ai/overlord pinned by commit.
+The assumption most likely to change this choice is that a provider's session id is stable enough to address a session by; if it changes often, ac falls back to an asserted pane, and the deletions still hold.
+
+This design follows [company and conversations](<../adr/Company and Conversations.md>) and replaces the adapter half and the receipt protocol of [workspace delivery](<Workspace Delivery.md>); the [delivery class](<Delivery Class.md>), the [duty run](<Duty Run.md>) and the boundaries of the [interactive runtime migration](<Interactive Runtime Migration.md>) stand.
 
 ## Acceptance
 
-After step 4, in `make verify`:
+After step 3, in `make verify`:
 
-- The differential test compares the generated availability rule with the Lean evaluator over every combination of its facts.
-- One process test with a stand-in overlord: a draft claims nothing and sends no POST; an idle matched pane gets exactly one POST carrying `X-Overlord` and the delivery id; an answer later than the limit leaves the attempt uncertain and a restarted controller sends nothing more; a stopped stand-in leaves input pending with the reason; the same session id on two panes is unavailable.
-- TLC checks `Delivery.tla` unchanged.
-- `git grep -n '"tmux"' crates/ac-cli/src` and `git grep -n tungstenite crates/ac-cli` print nothing, and `ls deploy` shows no pane or delivery unit.
-- `git diff --shortstat` for that change shows more deletions than insertions.
+- The differential test compares the generated `ready` and claim rules with the Lean evaluator over every combination of their facts.
+- TLC checks the reduced `Delivery.tla`, and a variant that sends before it records must fail.
+- One process test with a stand-in overlord: a pane that is not ready gets no POST; a ready one gets exactly one, carrying `X-Overlord`, the delivery id and the expected session; a late answer leaves the attempt sent and not seen and a restarted controller sends nothing more; a second batch for the same session waits until the first is seen or 30 seconds pass; a stopped stand-in leaves input pending with the reason; one session id on two panes is not ready.
+- `git grep -n '"tmux"' crates/ac-cli/src`, `git grep -n tungstenite crates/ac-cli` and `git grep -n 'delivery read' crates web` print nothing, and `ls deploy` shows no pane or delivery unit.
+- `git diff --shortstat` of steps 0, 1, 3 and 4 each shows more deletions than insertions.
 
-After step 6, on the installed host: `systemctl --user list-units 'agent-company-pane@*' 'agent-company-delivery@*'` lists nothing, and one delivery to a throwaway session reads as received on the page with a link that opens its terminal.
+On the installed host after step 3: `systemctl --user list-units 'agent-company-pane@*' 'agent-company-delivery@*'` lists nothing, a request to overlord's port from another OS user is refused, and one delivery to a throwaway session reads as seen on the page with a link that opens its terminal.
