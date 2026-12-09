@@ -118,6 +118,7 @@ Adopt the link, and make the two pages one product by the way back, the header e
 3. The board takes overlord's tokens next, then becomes addressable, with a board segment that is the target's id with its kind, since titles change.
 4. The product's [areas](../Areas.yaml) are named in the repository and level 0 later shows them beside the goals.
 5. Every other element he asked for has a step or a question below.
+6. Several repositories and the company level above them are designed in [several repositories](<Several Repositories.md>), which shifts these levels down by one.
 
 Steps, each judged on the phone; the numbers are kept from the first revision because work in flight cites them, and the order is now 1, 5, 2, 3, 4 and then as numbered.
 
