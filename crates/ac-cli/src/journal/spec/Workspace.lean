@@ -236,6 +236,40 @@ def readable : String :=
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
   "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
+theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
+    (action : Action) (facts : Guard → Bool) :
+    allowed action facts = true ↔
+      facts .authenticated = true ∧ ∀ guard ∈ required action, facts guard = true := by
+  simp [allowed]
+
+theorem a_grant_holds_exactly_for_its_actor_scope_and_capability_while_unrevoked
+    (actor scope capability revoked : Bool) :
+    granted actor scope capability revoked = true ↔
+      actor = true ∧ scope = true ∧ capability = true ∧ revoked = false := by
+  simp [granted, and_assoc]
+
+theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_enrolled_session
+    (actor scope capability revoked generation enrolled : Bool) :
+    commissioned actor scope capability revoked generation enrolled = true ↔
+      granted actor scope capability revoked = true ∧ generation = true ∧ enrolled = true := by
+  simp [commissioned, and_assoc]
+
+theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks
+    (subject independent complete available disposed blockers : Bool) :
+    reviewEligible subject independent complete available disposed blockers = true ↔
+      subject = true ∧ independent = true ∧ complete = true ∧ available = true ∧ disposed = true ∧
+        blockers = false := by
+  simp [reviewEligible, and_assoc]
+
+theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_blocker
+    (required eligible : Nat) (blockers : Bool) :
+    reviewReady required eligible blockers = true ↔
+      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by
+  simp [reviewReady, and_assoc]
+
+theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
+    fresh age valid = true ↔ age ≤ valid := by simp [fresh]
+
 rust_module rules where
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"

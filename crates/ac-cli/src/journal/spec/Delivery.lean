@@ -175,6 +175,16 @@ def readable : String :=
 /-- The words an attempt is shown with: one left unresolved on a replaced route reads as stale. -/
 def label (phase : Phase) (current : Bool) : String := (shown phase current).label
 
+theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
+    due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
+
+theorem an_attempt_blocks_exactly_on_the_current_route_with_a_conflict_or_an_unreceived_open_phase
+    (phase : Phase) (current received conflict : Bool) :
+    blocks phase current received conflict = true ↔
+      current = true ∧ (conflict = true ∨
+        (received = false ∧ (phase = .uncertain ∨ phase = .submitted))) := by
+  cases phase <;> cases current <;> cases received <;> cases conflict <;> decide
+
 rust_module rules where
   emit_type Availability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn canStart

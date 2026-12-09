@@ -512,8 +512,13 @@ def emitType (type : Name) (attributes : String) : CommandElabM Emitted := do
   let env ← getEnv
   let struct := isStructure env type
   let copy := !struct && ctors.all fun (_, fields) => fields.all (·.copy)
+  let (derived, attributes) := match attributes.splitOn ")]\n" with
+    | first :: rest =>
+      if first.startsWith "#[derive(" then (", " ++ String.ofList (first.toList.drop 9), ")]\n".intercalate rest)
+      else ("", attributes)
+    | [] => ("", attributes)
   let header := (← liftTermElabM (docs type)) ++
-    s!"#[derive(Debug, Clone, {if copy then "Copy, " else ""}PartialEq, Eq)]\n" ++
+    s!"#[derive(Debug, Clone, {if copy then "Copy, " else ""}PartialEq, Eq{derived})]\n" ++
     (if attributes.isEmpty then "" else attributes ++ "\n")
   let body ← if struct then do
       let fields := (getStructureFields env type).toList
