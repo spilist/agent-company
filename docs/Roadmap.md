@@ -70,6 +70,7 @@ Next install that step, name owners in the host's checks and read a week of owne
 Before main's conversation moves here, settle [who may write under which name and where](<design/Workspace Authority.md>): agents have written as the commander, and any registered identity can comment anywhere.
 The page now shows what the server reads and decides little itself; its [review](<design/reviews/Page Renders.md>) leaves open that an outdated interpretation still counts under **Needs me**, that currency compares wall-clock times, and that the latest-input status, the pane's related work, the knowledge panel's selection and the commander's name are still decided in the page.
 Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
+The commander decided on 2026-12-09 that panes, agent state, typing, the live terminal and push belong to overlord; the [adoption design](<design/Overlord Adoption.md>) fixes the boundary, what ac deletes and the order of work, beginning with the Linux port and one delivery by hand.
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 
@@ -90,6 +91,7 @@ The initial qualification covers bounded large-directory work, native playback, 
 ## Terminal integration
 
 Reuse the incoming terminal and mobile keyboard implementation when available.
+That implementation is overlord, and the page links to it instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company or file-browser work.
 
 The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.
