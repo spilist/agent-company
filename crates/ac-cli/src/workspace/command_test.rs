@@ -320,6 +320,10 @@ impl Workspace {
             let uid = std::fs::metadata(self.directory.path()).unwrap().uid();
             server.env("AC_IDENTITY_PROXY_UID", uid.to_string());
         }
+        match std::fs::read_to_string(self.directory.path().join("overlord")) {
+            Ok(base) => server.env("AC_OVERLORD", base),
+            Err(_) => server.env_remove("AC_OVERLORD"),
+        };
         let files = self.directory.path().join("files.json");
         if files.exists() {
             server.env("AC_FILES_CONFIG", files);

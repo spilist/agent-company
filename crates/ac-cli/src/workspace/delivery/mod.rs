@@ -1,16 +1,13 @@
-mod client;
 pub(super) mod generated;
 mod mention;
-mod pane;
+mod overlord;
+mod render;
 mod store;
 mod types;
 
-pub use client::run;
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
-pub(super) use pane::finish;
-#[cfg(unix)]
-pub use store::{apply, project, read};
-pub use types::{Projection, Request};
+pub use store::{project, tick};
+pub use types::Projection;
 pub const RULES: &str = generated::RULES;

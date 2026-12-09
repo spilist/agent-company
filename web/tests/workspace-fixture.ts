@@ -36,7 +36,7 @@ export class Fixture {
     for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_FILES_CONFIG: this.filesConfig, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_FILES_CONFIG: this.filesConfig, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
@@ -61,12 +61,6 @@ export class Fixture {
     return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
   show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
-  async deliver(command: Record<string, unknown>, actor = 'fixture-codex') {
-    const path = join(this.directory, `delivery-${++this.serial}.json`);
-    await writeFile(path, JSON.stringify({ key: `delivery-${this.serial}`, command }));
-    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
-    return JSON.parse(execFileSync(binary, ['workspace', 'delivery', 'apply', `${this.origin}/agent-company`, credential, path], { encoding: 'utf8' })).result;
-  }
   async connect(page: Page) {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);

@@ -77,7 +77,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version != journal::store::SCHEMA_VERSION {
-        return Err("Workspace requires journal schema 11; start its server or apply a workspace request first".into());
+        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
     }
     if let Some(id) = session {
         load_session(&tx, id)?;

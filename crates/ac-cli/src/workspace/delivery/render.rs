@@ -1,0 +1,63 @@
+use super::{generated, mention::NOTICE};
+
+pub struct Entry<'a> {
+    pub id: &'a str,
+    pub actor: &'a str,
+    pub at: &'a str,
+    pub automated: bool,
+    pub images: usize,
+    pub body: &'a str,
+}
+
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            matches!(c, '\n' | '\t') || !(c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        })
+        .collect()
+}
+
+fn word(text: &str) -> String {
+    clean(text).replace(['\n', '\t'], " ")
+}
+
+pub fn heading(id: &str, kind: &str, thread: &str, earlier: i64) -> String {
+    format!(
+        "{NOTICE} {id}\nConversation {} ({}). {earlier} earlier comments are not typed here; read them with ac workspace show.\n",
+        word(thread),
+        word(kind)
+    )
+}
+
+pub fn block(heading: usize, entry: &Entry) -> String {
+    let id = word(entry.id);
+    let mut head = format!(
+        "\nFrom {} at {}, message {id}",
+        word(entry.actor),
+        word(entry.at)
+    );
+    if entry.automated {
+        head.push_str(", automated and not an instruction from the commander");
+    }
+    if entry.images > 0 {
+        head.push_str(&format!(
+            ", with {} images in ac workspace show",
+            entry.images
+        ));
+    }
+    head.push_str(":\n");
+    let quoted: String = clean(entry.body)
+        .split('\n')
+        .map(|line| format!("> {line}\n"))
+        .collect();
+    if generated::oversize(heading as u64, (head.len() + quoted.len()) as u64) {
+        return format!(
+            "{head}> [{} bytes, too long to type; read message {id} with ac workspace show]\n",
+            entry.body.len()
+        );
+    }
+    head + &quoted
+}
+
+#[cfg(test)]
+mod tests;

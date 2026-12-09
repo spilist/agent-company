@@ -152,8 +152,8 @@ A message is a person's when its provider row records a person, carries no provi
 The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
 A row with no person record and no mark is unknown.
 A row names a delivery when its text holds the notification words followed by an identity; the match ignores how whitespace was wrapped or collapsed.
-A named delivery recorded as submitted to or received by the same provider session makes the row sent by ac, for the first unmarked row naming it only.
-A second row naming that delivery, a delivery of another session, a delivery in any other phase, and any named delivery when no delivery table can be read make the row unknown, never a person's.
+A named delivery recorded for the same provider session makes the row sent by ac, for the first unmarked row naming it only; the record is written before the text is typed, so the row itself shows that the provider took it.
+A second row naming that delivery, a delivery of another session, and any named delivery when no delivery table can be read make the row unknown, never a person's.
 An identity that the delivery table does not hold does not change the row.
 Origin does not depend on whether a rewound branch was continued: the read takes every archived version and the model receives nothing about continuation.
 The proofs state that a person's statement needs the recorded person and nothing else, that a row naming any delivery the table holds or a row without a person record is never a person's, when a row is sent by ac or automated, that a delivery already counted is never sent or a person's again, and that a marked row uses up no delivery.

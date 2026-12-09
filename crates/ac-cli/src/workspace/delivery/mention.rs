@@ -55,24 +55,22 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, V
             named(text)
                 .into_iter()
                 .map(|delivery| {
-                    let recorded: Option<(Option<String>, String)> = match &db {
+                    let recorded: Option<Option<String>> = match &db {
                         Some(db) => db
                             .query_row(
-                                "SELECT json_extract(document,'$.provider_session'), phase \
+                                "SELECT json_extract(document,'$.provider_session') \
                                  FROM workspace_deliveries WHERE id = ?1",
                                 [&delivery],
-                                |row| Ok((row.get(0)?, row.get(1)?)),
+                                |row| row.get(0),
                             )
                             .optional()?,
                         None => None,
                     };
-                    let (owner, phase) = recorded.clone().unwrap_or_default();
                     Ok(Mention {
                         standing: standing(
                             db.is_some(),
                             recorded.is_some(),
-                            owner.as_deref() == Some(session),
-                            &phase,
+                            recorded.flatten().as_deref() == Some(session),
                         ),
                         delivery,
                     })

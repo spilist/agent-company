@@ -4,7 +4,6 @@ import Publication
 import Delivery
 import MachineFiles
 import Provider
-import InputVisibility
 import SourceOrigin
 import Board
 import Lean
@@ -16,11 +15,10 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
   ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
-  ("web/src/input-status.generated.ts", AcInputVisibility.tsSource),
+  ("web/src/input-status.generated.ts", AcDelivery.tsSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
   ("crates/ac-cli/src/workspace/files/generated.rs", AcMachineFiles.rustSource),
-  ("crates/ac-cli/src/journal/spec/generated/DeliveryRules.tla", AcDelivery.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
 

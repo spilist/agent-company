@@ -20,13 +20,13 @@ export interface Board { key: string; target: Target; title: string; threads: Th
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
-  delivery: { attempts: DeliveryAttempt[]; connectors: Connector[]; pending: { thread: string; session: string; count: number; blocked_by: string | null; due_at?: string }[] };
+  delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];
   main_conversation?: string | null;
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
-export interface Connector { session: string; provider_session: string; availability: 'idle' | 'busy' | 'question' | 'unavailable'; detail: string; observed_at: string }
-export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; messages: { id: string; digest: string }[]; digest: string; created_at: string; phase: 'uncertain' | 'submitted' | 'received' | 'stale'; label: string; note: 'paused' | 'unread' | 'read' | 'acknowledged' | 'none'; current: boolean; messages_received: boolean; native_id: string | null; submitted_at: string | null; received_at: string | null; problem: string | null }
+export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }
+export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; messages: { id: string; digest: string }[]; pane?: string; sent_at: string; seen_at: string | null }
 export interface Submission { key: string; command: Record<string, unknown> }
 export interface SavedSubmission { input: Submission; actor: string; draft: string | null; committed?: boolean; previousComment?: string | null }
 export function basis(task: Task): Basis {

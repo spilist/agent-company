@@ -5,11 +5,10 @@ export function inputStatus(data: Workspace, thread: Thread, messageId?: string 
   const messages = data.comments.filter(c => c.thread === thread.id && c.actor === 'commander');
   const message = messageId === undefined ? messages.at(-1) : messages.find(c => c.id === messageId);
   if (!message) return null;
-  const attempts = data.delivery.attempts.filter(a => a.thread === thread.id && a.session === thread.session && a.generation === thread.generation && a.current);
-  const attempt = attempts.filter(a => a.messages.some(m => m.id === message.id && m.digest === message.source.snapshot)).at(-1);
-  const state = inputState(!!thread.session, !!thread.session && message.acknowledged_by.includes(thread.session), attempt?.phase === 'uncertain', attempt?.phase === 'submitted');
-  const pending = data.delivery.pending.find(p => p.thread === thread.id && p.session === thread.session);
-  const blocker = attempts.find(a => a.id === pending?.blocked_by);
-  const connector = data.delivery.connectors.find(c => c.session === thread.session);
-  return { message, label: state === 'read' ? `${inputLabels.read} ${actorName(data, thread.session)}` : inputLabels[state], blocker: state === 'waiting' && blocker && blocker.id !== attempt?.id ? blocker : undefined, noConnector: state === 'waiting' && (!connector || connector.availability === 'unavailable') };
+  const attempt = data.delivery.attempts.filter(a => a.thread === thread.id && a.session === thread.session && a.messages.some(m => m.id === message.id)).at(-1);
+  const state = inputState(!!thread.session, !!thread.session && message.acknowledged_by.includes(thread.session), !!attempt, !!attempt?.seen_at);
+  const receiver = data.delivery.receivers.find(r => r.session === thread.session);
+  return { message, label: state === 'seen' ? `${inputLabels.seen} ${actorName(data, thread.session)}` : state === 'waiting' && receiver ? waiting(receiver) : inputLabels[state] };
 }
+
+export const waiting = (receiver: { label: string; detail: string }) => receiver.detail ? `${receiver.label} · ${receiver.detail}` : receiver.label;

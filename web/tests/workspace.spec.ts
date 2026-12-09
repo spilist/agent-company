@@ -210,10 +210,8 @@ test('a shared question exposes every affected identity and context from the ove
     await page.getByRole('button', { name: 'Show everything', exact: true }).click();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
     await page.getByRole('button', { name: 'Work & evidence', exact: true }).click();
-    await expect(page.getByText(/message awaits receipt from fixture-codex/)).toBeVisible();
-    const batch = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Synthetic native boundary observation' });
-    const attempt = f.show().delivery.attempts.find(a => a.id === batch.delivery?.id);
-    expect(attempt).toBeTruthy();
+    await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
+    await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not sent: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await f.close(); }

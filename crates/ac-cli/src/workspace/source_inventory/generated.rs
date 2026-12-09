@@ -56,27 +56,18 @@ pub enum Claim {
     Doubtful,
 }
 
-/// Whether a stored phase name says the provider took the delivery.
+/// What the delivery table records about an identity a row names.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn certain(phase: &str) -> bool {
-    (*phase == *(&"submitted".to_owned())) || (*phase == *(&"received".to_owned()))
-}
-
-/// What the delivery table records about an identity a row names; `phase` is the stored name.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn standing(table_read: bool, recorded: bool, same_session: bool, phase: &str) -> Standing {
+pub fn standing(table_read: bool, recorded: bool, same_session: bool) -> Standing {
     if !table_read {
         Standing::Uncertain
     } else if !recorded {
         Standing::Unrecorded
     } else if !same_session {
         Standing::Foreign
-    } else if certain(phase) {
-        Standing::Claimed
     } else {
-        Standing::Uncertain
+        Standing::Claimed
     }
 }
 
@@ -292,8 +283,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "classify" => classify(Case::read(&args[0]), Case::read(&args[1])).show(),
         "permits_human_source" => permits_human_source(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "certain" => certain(&<String>::read(&args[0])).show(),
-        "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3])).show(),
+        "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "mention_claim" => mention_claim(Case::read(&args[0]), Case::read(&args[1])).show(),
         "merge" => merge(Case::read(&args[0]), Case::read(&args[1])).show(),
         "marked" => marked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

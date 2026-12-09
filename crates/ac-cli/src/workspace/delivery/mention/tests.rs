@@ -1,16 +1,23 @@
 use super::{mentions, named};
-use crate::workspace::{delivery::client::notification, origin::Standing};
+use crate::workspace::origin::Standing;
 use rusqlite::{Connection, params};
 
 #[test]
-fn the_sent_notification_names_its_delivery_through_wrapping_and_collapsed_whitespace() {
-    let sent = notification(
-        "delivery-0123abcd",
-        "ac workspace delivery read E C delivery-0123abcd",
-    );
-    assert_eq!(named(&sent), ["delivery-0123abcd"]);
+fn a_typed_text_names_its_delivery_through_wrapping_collapsed_whitespace_and_a_cut() {
+    let sent = "Agent Company delivery delivery-0123abcd\nConversation t (task).\n";
+    assert_eq!(named(sent), ["delivery-0123abcd"]);
     let wrapped = format!("[Pasted text]\n{}", sent.replace(' ', "\n  "));
     assert_eq!(named(&wrapped), ["delivery-0123abcd"]);
+    assert_eq!(
+        named(
+            "<pasted_content id=\"f2b2\"> Agent Company delivery delivery-0123abcd Conversation t (task). 3 earlier comm…"
+        ),
+        ["delivery-0123abcd"]
+    );
+    assert_eq!(
+        named("Agent Company delivery delivery-0123abcd…"),
+        ["delivery-0123abcd"]
+    );
     assert_eq!(
         named("Agent Company delivery one, Agent Company delivery two. Agent Company delivery one"),
         ["one", "two"]
@@ -43,18 +50,18 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
     assert_eq!(read()[2][1], ("absent".to_owned(), Standing::Uncertain));
     db.execute_batch(concat!(
         "PRAGMA foreign_keys = OFF;",
-        include_str!("../schema.sql")
+        include_str!("../schema.sql"),
+        include_str!("../overlord.sql")
     ))
     .unwrap();
-    for (id, session, phase) in [
-        ("mine", Some("provider-1"), "received"),
-        ("theirs", Some("provider-2"), "received"),
-        ("pending", Some("provider-1"), "uncertain"),
-        ("ownerless", None, "received"),
+    for (id, session) in [
+        ("mine", Some("provider-1")),
+        ("theirs", Some("provider-2")),
+        ("ownerless", None),
     ] {
         db.execute(
-            "INSERT INTO workspace_deliveries (id, thread, session, generation, document, phase) VALUES (?1, 't', 's', 1, json_object('provider_session', ?2), ?3)",
-            params![id, session, phase],
+            "INSERT INTO workspace_deliveries (id, thread, session, generation, document, sent_at) VALUES (?1, 't', 's', 1, json_object('provider_session', ?2), 'now')",
+            params![id, session],
         )
         .unwrap();
     }
@@ -67,7 +74,7 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
             ],
             vec![],
             vec![
-                ("pending".to_owned(), Standing::Uncertain),
+                ("pending".to_owned(), Standing::Unrecorded),
                 ("absent".to_owned(), Standing::Unrecorded)
             ],
             vec![("ownerless".to_owned(), Standing::Foreign)],

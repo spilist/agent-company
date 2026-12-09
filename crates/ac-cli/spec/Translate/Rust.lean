@@ -200,6 +200,8 @@ partial def tr (e : Expr) : M String := do
   | ``String.intercalate, #[separator, items] => return s!"{← place items}.join(&{← tr separator})"
   | ``HAdd.hAdd, #[type, _, _, inst, a, b] =>
     numeric type inst *> return s!"{← tr a}.checked_add({bare (← tr b)}).expect(\"a number past a u64\")"
+  | ``HSub.hSub, #[type, _, _, inst, a, b] =>
+    numeric type inst *> return s!"{← tr a}.saturating_sub({bare (← tr b)})"
   | ``HAppend.hAppend, #[_, _, _, _, a, b] => return s!"[{← tr a}, {← tr b}].concat()"
   | ``Option.some, #[_, a] => return s!"Some({bare (← tr a)})"
   | ``Option.none, #[_] => return "None"

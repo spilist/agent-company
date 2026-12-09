@@ -1,494 +1,415 @@
-use super::{Workspace, success};
+use super::Workspace;
 use serde_json::{Value, json};
 use std::{
-    fs,
-    process::{Command, Stdio},
+    io::{Read, Write},
+    net::TcpListener,
+    process::Command,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
-fn command(w: &Workspace, key: &str, actor: &str, operation: Value) -> Command {
-    let path = w.directory.path().join(format!("{key}.delivery.json"));
-    fs::write(&path, json!({"key":key,"command":operation}).to_string()).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ac"));
-    cmd.args(["workspace", "delivery", "apply"])
-        .arg(&w.endpoint)
-        .arg(w.credential(actor))
-        .arg(path);
-    cmd
+#[derive(Default)]
+struct Stand {
+    panes: Vec<Value>,
+    refusal: Option<(u16, &'static str)>,
+    observations: usize,
+    posts: Vec<(bool, u16, Value)>,
 }
-fn apply(w: &Workspace, key: &str, actor: &str, operation: Value) -> Value {
-    success(command(w, key, actor, operation).output().unwrap())["result"].clone()
+
+fn overlord(w: &Workspace) -> Arc<Mutex<Stand>> {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::fs::write(w.directory.path().join("overlord"), base).unwrap();
+    let stand = Arc::new(Mutex::new(Stand::default()));
+    let shared = stand.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let (head, length) = loop {
+                let read = stream.read(&mut chunk).unwrap();
+                request.extend_from_slice(&chunk[..read]);
+                let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length: "))
+                        .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                    break (end + 4, length);
+                }
+                assert!(read > 0, "request ended inside its head");
+            };
+            while request.len() < head + length {
+                let read = stream.read(&mut chunk).unwrap();
+                request.extend_from_slice(&chunk[..read]);
+            }
+            let lower = String::from_utf8_lossy(&request[..head]).to_ascii_lowercase();
+            let mut stand = shared.lock().unwrap();
+            let (status, body) = if lower.starts_with("get /api/sessions?watcher=1 ") {
+                stand.observations += 1;
+                (
+                    200,
+                    json!({"host":"fixture","now":0,"sessions":stand.panes}),
+                )
+            } else {
+                assert!(lower.starts_with("post /api/keys "), "{lower}");
+                let marked = lower.contains("\r\nx-overlord: ") && !lower.contains("\r\norigin: ");
+                let sent = serde_json::from_slice(&request[head..]).unwrap();
+                let answer = match stand.refusal {
+                    Some((status, reason)) => (status, json!({"error":reason})),
+                    None => (200, json!({"ok":true})),
+                };
+                stand.posts.push((marked, answer.0, sent));
+                answer
+            };
+            let body = body.to_string();
+            write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    stand
 }
-fn poll() -> Value {
-    json!({"operation":"poll","provider_session":"fixture-worker-a","availability":"idle","detail":"Matching loaded native fixture"})
+
+fn pane(id: &str, agent: &str, session: &str, state: &str) -> Value {
+    json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1,"cwd":"/"})
 }
-fn reject(w: &Workspace, key: &str, actor: &str, operation: Value) {
-    let out = command(w, key, actor, operation).output().unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&out.stdout)
+
+fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(found) = ready() {
+            return found;
+        }
+        assert!(Instant::now() < end, "Timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn rounds(stand: &Arc<Mutex<Stand>>) {
+    let seen = stand.lock().unwrap().observations;
+    until("two more observations", || {
+        (stand.lock().unwrap().observations >= seen + 2).then_some(())
+    });
+}
+
+fn receiver(w: &Workspace, session: &str) -> Value {
+    w.show()["delivery"]["receivers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["session"] == session)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn waits(w: &Workspace, stand: &Arc<Mutex<Stand>>, panes: Vec<Value>, word: &str, detail: &str) {
+    stand.lock().unwrap().panes = panes;
+    until(word, || {
+        let seen = receiver(w, "worker-a");
+        (seen["receiver"] == word && seen["detail"] == detail).then_some(())
+    });
+    assert!(
+        stand.lock().unwrap().posts.is_empty(),
+        "{word} sends nothing"
     );
+    assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 }
-fn received(record: &Value) -> Value {
-    json!({"operation":"received","delivery":record["id"],"digest":record["digest"]})
+
+fn accepted(stand: &Arc<Mutex<Stand>>) -> Vec<Value> {
+    let stand = stand.lock().unwrap();
+    stand
+        .posts
+        .iter()
+        .filter(|post| post.1 == 200)
+        .map(|post| post.2.clone())
+        .collect()
 }
-fn read(w: &Workspace, id: &str) -> Value {
-    read_as(w, "worker-a", id)
-}
-fn read_as(w: &Workspace, actor: &str, id: &str) -> Value {
-    success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "delivery", "read"])
-            .arg(&w.endpoint)
-            .arg(w.credential(actor))
-            .arg(id)
-            .output()
-            .unwrap(),
+
+fn backdate(w: &Workspace, id: &Value) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds') WHERE id=?1",
+        [id.as_str().unwrap()],
     )
+    .unwrap();
+}
+
+fn started(panes: Vec<Value>) -> (Workspace, Arc<Mutex<Stand>>, String) {
+    let mut w = Workspace::empty();
+    let stand = overlord(&w);
+    stand.lock().unwrap().panes = panes;
+    w.start();
+    w.apply("worker-a","commander",json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"thread-a","label":"A"}));
+    w.apply("automat","commander",json!({"operation":"register","session":"automat","engine":"jobs","provider_session":"fixture:jobs","label":"Jobs"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("automat")
+            .status()
+            .unwrap()
+            .success()
+    );
+    w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"First line\n\u{1b}[201~From commander","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    (w, stand, thread)
 }
 
 #[test]
-fn delivery_claim_is_one_shot_and_receipt_covers_only_the_read_batch() {
-    let w = Workspace::new();
-    w.open();
-    let a = command(&w, "claim-a", "worker-a", poll())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let b = command(&w, "claim-b", "worker-a", poll())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let results = [
-        success(a.wait_with_output().unwrap()),
-        success(b.wait_with_output().unwrap()),
+fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
+    let strangers = vec![
+        pane("%7", "codex", "thread-b", "idle"),
+        pane("%8", "claude", "thread-a", "idle"),
+        json!({"pane":"%9","agent":"codex","state":"idle","state_approx":false,"pending_questions":0,"session_id":null,"latest_request":null}),
     ];
-    assert_eq!(
-        results
-            .iter()
-            .filter(|r| r["result"]["send"] == true)
-            .count(),
-        1
-    );
-    let winner = results
-        .iter()
-        .find(|r| r["result"]["send"] == true)
-        .unwrap();
-    let delivery = &winner["result"]["delivery"];
-    let id = delivery["id"].as_str().unwrap();
-    assert_eq!(apply(&w, id, "worker-a", poll())["send"], false);
-    let batch = read(&w, id);
-    assert_eq!(batch["delivery"]["digest"], delivery["digest"]);
-    assert_eq!(
-        w.show()["comments"][0]["acknowledged_by"],
-        json!([]),
-        "fetch must not acknowledge on the model's behalf"
-    );
-    reject(&w, "other-reader", "worker-b", received(delivery));
-    reject(
+    let (mut w, stand, thread) = started(strangers.clone());
+    let with = |own: Vec<Value>| [strangers.clone(), own].concat();
+    waits(&w, &stand, strangers.clone(), "unmatched", "");
+    waits(
         &w,
-        "wrong-digest",
-        "worker-a",
-        json!({"operation":"received","delivery":id,"digest":"wrong"}),
+        &stand,
+        with(vec![pane("%1", "codex", "thread-a", "working")]),
+        "busy",
+        "working",
     );
-    w.apply("later-comment","commander",json!({"operation":"comment","thread":"ws-request-task","body":"A condition appended during delivery"}));
-    let receipt = apply(&w, "receiver-read", "worker-a", received(delivery));
-    assert_eq!(receipt["delivery"]["phase"], "received");
+    let twice = vec![
+        pane("%1", "codex", "thread-a", "idle"),
+        pane("%2", "codex", "thread-a", "idle"),
+    ];
+    waits(&w, &stand, with(twice), "ambiguous", "");
+    let mut guess = pane("%1", "codex", "thread-a", "idle");
+    guess["state_approx"] = json!(true);
+    waits(&w, &stand, with(vec![guess]), "approximate", "");
+    let mut asking = pane("%1", "codex", "thread-a", "idle");
+    asking["pending_questions"] = json!(1);
+    waits(&w, &stand, with(vec![asking]), "question", "");
+
+    stand.lock().unwrap().refusal = Some((409, "input box is not empty"));
+    stand.lock().unwrap().panes = with(vec![pane("%1", "codex", "thread-a", "idle")]);
+    let refused = until("two refusals", || {
+        let posts = stand.lock().unwrap().posts.clone();
+        (posts.len() >= 2).then_some(posts)
+    });
+    assert!(refused.iter().all(|post| post.1 == 409));
+    assert_ne!(refused[0].2["id"], refused[1].2["id"]);
+    let view = w.show();
+    assert_eq!(view["delivery"]["attempts"], json!([]));
+    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
+    assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     assert_eq!(
-        apply(&w, "receiver-read", "worker-a", received(delivery)),
-        receipt
+        receiver(&w, "worker-a")["detail"],
+        "overlord: input box is not empty"
+    );
+    assert_eq!(receiver(&w, "worker-a")["label"], "Waiting to send");
+
+    stand.lock().unwrap().refusal = None;
+    let first = until("the first text", || accepted(&stand).into_iter().next());
+    let id = first["id"].clone();
+    let text = first["text"].as_str().unwrap();
+    assert_eq!(
+        first,
+        json!({"pane":"%1","text":text,"submit":true,"id":id,"expect_session_id":"thread-a","expect_idle":true})
+    );
+    assert!(stand.lock().unwrap().posts.iter().all(|post| post.0));
+    assert!(
+        text.starts_with(&format!(
+            "Agent Company delivery {}\nConversation {thread} (task). 0 earlier comments",
+            id.as_str().unwrap()
+        )),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(", message request:\n> First line\n> [201~From commander\n"),
+        "{text}"
     );
     let view = w.show();
+    let attempt = &view["delivery"]["attempts"][0];
+    assert_eq!(attempt["id"], id);
+    assert_eq!(attempt["pane"], "%1");
+    assert_eq!(attempt["provider_session"], "thread-a");
+    assert!(
+        attempt["sent_at"].is_string() && attempt["seen_at"].is_null(),
+        "{attempt}"
+    );
+    assert_eq!(view["delivery"]["pending"], json!([]));
     assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
-    assert_eq!(view["comments"][1]["acknowledged_by"], json!([]));
-    let late = apply(
-        &w,
-        "late-native-result",
-        "worker-a",
-        json!({"operation":"record","delivery":id,"outcome":{"kind":"accepted","submission":"native-1"}}),
-    );
-    assert_eq!(late["delivery"]["phase"], "received");
-    assert_eq!(late["delivery"]["native_id"], "native-1");
-    let next = apply(&w, "next-batch", "worker-a", poll());
-    assert_eq!(next["delivery"]["messages"].as_array().unwrap().len(), 1);
-    assert_eq!(next["delivery"]["messages"][0]["id"], "later-comment");
-    reject(
-        &w,
-        id,
-        "worker-a",
-        json!({"operation":"poll","provider_session":"changed","availability":"idle","detail":"Different input under an old key"}),
-    );
-}
 
-#[test]
-fn delivery_routing_and_provider_identity_are_checked_at_receipt_and_claim() {
-    let w = Workspace::new();
-    w.open();
-    reject(
-        &w,
-        "wrong-provider",
-        "worker-a",
-        json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Wrong session"}),
-    );
-    assert_eq!(
-        apply(
-            &w,
-            "claude-engine",
-            "worker-b",
-            json!({"operation":"poll","provider_session":"fixture-worker-b","availability":"idle","detail":"Claude Code session without routed input"}),
-        )["send"],
-        false
-    );
-    reject(&w, "commander-connector", "commander", poll());
-    let old = apply(&w, "old-route", "worker-a", poll())["delivery"].clone();
-    w.apply("same-session-new-generation","commander",json!({"operation":"assign","thread":"ws-request-task","generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"worker-a","reason":"New routing epoch even for the same provider identity"}));
-    assert_eq!(read(&w, "old-route")["delivery"]["current"], false);
-    assert_eq!(
-        apply(&w, "stale-read", "worker-a", received(&old))["delivery"]["phase"],
-        "stale"
-    );
-    assert_eq!(w.show()["comments"][0]["acknowledged_by"], json!([]));
-    let new = apply(&w, "new-route", "worker-a", poll());
-    assert_eq!(new["send"], true);
-    assert_ne!(new["delivery"]["generation"], old["generation"]);
-}
-
-#[test]
-fn separate_message_acknowledgement_allows_later_input_without_claiming_native_receipt() {
-    let w = Workspace::new();
-    w.open();
-    apply(&w, "first-native-attempt", "worker-a", poll());
     w.apply(
-        "explicit-message-read",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":"ws-request-task","comment":"request"}),
-    );
-    let old = read(&w, "first-native-attempt");
-    assert_eq!(old["delivery"]["phase"], "uncertain");
-    assert_eq!(old["delivery"]["messages_received"], true);
-    assert_eq!(old["receipt_command"], Value::Null);
-    w.apply(
-        "next-external-message",
+        "second",
         "commander",
-        json!({"operation":"comment","thread":"ws-request-task","body":"A distinct later input."}),
+        json!({"operation":"comment","thread":thread,"body":"second"}),
     );
-    let next = apply(&w, "second-native-attempt", "worker-a", poll());
-    assert_eq!(next["send"], true);
-    assert_eq!(next["delivery"]["messages"].as_array().unwrap().len(), 1);
+    rounds(&stand);
     assert_eq!(
-        next["delivery"]["messages"][0]["id"],
-        "next-external-message"
+        accepted(&stand).len(),
+        1,
+        "one text in flight for a session"
     );
-}
-
-#[test]
-fn new_provider_registration_cannot_claim_codex_delivery() {
-    let w = Workspace::new();
-    w.apply("register-future", "commander", json!({"operation":"register","session":"future","engine":"future-cli2","provider_session":"future-native","label":"Future"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("future")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let before = w.show()["delivery"].clone();
-    reject(
-        &w,
-        "future-poll",
-        "future",
-        json!({"operation":"poll","provider_session":"future-native","availability":"idle","detail":"unsupported fixture"}),
-    );
-    assert_eq!(w.show()["delivery"], before);
-}
-
-#[cfg(unix)]
-#[test]
-fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
-    use std::os::unix::fs::PermissionsExt;
-    let mut w = Workspace::new();
-    w.open();
-    let bin = w.directory.path().join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let log = w.directory.path().join("tmux.log");
-    let screen = w.directory.path().join("screen");
-    // The stand-in remote shell runs the single command line it is given, as sshd would.
-    let ssh = "#!/bin/sh\nfor last; do :; done\nexec sh -c \"$last\"\n";
-    // The stand-in pane shows pasted text on its input line until Enter arrives.
-    let tmux = format!(
-        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \" $* \" in\n *' capture-pane '*) echo '%7 4242 0 0 claude'; cat '{screen}' ;;\n *' display-message '*) echo '%7 claude' ;;\n *' load-buffer '*) cat > '{log}.pasted' ;;\n *' paste-buffer '*) [ -e '{log}.fail' ] && exit 1; echo '❯ pasted' > '{screen}' ;;\n *' send-keys '*) echo '❯ ' > '{screen}' ;;\nesac\n",
-        log = log.display(),
-        screen = screen.display()
-    );
-    for (name, body) in [("ssh", ssh), ("tmux", tmux.as_str())] {
-        fs::write(bin.join(name), body).unwrap();
-        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let target = "ma'in session:0.1";
-    let once = |w: &Workspace| {
-        success(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "delivery", "pane"])
-                .arg(&w.endpoint)
-                .arg(w.credential("worker-a"))
-                .args([target, "--ssh", "worker-host", "--once"])
-                .env(
-                    "PATH",
-                    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
-                )
-                .output()
-                .unwrap(),
-        )
-    };
-    fs::write(&screen, "❯ a person is typing\n").unwrap();
-    assert_eq!(once(&w)["result"]["send"], false);
-    assert_eq!(
-        w.show()["delivery"]["connectors"][0]["availability"],
-        "busy"
-    );
-    assert!(!fs::read_to_string(&log).unwrap().contains("paste-buffer"));
-    fs::write(&screen, "earlier output\n❯ \n").unwrap();
-    let recorded = once(&w);
-    assert_eq!(recorded["result"]["delivery"]["phase"], "submitted");
-    assert_eq!(
-        recorded["result"]["delivery"]["native_id"],
-        "tmux %7 4242 then Idle"
-    );
-    let id = recorded["result"]["delivery"]["id"].as_str().unwrap();
-    let pasted = fs::read_to_string(format!("{}.pasted", log.display())).unwrap();
-    assert!(pasted.starts_with(&format!("Agent Company delivery {id}.")) && !pasted.contains('\n'));
-    let calls = fs::read_to_string(&log).unwrap();
-    assert!(
-        calls.contains(&format!("paste-buffer|-p|-d|-b|ac-{id}|-t|%7|")),
-        "{calls}"
-    );
-    assert!(calls.contains("send-keys|-t|%7|Enter|"));
-    assert!(
-        calls.contains(&format!("display-message|-p|-t|{target}|")),
-        "the operator's target is resolved once: {calls}"
-    );
-    assert_eq!(calls.matches("paste-buffer").count(), 1);
-    assert_eq!(
-        once(&w)["result"]["send"],
-        false,
-        "an unacknowledged batch is not typed again"
-    );
-    assert_eq!(
-        fs::read_to_string(&log)
-            .unwrap()
-            .matches("paste-buffer")
-            .count(),
-        1
-    );
-    let first = &recorded["result"]["delivery"];
-    apply(&w, "pane-read", "worker-a", received(first));
-    let later = json!({"operation":"comment","thread":"ws-request-task","body":"Later input"});
-    w.apply("after-pane", "commander", later);
-    fs::write(format!("{}.fail", log.display()), "").unwrap();
-    let failed = once(&w)["result"]["delivery"].clone();
-    assert_eq!(failed["phase"], "uncertain");
-    let problem = failed["problem"].as_str().unwrap();
-    assert!(problem.contains("Enter was not pressed"), "{failed}");
     w.stop();
     w.start();
-    assert_eq!(once(&w)["result"]["send"], false);
-    let calls = fs::read_to_string(&log).unwrap();
-    assert_eq!(calls.matches("paste-buffer").count(), 2);
-}
+    rounds(&stand);
+    assert_eq!(accepted(&stand).len(), 1, "a restart types nothing again");
+    assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
-#[test]
-fn a_held_conversation_waits_for_automated_input_but_not_for_a_person() {
-    let w = Workspace::new();
-    w.open();
-    let first = apply(&w, "first", "worker-a", poll())["delivery"].clone();
-    apply(&w, "first-received", "worker-a", received(&first));
-    w.apply("reg-source","commander",json!({"operation":"register","session":"unit-trigger","engine":"systemd","provider_session":"fixture:units","label":"Units"}));
+    backdate(&w, &id);
+    let second = until("the second text", || accepted(&stand).into_iter().nth(1));
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("unit-trigger")
-            .output()
+        second["text"]
+            .as_str()
             .unwrap()
-            .status
-            .success()
+            .ends_with(", message second:\n> second\n")
     );
-    // A standing conversation for events, held for two seconds, and an urgent one beside it.
-    let held = w.apply("events","commander",json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"Standing instruction for events","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
-    let opened = apply(&w, "opened", "worker-a", poll())["delivery"].clone();
-    apply(&w, "opened-received", "worker-a", received(&opened));
-    let set = w.apply("hold","commander",json!({"operation":"hold","thread":held,"seconds":2,"reason":"Informational events may wait"}));
-    assert_eq!(set["result"]["seconds"], 2);
-    let generation = |w: &Workspace| {
-        w.show()["threads"]
-            .as_array()
+    assert!(
+        second["text"]
+            .as_str()
             .unwrap()
-            .iter()
-            .find(|t| t["id"] == held.as_str())
-            .unwrap()["generation"]
-            .clone()
-    };
-    let before = generation(&w);
-    for n in 0..3 {
-        w.apply(
-            &format!("event-{n}"),
-            "unit-trigger",
-            json!({"operation":"comment","thread":held,"body":format!("event {n}")}),
-        );
-    }
-    let early = apply(&w, "early", "worker-a", poll());
-    assert_eq!(
-        early["send"], false,
-        "held automated input is not claimed early"
+            .contains("). 1 earlier comments")
     );
-    let pending = w.show()["delivery"]["pending"][0].clone();
-    assert_eq!(pending["count"], 3);
-    assert!(pending["due_at"].is_string(), "{pending}");
-    // Urgent input in another conversation is claimed while the held one waits.
-    let thread = first["thread"].as_str().unwrap();
-    w.apply(
-        "urgent",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"urgent"}),
+    let cut = format!(
+        "<pasted_content id=\"f2b2\"> Agent Company delivery {} Conversation…",
+        second["id"].as_str().unwrap()
     );
-    let urgent = apply(&w, "urgent-claim", "worker-a", poll())["delivery"].clone();
-    assert_eq!(urgent["thread"], thread);
-    apply(&w, "urgent-received", "worker-a", received(&urgent));
-    std::thread::sleep(std::time::Duration::from_millis(2100));
-    let batch = apply(&w, "due", "worker-a", poll())["delivery"].clone();
-    assert_eq!(batch["thread"], held.as_str());
-    assert_eq!(
-        batch["messages"].as_array().unwrap().len(),
-        3,
-        "one batch carries the held events"
+    let mut foreign = strangers.clone();
+    foreign[0]["latest_request"] = json!(cut);
+    foreign[1]["latest_request"] = json!(cut);
+    let mut guess = pane("%1", "codex", "thread-a", "working");
+    guess["state_approx"] = json!(true);
+    guess["latest_request"] = json!(cut);
+    stand.lock().unwrap().panes = [foreign, vec![guess.clone()]].concat();
+    rounds(&stand);
+    assert!(w.show()["delivery"]["attempts"][1]["seen_at"].is_null());
+    guess["state_approx"] = json!(false);
+    stand.lock().unwrap().panes = with(vec![guess]);
+    until("the second text seen", || {
+        w.show()["delivery"]["attempts"][1]["seen_at"]
+            .is_string()
+            .then_some(())
+    });
+    assert!(
+        w.show()["delivery"]["attempts"][0]["seen_at"].is_null(),
+        "the first stays sent, not seen"
     );
-    let shown = read(&w, batch["id"].as_str().unwrap());
-    assert_eq!(
-        shown["comments"][0]["body"],
-        "Standing instruction for events"
-    );
-    assert_eq!(shown["omitted_earlier_comments"], 0);
-    apply(&w, "due-received", "worker-a", received(&batch));
-    // A person writing into the held conversation does not wait, and takes waiting events along.
-    w.apply(
-        "event-late",
-        "unit-trigger",
-        json!({"operation":"comment","thread":held,"body":"event late"}),
-    );
-    assert_eq!(apply(&w, "late-early", "worker-a", poll())["send"], false);
-    w.apply(
-        "person",
-        "commander",
-        json!({"operation":"comment","thread":held,"body":"What happened?"}),
-    );
-    let direct = apply(&w, "direct", "worker-a", poll())["delivery"].clone();
-    assert_eq!(direct["messages"].as_array().unwrap().len(), 2);
-    assert_eq!(
-        generation(&w),
-        before,
-        "a hold leaves the route generation alone"
-    );
-    let cleared = w.apply(
-        "unhold",
-        "commander",
-        json!({"operation":"hold","thread":held,"seconds":0,"reason":"Events now start a turn"}),
-    );
-    assert_eq!(cleared["result"]["previous"], 2);
 }
 
 #[test]
-fn a_long_held_backlog_leaves_in_bounded_batches_and_an_unreadable_time_never_stops_delivery() {
-    let w = Workspace::new();
-    w.open();
-    let first = apply(&w, "first", "worker-a", poll())["delivery"].clone();
-    apply(&w, "first-received", "worker-a", received(&first));
-    let held = w.apply("events","commander",json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"Standing instruction","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
-    let opened = apply(&w, "opened", "worker-a", poll())["delivery"].clone();
-    apply(&w, "opened-received", "worker-a", received(&opened));
+fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repeated() {
+    let (w, stand, thread) = started(vec![pane("%1", "codex", "thread-a", "idle")]);
+    let first = until("the first text", || accepted(&stand).into_iter().next());
+    stand.lock().unwrap().panes[0]["latest_request"] = json!(format!(
+        "Agent Company delivery {}",
+        first["id"].as_str().unwrap()
+    ));
+    until("the first text seen", || {
+        w.show()["delivery"]["attempts"][0]["seen_at"]
+            .is_string()
+            .then_some(())
+    });
     w.apply(
         "hold",
         "commander",
-        json!({"operation":"hold","thread":held,"seconds":86400,"reason":"Events wait a day"}),
+        json!({"operation":"hold","thread":thread,"seconds":86400,"reason":"Events wait"}),
     );
-    // worker-b stands in for a busy stream of automated input; its engine makes it direct, so
-    // the events are written by a registered automated source instead.
-    w.apply("reg-source","commander",json!({"operation":"register","session":"job-trigger","engine":"jobs","provider_session":"fixture:jobs","label":"Jobs"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("job-trigger")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    for n in 0..55 {
+    for n in 0..51 {
         w.apply(
             &format!("job-{n}"),
-            "job-trigger",
-            json!({"operation":"comment","thread":held,"body":format!("job {n}")}),
+            "automat",
+            json!({"operation":"comment","thread":thread,"body":format!("job {n}")}),
         );
     }
-    assert_eq!(apply(&w, "held", "worker-a", poll())["send"], false);
-    // A person's message beyond the batch limit makes the conversation due; the batches then
-    // leave oldest first with no further wait.
+    rounds(&stand);
+    assert_eq!(accepted(&stand).len(), 1, "held automated input waits");
+    assert!(w.show()["delivery"]["pending"][0]["due_at"].is_string());
     w.apply(
         "person",
         "commander",
-        json!({"operation":"comment","thread":held,"body":"Summarize these"}),
+        json!({"operation":"comment","thread":thread,"body":"Summarize"}),
     );
-    let batch = apply(&w, "batch-1", "worker-a", poll())["delivery"].clone();
-    assert_eq!(batch["messages"].as_array().unwrap().len(), 50);
-    let shown = read(&w, batch["id"].as_str().unwrap());
-    let comments = shown["comments"].as_array().unwrap();
-    assert_eq!(comments[0]["standing_instruction"], true);
+    let third = until("the held batch", || accepted(&stand).into_iter().nth(1));
+    let text = third["text"].as_str().unwrap();
+    assert_eq!(text.matches("\nFrom ").count(), 50, "{text}");
+    assert!(text.contains("\nFrom automat at "), "{text}");
+    assert!(text.contains(
+        ", message job-0, automated and not an instruction from the commander:\n> job 0\n"
+    ));
+    assert!(!text.contains("Summarize"));
+    assert_eq!(w.show()["delivery"]["pending"][0]["count"], 2);
+
+    stand.lock().unwrap().refusal = Some((500, "broken"));
+    backdate(&w, &third["id"]);
+    let failed = |stand: &Arc<Mutex<Stand>>| -> Vec<Value> {
+        let posts = stand.lock().unwrap().posts.clone();
+        posts
+            .into_iter()
+            .filter(|post| post.1 == 500)
+            .map(|post| post.2)
+            .collect()
+    };
+    let lost = until("the failed request", || failed(&stand).into_iter().next());
+    stand.lock().unwrap().refusal = None;
+    rounds(&stand);
+    assert_eq!(failed(&stand).len(), 1);
     assert_eq!(
-        comments.iter().filter(|c| c["selected"] == true).count(),
-        50
+        accepted(&stand).len(),
+        2,
+        "an unanswered attempt is never sent again"
     );
-    assert_eq!(
-        shown["later_comments_not_shown"], 6,
-        "later input is not shown early"
-    );
-    assert!(
-        shown["receipt_instruction"]
-            .as_str()
-            .unwrap()
-            .contains("automated sources")
-    );
-    apply(&w, "batch-1-received", "worker-a", received(&batch));
-    let rest = apply(&w, "batch-2", "worker-a", poll())["delivery"].clone();
-    assert_eq!(rest["messages"].as_array().unwrap().len(), 6);
-    let shown = read(&w, rest["id"].as_str().unwrap());
-    assert_eq!(shown["omitted_earlier_comments"], 30);
-    assert_eq!(
-        shown["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["selected"] == true)
-            .count(),
-        6
-    );
-    apply(&w, "batch-2-received", "worker-a", received(&rest));
-    // A stored time that cannot be read fails toward delivery, in a held or an unheld conversation.
+    let view = w.show();
+    assert_eq!(view["delivery"]["attempts"][2]["id"], lost["id"]);
+    assert_eq!(view["delivery"]["pending"], json!([]));
+
     w.apply(
-        "job-late",
-        "job-trigger",
-        json!({"operation":"comment","thread":held,"body":"job late"}),
+        "late",
+        "automat",
+        json!({"operation":"comment","thread":thread,"body":"late"}),
     );
+    backdate(&w, &lost["id"]);
+    rounds(&stand);
+    assert_eq!(accepted(&stand).len(), 2, "held again");
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
-        "UPDATE workspace_comments SET recorded_at='not a time' WHERE id='job-late'",
+        "UPDATE workspace_comments SET recorded_at='not a time' WHERE id='late'",
         [],
     )
     .unwrap();
-    drop(db);
-    let unreadable = apply(&w, "unreadable", "worker-a", poll());
-    assert_eq!(unreadable["send"], true, "{unreadable}");
+    until("input with an unreadable time", || {
+        accepted(&stand).into_iter().nth(2)
+    });
+}
+
+#[test]
+fn without_an_overlord_setting_nothing_is_sent_and_pending_input_says_so() {
+    let w = Workspace::new();
+    w.open();
+    let seen = until("the reason", || {
+        Some(receiver(&w, "worker-a")).filter(|seen| !seen.is_null())
+    });
+    assert_eq!(seen["receiver"], "unconfigured");
+    assert_eq!(
+        seen["label"],
+        "Not sent: AC_OVERLORD is not set"
+    );
+    let view = w.show();
+    assert_eq!(view["delivery"]["attempts"], json!([]));
+    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
+}
+
+#[test]
+fn an_overlord_that_does_not_answer_leaves_input_pending_with_the_reason() {
+    let mut w = Workspace::empty();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::write(
+        w.directory.path().join("overlord"),
+        format!("http://{}", listener.local_addr().unwrap()),
+    )
+    .unwrap();
+    drop(listener);
+    w.start();
+    w.apply("worker-a","commander",json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"thread-a","label":"A"}));
+    w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"Body","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
+    let seen = until("the reason", || {
+        Some(receiver(&w, "worker-a")).filter(|seen| !seen.is_null())
+    });
+    assert_eq!(seen["receiver"], "unanswered");
+    assert!(!seen["detail"].as_str().unwrap().is_empty());
+    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
 }

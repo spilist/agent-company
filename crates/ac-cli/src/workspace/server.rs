@@ -82,6 +82,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         }
     });
+    let store = state.root.clone();
+    let overlord = std::env::var("AC_OVERLORD")
+        .ok()
+        .filter(|base| !base.is_empty());
+    std::thread::spawn(move || {
+        loop {
+            if let Err(error) = super::delivery::tick(&store, overlord.as_deref()) {
+                eprintln!("Agent Company could not deliver input: {error}");
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
     let file_config = std::env::var_os("AC_FILES_CONFIG").map(PathBuf::from);
     let files = Arc::new(super::files::State::load(
         root,
@@ -92,8 +104,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/state", get(snapshot))
         .route("/commands", post(command))
         .route("/source-observations/{id}", get(source_observation))
-        .route("/delivery", post(delivery))
-        .route("/delivery/{id}", get(delivery_read))
         .route("/wiki/{id}", get(document))
         .route(
             "/images",
@@ -344,20 +354,4 @@ async fn image_read(
         )
             .into_response(),
     }
-}
-
-async fn delivery(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-    Json(input): Json<super::delivery::Request>,
-) -> ApiResult {
-    blocking(move || super::delivery::apply(&app.root, &actor.0, &input)).await
-}
-
-async fn delivery_read(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || super::delivery::read(&app.root, &actor.0, &id)).await
 }
