@@ -1,5 +1,7 @@
 use super::{
-    Result, store,
+    Result,
+    generated::{self, Identity, Source},
+    store,
     types::{ClientRequest, Request},
 };
 use crate::storage;
@@ -16,7 +18,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     fs,
-    net::SocketAddr,
+    io::ErrorKind,
+    net::{IpAddr, SocketAddr, UdpSocket},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -173,25 +176,53 @@ async fn identity(
     let refused = |status, text: &str| Err((status, Json(json!({"error": text}))));
     let proxied = fs::read_to_string("/proc/net/tcp")
         .is_ok_and(|table| owner(&table, peer, app.address) == Some(app.proxy_uid));
-    if !proxied || !identified(app.commander_login.as_deref(), &headers) {
-        return refused(
+    let sent = |name| {
+        let values = headers.get_all(name).iter();
+        let texts = values.map(|value| value.to_str().ok().map(str::to_owned));
+        texts.collect::<Option<Vec<_>>>().unwrap_or_default()
+    };
+    let site = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
+    match generated::identity(
+        proxied,
+        &app.commander_login,
+        &sent("tailscale-user-login"),
+        source(&sent("x-forwarded-for")),
+        same_origin(&app.origin, &headers),
+        site.is_none_or(|site| site == b"same-origin"),
+    ) {
+        Identity::Nobody => refused(
             StatusCode::NOT_FOUND,
             "No commander identity accompanies this request.",
-        );
-    }
-    let site = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
-    if !same_origin(&app.origin, &headers) || site.is_some_and(|site| site != b"same-origin") {
-        return refused(
+        ),
+        Identity::Foreign => refused(
             StatusCode::FORBIDDEN,
             "The browser origin must match the configured workspace origin.",
-        );
-    }
-    match super::credentials::key(&app.root, None) {
-        Ok(credential) => Ok(Json(json!({"credential": credential}))),
-        Err(_) => refused(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "The commander credential is unavailable.",
         ),
+        Identity::Credential => match super::credentials::key(&app.root, None) {
+            Ok(credential) => Ok(Json(json!({"credential": credential}))),
+            Err(_) => refused(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The commander credential is unavailable.",
+            ),
+        },
+    }
+}
+
+pub fn source(sent: &[String]) -> Source {
+    let [only] = sent else {
+        return Source::Unknown;
+    };
+    let Ok(ip) = only.parse::<IpAddr>() else {
+        return Source::Unknown;
+    };
+    let tailnet = match ip {
+        IpAddr::V4(ip) => ip.octets()[0] == 100 && ip.octets()[1] & 0xC0 == 0x40,
+        IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    };
+    match UdpSocket::bind((ip, 0)) {
+        Ok(_) => Source::Here,
+        Err(error) if tailnet && error.kind() == ErrorKind::AddrNotAvailable => Source::Elsewhere,
+        _ => Source::Unknown,
     }
 }
 
@@ -213,14 +244,6 @@ pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32>
     match (found.next(), found.next()) {
         (Some(uid), None) => uid,
         _ => None,
-    }
-}
-
-pub fn identified(login: Option<&str>, headers: &axum::http::HeaderMap) -> bool {
-    let mut sent = headers.get_all("tailscale-user-login").iter();
-    match (login, sent.next(), sent.next()) {
-        (Some(login), Some(only), None) => only.as_bytes() == login.as_bytes(),
-        _ => false,
     }
 }
 

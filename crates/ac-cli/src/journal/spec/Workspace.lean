@@ -270,6 +270,35 @@ theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_bl
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
 
+/-- Where the proxy says a forwarded request began: on this machine, on another, or without one
+readable address. -/
+inductive Source where
+  | unknown | here | elsewhere
+  deriving Repr, DecidableEq
+
+/-- How the identity route answers. -/
+inductive Identity where
+  | credential | nobody | foreign
+  deriving Repr, DecidableEq
+
+/-- The identity route gives the commander credential only to the workspace's own page, forwarded by
+the proxy from another machine under exactly the configured login. The proxy names the machine
+owner for every connection that starts on its own machine, whichever local account opened it. -/
+def identity (proxied : Bool) (login : Option String) (sent : List String) (source : Source)
+    (origin site : Bool) : Identity :=
+  match login with
+  | some name =>
+    if !(proxied && sent == [name] && source == .elsewhere) then .nobody
+    else if origin && site then .credential else .foreign
+  | none => .nobody
+
+theorem the_credential_is_given_exactly_to_the_own_page_forwarded_from_another_machine_under_the_login
+    (proxied : Bool) (login : Option String) (sent : List String) (source : Source) (origin site : Bool) :
+    identity proxied login sent source origin site = .credential ↔
+      proxied = true ∧ (∃ name, login = some name ∧ sent = [name]) ∧ source = .elsewhere ∧
+        origin = true ∧ site = true := by
+  cases login <;> simp [identity] <;> split <;> grind
+
 rust_module rules where
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
@@ -284,6 +313,9 @@ rust_module rules where
   emit_fn reviewEligible
   emit_fn reviewReady
   emit_fn fresh
+  emit_type Source
+  emit_type Identity
+  emit_fn identity
 
 def rustSource : String :=
   "// Generated from journal/spec/Workspace.lean.\n" ++

@@ -137,9 +137,10 @@ Point its release symlink at a directory containing `ac` and `workspace/`; set `
 Set `AC_ORIGIN` to the exact HTTPS origin shown by Tailscale, without a slash or repository path.
 Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
 Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
-The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device or a direct loopback visit.
+The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device, a direct loopback visit or a browser on the machine that runs the service.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
+A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection; enter the commander key in the form at the same address.
 Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
 To install a later revision, run `make upgrade` from a clean checkout of it.
