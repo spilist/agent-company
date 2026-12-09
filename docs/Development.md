@@ -75,11 +75,14 @@ Reuse passing evidence while its subject and assumptions remain unchanged, and r
 `make test D=slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `make test D=workspace/duty`; its process tests run with the enclosing domain's.
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
-`model_tests.rs` compares generated Rust with the Lean evaluator, `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
+`tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
+A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains only in a domain that has not moved to [translated rules](<design/Proofs Replace Tests.md>).
 `make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
 A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
 `make model-check` and `make test D=` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
-Generated freshness is checked there once per formal domain; correspondence tests retain an independent Lean evaluator because code generation itself is not proved.
+Generated freshness is checked there once per formal domain.
+A spec lists its rules under `rust_module`, and the [translator](../crates/ac-cli/spec/Translate.lean) emits their Rust from the Lean definitions; it is not proved, so one test per spec, `every_translated_rule_matches_its_lean_definition_on_every_sample`, compares every translated rule with its definition over samples the spec's `cases` command enumerates.
+A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
