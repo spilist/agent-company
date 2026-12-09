@@ -33,7 +33,8 @@ struct App {
     proxy_uid: u32,
     address: SocketAddr,
     overlord: Option<(String, String)>,
-    files: std::sync::OnceLock<String>,
+    host: std::sync::OnceLock<String>,
+    watch: super::delivery::Watch,
     started: SystemTime,
 }
 
@@ -50,16 +51,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !address.ip().is_loopback() {
         return Err("Bind to a loopback address and use a tailnet-only reverse proxy".into());
     }
-    let uri: Uri = origin.parse()?;
-    if uri.authority().is_none()
-        || uri.path() != "/"
-        || uri.query().is_some()
-        || !(uri.scheme_str() == Some("https")
-            || (uri.scheme_str() == Some("http")
-                && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
-        || origin.ends_with('/')
-    {
-        return Err("Origin must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path".into());
+    let terminals = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
+    for (name, origin) in [("Origin", origin), ("AC_OVERLORD_PAGE", &terminals)] {
+        if !(exact(origin) || (name != "Origin" && origin.is_empty())) {
+            return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
+        }
     }
     let assets = assets.canonicalize()?;
     if !assets.join("index.html").is_file() {
@@ -82,9 +78,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         address,
         overlord: std::env::var("AC_OVERLORD")
             .ok()
-            .zip(std::env::var("AC_OVERLORD_PAGE").ok())
+            .zip(Some(terminals))
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
-        files: std::sync::OnceLock::new(),
+        host: std::sync::OnceLock::new(),
+        watch: Default::default(),
         started: SystemTime::now(),
     });
     every(
@@ -96,6 +93,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let overlord = std::env::var("AC_OVERLORD")
         .ok()
         .filter(|base| !base.is_empty());
+    if let Some((base, _)) = state.overlord.clone() {
+        let app = state.clone();
+        std::thread::spawn(move || {
+            loop {
+                app.watch.observe(&base);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
     let local = format!("http://{address}/agent-company");
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
@@ -146,6 +152,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .await
     })?;
     Ok(())
+}
+
+fn exact(origin: &str) -> bool {
+    origin.parse::<Uri>().is_ok_and(|uri| {
+        uri.authority().is_some()
+            && uri.path() == "/"
+            && uri.query().is_none()
+            && (uri.scheme_str() == Some("https")
+                || (uri.scheme_str() == Some("http")
+                    && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+            && !origin.ends_with('/')
+    })
 }
 
 fn every(
@@ -322,20 +340,35 @@ async fn snapshot(
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
-        if let Some((base, page)) = &app.overlord
-            && app.files.get().is_none()
+        if let Some((base, _)) = &app.overlord
+            && app.host.get().is_none()
             && let Ok(host) = super::delivery::host(base)
         {
-            let _ = app.files.set(format!("{page}/f/{host}"));
+            let _ = app.host.set(host);
         }
-        let (session, files) = (selection.session.as_deref(), app.files.get());
-        let view = format!("{:?}{}{session:?}{files:?}", app.started, actor.0);
+        let overlord = app.overlord.as_ref().zip(app.host.get());
+        let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
+        let session = selection.session.as_deref();
+        let chosen = super::delivery::chosen(&app.root, &panes)?;
+        let view = format!(
+            "{:?}{}{session:?}{overlord:?}{chosen:?}",
+            app.started, actor.0
+        );
         let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
-        let mut view = serde_json::to_value(store::show(&app.root, session, Some(&actor.0))?)?;
-        view["files"] = json!(files);
+        let shown = store::show(&app.root, session, Some(&actor.0))?;
+        let mut view = serde_json::to_value(&shown)?;
+        if let Some(((_, page), host)) = overlord {
+            view["files"] = json!(format!("{page}/f/{host}"));
+            view["overlord"] = json!(page);
+            for thread in &shown.threads {
+                if let Some(pane) = chosen.get(&thread.thread.id) {
+                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
+                }
+            }
+        }
         Ok(json!({"tag": tag, "view": view}))
     })
     .await?;

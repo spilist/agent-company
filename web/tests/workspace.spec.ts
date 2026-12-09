@@ -292,7 +292,7 @@ test('finished tasks retain their result when their conversation has no assigned
     }
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByRole('button', { name: 'Work & evidence' }).click();
-    await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', 'https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12');
+    await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.close(); }
 });
 
@@ -373,7 +373,7 @@ test('standing conditions show what needs attention above the boards and turn un
     const top = (await heading.boundingBox())!.y;
     await strip.locator('summary').click();
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
-    await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('no owner · waiting · since');
+    await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('nobody notified · waiting · since');
     await expect(strip.locator('[data-level="ok"] [data-duty]')).toHaveCount(0);
     await strip.locator('summary').click();
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 1, readings: [{ subject: 'main branch', level: 'ok', summary: '' }, { subject: 'runner', level: 'unknown', summary: '' }, { subject: 'queue', level: 'attention', summary: 'three pull requests wait' }] });
@@ -387,5 +387,33 @@ test('standing conditions show what needs attention above the boards and turn un
     await expect(strip.locator('[data-level="unknown"]').first()).toBeVisible();
     expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(f.show().comments).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('An open conversation links to the pane of its receiver in overlord with the way back, and asks overlord nothing', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const overlord: string[] = [];
+    await page.context().route('https://overlord.test/**', route => { overlord.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: '<p>Fixture pane</p>' }); });
+    await f.connect(page);
+    const thread = await f.say(page);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(page).toHaveURL(`${f.origin}/agent-company/main/${thread}`);
+    await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
+    const from = encodeURIComponent(page.url());
+    const link = pane.getByRole('link', { name: 'Open the terminal' });
+    await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
+    await expect(link).not.toHaveAttribute('target');
+    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveAttribute('href', `https://overlord.test/?from=${from}`);
+    await expect(page.locator('iframe')).toHaveCount(0);
+    expect(overlord).toEqual([]);
+    await link.click();
+    await expect(page.getByText('Fixture pane')).toBeVisible();
+    await page.goBack();
+    await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/main/${thread}`);
   } finally { await f.close(); }
 });

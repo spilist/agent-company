@@ -1,0 +1,100 @@
+schema: ac.areas/v1
+status: first-draft-for-the-commander
+meaning: An area is a lasting concern of this product that its developers care for and that must be discussed to call the product's quality good. A goal finishes; an area never does. An area holds what good means, what shows its present state, and the goals that belong to it.
+sources:
+- design/Areas.md
+placement: Every goal belongs to exactly one area. Ask the questions of the areas in the order of `ask`; the first yes decides. Work inherits the area of its goal, and what has no goal has no area and is counted as such.
+areas:
+- id: conversation
+  name: Conversation with the commander
+  side: user
+  ask: 2
+  question: Is it about the commander's words or decisions travelling, that is writing, sending, arriving, being answered, or what became of them?
+  boundary: The round trip of a statement or a decision between the commander and the company, on any surface, from the moment he starts to write until he can see what became of it.
+  excludes: How records are drawn when nobody is writing (the board), and how the work a statement started is carried out (the company's work).
+  good:
+  - What I write reaches the session it is for within moments, also while that session is busy.
+  - Nothing I said is left without an answer or a stated reason, and I can see what each statement became.
+  - A decision that is mine comes to me once, with its grounds, and I can answer it where I read it.
+  evidence:
+  - kind: record
+    what: Every comment in the snapshot carries `acknowledged_by` and `mark`, every question a `state`, and every typed delivery its `sent_at` and `seen_at`.
+  - kind: record
+    what: One measured case, 18 minutes from written to typed on 2026-12-09, in design/Reaching A Busy Receiver.md.
+  - kind: number
+    what: none yet; no reach time or count of unanswered statements is computed.
+- id: board
+  name: The board
+  side: user
+  ask: 3
+  question: Is it about what a reader sees or where a reader can go, on the page or in its text form?
+  boundary: Everything a person or an agent reads and navigates in ac's page and its text form, including its addresses, its look and its joints to overlord.
+  excludes: The controls that write or answer (conversation), the truth of the records drawn (correctness), and overlord's own screens, which are overlord's.
+  good:
+  - One look tells me what needs me, how each goal stands and what is wrong right now, on a phone as well as on a desk.
+  - It follows Tufte and Few, so nothing is drawn that carries no information, and it looks and moves like one product with overlord.
+  - Every thing I see has an address I can send, and an agent reads the same facts as text.
+  evidence:
+  - kind: check
+    what: The browser suite in `make web-verify` opens the page from fixtures at 390 and 1440 pixels.
+  - kind: record
+    what: The commander's judgements of the page are workspace comments; the page review is design/reviews/Page Renders.md.
+  - kind: number
+    what: none yet; the snapshot size was measured once, 1,048,249 bytes on 2026-12-10.
+- id: company
+  name: The company's work
+  side: user
+  ask: 4
+  question: Is it about how work is given, started, carried, handed over or ended across sessions and machines, including automatic devices and what they spend?
+  boundary: The path from a goal to a finished result across sessions and machines, namely conditions, tasks, workers, relief, periodic devices, quotas and tokens.
+  excludes: What one developer meets inside one change (developer experience), and the commander's own words on their way (conversation).
+  good:
+  - A session that starts knows its task and ends with a report or a plainly stated block; none spins.
+  - The weekly token limits are spent on work that moves the product, and I can see how much moved for what was spent.
+  - Work does not wait unseen, whether on a person, on another session or on a machine.
+  evidence:
+  - kind: record
+    what: Each goal's `met`, `dropped` and `work` in the snapshot, the worker start records read by `ac worker check`, and occurrences counted per week.
+  - kind: condition
+    what: The ten standing conditions on the installed board read the legacy runtime and its host, so none yet reads this company's own work.
+  - kind: number
+    what: none yet; wasted sessions and tokens for each result are not counted.
+- id: correctness
+  name: Correctness
+  side: developer
+  ask: 1
+  question: Was a stated rule of the product's behaviour broken, or is it about how we know such rules hold?
+  boundary: Whether the product's records and decisions obey their stated rules, including who may act and what may never happen, and the means by which we know, namely proofs, models, tests and mutants.
+  excludes: A shortfall where every stated rule held, which belongs to the area whose reader or writer met it, and rules about the shape of source files (developer experience).
+  good:
+  - What a contract says cannot happen does not happen, and we know it from a proof or a model before a user does.
+  - A changed rule that nothing notices is rare, and we know how rare.
+  - A defect that escapes a merge is counted, and its cause is repaired in the rule or its check.
+  evidence:
+  - kind: check
+    what: "`make verify` builds the Lean proofs, runs the TLC models with their broken variants and refuses generated code that is not fresh."
+  - kind: record
+    what: Mutant counts are written in single reviews under design/reviews, for example 35 of 37 failed in design/reviews/Proofs Replace Tests.md; nothing collects them.
+  - kind: number
+    what: none yet; no standing mutation figure and no count of defects found after a merge.
+- id: developer
+  name: Developer experience
+  side: developer
+  ask: 5
+  question: Otherwise, is it about one developer, person or agent, getting started with ac in a repository, or making one change and getting it merged and installed?
+  boundary: What one developer meets, first on the way from a new repository to operating a software factory with ac, which is onboarding, and then from a fresh checkout to a merged and installed change, namely the prerequisites asked of that person, the map, the documents, the tools, slots, verification, CI, the size rules and installation.
+  excludes: Which session gets which work and how it is handed over (the company's work), and whether behaviour rules hold (correctness).
+  good:
+  - A new developer in a new repository knows what is asked of them beforehand and reaches a running factory by one stated path, without asking anyone.
+  - A fresh agent finds what it needs from the entry map and makes a change without being told the context.
+  - Verification and CI are fast enough to run without a second thought, and say what failed and why.
+  - The code and documents get smaller or clearer as they are worked on, not larger.
+  evidence:
+  - kind: number
+    what: "`make verify` prints the elapsed time of each phase and seven category totals of source lines."
+  - kind: record
+    what: Hosted CI job times, 6m34s to 9m0s over four runs, in design/Verification Efficiency.md, and the shrink-only records docs/design/length-baseline.txt.
+  - kind: record
+    what: none yet for onboarding; no path exists for a new repository, and whether it is a command such as `ac init` or an install page is open.
+  - kind: condition
+    what: none yet.

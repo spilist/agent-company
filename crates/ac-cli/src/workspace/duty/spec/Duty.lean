@@ -166,10 +166,10 @@ theorem an_unnamed_owner_is_none (known gone main : Bool) : owner false known go
 
 theorem a_present_named_session_owns : owner true true false false = true := by rfl
 
-/-- What the reporter does about an occurrence: tell its owner, tell main when it has none, and
-nothing once it has been told or has ended. -/
+/-- What the reporter does about a condition occurrence: tell its owner, or nobody when it
+has none, has been told or has ended. -/
 def tell (active told owned : Bool) : Telling :=
-  if !active || told then .nothing else if owned then .owner else .main
+  if !active || told then .nothing else if owned then .owner else .nothing
 
 theorem a_told_occurrence_is_not_told_again (active owned : Bool) : tell active true owned = .nothing := by
   cases active <;> rfl
@@ -177,9 +177,15 @@ theorem a_told_occurrence_is_not_told_again (active owned : Bool) : tell active 
 theorem an_ended_occurrence_is_not_told (told owned : Bool) : tell false told owned = .nothing := by
   cases told <;> rfl
 
-theorem an_ownerless_occurrence_reaches_main : tell true false false = .main := by rfl
+theorem an_ownerless_occurrence_waits : tell true false false = .nothing := by rfl
 
 theorem an_owned_occurrence_reaches_its_owner : tell true false true = .owner := by rfl
+
+/-- The controller tells main once about an open reporter outage. -/
+def tellOutage (active told : Bool) : Telling :=
+  if !active || told then .nothing else .main
+
+theorem an_open_untold_outage_reaches_main : tellOutage true false = .main := by rfl
 
 /-- Where an open occurrence stands, from whether its post exists and whether that post went to
 a conversation whose target is main. A post anywhere else went to an owner. -/
@@ -196,7 +202,7 @@ theorem a_post_elsewhere_reached_an_owner : placed true false = .owner := by rfl
 def label (isOutage : Bool) : Placement → String
   | .owner => "told"
   | .main => if isOutage then "reporter silent · raised to main" else "no owner · raised to main"
-  | .waiting => if isOutage then "reporter silent · waiting" else "no owner · waiting"
+  | .waiting => if isOutage then "reporter silent · waiting" else "nobody notified · waiting"
 
 /-- One condition's record: whether an occurrence is open, whether it was told, and how many
 occurrences began and how many posts were made. -/
@@ -305,10 +311,10 @@ theorem without_a_settled_fine_report_there_is_one_occurrence (events : List Eve
       omega
 
 /-- The reporter acting twice in a row tells nobody the second time. -/
-theorem nothing_is_told_when_nothing_changed (r : Record) (first second : Bool) :
-    apply (apply r (.act first)) (.act second) = apply r (.act first) := by
+theorem nothing_is_told_when_nothing_changed (r : Record) (first : Bool) :
+    apply (apply r (.act first)) (.act first) = apply r (.act first) := by
   obtain ⟨active, told, begun, posts⟩ := r
-  cases active <;> cases told <;> cases first <;> cases second <;> simp [apply, tell]
+  cases active <;> cases told <;> cases first <;> simp [apply, tell]
 
 /-- The same level seen again, other than unknown crossing the stated time, changes nothing. -/
 theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted settled : Bool) :
@@ -410,7 +416,7 @@ theorem separators_overrides_and_zero_width_space_are_hidden :
 theorem ordinary_text_is_not_hidden : hidden 0x41 = false ∧ hidden 0x20 = false ∧ hidden 0xAC00 = false := by decide
 
 def readable : String :=
-  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
+  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
 
 def rustSource : String :=
   "/// Whether the record keeps an ended occurrence of this age and rank among the newest.\npub fn kept(age_days: u64, rank: u64) -> bool {\n    age_days <= kept_days() && rank < kept_rows()\n}\n\n" ++

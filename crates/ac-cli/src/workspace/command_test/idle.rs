@@ -1,5 +1,5 @@
-use super::{super::Workspace, sql, until};
-use serde_json::json;
+use super::{super::Workspace, OWN, pane, sql, started, until};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
@@ -189,4 +189,67 @@ fn an_idle_controller_still_sees_a_reading_dated_ahead_once_its_time_arrives() {
     until("the reading's time arrives", || {
         (occurrences(&w, "cause='attention'") == 1).then_some(())
     });
+}
+
+#[test]
+fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_follows_it() {
+    let own = |id: &str, more: Value| pane(id, "codex", OWN, "working", more);
+    let stranger = pane("%7", "codex", &format!("{OWN}b"), "idle", json!({}));
+    let with = |own: Vec<Value>| [vec![stranger.clone()], own].concat();
+    let (w, stand, thread) = started(with(vec![]));
+    sql(
+        &w,
+        "INSERT INTO workspace_acknowledgements SELECT 'worker-a',id,recorded_at FROM workspace_comments",
+    );
+    let shown = || w.show()["panes"].clone();
+    let one = json!({thread: {"host":"fixture","pane":"%1"}});
+    let mut tag = until("the input to stop waiting", || {
+        let (_, tag) = state(&w, "");
+        (shown() == Value::Null && state(&w, &tag).0 == 304).then_some(tag)
+    });
+    for (panes, expected) in [
+        (vec![own("%1", json!({}))], &one),
+        (
+            vec![own("%1", json!({})), own("%2", json!({}))],
+            &Value::Null,
+        ),
+        (vec![own("%1", json!({}))], &one),
+        (vec![own("%1", json!({"state_approx":true}))], &Value::Null),
+        (vec![own("%1", json!({}))], &one),
+    ] {
+        stand.set(with(panes));
+        until("the state to follow the panes", || {
+            (shown() == *expected).then_some(())
+        });
+        let (status, next) = state(&w, &tag);
+        assert_eq!(status, 200);
+        assert_ne!(next, tag);
+        assert_eq!(state(&w, &next).0, 304);
+        tag = next;
+    }
+    let idle = |id: &str, session: &str| pane(id, "codex", session, "idle", json!({}));
+    stand.set(vec![idle("%7", "thread-b"), idle("%1", OWN)]);
+    stand.rounds();
+    assert_eq!(state(&w, &tag).0, 304);
+    assert_eq!(w.show()["overlord"], "https://overlord.test");
+    std::thread::sleep(Duration::from_secs(13));
+    assert_eq!(shown(), Value::Null);
+    until("the pane to return", || (shown() == one).then_some(()));
+    for page in [
+        "https://overlord.test/",
+        "https://overlord.test/x",
+        "javascript:x",
+    ] {
+        let origin = w.endpoint.trim_end_matches("/agent-company");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "serve"])
+            .arg(&w.store)
+            .arg(w.directory.path().join("assets"))
+            .arg(origin.trim_start_matches("http://"))
+            .arg(origin)
+            .env("AC_OVERLORD_PAGE", page)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&output.stderr).contains("AC_OVERLORD_PAGE must be"));
+    }
 }

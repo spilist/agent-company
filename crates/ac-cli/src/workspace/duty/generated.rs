@@ -1,5 +1,5 @@
 // Generated from workspace/duty/spec/Duty.lean.
-pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
+pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
 
 /// Whether the record keeps an ended occurrence of this age and rank among the newest.
 pub fn kept(age_days: u64, rank: u64) -> bool {
@@ -212,8 +212,8 @@ pub enum Telling {
     Main,
 }
 
-/// What the reporter does about an occurrence: tell its owner, tell main when it has none, and
-/// nothing once it has been told or has ended.
+/// What the reporter does about a condition occurrence: tell its owner, or nobody when it
+/// has none, has been told or has ended.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn tell(active: bool, told: bool, owned: bool) -> Telling {
@@ -221,6 +221,17 @@ pub fn tell(active: bool, told: bool, owned: bool) -> Telling {
         Telling::Nothing
     } else if owned {
         Telling::Owner
+    } else {
+        Telling::Nothing
+    }
+}
+
+/// The controller tells main once about an open reporter outage.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tell_outage(active: bool, told: bool) -> Telling {
+    if !active || told {
+        Telling::Nothing
     } else {
         Telling::Main
     }
@@ -265,7 +276,7 @@ pub fn label(is_outage: bool, x: Placement) -> String {
             if is_outage {
                 "reporter silent · waiting".to_owned()
             } else {
-                "no owner · waiting".to_owned()
+                "nobody notified · waiting".to_owned()
             }
         }
     }
@@ -394,6 +405,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "outage" => outage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "owner" => owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "tell_outage" => tell_outage(Case::read(&args[0]), Case::read(&args[1])).show(),
         "placed" => placed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "label" => label(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,

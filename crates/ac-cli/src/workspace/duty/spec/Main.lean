@@ -23,6 +23,7 @@ rust_module rules where
   emit_fn owner
   emit_type Telling
   emit_fn tell
+  emit_fn tellOutage
   emit_type Placement
   emit_fn placed
   emit_fn label

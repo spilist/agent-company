@@ -62,7 +62,7 @@ Tell(active, told, owned) == CASE
   []     active = FALSE /\ told = FALSE /\ owned = TRUE -> "nothing"
   []     active = FALSE /\ told = TRUE /\ owned = FALSE -> "nothing"
   []     active = FALSE /\ told = TRUE /\ owned = TRUE -> "nothing"
-  []     active = TRUE /\ told = FALSE /\ owned = FALSE -> "main"
+  []     active = TRUE /\ told = FALSE /\ owned = FALSE -> "nothing"
   []     active = TRUE /\ told = FALSE /\ owned = TRUE -> "owner"
   []     active = TRUE /\ told = TRUE /\ owned = FALSE -> "nothing"
   []     active = TRUE /\ told = TRUE /\ owned = TRUE -> "nothing"

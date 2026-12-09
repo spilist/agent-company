@@ -35,8 +35,7 @@ reported fine for settle_seconds (300 when absent, 0 to 86400); passing through 
 shorter flap to fine does not end it. For each occurrence watch posts one comment under this
 credential's own identity, with the check's summary line quoted as observed output: into the
 earliest conversation of the check's owner, a registered SESSION that is not main and has a
-conversation of its own, and otherwise into the conversation on main that `ac workspace show`
-names as main_conversation, where a hold batches it. The report itself names no owner. If this
+conversation of its own. An ownerless occurrence waits on the board. The report itself names no owner. If this
 process stays silent longer than unknown_seconds past the validity, the controller tells main
 once for the outage, whatever the number of checks, until it has been back for settle_seconds.
 main_conversation is the conversation on main that the commander wrote to most recently. `occurrences` in `ac workspace show`
@@ -65,8 +64,7 @@ struct Checks {
     checks: Vec<Check>,
 }
 
-/// The comment owed for one untold occurrence, or none when it has nowhere to go: the owner's
-/// conversation when the check names a present session that is not main, otherwise main's.
+/// The comment owed for an untold occurrence with a present owner other than main.
 fn post(
     checks: &Checks,
     source: &str,
@@ -92,12 +90,8 @@ fn post(
         named.is_some() && named == places["main"].as_str(),
     );
     let (thread, reason) = match duty::tell(true, occurrence["told"] == true, owned) {
-        Telling::Nothing => return None,
+        Telling::Nothing | Telling::Main => return None,
         Telling::Owner => (conversation, "You are named as its owner."),
-        Telling::Main => (
-            places["main_conversation"].as_str(),
-            "No present owner is named for it, so it is raised to main.",
-        ),
     };
     let reading = readings.iter().find(|r| r["subject"] == subject)?;
     let state = match reading["level"].as_str()? {
