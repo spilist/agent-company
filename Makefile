@@ -22,7 +22,7 @@ DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
 TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
+.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own web-browser company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -69,23 +69,39 @@ doctor:
 web-bootstrap:
 	$(NPM) --prefix web ci --ignore-scripts
 
+# SvelteKit writes a checkout's generated config and types into web/node_modules/$$app, so a worktree
+# links each installed package of the main checkout and never the folder itself.
+web-share:
+	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/web"; \
+	if [ -L web/node_modules ]; then unlink web/node_modules; fi; \
+	if [ "$$main" -ef web ]; then echo 'This is the main checkout; run make web-bootstrap.' >&2; exit 1; fi; \
+	test -d "$$main/node_modules/.bin" || { echo "Run make web-bootstrap in $$main first." >&2; exit 1; }; \
+	cmp -s "$$main/package-lock.json" web/package-lock.json || { echo "$$main installs other packages; run make web-bootstrap here." >&2; exit 1; }; \
+	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then echo 'web/node_modules is already its own install.' >&2; exit 1; fi; \
+	mkdir -p web/node_modules; \
+	for entry in "$$main"/node_modules/* "$$main"/node_modules/.bin; do name="$$(basename "$$entry")"; \
+		case "$$name" in '$$app'|node_modules) continue ;; esac; ln -sfn "$$entry" "web/node_modules/$$name"; done
+
+web-own:
+	@test ! -L web/node_modules || { echo 'web/node_modules links to another checkout, so checks would read that checkout'"'"'s sources. Run make web-share.' >&2; exit 1; }
+
 web-browser:
 	cd web && $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
 
-company-view:
+company-view: web-own
 	@mkdir -p web/build
 	cargo run --locked --quiet -- company describe --json "$(COMPANY_SOURCE)" > web/build/company.json.new
 	mv web/build/company.json.new web/build/company.json
 	$(NPM) --prefix web run build
 
-journal-view:
+journal-view: web-own
 	@test -n "$(STORE)" || { echo 'Set STORE to the persistent journal directory.' >&2; exit 1; }
 	@mkdir -p web/build
 	cargo run --locked --quiet -- journal show "$(STORE)" $(if $(TASK),"$(TASK)",) > web/build/journal.json.new
 	mv web/build/journal.json.new web/build/journal.json
 	$(NPM) --prefix web run journal
 
-workspace-view:
+workspace-view: web-own
 	$(NPM) --prefix web run workspace
 
 web-verify:
