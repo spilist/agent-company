@@ -44,6 +44,38 @@ theorem missing_required_review_is_not_adopted (current previous covered authori
 theorem a_lost_receipt_recovers_without_another_write :
     decide true true true true true .matching = .adopt := by rfl
 
+/-- Whether a conclusion stands on a task that has been accepted or on work still being carried out.
+Only the server derives it, from the task's phase when the conclusion is proposed. -/
+inductive Standing where
+  | settled | progress
+  deriving Repr, DecidableEq
+
+def standingOf (accepted : Bool) : Standing := if accepted then .settled else .progress
+
+/-- The task facts a conclusion's basis needs: a settled one an accepted task and its delivered
+report, one in progress a task that is neither accepted nor cancelled. -/
+def taskHolds (standing : Standing) (accepted cancelled reported : Bool) : Bool :=
+  match standing with
+  | .settled => accepted && reported
+  | .progress => !accepted && !cancelled
+
+theorem a_settled_conclusion_needs_an_accepted_task_with_its_report (accepted cancelled reported : Bool)
+    (h : taskHolds .settled accepted cancelled reported = true) : accepted = true ∧ reported = true := by
+  cases accepted <;> cases reported <;> simp_all [taskHolds]
+
+theorem a_conclusion_in_progress_never_holds_for_an_accepted_or_cancelled_task (reported : Bool) :
+    taskHolds .progress true false reported = false ∧ taskHolds .progress false true reported = false := by
+  simp [taskHolds]
+
+theorem a_task_not_yet_accepted_gives_progress_and_an_accepted_one_settled :
+    standingOf false = .progress ∧ standingOf true = .settled := by simp [standingOf]
+
+theorem an_accepted_task_holds_for_the_standing_it_gives (cancelled reported : Bool) :
+    taskHolds (standingOf true) true cancelled reported = reported := by simp [standingOf, taskHolds]
+
+theorem an_open_task_holds_for_the_standing_it_gives (reported : Bool) :
+    taskHolds (standingOf false) false false reported = true := by simp [standingOf, taskHolds]
+
 def files : List File := [.missing, .matching, .different]
 def File.name : File → String
   | .missing => "Missing" | .matching => "Matching" | .different => "Different"
@@ -86,14 +118,23 @@ def Reading.label : Reading → String
   | .outdated => "Outdated · input or evidence changed"
   | .historical => "Historical · coverage unknown"
 
+/-- What a conclusion in progress is read as before the label it would have once settled. -/
+def Standing.tag : Standing → String
+  | .settled => "" | .progress => "In progress · "
+
 /-- A proposal is offered for adoption only on its current basis and with its required critique. -/
-def proposalLabel (current ready : Bool) : String :=
-  if !current then "Historical proposal"
-  else if ready then "Ready for adoption"
-  else "Independent critique incomplete"
+def proposalLabel (standing : Standing) (current ready : Bool) : String :=
+  standing.tag ++ (
+    if !current then "Historical proposal"
+    else if ready then "Ready for adoption"
+    else "Independent critique incomplete")
 
 theorem a_proposal_past_its_basis_is_never_offered_for_adoption (ready : Bool) :
-    proposalLabel false ready = "Historical proposal" := by simp [proposalLabel]
+    proposalLabel .settled false ready = "Historical proposal" := by simp [proposalLabel, Standing.tag]
+
+theorem a_proposal_in_progress_is_labelled_so (current ready : Bool) :
+    proposalLabel .progress current ready = "In progress · " ++ proposalLabel .settled current ready := by
+  simp [proposalLabel, Standing.tag]
 
 /-- `required` is the number of independent critiques the proposal selected, if it recorded one. -/
 def critiqueLabel (required : Option Nat) (ready : Bool) : String :=
@@ -113,22 +154,35 @@ def combinations : List (Bool × Bool × Bool × Bool × Bool × File) :=
   [false,true].flatMap fun a => [false,true].flatMap fun r => files.map fun f => (c,p,m,a,r,f)
 
 def readable : String :=
+  "A conclusion proposed while its task is still running, waiting or reported stands in progress and one proposed after acceptance stands settled; the server derives which from the task's phase and nobody states it. A conclusion in progress holds for a task that is neither accepted nor cancelled, and a settled one for an accepted task with its delivered report. Both are current only while the whole conversation and every revision they were proposed on are unchanged, so a message sent afterwards makes the conclusion in progress outdated until a new one is proposed. A settled conclusion proposed after acceptance follows the one in progress as its previous adoption.\n\n" ++
   "Publication recovery rechecks the current target/task, previous adoption, exact conversation coverage, original authority and required independent review before writing or adopting the planned file. Missing facts, including legacy unknown coverage, cannot authorize adoption. A completed historical receipt is not a new pending effect.\n\n" ++
   "| Current basis | Same previous | Coverage current | Authority valid | Review ready | File | Decision |\n|---|---|---|---|---|---|---|\n" ++
   String.join (combinations.map fun (c,p,m,a,r,f) => s!"| {c} | {p} | {m} | {a} | {r} | {f.name} | {(decide c p m a r f).name} |\n")
 
 /-- The words an adopted conclusion is shown with. -/
-def conclusionLabel (current : Bool) (file : Option File) (covered : Bool) : String :=
-  (reading current file covered).label
+def conclusionLabel (standing : Standing) (current : Bool) (file : Option File) (covered : Bool) : String :=
+  standing.tag ++ (reading current file covered).label
+
+theorem a_settled_conclusion_reads_as_it_always_did (current : Bool) (file : Option File) (covered : Bool) :
+    conclusionLabel .settled current file covered = (reading current file covered).label := by
+  simp [conclusionLabel, Standing.tag]
+
+theorem a_conclusion_in_progress_never_reads_as_settled (current : Bool) (file : Option File) (covered : Bool) :
+    conclusionLabel .progress current file covered = "In progress · " ++ (reading current file covered).label := by
+  simp [conclusionLabel, Standing.tag]
 
 rust_module rules where
   emit_type File
   emit_type Decision
   emit_fn decide
+  emit_type Standing
+  emit_fn standingOf
+  emit_fn taskHolds
   emit_type Reading
   emit_fn reading
   emit_fn File.word
   emit_fn Reading.label
+  emit_fn Standing.tag
   emit_fn conclusionLabel
   emit_fn proposalLabel
   emit_fn critiqueLabel

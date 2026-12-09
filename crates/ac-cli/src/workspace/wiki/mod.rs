@@ -17,6 +17,7 @@ use crate::{
     storage,
 };
 pub use generated::RULES;
+use generated::Standing;
 pub use publication::{finish, reconcile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -33,8 +34,31 @@ pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
         )
         .optional()?)
 }
+pub fn standing(progress: bool) -> Standing {
+    if progress {
+        Standing::Progress
+    } else {
+        Standing::Settled
+    }
+}
+/// What a conclusion proposed on this thread now stands on: a task that is not yet accepted gives progress.
+fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
+    Ok(match threads::target(db, thread)? {
+        Target::Task { id } => {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            generated::standing_of(task.state.phase == Phase::Accepted)
+        }
+        _ => Standing::Settled,
+    })
+}
 /// Previous adoption and message coverage have independent guards.
-pub fn current(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
+pub fn current(
+    db: &Connection,
+    thread: &str,
+    basis: Option<&Basis>,
+    standing: Standing,
+) -> Result<bool> {
     let Some(basis) = basis else {
         return Ok(false);
     };
@@ -43,11 +67,14 @@ pub fn current(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<b
         Target::Task { id } => {
             let task: Task =
                 journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-            task.state.phase == Phase::Accepted
-                && basis.task.as_ref().is_some_and(|b| {
-                    b.report.is_some()
-                        && task.requirements().mission_revision == b.expected.mission_revision
-                })
+            generated::task_holds(
+                standing,
+                task.state.phase == Phase::Accepted,
+                task.state.phase == Phase::Cancelled,
+                basis.task.as_ref().is_some_and(|b| b.report.is_some()),
+            ) && basis.task.as_ref().is_some_and(|b| {
+                task.requirements().mission_revision == b.expected.mission_revision
+            })
         }
         _ => basis.task.is_none(),
     };
@@ -72,7 +99,7 @@ fn load(db: &Connection, id: &str) -> Result<Proposal> {
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Propose { thread, basis, .. } => {
-            facts.basis = current(db, thread, Some(basis))?;
+            facts.basis = current(db, thread, Some(basis), proposed_standing(db, thread)?)?;
             facts.covered = covered(db, thread, Some(basis))?;
             facts.previous = head(db, thread)? == basis.previous;
         }
@@ -104,7 +131,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             facts.proposal = p.thread == *thread
                 && p.digest == *digest
                 && storage::digest(p.content.as_bytes()) == p.digest;
-            facts.basis = current(db, thread, p.basis.as_ref())?;
+            facts.basis = current(db, thread, p.basis.as_ref(), standing(p.progress))?;
             facts.covered = covered(db, thread, p.basis.as_ref())?;
             facts.previous = p
                 .basis
@@ -148,7 +175,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             } else {
                 Value::Null
             };
-            let metadata = json!({"thread":thread,"basis":basis,"proposal":request.key,"author":request.actor,"assessment":assessment});
+            let progress = proposed_standing(db, thread)? == Standing::Progress;
+            let metadata = json!({"thread":thread,"basis":basis,"proposal":request.key,"author":request.actor,"assessment":assessment,"standing":if progress {"progress"} else {"settled"}});
             let content = format!(
                 "---\n{}\n---\n\n{markdown}",
                 serde_json::to_string_pretty(&metadata)?
@@ -164,6 +192,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 digest: storage::digest(content.as_bytes()),
                 content,
                 recorded_at: at.into(),
+                progress,
             };
             db.execute(
                 "INSERT INTO workspace_proposals(id,thread,document) VALUES (?1,?2,?3)",
@@ -201,6 +230,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 digest: p.digest,
                 publisher: request.actor.clone(),
                 prepared_at: at.into(),
+                progress: p.progress,
             };
             db.execute("INSERT INTO workspace_publications(id,thread,proposal,state,document) VALUES (?1,?2,?3,'pending',?4)",params![request.key,thread,proposal,serde_json::to_string(&publication)?])?;
             Ok(

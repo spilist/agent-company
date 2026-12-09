@@ -4,7 +4,11 @@ The [workspace contract](<../Workspace Contract.md>) owns identity and delegatio
 ## Proposal basis and message coverage
 
 A registered participant or commander may propose a conclusion for the observed conversation basis.
-Task conclusions additionally require the current accepted task and delivered report; a document or mission discussion requires no invented task.
+Task conclusions stand in one of two ways, which the server derives from the task's phase when the proposal is made and nobody states.
+A task that is not yet accepted gives a conclusion in progress: what the participants have decided from the conversation so far, readable at once in Knowledge and marked "In progress".
+An accepted task with its delivered report gives a settled conclusion; it follows the one in progress as its previous adoption, so the two steps are one chain and settling never needs a different record.
+A cancelled task holds neither, and a document or mission discussion requires no invented task.
+Authority is the same for both: any participant proposes, and publication needs the scoped publish grant.
 The proposal freezes exact content, digest, author/context, target-context revision, complete message coverage, relevant task or mission revisions and previous adoption.
 Metadata identifies that basis and any task assessment, while the original request remains in the workspace source record.
 
@@ -12,6 +16,8 @@ Coverage includes the last message ID, count and SHA-256 digest of the entire or
 The caller copies the basis it considered from the thread projection; the server never advances it to newer input on the caller's behalf.
 Considering every message does not mean accepting every suggestion: the conclusion must explain unresolved matters and rejected suggestions.
 A new message invalidates proposal adoption and displayed conclusion currentness even when task requirements are unchanged.
+A conclusion in progress is outdated in the same way, so a commander's later word that differs from it shows as "In progress · Outdated" until a new one covers it; acceptance, a report or a task revision does the same, and the settled proposal made after acceptance replaces it.
+The file's front matter records the standing.
 Receipt acknowledgement does not establish incorporation.
 
 Submit `propose` with `thread`, `basis`, readable `title`, `markdown` and `critique` through `ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json`.

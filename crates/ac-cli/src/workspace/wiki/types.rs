@@ -113,6 +113,9 @@ pub struct Proposal {
     pub content: String,
     pub digest: String,
     pub recorded_at: String,
+    /// The task was not yet accepted when this was proposed; earlier proposals needed acceptance.
+    #[serde(default)]
+    pub progress: bool,
 }
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Publication {
@@ -127,6 +130,8 @@ pub struct Publication {
     pub digest: String,
     pub publisher: String,
     pub prepared_at: String,
+    #[serde(default)]
+    pub progress: bool,
 }
 #[derive(Serialize)]
 pub struct ProposalView {
