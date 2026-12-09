@@ -28,7 +28,7 @@
         <div class="diagram" role="region" aria-label={graph.label + ' diagram; scroll horizontally to explore'}>
           <svg viewBox={'0 0 ' + graph.width + ' ' + graph.height} style={'min-width:' + Math.min(graph.width, 1000) + 'px;max-width:' + graph.width + 'px'} role="img" aria-labelledby={graph.id + '-title'}>
             <title id={graph.id + '-title'}>{graph.label}. The relationship list below provides a text version.</title>
-            <defs><marker id={graph.id + '-arrow'} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" fill="#7e9186" /></marker></defs>
+            <defs><marker id={graph.id + '-arrow'} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 Z" /></marker></defs>
             {#each graph.edges as edge}
               <g class="edge"><path d={edge.path} marker-end={'url(#' + graph.id + '-arrow)'} /><text x={edge.x} y={edge.y} dy="4">{edge.label}</text></g>
             {/each}
@@ -75,10 +75,10 @@
   }
   :global(body){
     margin:0;
-    background:#f5f4ee;
-    color:#263d32;
-    font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-    font-size:15px;
+    background:var(--bg);
+    color:var(--fg);
+    font-family:var(--sans);
+    font-size:var(--fs-read);
     line-height:1.65
   }
   :global(a){
@@ -86,7 +86,7 @@
     text-underline-offset:4px
   }
   :global(a:focus-visible),:global(summary:focus-visible),.diagram:focus-visible{
-    outline:3px solid #bb6b36;
+    outline:3px solid var(--work);
     outline-offset:5px
   }
   :global(p){
@@ -113,7 +113,7 @@
     position:absolute;
     top:-70px;
     left:20px;
-    background:white;
+    background:var(--surface);
     padding:10px;
     z-index:10
   }
@@ -124,7 +124,7 @@
     display:flex;
     justify-content:space-between;
     align-items:center;
-    border-bottom:1px solid #d5d9ce;
+    border-bottom:1px solid var(--line);
     padding:25px 5vw
   }
   .brand{
@@ -134,18 +134,18 @@
     letter-spacing:-.03em
   }
   .brand span{
-    font-size:13px;
+    font-size:var(--fs-body);
     font-weight:400;
     letter-spacing:0;
     margin-left:14px
   }
   .edition,.eyebrow,.kind,.number{
-    font-size:11px;
+    font-size:var(--fs-meta);
     text-transform:uppercase;
     letter-spacing:.13em
   }
   .edition{
-    border:1px solid #b7c3b7;
+    border:1px solid var(--line-strong);
     border-radius:30px;
     padding:5px 12px
   }
@@ -159,23 +159,23 @@
     max-width:1100px
   }
   .eyebrow{
-    color:#637765;
+    color:var(--dim);
     margin-bottom:14px
   }
   h1{
-    font-family:Georgia,serif;
+    font-family:var(--mono);
     font-size:clamp(60px,9vw,116px);
     letter-spacing:-.065em;
     margin:0 0 25px
   }
   .dot{
-    color:#b47a4c
+    color:var(--dim)
   }
   .intro{
     max-width:760px;
     font-size:18px;
     line-height:1.75;
-    color:#536558
+    color:var(--fg-muted)
   }
   nav{
     display:flex;
@@ -188,20 +188,20 @@
     align-items:center;
     gap:15px;
     text-decoration:none;
-    border:1px solid #cbd1c4;
+    border:1px solid var(--line-strong);
     border-radius:4px;
     padding:9px 14px;
-    font-size:12px
+    font-size:var(--fs-ui)
   }
   nav a span{
-    color:#7a8a77
+    color:var(--dim)
   }
   nav a:hover{
-    background:#e5e9de
+    background:var(--row)
   }
   section{
     padding:44px 0 48px;
-    border-top:1px solid #cdd4c7
+    border-top:1px solid var(--line)
   }
   .section-heading{
     display:flex;
@@ -211,19 +211,19 @@
   }
   .number{
     padding-top:6px;
-    color:#83917e
+    color:var(--dim)
   }
   .section-heading p{
-    color:#667461;
+    color:var(--fg-muted);
     max-width:780px
   }
   .diagram{
     overflow:auto;
-    border:1px solid #d2d9ca;
-    border-radius:10px;
-    background:#fcfcf7;
+    border:1px solid var(--line);
+    border-radius:var(--r-l);
+    background:var(--termbg);
     margin:20px 0 10px;
-    scrollbar-color:#acb7a5 #f0f2e9
+    scrollbar-color:var(--line-strong) var(--row)
   }
   .diagram svg{
     display:block;
@@ -231,56 +231,59 @@
     height:auto;
     margin:auto
   }
+  marker path{
+    fill:var(--dim)
+  }
   .edge>path{
     fill:none;
-    stroke:#8d9c8d;
+    stroke:var(--dim);
     stroke-width:1.3
   }
   .edge text{
-    font-size:11px;
-    fill:#53654f;
+    font-size:var(--fs-meta);
+    fill:var(--fg-muted);
     text-anchor:middle;
     paint-order:stroke;
-    stroke:#fcfcf7;
+    stroke:var(--termbg);
     stroke-width:7px;
     stroke-linejoin:round
   }
   .node rect{
-    fill:#f6f6ec;
-    stroke:#b9c6b0;
+    fill:var(--row);
+    stroke:var(--line-strong);
     stroke-width:1
   }
   .node.role rect{
-    fill:#e1eadc;
-    stroke:#91a58c
+    fill:var(--surface);
+    stroke:var(--dim)
   }
   .node .kind{
-    fill:#6d8065;
+    fill:var(--dim);
     font-size:9px
   }
   .node .label{
-    fill:#29402c;
-    font-size:15px;
+    fill:var(--fg);
+    font-size:var(--fs-read);
     font-weight:550
   }
   .node:hover rect{
-    stroke:#647b59;
+    stroke:var(--work);
     stroke-width:2
   }
   .diagram-caption{
     display:flex;
     justify-content:space-between;
     gap:20px;
-    color:#7b8873;
-    font-size:11px
+    color:var(--dim);
+    font-size:var(--fs-meta)
   }
   .relationships{
     margin-top:24px;
-    font-size:13px
+    font-size:var(--fs-body)
   }
   .relationships summary span{
-    font-size:10px;
-    background:#e3e8dc;
+    font-size:var(--fs-tag);
+    background:var(--surface);
     padding:2px 6px;
     border-radius:10px;
     margin-left:8px
@@ -294,7 +297,7 @@
     margin:5px 20px 5px 0
   }
   .relationships li span{
-    color:#68775e
+    color:var(--dim)
   }
   .terms{
     display:grid;
@@ -304,30 +307,30 @@
   }
   .term{
     padding:24px;
-    border:1px solid #d3dacb;
+    border:1px solid var(--line);
     border-radius:6px;
     scroll-margin-top:24px
   }
   .term:target{
-    background:#e9eddf;
-    border-color:#819674
+    background:var(--sel);
+    border-color:var(--work)
   }
   .term-top{
     display:flex;
     justify-content:space-between;
     gap:8px;
-    color:#7b8970
+    color:var(--dim)
   }
   .term code{
-    font-size:11px;
+    font-size:var(--fs-meta);
     overflow-wrap:anywhere
   }
   .term p{
-    font-size:13px;
-    color:#5f6e55
+    font-size:var(--fs-body);
+    color:var(--fg-muted)
   }
   .term details{
-    font-size:12px
+    font-size:var(--fs-ui)
   }
   .term details p{
     margin-top:12px
@@ -339,10 +342,10 @@
     display:flex;
     justify-content:space-between;
     gap:20px;
-    border-top:1px solid #cdd4c7;
+    border-top:1px solid var(--line);
     padding:30px 0 50px;
-    font-size:11px;
-    color:#718168
+    font-size:var(--fs-meta);
+    color:var(--dim)
   }
   footer details{
     max-width:40%
@@ -366,7 +369,7 @@
       padding:18px 6vw
     }
     .brand span{
-      font-size:11px;
+      font-size:var(--fs-meta);
       margin-left:6px
     }
     .edition{

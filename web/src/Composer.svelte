@@ -102,15 +102,15 @@
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </form>
 <style>
-  .composer { background: #fff; padding: 8px; display: grid; gap: 6px; border-top: 1px solid #ddd; }
+  .composer { background: var(--row); padding: 8px; display: grid; gap: var(--g2); border-top: 1px solid var(--line); }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
-  .kept-list { display: grid; gap: 6px; max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
-  .written { border: 1px dashed #b45309; border-radius: 8px; background: #fffaf0; padding: 6px 8px; }.state { margin: 0; font-size: 11px; font-weight: 600; color: #7a4a00; }.written .prose { margin: 2px 0; font-size: 14px; }.arriving .prose { color: #666; }
-  .acts { display: flex; gap: 6px; }.acts button, .undo button { font-size: 12px; padding: 1px 8px; }.written textarea { min-height: 60px; font-size: 15px; margin: 4px 0; }.undo { margin: 0; font-size: 12px; color: #555; }
-  .row { display: flex; gap: 6px; align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
-  .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--visible-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: 15px; line-height: 1.4; padding: 9px 10px; border-radius: 10px; }textarea::placeholder { color: #777; }
-  .send, .attach, .write { min-height: 42px; min-width: 44px; border-radius: 10px; line-height: 1.15; }.attach { padding: 0 6px; font-size: 18px; background: #f6f6f6; }.write, .send { padding: 2px 12px; font-size: 13px; }.send { background: #1a5fb4; color: #fff; border-color: #1a5fb4; display: grid; justify-items: center; align-content: center; font-weight: 600; }.send small { font-size: 11px; font-weight: 400; }.send:hover { background: #1a4fa0; }
-  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; max-height: 78px; overflow-y: auto; }.thumbs img { display: block; width: 56px; height: 56px; object-fit: cover; border: 1px solid #ccc; border-radius: 4px; }.thumb { display: flex; align-items: end; gap: 2px; }.unattach { padding: 0 8px; font-size: 16px; }.problem { margin: 0; font-size: 13px; color: #b3261e; }
-  @media (max-width: 650px) { .text, .written textarea { font-size: 16px; } }
-  @media (max-width: 650px), (pointer: coarse) { .acts button, .undo button, .unattach, .send, .attach, .write { min-height: 44px; min-width: 44px; }.acts { gap: 10px; } }
+  .kept-list { display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
+  .written { border: 1px dashed var(--work); border-radius: var(--r-l); background: var(--bg); padding: 6px 8px; }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--work); }.written .prose { margin: 2px 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
+  .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: 1px 8px; }.written textarea { min-height: 60px; font-size: var(--fs-read); margin: 4px 0; }.undo { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
+  .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--visible-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: 9px 10px; }
+  .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 6px; font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: 2px 12px; font-size: var(--fs-body); }.send { background: var(--accent-bg); color: var(--accent-fg); display: grid; justify-items: center; align-content: center; font-weight: 600; }.send small { font-size: var(--fs-meta); font-weight: 400; }.send:hover { background: var(--accent-bg-press); }
+  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 78px; overflow-y: auto; }.thumbs img { display: block; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { display: flex; align-items: end; gap: 2px; }.unattach { padding: 0 8px; font-size: var(--fs-input); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  @media (max-width: 650px) { .text, .written textarea { font-size: var(--fs-input); } }
+  @media (max-width: 650px), (pointer: coarse) { .acts button, .undo button, .unattach, .send, .attach, .write { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
 </style>

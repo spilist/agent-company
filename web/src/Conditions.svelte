@@ -24,18 +24,18 @@
 {/if}
 
 <style>
-  .conditions { padding: 6px 0; border-bottom: 1px solid #eee; font-size: 13px; }
-  summary { display: flex; gap: 12px; align-items: baseline; cursor: pointer; min-width: 0; }
-  summary strong { font-size: 16px; flex: none; }
-  summary::after { content: '▸'; color: #666; flex: none; order: 3; }
+  .conditions { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
+  summary { display: flex; gap: var(--g5); align-items: baseline; cursor: pointer; min-width: 0; }
+  summary strong { font-size: var(--fs-read); letter-spacing: .03em; flex: none; }
+  summary::after { content: '▸'; color: var(--dim); flex: none; order: 3; }
   .conditions[open] summary::after { content: '▾'; }
   .line { display: flex; gap: 14px; min-width: 0; white-space: nowrap; overflow: hidden; }
   .line span { overflow: hidden; text-overflow: ellipsis; }
   .line .muted { flex: none; }
-  .line .attention, .row.attention .mark, .row.attention .state { color: #b42318; }
+  .line .attention, .row.attention .mark, .row.attention .state { color: var(--err); }
   .row { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 2px 0 2px 4px; overflow-wrap: anywhere; }
   .row:first-of-type { margin-top: 4px; }
   .state { font-weight: 600; }
-  .duty { color: #8a5a00; }
-  .muted { color: #666; }
+  .duty { color: var(--need); }
+  .muted { color: var(--dim); }
 </style>

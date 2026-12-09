@@ -13,6 +13,6 @@
   </div>
 {/if}
 <style>
-  .input-status { flex-shrink: 0; color: #555; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  .input-status { flex-shrink: 0; color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; }
   p { margin: 2px 0; }
 </style>

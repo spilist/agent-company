@@ -6,7 +6,7 @@
       "path": ".",
       "circularImportsDetection": true,
       "unresolvedImportsDetection": {
-        "ignore": { "src/routes/+page.svelte": "$app/paths" }
+        "ignore": { "src/routes/+page.svelte": "$app/paths", "src/routes/design/+page.svelte": "$app/paths" }
       },
       "moduleBoundaries": [
         {

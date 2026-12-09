@@ -18,7 +18,7 @@
 </section>
 
 <style>
-  .delivery { border-top: 1px solid #ddd; margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
-  .attempt { border-top: 1px solid #eee; padding-top: 8px; }
+  .delivery { border-top: 1px solid var(--line-strong); margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
+  .attempt { border-top: 1px solid var(--line); padding-top: 8px; }
   p { margin: 8px 0; }
 </style>
