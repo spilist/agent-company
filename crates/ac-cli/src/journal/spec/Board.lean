@@ -137,6 +137,51 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
       (answered = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
   cases answered <;> cases superseded <;> cases current <;> cases mine <;> decide
 
+/-- A question nobody has settled: neither answered nor replaced by a later one. -/
+def unsettled : Asking → Bool
+  | .answered | .superseded => false
+  | _ => true
+
+/-- Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
+about that work or names the work among what it affects. The work's phase plays no part, so a
+question on accepted work still shows. -/
+def undecided (task : String) (target : Option String) (affects : List String) (state : Asking) : Bool :=
+  unsettled state && (target.toList ++ affects).contains task
+
+theorem work_is_undecided_exactly_by_an_unsettled_question_about_it (task : String)
+    (target : Option String) (affects : List String) (state : Asking) :
+    undecided task target affects state = true ↔
+      state ≠ .answered ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by
+  cases state <;> cases target <;> simp [undecided, unsettled, @eq_comm _ task]
+
+/-- How much of a goal's work its consumer accepted, and how much was cancelled. -/
+def met (work : List Phase) : Nat := (work.filter (· == .accepted)).length
+def dropped (work : List Phase) : Nat := (work.filter (· == .cancelled)).length
+
+theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (work : List Phase) :
+    goalClosed work = true ↔ work ≠ [] ∧ met work + dropped work = work.length := by
+  have bound : ∀ rest : List Phase, met rest + dropped rest ≤ rest.length := by
+    intro rest
+    induction rest with
+    | nil => simp [met, dropped]
+    | cons head tail step => cases head <;> simp +decide [met, dropped] at step ⊢ <;> omega
+  have all : work.all finished = true ↔ met work + dropped work = work.length := by
+    induction work with
+    | nil => simp [met, dropped]
+    | cons head tail step =>
+      have limit := bound tail
+      rw [List.all_cons, Bool.and_eq_true, step]
+      cases head <;> simp +decide [met, dropped] at limit ⊢ <;> omega
+  cases work <;> simp_all [goalClosed]
+
+/-- A goal nobody has begun or questioned, which the board keeps to one line. -/
+def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
+
+theorem a_goal_is_untouched_exactly_when_unasked_with_all_its_work_ready (asked : Bool)
+    (work : List Phase) :
+    untouched asked work = true ↔ asked = false ∧ ∀ phase ∈ work, phase = .ready := by
+  simp [untouched]
+
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
@@ -222,6 +267,10 @@ def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 
+/-- The words a goal's work is listed with; an unsettled question about it comes first. -/
+def workLabel (asked : Bool) (phase : Phase) : String :=
+  (if asked then "Undecided · " else "") ++ phaseLabel phase
+
 /-- The name a standing is reported under. -/
 def Status.name : Status → String
   | .yourDecision => "your_decision" | .yourAssessment => "your_assessment"
@@ -289,12 +338,18 @@ rust_module rules where
   emit_fn concerned
   emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn asking
+  emit_fn unsettled
+  emit_fn undecided
+  emit_fn met
+  emit_fn dropped
+  emit_fn untouched
   emit_type Status
   emit_type Thread
   emit_fn assessing
   emit_fn status
   emit_fn needsMe
   emit_fn phaseLabel
+  emit_fn workLabel
   emit_fn Status.name
   emit_fn Status.label
   emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

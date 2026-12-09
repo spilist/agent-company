@@ -6,7 +6,7 @@ use generated::Asking;
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// A conversation's standing for the one looking at it.
 #[derive(Debug, Serialize)]
@@ -36,6 +36,20 @@ pub struct Goal {
     pub mission: String,
     pub title: String,
     pub closed: bool,
+    pub met: u64,
+    pub dropped: u64,
+    pub untouched: bool,
+    pub work: Vec<GoalWork>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GoalWork {
+    pub task: String,
+    pub title: String,
+    pub judge: String,
+    pub phase: crate::journal::generated::Phase,
+    pub label: String,
+    pub undecided: bool,
 }
 
 /// Reads each distinct time once for a snapshot.
@@ -191,7 +205,15 @@ pub fn threads(
         .collect()
 }
 
-pub fn goals(journal: &Journal) -> Vec<Goal> {
+pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) -> Vec<Goal> {
+    let asks: Vec<_> = questions
+        .iter()
+        .map(|q| {
+            let target = threads.iter().find(|t| t.id == q.question.thread);
+            let affects: Vec<_> = q.question.affects.iter().filter_map(object).collect();
+            (target.and_then(|t| object(&t.target)), affects, q.state)
+        })
+        .collect();
     journal
         .missions
         .iter()
@@ -200,23 +222,31 @@ pub fn goals(journal: &Journal) -> Vec<Goal> {
                 .tasks
                 .iter()
                 .filter(|task| task.mission == mission.id)
-                .map(|task| task.state.phase)
+                .map(|task| {
+                    let undecided = asks.iter().any(|(target, affects, state)| {
+                        generated::undecided(&task.id, target, affects, *state)
+                    });
+                    GoalWork {
+                        task: task.id.clone(),
+                        title: task.requirements().title.clone(),
+                        judge: task.requirements().consumer.clone(),
+                        phase: task.state.phase,
+                        label: generated::work_label(undecided, task.state.phase),
+                        undecided,
+                    }
+                })
                 .collect();
+            let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
             Goal {
                 mission: mission.id.clone(),
                 title: mission.current().title.clone(),
-                closed: generated::goal_closed(&work),
+                closed: generated::goal_closed(&phases),
+                met: generated::met(&phases),
+                dropped: generated::dropped(&phases),
+                untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),
+                work,
             }
         })
-        .collect()
-}
-
-/// The words each task's phase is shown with, by task.
-pub fn phases(journal: &Journal) -> BTreeMap<String, String> {
-    journal
-        .tasks
-        .iter()
-        .map(|task| (task.id.clone(), generated::phase_label(task.state.phase)))
         .collect()
 }
 

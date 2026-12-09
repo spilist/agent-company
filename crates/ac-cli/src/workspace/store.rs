@@ -136,6 +136,14 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         [],
     )?;
     let questions = super::conversation::questions(&tx, &threads, viewer)?;
+    let mut goals = match session {
+        Some(_) => {
+            let all = super::threads::all(&tx, None)?;
+            let asked = super::conversation::questions(&tx, &all, viewer)?;
+            super::board::goals(&journal, &all, &asked)
+        }
+        None => super::board::goals(&journal, &threads, &questions),
+    };
     let mut conditions = super::readings::all(&tx)?;
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
@@ -168,7 +176,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             delivery: &delivery,
         },
     )?;
-    let mut goals = super::board::goals(&journal);
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -199,7 +206,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         questions,
         interpretations,
         goals,
-        task_labels: super::board::phases(&journal),
         journal,
         sessions,
         threads,

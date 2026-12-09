@@ -66,7 +66,7 @@ for (const width of [390, 1440]) {
       await page.goto(projection.url);
       await expect(page.getByRole('heading', { level: 1 })).toContainText('Operations journal');
       const task = page.locator('#task-' + f.task);
-      await expect(task.locator('.status')).toHaveText('Complete');
+      await expect(task.locator('.status')).toHaveText('accepted');
       await expect(task.locator('.assessment')).toContainText('Accepted by reader');
       await expect(task.locator('.report .evidence')).toContainText(hostile);
       await expect(page.locator('script')).toHaveCount(0);
@@ -82,7 +82,7 @@ for (const width of [390, 1440]) {
       f.apply('officer', { operation: 'revise', task: f.task, expected: f.expected, title: 'New requirement', requirements: 'Also show waiting conditions.',
         consumer: 'reader', authority: 'Delegated browser qualification.', reason: 'The intent changed.' });
       await page.goto(f.render().url);
-      await expect(task.locator('.status')).toHaveText('Ready');
+      await expect(task.locator('.status')).toHaveText('ready');
       await expect(task.locator('.assessment')).toHaveCount(0);
       await task.locator('.history summary').click();
       await expect(task.locator('.history')).toContainText('I recovered the original request and context.');
@@ -92,7 +92,7 @@ for (const width of [390, 1440]) {
       f.apply('worker', { operation: 'wait', task: f.task, expected: changed, sortie: newSortie,
         reason: 'Receipt unknown.', resume_when: 'The remote write is reconciled.', uncertain: true });
       await page.goto(f.render().url);
-      await expect(task.locator('.status')).toHaveText('Waiting');
+      await expect(task.locator('.status')).toHaveText('waiting');
       await expect(task.locator('.report')).toContainText('Uncertain outcome');
       await expect(task.locator('.report')).toContainText('The remote write is reconciled.');
       expect(failures).toEqual([]);

@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Journal, Phase, Evidence, Original } from './journal.ts';
   let { data }: { data: Journal } = $props();
-  const labels: Record<Phase, string> = { ready: 'Ready', running: 'In progress', waiting: 'Waiting', reported: 'Awaiting assessment', accepted: 'Complete', cancelled: 'Cancelled' };
   const priority: Record<Phase, number> = { reported: 0, waiting: 1, running: 2, ready: 3, accepted: 4, cancelled: 5 };
   const tasks = $derived([...data.tasks].sort((a, b) => priority[a.state.phase] - priority[b.state.phase] || a.id.localeCompare(b.id)));
   const counts = $derived({ active: tasks.filter(t => ['ready', 'running', 'waiting'].includes(t.state.phase)).length,
@@ -34,7 +33,7 @@
         {@const report = task.reports.find(r => r.id === task.latest_report)}
         {@const assessment = task.state.phase === 'accepted' ? task.assessments.at(-1) : undefined}
         <article class="task" id={'task-' + task.id} data-phase={task.state.phase}>
-          <div class="task-top"><span class={'status ' + task.state.phase}>{labels[task.state.phase]}</span><a href={'#mission-' + task.mission}>Mission ↗</a></div>
+          <div class="task-top"><span class={'status ' + task.state.phase}>{task.state.phase}</span><a href={'#mission-' + task.mission}>Mission ↗</a></div>
           <h3>{revision.title}</h3>
           <p class="requirements">{revision.requirements}</p>
           <dl class="facts"><div><dt>Owner</dt><dd>{sortie?.owner ?? 'Unassigned'}</dd></div><div><dt>Consumer</dt><dd>{revision.consumer}</dd></div><div><dt>Basis</dt><dd>Mission {revision.mission_revision} · Task {revision.revision} · Sortie {task.state.generation}</dd></div></dl>

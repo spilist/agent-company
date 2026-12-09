@@ -333,7 +333,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &main)["status"]["state"], "awaiting");
     assert_eq!(
         w.show()["goals"],
-        json!([{"mission":mission,"title":"First use works","closed":false}])
+        json!([{"mission":mission,"title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"work":[{"task":task,"title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","undecided":false}]}])
     );
     w.apply(
         "more",
@@ -378,10 +378,19 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     let view = w.show();
     assert_eq!(found(&view, "goals", "mission", &mission)["closed"], true);
     assert_eq!(thread(&w, &task)["status"]["label"], "Cancelled");
-    assert_eq!(view["task_labels"][&task], "Cancelled");
+    let goal = found(&view, "goals", "mission", &mission);
+    assert_eq!((&goal["met"], &goal["dropped"]), (&json!(0), &json!(1)));
+    assert_eq!(goal["work"][0]["label"], "Cancelled");
+    assert_eq!(goal["work"][0]["undecided"], false);
 
-    w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    let mut asked = question(&w, &main, "commander");
+    asked["affects"] = json!([{"kind":"task","id":task}]);
+    w.apply("ask", "worker-a", asked);
     let view = w.show();
+    assert_eq!(
+        found(&view, "goals", "mission", &mission)["work"][0]["undecided"],
+        true
+    );
     assert_eq!(view["questions"][0]["state"], "yours");
     assert_eq!(
         thread(&w, &main)["status"],
@@ -430,7 +439,16 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     cancel(&w, "cancel-mine", &mine);
     w.apply("frame-again", "worker-a", frame(&w, &main));
     w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
+    w.apply("ask-theirs", "worker-a", question(&w, &theirs, "commander"));
     let narrowed = inbox(&w, "worker-a");
+    let asked = |goals: &Value| {
+        goals[0]["work"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["task"] == theirs.as_str() && t["undecided"] == true)
+    };
+    assert!(asked(&narrowed["goals"]));
     assert!(
         narrowed["journal"]["tasks"]
             .as_array()
