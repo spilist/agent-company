@@ -191,11 +191,11 @@ Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane's state word and **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
 With no such pane, or several, it shows neither.
 A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
-The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes when the pane or its state word does, and the page only draws it.
+The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
 A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.

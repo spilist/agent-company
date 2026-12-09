@@ -202,7 +202,7 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
         "INSERT INTO workspace_acknowledgements SELECT 'worker-a',id,recorded_at FROM workspace_comments",
     );
     let shown = || w.show()["panes"].clone();
-    let one = json!({thread: {"host":"fixture","pane":"%1","state":"working"}});
+    let one = json!({thread: {"host":"fixture","pane":"%1"}});
     let mut tag = until("the input to stop waiting", || {
         let (_, tag) = state(&w, "");
         (shown() == Value::Null && state(&w, &tag).0 == 304).then_some(tag)
@@ -227,6 +227,10 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
         assert_eq!(state(&w, &next).0, 304);
         tag = next;
     }
+    let idle = |id: &str, session: &str| pane(id, "codex", session, "idle", json!({}));
+    stand.set(vec![idle("%7", "thread-b"), idle("%1", OWN)]);
+    stand.rounds();
+    assert_eq!(state(&w, &tag).0, 304);
     assert_eq!(w.show()["overlord"], "https://overlord.test");
     std::thread::sleep(Duration::from_secs(13));
     assert_eq!(shown(), Value::Null);

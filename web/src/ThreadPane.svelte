@@ -20,7 +20,7 @@
 <aside class="pane" aria-label="Selected conversation">
   <header><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p><button class="close" aria-label="Close conversation" onclick={close}>×</button></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
-  <p class="owner">{thread.route_role === 'main' ? 'With main' : 'With'} · {actorName(data, thread.session)}{#if terminalLink(data, thread, here)}{' · '}{data.panes?.[thread.id]?.state} · <a href={terminalLink(data, thread, here)}>Open the terminal</a>{/if}</p>
+  <p class="owner">{thread.route_role === 'main' ? 'With main' : 'With'} · {actorName(data, thread.session)}{#if terminalLink(data, thread, here)}{' · '}<a href={terminalLink(data, thread, here)}>Open the terminal</a>{/if}</p>
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge'],['evidence','Work & evidence']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="pane-body">
     {#if mode === 'conversation'}

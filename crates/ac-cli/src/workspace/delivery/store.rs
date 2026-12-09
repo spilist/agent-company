@@ -9,6 +9,7 @@ use crate::{
 };
 use rusqlite::{Connection, params};
 use std::{
+    collections::BTreeMap,
     fs,
     path::Path,
     sync::Mutex,
@@ -277,7 +278,7 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
-pub type Panes = Vec<(String, String, String, bool)>;
+pub type Panes = Vec<(String, String, bool)>;
 
 #[derive(Default)]
 pub struct Watch {
@@ -296,9 +297,7 @@ impl Watch {
             overlord::sessions(base)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|pane| {
-                    Some((pane.session_id?, pane.pane, pane.state, pane.state_approx))
-                })
+                .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state_approx)))
                 .collect()
         } else {
             vec![]
@@ -307,21 +306,36 @@ impl Watch {
     }
 }
 
-pub fn shown<'a>(panes: &'a Panes, provider: &str) -> Option<(&'a str, &'a str)> {
+fn shown<'a>(panes: &'a Panes, provider: &str) -> Option<&'a str> {
     let matching: Vec<_> = panes
         .iter()
         .filter(|(session, ..)| generated::runs(provider, session))
         .collect();
     let facts: Vec<generated::Pane> = matching
         .iter()
-        .map(|(_, _, state, approximate)| generated::Pane {
-            idle: generated::is_idle(state),
+        .map(|(_, _, approximate)| generated::Pane {
+            idle: false,
             approximate: *approximate,
             asked: false,
         })
         .collect();
     generated::receiver_certain(generated::receiver(true, true, false, &facts))
-        .then(|| (matching[0].1.as_str(), matching[0].2.as_str()))
+        .then(|| matching[0].1.as_str())
+}
+
+pub fn chosen(root: &Path, panes: &Panes) -> Result<BTreeMap<String, String>> {
+    if panes.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let routes = db
+        .prepare("SELECT t.id,json_extract(s.document,'$.provider_session') FROM workspace_threads t JOIN workspace_sessions s ON s.id=t.session")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(routes
+        .into_iter()
+        .filter_map(|(thread, provider)| Some((thread, shown(panes, &provider)?.to_owned())))
+        .collect())
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {

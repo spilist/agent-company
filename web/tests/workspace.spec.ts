@@ -402,12 +402,11 @@ test('An open conversation links to the pane of its receiver in overlord with th
     await expect(page).toHaveURL(`${f.origin}/agent-company/main/${thread}`);
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
-    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3', state: 'idle' }, [thread]: { host: 'fix/ture', pane: '%1 2', state: 'working' } } } }); });
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
     const from = encodeURIComponent(page.url());
     const link = pane.getByRole('link', { name: 'Open the terminal' });
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
     await expect(link).not.toHaveAttribute('target');
-    await expect(pane.locator('.owner')).toContainText('working');
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveAttribute('href', `https://overlord.test/?from=${from}`);
     await expect(page.locator('iframe')).toHaveCount(0);
     expect(overlord).toEqual([]);

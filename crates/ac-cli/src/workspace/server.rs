@@ -348,8 +348,9 @@ async fn snapshot(
         let overlord = app.overlord.as_ref().zip(app.host.get());
         let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
         let session = selection.session.as_deref();
+        let chosen = super::delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{panes:?}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}",
             app.started, actor.0
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
@@ -362,16 +363,8 @@ async fn snapshot(
             view["files"] = json!(format!("{page}/f/{host}"));
             view["overlord"] = json!(page);
             for thread in &shown.threads {
-                let receiver = shown
-                    .sessions
-                    .iter()
-                    .find(|session| Some(&session.id) == thread.thread.session.as_ref());
-                if let Some(pane) = receiver
-                    .and_then(|session| super::delivery::shown(&panes, &session.provider_session))
-                {
-                    let (pane, state) = pane;
-                    view["panes"][&thread.thread.id] =
-                        json!({"host":host,"pane":pane,"state":state});
+                if let Some(pane) = chosen.get(&thread.thread.id) {
+                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
                 }
             }
         }
