@@ -100,7 +100,7 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
     );
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
     let prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for one task.\nRead AGENTS.md there. Wait until the file {key} exists; it is your credential file.\nTake task {task}, do it in that checkout, commit it on a new branch there, and report it with evidence. When the task cannot be taken, say why and stop.\n`{ac} workspace show {endpoint} {key}` shows the task and its basis, `{ac} workspace describe take report` the request fields, and `{ac} workspace apply {endpoint} {key} REQUEST.json` sends one request. Write request files in {folder}.\n"
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
     fs::write(files.join("prompt.txt"), prompt)?;
     let begun = begin(&json!(agent), &tree, &files)?;
