@@ -1,4 +1,5 @@
 mod generated;
+mod length;
 pub mod relations;
 
 use serde::Serialize;
@@ -191,6 +192,7 @@ pub const HELP: &str =
                        admission, or is named in that directory's design-baseline.txt,
                        whose entries must still exist unmarked.
   --profile files      Refuse archives and oversized files of any kind (paths default to docs).
+  --lengths            With the files profile, check source lengths and print totals.
   --json               Print per-file diagnostics as JSON.
 
 Directories are searched recursively for .md files; nested hidden entries and symlinks
@@ -226,12 +228,14 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         return Err(USAGE.into());
     };
     let mut json = false;
+    let mut lengths = false;
     let mut profile = Profile::Metadata;
     let mut paths = Vec::new();
     let mut args = rest.iter().copied();
     while let Some(arg) = args.next() {
         match arg {
             "--json" => json = true,
+            "--lengths" => lengths = true,
             "--profile" => {
                 if action != "check" {
                     return Err("--profile applies only to docs check".into());
@@ -293,11 +297,17 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         }
         return Ok(valid);
     }
-    let reports = match profile {
+    if lengths && (!matches!(profile, Profile::Files) || json || action != "check") {
+        return Err("--lengths requires the files profile without --json".into());
+    }
+    let mut reports = match profile {
         Profile::Design => check_designs(&paths),
         _ => check_paths(&paths, profile),
     }
     .map_err(|error| error.to_string())?;
+    if lengths {
+        reports.extend(length::check(Path::new(".")).map_err(|error| error.to_string())?);
+    }
     let valid = reports.iter().all(|report| report.errors.is_empty());
     if json {
         println!(

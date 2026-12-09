@@ -24,6 +24,7 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
+The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Versions
 
@@ -68,6 +69,8 @@ The root `Makefile` composes repository verification.
 Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
 Use `make docs-verify` for ordinary prose iteration; it checks document profiles, relations and awiki without rebuilding the browser or running unrelated models.
 Consumed metadata and executable examples also require their affected checks.
+The files profile checks handwritten source lengths against 500 lines and the shrink-only [baseline](design/length-baseline.txt).
+Verification prints physical line totals by category without gating those totals.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `make test D=slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `make test D=workspace/duty`; its process tests run with the enclosing domain's.
@@ -96,6 +99,15 @@ Use `.agents/skills/critique/SKILL.md` at consequential design, specification an
 Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
+
+## Scripts
+
+The repository keeps four shell scripts and Rust replaces none of them, because each is a launcher or a test of a launcher that must run before or without a built `ac`.
+`.githooks/pre-commit` stays shell because git runs it on a fresh clone before any binary exists and its only logic is mapping one `git diff` status to an exit code.
+`.githooks/test-pre-commit` stays shell because it drives `git` and `make` in a scratch repository, and a Rust version would be longer.
+`.codex/context-hook.sh` stays shell because it verifies the `ac` generation it launches, so the verifier cannot live inside that binary.
+`.codex/build-context-hook.sh` stays shell because its manifests are read back by the launcher's `sha256sum -c`, and porting its locking, hashing, symlink swap and pruning to Rust costs more lines than the 54 it removes.
+Makefile recipes with the most logic are `broken-models`, `test`, `doctor` and `hooks`; moving `broken-models` or `test` would need Java and Lean process handling in Rust for more lines than the shell loops, so they stay.
 
 ## Working
 

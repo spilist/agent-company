@@ -19,7 +19,7 @@ SLOTSPEC := $(SLOT_SPEC_DIR)/.lake/build/bin/slotspec
 DUTY_SPEC_DIR := crates/ac-cli/src/workspace/duty/spec
 DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
 # TLC reads the generated rule modules from the library folder only when the model path is absolute.
-TLC = java -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
+TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
 .PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
@@ -88,10 +88,11 @@ journal-view:
 workspace-view:
 	$(NPM) --prefix web run workspace
 
-web-verify: company-view workspace-view
-	$(NPM) --prefix web run lint
-	$(NPM) --prefix web run check
-	$(NPM) --prefix web test
+web-verify:
+	@echo "== Web builds =="; time $(MAKE) company-view workspace-view
+	@echo "== Web lint and check =="; time $(NPM) --prefix web run lint
+	@time $(NPM) --prefix web run check
+	@echo "== Playwright =="; time $(NPM) --prefix web test
 
 structural: doctor
 	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new
@@ -126,20 +127,29 @@ docs-verify:
 	cargo run --locked --quiet -- docs check docs .github .agents AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
 	cargo run --locked --quiet -- docs check --profile design docs/design
-	cargo run --locked --quiet -- docs check --profile files docs
+	cargo run --locked --quiet -- docs check --profile files --lengths docs
 	cargo run --locked --quiet -- docs graph docs .github AGENTS.md README.md crates/ac-cli/src
 	awiki lint -root . -recursive
 
 model-check: .tools/lib/tla2tools.jar
+	$(MAKE) -j3 model-journal model-duty model-conversations
+
+.PHONY: model-journal model-duty model-conversations
+model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),journal,Journal)
 	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)
 	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
 	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
+
+model-duty:
 	$(call TLC,$(DUTY_SPEC_DIR),duty,Duty)
 	$(call TLC,$(DUTY_SPEC_DIR),outage,Outage)
+	$(MAKE) broken-models SPECS="$(DUTY_SPEC_DIR)"
+
+model-conversations:
 	$(call TLC,$(CONVERSATION_SPEC_DIR),containers,Containers)
 	$(call TLC,$(CONVERSATION_SPEC_DIR),restore,Restore)
-	$(MAKE) broken-models SPECS="$(CONVERSATION_SPEC_DIR) $(DUTY_SPEC_DIR)"
+	$(MAKE) broken-models SPECS="$(CONVERSATION_SPEC_DIR)"
 
 # A broken variant is a config named MODEL-VARIANT.cfg whose first line is `\* violates INVARIANT`;
 # the gate fails unless TLC reports exactly that invariant violated for it.
@@ -148,7 +158,8 @@ broken-models: .tools/lib/tla2tools.jar
 		name="$$(basename "$$config" .cfg)"; model="$${name%%-*}"; \
 		expected="$$(sed -n '1s/^\\\* violates //p' "$$config")"; \
 		[ -n "$$expected" ] || { echo "$$config: the first line must be '\* violates INVARIANT'." >&2; exit 1; }; \
-		if java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
+		mkdir -p "target/tlc-tmp-$$name"; \
+		if java -Djava.io.tmpdir="$(CURDIR)/target/tlc-tmp-$$name" -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
 		then echo "$$name: $$expected is violated, as its broken variant requires."; \
 		else echo "$$config: TLC did not report $$expected violated; the invariant no longer rejects this variant." >&2; exit 1; fi; \
 	done; done
@@ -166,7 +177,10 @@ test: .tools/lib/tla2tools.jar
 	cargo test --locked --lib $(subst /,::,$(D))::
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
-verify: doctor formal hook-test context-hook-build
+verify:
+	@echo "== Doctor =="; time $(MAKE) doctor
+	@echo "== Lean =="; time $(MAKE) formal
+	@echo "== Hooks and cargo build =="; time $(MAKE) hook-test context-hook-build
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated
 	$(ISSUESPEC) check-generated
@@ -174,11 +188,11 @@ verify: doctor formal hook-test context-hook-build
 	$(JOURNALSPEC) check-generated
 	$(SLOTSPEC) check-generated
 	$(DUTYSPEC) check-generated
-	$(MAKE) model-check
-	cargo fmt --all -- --check
-	cargo clippy --locked --all-targets -- -D warnings
-	cargo test --locked
-	$(MAKE) docs-verify
+	@echo "== TLC models and broken variants =="; time $(MAKE) model-check
+	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
+	@time cargo clippy --locked --all-targets -- -D warnings
+	@echo "== Rust tests =="; time cargo test --locked
+	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
-	$(MAKE) structural
-	$(MAKE) web-verify
+	@echo "== Structural checks =="; time $(MAKE) structural
+	@echo "== Web verification =="; time $(MAKE) web-verify
