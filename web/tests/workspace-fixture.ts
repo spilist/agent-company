@@ -63,13 +63,30 @@ export class Fixture {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
+  }
+  /** The new post-it input of a board, opened if it is closed. */
+  async fresh(page: Page, board = 'Main') {
+    const form = page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
+    const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+    if (await close.isVisible()) await close.click();
+    if (!await form.isVisible()) await page.getByRole('button', { name: `New post-it on ${board}`, exact: true }).click();
+    await expect(form).toBeVisible();
+    return form;
   }
   async say(page: Page, body = 'Make first use work without my help.') {
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill(body);
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const form = await this.fresh(page);
+    await form.getByRole('textbox', { name: 'New post-it', exact: true }).fill(body);
+    await form.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     return this.show().comments.at(-1)!.thread;
+  }
+  /** Continues the open conversation from the input at its bottom. */
+  async reply(page: Page, body: string) {
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await pane.getByRole('textbox', { name: 'Message', exact: true }).fill(body);
+    await pane.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect.poll(() => this.show().comments.at(-1)?.body).toBe(body);
   }
   thread(id: string) { return this.show().threads.find(t => t.id === id)!; }
   async enroll() {

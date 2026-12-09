@@ -11,7 +11,12 @@ use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
-const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+const HELD: &str =
+    "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
+const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
+const MESSAGES: &str =
+    "(SELECT value FROM workspace_deliveries d, json_each(d.document,'$.messages') WHERE d.id=?2)";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -19,6 +24,22 @@ struct Waiting {
     hold: u64,
     oldest: String,
     direct: bool,
+}
+
+/// Gives the unread selection its rule: SQLite asks the translated `outstanding` for each message.
+fn rules(db: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    db.create_scalar_function(
+        "outstanding",
+        2,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        move |c| {
+            let latest = u64::try_from(c.get::<i64>(1)?).unwrap_or(0);
+            Ok(generated::outstanding(held(c.get(0)?), latest))
+        },
+    )?;
+    Ok(())
 }
 
 impl Waiting {
@@ -63,7 +84,54 @@ impl Waiting {
     }
 }
 
+/// One unread message as its receiver is owed it: its latest text, and for a correction the
+/// amendment the receiver held and when the author amended it.
+struct Unread {
+    id: String,
+    digest: String,
+    actor: String,
+    at: String,
+    engine: String,
+    source: String,
+    body: String,
+    sequence: i64,
+    version: u64,
+    corrects: Option<u64>,
+    corrected: Option<String>,
+}
+
+impl Unread {
+    fn read(r: &rusqlite::Row) -> rusqlite::Result<Self> {
+        let held = r
+            .get::<_, Option<i64>>(8)?
+            .and_then(|n| u64::try_from(n).ok());
+        let latest: Option<String> = r.get(9)?;
+        let latest: Option<(u64, String, String, String)> =
+            latest.and_then(|json| serde_json::from_str(&json).ok());
+        let version = latest.as_ref().map_or(0, |amended| amended.0);
+        let correction = generated::correction(held, version);
+        let (body, digest, amended) = match latest {
+            Some((_, body, digest, at)) => (body, digest, Some(at)),
+            None => (r.get(6)?, r.get(1)?, None),
+        };
+        Ok(Self {
+            id: r.get(0)?,
+            digest,
+            actor: r.get(2)?,
+            at: r.get(3)?,
+            engine: r.get(4)?,
+            source: r.get(5)?,
+            body,
+            sequence: r.get(7)?,
+            version,
+            corrects: held.filter(|_| correction),
+            corrected: amended.filter(|_| correction),
+        })
+    }
+}
+
 pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool) -> Result<bool> {
+    rules(db)?;
     let mut actors = db.prepare(&format!("SELECT DISTINCT actor {UNREAD}"))?;
     let mut actors = actors.query_map(params![thread, session], |r| r.get::<_, String>(0))?;
     Ok(actors
@@ -71,6 +139,7 @@ pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool
 }
 
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
+    rules(db)?;
     let mut pending = vec![];
     for thread in threads::all(db, session)? {
         let Some(session) = thread.session else {
@@ -172,16 +241,16 @@ pub(super) fn claim(
         return Ok(None);
     };
     let mut rows = tx
-        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence {UNREAD} ORDER BY sequence"))?
-        .query_map(params![thread, session.id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
-        })?
+        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence,{HELD},{LATEST} {UNREAD} ORDER BY sequence"))?
+        .query_map(params![thread, session.id], Unread::read)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    rows.retain(|row| limit.is_none() || generated::hooked(row.2 == "commander", limit.is_some()));
+    rows.retain(|row| {
+        limit.is_none() || generated::hooked(row.actor == "commander", limit.is_some())
+    });
     rows.truncate(usize::try_from(generated::most())?);
     let (generation, kind, earlier): (i64, String, i64) = tx.query_row(
         "SELECT generation,json_extract(target,'$.kind'),(SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND sequence<?2) FROM workspace_threads WHERE id=?1",
-        params![thread, rows[0].7],
+        params![thread, rows[0].sequence],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let id = identity()?;
@@ -189,19 +258,20 @@ pub(super) fn claim(
     let mut heading = render::heading(&id, &kind, &thread, earlier);
     if limit.is_some() {
         let fact = "The commander posted this on the workspace page at";
-        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].3));
+        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let mut blocks = vec![];
-    for (id, _, actor, at, engine, source, body, _) in &rows {
+    for row in &rows {
         blocks.push(render::block(
             heading.len() + usize::try_from(reserve)?,
             &render::Entry {
-                id,
-                actor,
-                at,
-                automated: generated::automated(engine),
-                images: images::from_source(source)?.len(),
-                body,
+                id: &row.id,
+                actor: &row.actor,
+                at: &row.at,
+                automated: generated::automated(&row.engine),
+                images: images::from_source(&row.source)?.len(),
+                body: &row.body,
+                corrected: row.corrected.as_deref(),
             },
         ));
     }
@@ -219,16 +289,17 @@ pub(super) fn claim(
         messages: rows[..count]
             .iter()
             .map(|row| Message {
-                id: row.0.clone(),
-                digest: row.1.clone(),
+                id: row.id.clone(),
+                digest: row.digest.clone(),
+                corrects: row.corrects,
             })
             .collect(),
     };
     tx.execute("INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,session.id,generation,serde_json::to_string(&delivery)?,at])?;
-    for message in &delivery.messages {
+    for (message, row) in delivery.messages.iter().zip(&rows) {
         tx.execute(
-            "INSERT INTO workspace_acknowledgements(session,comment,recorded_at) VALUES (?1,?2,?3)",
-            params![session.id, message.id, at],
+            "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",
+            params![session.id, message.id, at, i64::try_from(row.version)?],
         )?;
     }
     tx.commit()?;
@@ -238,7 +309,9 @@ pub(super) fn claim(
 
 fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
     let tx = db.transaction()?;
-    tx.execute("DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM workspace_deliveries d, json_each(d.document,'$.messages') WHERE d.id=?2)", params![session, id])?;
+    // A refused correction gives the receiver back the text it held; a refused message, nothing.
+    tx.execute(&format!("UPDATE workspace_acknowledgements SET amendment=(SELECT json_extract(value,'$.corrects') FROM {MESSAGES} WHERE json_extract(value,'$.id')=comment) WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM {MESSAGES} WHERE json_extract(value,'$.corrects') IS NOT NULL)"), params![session, id])?;
+    tx.execute(&format!("DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM {MESSAGES} WHERE json_extract(value,'$.corrects') IS NULL)"), params![session, id])?;
     tx.execute("DELETE FROM workspace_deliveries WHERE id=?1", [id])?;
     Ok(tx.commit()?)
 }

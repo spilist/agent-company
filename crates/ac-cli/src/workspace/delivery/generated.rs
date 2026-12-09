@@ -1,5 +1,5 @@
 // Generated from journal/spec/Delivery.lean.
-pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
+pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
@@ -126,6 +126,23 @@ pub fn sendable(known: Receiver, owed: bool) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
     (matched && !approximate) && named
+}
+
+/// What a receiver holds of a message is the number of the last amendment it was given with it,
+/// zero for the original text, or nothing. It is owed the message while it holds nothing, and owed a
+/// correction while it holds a text older than the latest.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn outstanding(held: Option<u64>, latest: u64) -> bool {
+    !held.is_some_and(|x| (latest <= x))
+}
+
+/// An outstanding text is a correction when the receiver already holds an earlier text of the message;
+/// a message amended before it was received leaves once, with its latest text.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn correction(held: Option<u64>, latest: u64) -> bool {
+    held.is_some_and(|x| (x < latest))
 }
 
 /// The bytes of one typed text.
@@ -276,6 +293,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
         "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seen" => seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "outstanding" => outstanding(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "correction" => correction(Case::read(&args[0]), Case::read(&args[1])).show(),
         "limit" => limit().show(),
         "most" => most().show(),
         "budget" => budget(Case::read(&args[0])).show(),

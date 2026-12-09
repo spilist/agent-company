@@ -16,9 +16,18 @@ Register an existing session with the commander credential before routing work t
 The browser keeps the capability for its tab; Disconnect clears it while retaining drafts.
 Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
-Write in the persistent **Message** composer, with optional pasted or selected images.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
-Select a board's plus button for a new conversation, or open a post-it to continue that thread.
+An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a board has only **New post-it**, which opens an input inside that board.
+No input floats over the page.
+Writing and sending are two steps.
+**Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: it stays in this browser, shown where it was written and counted on its post-it, survives reload, and can be edited or deleted until it is sent.
+The send button of any input, **Send N written** in the header, or Ctrl/⌘+Shift+Enter anywhere on the page sends everything written, on every post-it, in the order written; in an input that key first keeps the text being typed.
+A message the workspace refuses stays written with the reason shown, and the others still leave.
+Written text lives only in the browser that wrote it, per connected identity; another device does not show it.
+A new post-it sent by itself opens its conversation.
+**Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
+A receiver that was already given the earlier text is given the correction once.
+Pasted or selected images can be attached to a message before it is written.
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
 The Goals line lists goals that still have unfinished work; goals whose every task is accepted or cancelled fold into one count that opens to them.
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
@@ -62,7 +71,7 @@ Anything else leaves the input pending, and the page and `delivery.receivers` in
 The typed text is the message: the line `Agent Company delivery ID`, the conversation, then each unread message with its author, time and id above its quoted body, at most fifty messages and 12 KiB.
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
-The page shows a message as written, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
+The page shows a message as written and not sent while only the page holds it, then as written with no receiver, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
 The commander's input also reaches a Claude Code session inside a running turn, through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>): the session must have started in a checkout whose `.claude/settings.json` carries the two hooks and whose `make context-hook-build` has run, and the controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; the page says when the channel is off.
 `/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
@@ -164,7 +173,7 @@ Without `AC_COMMANDER_LOGIN`, the browser capability remains required in additio
 ## Recovery
 
 A disconnected page shows its last observed state and refreshes on reconnect or return from suspension.
-An unconfirmed write remains in the browser's saved submissions; retry sends the same payload and key.
+An unconfirmed write remains in the browser's saved submissions, and its message stays written and locked until the receipt is known; retry sends the same payload and key.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.
 
@@ -199,7 +208,7 @@ Selecting a board or conversation changes the address, so reload, a sent link an
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.
-The zoom depth and open evidence sections survive refresh; pending write payloads and drafts survive reload.
+The zoom depth and open evidence sections survive refresh; pending write payloads, written messages and the draft in each input survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.

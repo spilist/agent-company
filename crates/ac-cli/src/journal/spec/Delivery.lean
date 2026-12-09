@@ -86,6 +86,36 @@ theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
 it. -/
 def seen (matched approximate named : Bool) : Bool := matched && !approximate && named
 
+/-- What a receiver holds of a message is the number of the last amendment it was given with it,
+zero for the original text, or nothing. It is owed the message while it holds nothing, and owed a
+correction while it holds a text older than the latest. -/
+def outstanding (held : Option Nat) (latest : Nat) : Bool := !held.any (latest ≤ ·)
+
+/-- An outstanding text is a correction when the receiver already holds an earlier text of the message;
+a message amended before it was received leaves once, with its latest text. -/
+def correction (held : Option Nat) (latest : Nat) : Bool := held.any (· < latest)
+
+theorem a_text_is_owed_exactly_to_a_receiver_holding_nothing_or_an_older_text
+    (held : Option Nat) (latest : Nat) :
+    outstanding held latest = true ↔ held = none ∨ ∃ had, held = some had ∧ had < latest := by
+  cases held <;> simp [outstanding]
+
+theorem a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text
+    (held : Option Nat) (latest : Nat) :
+    correction held latest = true ↔ ∃ had, held = some had ∧ had < latest := by
+  cases held <;> simp [correction]
+
+theorem every_correction_is_outstanding (held : Option Nat) (latest : Nat)
+    (corrects : correction held latest = true) : outstanding held latest = true := by
+  cases held <;> simp_all [correction, outstanding]
+
+/-- Giving a receiver the latest text ends what it is owed, so one amendment is delivered once. -/
+theorem nothing_is_owed_once_the_latest_text_is_held (latest : Nat) :
+    outstanding (some latest) latest = false := by simp [outstanding]
+
+theorem an_unamended_message_is_never_corrected (held : Option Nat) :
+    correction held 0 = false := by cases held <;> simp [correction]
+
 /-- The bytes of one typed text. -/
 def limit : Nat := 12288
 /-- The most messages one typed text holds. -/
@@ -173,26 +203,34 @@ def Receiver.label : Receiver → String
 
 /-- How one message's delivery reads on the page. -/
 inductive Status where
-  | unassigned | waiting | sent | seen
+  | written | unassigned | waiting | sent | seen
   deriving Repr, DecidableEq
 
-def status (assigned acknowledged sent seen : Bool) : Status :=
-  if !assigned then .unassigned
+/-- A message is `written` while only the page holds it; once posted it is with the workspace, and
+`acknowledged`, `sent` and `seen` speak of its latest text. -/
+def status (posted assigned acknowledged sent seen : Bool) : Status :=
+  if !posted then .written
+  else if !assigned then .unassigned
   else if sent && !seen then .sent
   else if seen || acknowledged then .seen
   else .waiting
 
 theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
-    (assigned acknowledged sent seen : Bool) :
-    status assigned acknowledged sent seen = .sent ↔
-      assigned = true ∧ sent = true ∧ seen = false := by
-  cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
+    (posted assigned acknowledged sent seen : Bool) :
+    status posted assigned acknowledged sent seen = .sent ↔
+      posted = true ∧ assigned = true ∧ sent = true ∧ seen = false := by
+  cases posted <;> cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
+
+theorem a_message_reads_as_written_exactly_until_it_is_posted
+    (posted assigned acknowledged sent seen : Bool) :
+    status posted assigned acknowledged sent seen = .written ↔ posted = false := by
+  cases posted <;> cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
 
 def Status.name : Status → String
-  | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
+  | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
@@ -207,6 +245,8 @@ rust_module rules where
   emit_fn occupied
   emit_fn sendable
   emit_fn seen
+  emit_fn outstanding
+  emit_fn correction
   emit_fn limit
   emit_fn most
   emit_fn budget
@@ -226,14 +266,14 @@ def bools : List Bool := [false, true]
 
 def tsSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
-  "export const inputStates = [" ++ String.intercalate ", " (bools.flatMap fun a =>
+  "export const inputStates = [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun a =>
     bools.flatMap fun k => bools.flatMap fun s => bools.map fun n =>
-      "'" ++ (status a k s n).name ++ "'") ++ "] as const;\n" ++
+      "'" ++ (status p a k s n).name ++ "'") ++ "] as const;\n" ++
   "export type InputState = typeof inputStates[number];\n" ++
   "export const handed = 'Handed to the agent\\'s hook at';\n" ++
-  "export const inputLabels: Record<InputState, string> = { unassigned: 'Written; no receiver assigned', waiting: 'Waiting to send', sent: 'Sent; not yet seen', seen: 'Seen by' };\n" ++
-  "export function inputState(assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
-  "  const index = Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
+  "export const inputLabels: Record<InputState, string> = { written: 'Written; not sent', unassigned: 'Written; no receiver assigned', waiting: 'Waiting to send', sent: 'Sent; not yet seen', seen: 'Seen by' };\n" ++
+  "export function inputState(posted: boolean, assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
+  "  const index = Number(posted) * 16 + Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
   "  return inputStates[index]!;\n}\n"
 
 end AcDelivery

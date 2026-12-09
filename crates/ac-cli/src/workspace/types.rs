@@ -241,6 +241,9 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    /// The latest amendment, when the author corrected the message; `body` is then its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amended: Option<super::amendments::Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::board::generated::Mark,
 }

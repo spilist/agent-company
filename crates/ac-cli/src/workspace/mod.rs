@@ -1,3 +1,4 @@
+mod amendments;
 mod authority;
 mod board;
 mod client;

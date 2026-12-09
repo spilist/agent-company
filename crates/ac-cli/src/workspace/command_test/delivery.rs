@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "amend.rs"]
+mod amend;
 #[path = "worker.rs"]
 mod worker;
 

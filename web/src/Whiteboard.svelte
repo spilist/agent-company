@@ -1,12 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import InputStatus from './InputStatus.svelte';
-  import { inputStatus } from './input-status.ts';
-  import { actorName, frameOf, threadTitle, type Board, type Depth, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { data, board, depth, selected, open, compose, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void } = $props();
+  import Composer from './Composer.svelte';
+  import { inputStatus, written } from './input-status.ts';
+  import { actorName, frameOf, threadTitle, type Board, type Depth, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
+  let { data, board, depth, selected, open, compose, outbox, upload, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef> } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
+  let composing = $state(false);
   let moved = false;
+  const context = $derived(`board.${board.key}`);
+  const kept = (thread: string) => outbox.items.filter(item => item.context === `thread.${thread}`).length;
+  const drafting = $derived(composing || outbox.items.some(item => item.context === context));
+  function startNote() { composing = !drafting; compose(board); if (composing) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};
@@ -22,7 +28,7 @@
       const recent = data.comments.filter(c => c.thread === thread.id).at(-1);
       const title = threadTitle(data, thread);
       const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
-      const height = local || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
+      const height = local || kept(thread.id) || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
       const x = (index % 2) * 246; let y = 0;
       while (true) {
         const collisions = occupied.filter(other => x < other.x + 238 && x + 238 > other.x && y < other.y + other.height && y + height > other.y);
@@ -36,6 +42,7 @@
   const height = $derived(Math.max(140, ...Object.values(layout).map(item => item.y + item.height + 8)));
   onMount(() => {
     try { positions = JSON.parse(localStorage.getItem(`ac.board.${board.key}`) ?? '{}'); } catch { /* @recovery Layout is disposable; sources stay on the board. */ }
+    composing = !!localStorage.getItem(`ac.compose.${context}`);
     loaded = true;
   });
   $effect(() => { if (loaded) localStorage.setItem(`ac.board.${board.key}`, JSON.stringify(positions)); });
@@ -54,8 +61,9 @@
 </script>
 
 <section class="board" class:overview={depth === 'overview'} aria-label={`${board.title} whiteboard`} data-board={board.key}>
-  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div><button class="add" aria-label={`Start a conversation on ${board.title}`} onclick={() => compose(board)}>＋</button></div>
+  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div><button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting} onclick={startNote}>＋ New post-it</button></div>
   <div class="board-line"><span>{board.threads.length} {board.threads.length === 1 ? 'conversation' : 'conversations'}</span></div>
+  {#if drafting}<div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = false} /></div>{/if}
   <div class="notes" style:height={depth === 'overview' ? 'auto' : `${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}
@@ -76,6 +84,7 @@
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{shortTitle}</h3>
           <InputStatus {data} {thread} {connected} {pending} {busy} />
+          {#if kept(thread.id)}<p class="kept">{kept(thread.id)} {written.toLowerCase()}</p>{/if}
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if depth !== 'overview'}
             {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
@@ -85,13 +94,13 @@
         </button>
       </article>
     {/each}
-    {#if !board.threads.length}<button class="empty-board" onclick={() => compose(board)}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
+    {#if !board.threads.length}<button class="empty-board" onclick={startNote}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
   </div>
 </section>
 
 <style>
   .board { width: 534px; max-width: 100%; flex: 0 0 auto; padding: 6px 0 0; border-top: 2px solid #1c1c1c; background: #fff; }
-  .board-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; }.kind { display: inline-block; font-size: 11px; line-height: 15px; padding: 0 5px; border: 1px solid #bbb; border-radius: 8px; color: #555; text-transform: lowercase; }.board-heading h2 { margin: 2px 0 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: 18px; background: none; border: 0; padding: 2px 6px; }
+  .board-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; }.kind { display: inline-block; font-size: 11px; line-height: 15px; padding: 0 5px; border: 1px solid #bbb; border-radius: 8px; color: #555; text-transform: lowercase; }.board-heading h2 { margin: 2px 0 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: 13px; background: none; border: 1px solid #bbb; padding: 2px 8px; white-space: nowrap; color: #1a4fa0; }.new-note { margin: 0 0 10px; border: 1px dashed #bbb; border-radius: 8px; overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: 12px; font-weight: 600; color: #7a4a00; flex-shrink: 0; }
   .board-line { margin: 2px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #eee; color: #666; font-size: 12px; }.notes { position: relative; }
   .note { position: absolute; width: 238px; padding: 8px 10px; background: #fff; border: 1px solid #c9c9c9; border-radius: 8px; overflow: hidden; }.note.needs-attention { border-left: 5px solid #d1242f; }.chosen { outline: 2px solid #1c1c1c; outline-offset: 2px; }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: #555; font-size: 11px; line-height: 15px; padding: 0 6px; border: 1px solid #bbb; border-radius: 8px; }.needs-attention .status { color: #d1242f; border-color: #d1242f; font-weight: 600; }.grip { border: 0; background: transparent; padding: 2px 4px; color: #666; cursor: grab; touch-action: none; }

@@ -88,6 +88,10 @@ For delegated creation the body remains an assistant message; the mission's orig
 `discuss` opens a non-task target conversation; it can yield knowledge without task creation or completion.
 `comment` and `acknowledge` identify `thread`; an acknowledgement records receipt only.
 Messages and source digests are immutable and ordered.
+`amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
+The stored message keeps its original body, source and digest, and each amendment is its own preserved record with its own digest; `show` gives the latest text as `body` and the original, the amendment's id, time and digest under `amended`.
+A conversation's coverage digest reads each message's latest text, so an amendment is new input: an earlier interpretation, proposal or question basis stops being current, while the number of messages and each message's place stay.
+An acknowledgement records which text its session holds, and `acknowledged_by` names only the sessions that hold the latest; the [delivery contract](<delivery/Delivery Contract.md>) states when a correction is delivered.
 Images are authenticated, content-addressed stored bytes linked to the preserved message; they can be downloaded through `workspace image` for agent inspection.
 `frame` records agent-authored title, summary, next condition and attention ownership against the exact thread basis.
 `interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
@@ -166,6 +170,7 @@ Historical heads remain visible but cannot be represented as current evidenced k
 
 Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
 Schema 12 reduces a delivery attempt to when it was sent and seen, as the [delivery contract](<delivery/Delivery Contract.md>) states.
+Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
 The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.

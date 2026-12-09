@@ -176,7 +176,7 @@ test('long card title and waiting reason remain readable at both depths and widt
   } finally { await f.close(); }
 });
 
-test('a rejected submission clears pending and reports the rejection while retaining the draft', async ({ page }) => {
+test('a rejected submission clears pending and reports the rejection while the message stays written', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); await f.say(page, 'Existing message');
@@ -184,7 +184,10 @@ test('a rejected submission clears pending and reports the rejection while retai
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the rejected draft');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(page.getByText('Fixture rejected this input')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep the rejected draft');
+    const kept = page.getByRole('group', { name: 'Written message', exact: true });
+    await expect(kept).toContainText('Written; not sent');
+    await expect(kept).toContainText('Keep the rejected draft');
+    await expect(kept.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
   } finally { await f.close(); }
 });

@@ -5,8 +5,9 @@
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, frameOf, fileLink, parentTitle, threadTitle, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { data, thread, connected, pending, busy, send, disabled, download, loadImage, close, open, visit }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void } = $props();
+  import Composer from './Composer.svelte';
+  import { actorName, frameOf, fileLink, parentTitle, threadTitle, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, close, open, visit }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
@@ -37,13 +38,14 @@
       <Delivery {data} {thread} />
     {/if}
   </div>
+  <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} label="Message" placeholder="Continue this conversation…" />
 </aside>
 <style>
-  .pane { position: fixed; top: 48px; right: 0; bottom: var(--workspace-dock, 130px); width: 560px; max-width: 100vw; z-index: 20; background: #fff; border-left: 1px solid #ddd; display: flex; flex-direction: column; color: #1c1c1c; }
+  .pane { position: fixed; top: var(--workspace-top, 48px); right: 0; bottom: 0; width: 560px; max-width: 100vw; z-index: 20; background: #fff; border-left: 1px solid #ddd; display: flex; flex-direction: column; color: #1c1c1c; }
   header { padding: 8px 12px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }.parent { margin: 0; font-size: 11px; color: #666; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.close { border: 0; background: none; font-size: 20px; padding: 0 6px; }
   h2 { font-size: 17px; font-weight: 700; line-height: 1.4; margin: 2px 12px; overflow-wrap: anywhere; }.owner { margin: 0 12px 2px; color: #666; font-size: 12px; line-height: 1.3; }
   nav { display: flex; margin: 0; padding: 0 0 0 0; border-bottom: 1px solid #ddd; }nav button { border: 0; background: none; border-radius: 0; padding: 0 14px; min-height: 44px; font-size: 14px; color: #666; border-bottom: 3px solid transparent; }nav button.active { color: #1c1c1c; font-weight: 700; border-bottom-color: #1c1c1c; }
-  .pane-body { padding: 8px 12px; overflow: auto; overscroll-behavior: contain; min-height: 0; }.interpretation { border-left: 3px solid #bbb; padding: 6px 10px; margin-bottom: 14px; font-size: 13px; line-height: 1.5; background: #f7f7f7; }.interpretation p { margin: 3px 0; }.interpretation.stale { border-color: #b45309; background: #fdf3e3; }.eyebrow { font-size: 11px; color: #888; text-transform: lowercase; }.next { color: #555; }
+  .pane-body { padding: 8px 12px; overflow: auto; overscroll-behavior: contain; min-height: 30px; flex: 1; }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; max-height: 60%; overflow-y: auto; overscroll-behavior: contain; }.interpretation { border-left: 3px solid #bbb; padding: 6px 10px; margin-bottom: 14px; font-size: 13px; line-height: 1.5; background: #f7f7f7; }.interpretation p { margin: 3px 0; }.interpretation.stale { border-color: #b45309; background: #fdf3e3; }.eyebrow { font-size: 11px; color: #888; text-transform: lowercase; }.next { color: #555; }
   section { margin-bottom: 16px; }h3 { font-size: 15px; }h4 { font-size: 13px; }.task { border-bottom: 1px solid #ddd; padding-bottom: 12px; }details { font-size: 12px; margin: 10px 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: 13px; }code { font-size: 12px; overflow-wrap: anywhere; }.linked { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 13px; }.linked button { font-size: 12px; }.assessment { padding: 8px; background: #f6f6f6; font-size: 12px; margin-top: 10px; }.evidence { line-height: 1.5; overflow-wrap: anywhere; }
-  @media (max-width: 650px) { .pane { top: 48px; }.pane-body { padding: 10px 12px; }header { padding: 8px 12px 0; }h2 { font-size: 17px; margin: 4px 12px; }.owner { margin: 0 12px 6px; }nav button { padding: 0 10px; font-size: 13px; } }
+  @media (max-width: 650px) { .pane-body { padding: 10px 12px; }header { padding: 8px 12px 0; }h2 { font-size: 17px; margin: 4px 12px; }.owner { margin: 0 12px 6px; }nav button { padding: 0 10px; font-size: 13px; } }
 </style>
