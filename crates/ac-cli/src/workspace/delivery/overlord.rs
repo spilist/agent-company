@@ -89,13 +89,32 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
-pub fn create(base: &str, request: &str, target: &str, cwd: &str) -> Result<String> {
+pub fn create(
+    base: &str,
+    request: &str,
+    target: &str,
+    cwd: &str,
+) -> Result<std::result::Result<String, String>> {
     let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
-    let answer = post(base, "terminal-create", body)??;
-    Ok(answer["pane"]
+    let mut response = agent(10)
+        .post(format!("{base}/api/terminal-create"))
+        .header("x-overlord", "ac")
+        .send_json(body)?;
+    let status = response.status();
+    let body: Value = response.body_mut().read_json().unwrap_or_default();
+    if status.is_client_error() && status.as_u16() != 408 {
+        return Ok(Err(format!(
+            "overlord answered {status}: {}",
+            body["error"].as_str().unwrap_or("no reason given")
+        )));
+    }
+    if !status.is_success() {
+        return Err(format!("overlord answered {status}; window creation is uncertain").into());
+    }
+    Ok(Ok(body["pane"]
         .as_str()
-        .ok_or("overlord named no pane")?
-        .into())
+        .ok_or("overlord named no pane; window creation is uncertain")?
+        .into()))
 }
 
 pub fn close(base: &str, pane: &str) -> Result<()> {

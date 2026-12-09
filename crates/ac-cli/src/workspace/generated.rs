@@ -190,8 +190,11 @@ pub fn allowed(action: Action, facts: &Facts) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn assignment_authority(administrator: bool, manage: bool) -> bool {
-    administrator || manage
+pub fn assignment_authority(action: Action, administrator: bool, manage: bool) -> bool {
+    match action {
+        Action::Assign => administrator || manage,
+        _ => manage,
+    }
 }
 
 #[rustfmt::skip]
@@ -475,7 +478,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "guard_capability" => guard_capability(Case::read(&args[0])).show(),
         "action_capability" => action_capability(Case::read(&args[0])).show(),
         "allowed" => allowed(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
-        "assignment_authority" => assignment_authority(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "assignment_authority" => assignment_authority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

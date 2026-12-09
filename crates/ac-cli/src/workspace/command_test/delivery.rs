@@ -66,6 +66,14 @@ impl Overlord {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            if sent["target"] == "uncertain" {
+                write!(
+                    stream,
+                    "HTTP/1.1 500 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                )
+                .unwrap();
+                return;
+            }
             if sent["target"] == "bad" {
                 write!(
                     stream,

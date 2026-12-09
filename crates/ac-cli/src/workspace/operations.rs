@@ -69,11 +69,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         participant: commander || session,
         create: has(Capability::Create)?,
         work: has(Capability::Work)?,
-        manage: if matches!(request.command, Command::Assign { .. }) {
-            generated::assignment_authority(administrator, has(Capability::Manage)?)
-        } else {
-            has(Capability::Manage)?
-        },
+        manage: generated::assignment_authority(
+            request.command.action(),
+            administrator,
+            has(Capability::Manage)?,
+        ),
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
         routed: assigned.as_deref().is_none_or(|id| id == request.actor),
@@ -408,6 +408,9 @@ pub(super) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     Ok(())
 }
 pub(super) fn authority_text(db: &Connection, request: &Request) -> Result<String> {
+    if request.actor == "controller" {
+        return Ok("Authenticated workspace administrator controller".into());
+    }
     Ok(format!(
         "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
         serde_json::to_string(&decision_authority(db, request)?)?

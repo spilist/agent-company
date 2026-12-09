@@ -62,6 +62,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     std::fs::write(bin.join("codex"), AGENT).unwrap();
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
+    w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion", "session":null}));
     let slot = |n: u8| format!("{}/slots/{n}", root.display());
     let listed =
         |agent: &str, state: &str, facts: Value| pane("%5", agent, "thread-9", state, facts);
@@ -73,6 +74,19 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         listed("shell", "running", facts)
     };
 
+    let invalid = [
+        "start",
+        w.store.to_str().unwrap(),
+        &w.endpoint,
+        "bad-agent",
+        TASK,
+        "not-an-agent",
+        "%1",
+    ];
+    assert_eq!(
+        worker(&w, "", &invalid).output().unwrap().status.code(),
+        Some(2)
+    );
     let args = [
         "start",
         w.store.to_str().unwrap(),
@@ -175,7 +189,13 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     assert_eq!(view["grants"][0]["scope"], scope);
     assert_eq!(view["grants"][0]["capabilities"], json!(["work"]));
     assert_eq!(view["grants"][0]["issuer"], "controller");
-    assert_eq!(view["threads"][0]["session"], "w5");
+    let task_thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == TASK)
+        .unwrap();
+    assert_eq!(task_thread["session"], "w5");
 
     w.apply(
         "take",
@@ -263,4 +283,17 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         Some(2),
         "a registered name cannot be reused"
     );
+    let args = [
+        "start",
+        w.store.to_str().unwrap(),
+        &w.endpoint,
+        "uncertain",
+        TASK,
+        "codex",
+        "uncertain",
+    ];
+    let output = worker(&w, "", &args).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("uncertain; slot remains held"));
+    assert!(Path::new(&files).join("worker.json").exists());
 }

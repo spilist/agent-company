@@ -92,32 +92,47 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
         .into());
     }
     source(&view, &json!(task))?;
+    ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
     let claim = slots::claim(Path::new("."), name, "HEAD")?;
-    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
-    let files = tree.join(".worker");
-    let _ = fs::remove_dir_all(&files);
-    fs::create_dir(&files)?;
-    fs::write(files.join(".gitignore"), "*\n")?;
-    let (ac, key) = (
-        std::env::current_exe()?,
-        store.join(format!("credentials/{name}.key")),
-    );
-    let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
-    let prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
-    );
-    fs::write(files.join("prompt.txt"), prompt)?;
-    let begun = begin(&json!(agent), &tree, &files)?;
-    let cwd = begun.cwd.to_string_lossy();
-    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
-    let mut record = json!({"task":task,"agent":agent,"request":request});
-    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    save(&record)?;
-    let pane = match overlord::create(&base, &request, target, &cwd) {
-        Ok(pane) => pane,
+    let prepared = (|| -> Result<_> {
+        let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
+        let files = tree.join(".worker");
+        let _ = fs::remove_dir_all(&files);
+        fs::create_dir(&files)?;
+        fs::write(files.join(".gitignore"), "*\n")?;
+        let (ac, key) = (
+            std::env::current_exe()?,
+            store.join(format!("credentials/{name}.key")),
+        );
+        let (at, folder) = (tree.display(), files.display());
+        let (ac_text, key) = (ac.display(), key.display());
+        let prompt = format!(
+            "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac_text}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
+        );
+        fs::write(files.join("prompt.txt"), prompt)?;
+        let begun = begin(&json!(agent), &tree, &files)?;
+        let cwd = begun.cwd.to_string_lossy().into_owned();
+        let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
+        let mut record = json!({"task":task,"agent":agent,"request":request});
+        fs::write(files.join("worker.json"), record.to_string())?;
+        Ok((files, ac, cwd, request, record))
+    })();
+    let (files, ac, cwd, request, mut record) = match prepared {
+        Ok(prepared) => prepared,
         Err(error) => {
             slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
             return Err(error);
+        }
+    };
+    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
+    let pane = match overlord::create(&base, &request, target, &cwd) {
+        Ok(Ok(pane)) => pane,
+        Ok(Err(error)) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
+            return Err(error.into());
+        }
+        Err(error) => {
+            return Err(format!("Window creation is uncertain; slot remains held: {error}").into());
         }
     };
     let listed = overlord::sessions(&base)?;
@@ -132,7 +147,7 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
     save(&record)?;
-    let line = format!("{ac} worker enter {name}");
+    let line = format!("{} worker enter {name}", ac.display());
     if let Some(refusal) = overlord::keys(&base, &pane, None, &request, &line)? {
         return Err(format!("The enter line was not typed: {refusal}").into());
     }
@@ -194,7 +209,10 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|t| t["target"] == json!({"kind":"task","id":record["task"]}))
+                .find(|t| {
+                    t["id"] == record["task"]
+                        && t["target"] == json!({"kind":"task","id":record["task"]})
+                })
                 .ok_or("The task has no conversation")?;
             if thread["session"] != json!(name) {
                 apply(

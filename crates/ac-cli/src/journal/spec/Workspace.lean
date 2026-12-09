@@ -46,7 +46,10 @@ def required : Action → List Guard
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
 
-def assignmentAuthority (administrator manage : Bool) : Bool := administrator || manage
+def assignmentAuthority (action : Action) (administrator manage : Bool) : Bool :=
+  match action with
+  | .assign => administrator || manage
+  | _ => manage
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
