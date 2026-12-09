@@ -80,6 +80,13 @@ export interface RecordedReview { id: string; proposal: string; recorder: string
 export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string }
 export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null }
 
+/** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
+export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
+  const last = data.comments.filter(c => c.thread === thread.id).at(-1);
+  return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
+}
+/** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
+export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 export function frameOf(data: Workspace, thread: Thread): Frame | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
 export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Workspace, target: Target): string {

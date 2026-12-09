@@ -206,7 +206,7 @@ test('a shared question exposes every affected identity and context from the ove
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Open synthetic-responsibility-99 board ↗', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
-    await page.getByRole('button', { name: 'Work & evidence', exact: true }).click();
+    await page.getByText('Delivery', { exact: true }).click();
     await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
     await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not delivered: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
@@ -295,7 +295,7 @@ test('finished tasks retain their result when their conversation has no assigned
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
-    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByRole('button', { name: 'Work & evidence' }).click();
+    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.close(); }
 });

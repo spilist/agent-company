@@ -25,7 +25,7 @@
   $effect(() => { if (comments.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work and its original source are under Work & evidence.</p>{/if}
+  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each comments as message (message.id)}
     {@const question = data.questions.find(q => q.id === message.id)}
     <article class="message" class:human={message.actor === 'commander'} class:uncovered={message.mark === 'uncovered'} aria-label={`Message from ${actorName(data, message.actor)}`}>

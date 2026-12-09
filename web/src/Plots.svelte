@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import Composer from './Composer.svelte';
   import { written } from './input-status.ts';
-  import { addressOf, contextOf, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, contextOf, lastWords, stamp, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let composing = $state('');
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
@@ -34,7 +34,7 @@
       {#if board.kind !== 'area'}
         <ul class="notes" aria-label="Conversations">
           {#each notes(board) as thread (thread.id)}
-            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}{threadTitle(data, thread)}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
+            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}<span class="t">{threadTitle(data, thread)}</span>{#if lastWords(data, thread)}{@const said = lastWords(data, thread)!}<span class="last">{said.who} · {stamp(said.at)}: {said.line}</span>{/if}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
           {:else}<li class="line">No conversation yet.</li>{/each}
         </ul>
       {/if}
@@ -58,8 +58,10 @@
   .squares { margin: 0 0 6px; }
   .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
-  .note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
+  .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
   .note:hover { text-decoration: underline; }
+  .t { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .last { display: block; margin-top: 2px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note.needs { border-left: 4px solid var(--need); font-weight: 700; }
   .add { margin-top: 6px; font-size: var(--fs-ui); text-decoration: underline; background: none; padding: 2px 0; }
   .new-note { margin-top: 6px; }

@@ -41,7 +41,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
       }).toBe(true);
       expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 560) - 30);
-      for (const view of ['Knowledge', 'Work & evidence', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
+      for (const view of ['Knowledge', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
       await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
     } finally { await f.close(); }
   });

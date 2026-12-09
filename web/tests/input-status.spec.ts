@@ -31,9 +31,8 @@ test('latest input updates on both surfaces and does not inherit another attempt
     attempt.hook = true; await check("Handed to the agent's hook at "); delete attempt.hook;
     attempt.problem = 'overlord answered 500';
     await check('Delivered; not yet seen · overlord answered 500');
-    await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();
+    await pane.getByText('Delivery', { exact: true }).click();
     await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivered; not seen · overlord answered 500 attempt');
-    await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
     attempt.seen_at = new Date().toISOString();
     await check('Seen by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));

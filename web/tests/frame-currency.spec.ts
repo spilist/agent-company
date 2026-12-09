@@ -56,8 +56,8 @@ test('the board and conversation follow the reported currency of an interpretati
   await page.reload();
   await card.locator('.note-content').click();
   await expect(pane.getByText('EARLIER INTERPRETATION · NEW CONTEXT', { exact: true })).toBeVisible();
-  await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();
-  await expect(pane.getByText('Complete', { exact: true })).toBeVisible();
+  await expect(pane.getByText(/^Work · Complete/)).toBeVisible();
+  await pane.getByText(/^Work · /).click();
   await expect(pane.getByText('accept · Accepted technical result.', { exact: true })).toBeVisible();
 
   data.frames.push({ ...frame, id: 'refreshed', recorded_at: refreshed, summary: 'Technical assessment accepted; human acceptance is separate.', next: 'Wait for a new eligible case.' });

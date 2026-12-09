@@ -3,7 +3,7 @@
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
   import { inputStatus, written } from './input-status.ts';
-  import { actorName, contextOf, frameOf, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
+  import { actorName, contextOf, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
   let { data, board, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
@@ -78,7 +78,8 @@
       {@const titlePrefix = rawPrefix.length < title.length && wordBreak >= 12 ? rawPrefix.slice(0, wordBreak) : rawPrefix}
       {@const continuation = !frame && messages.length === 1 && normalized.startsWith(title) && normalized.length > titlePrefix.length}
       {@const shortTitle = continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
-      {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : recent?.body}
+      {@const said = lastWords(data, thread)}
+      {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : said ? `${said.who} · ${stamp(said.at)}: ${said.line}` : ''}
       {@const item = layout[thread.id]}
       {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && q.state !== 'answered' && q.state !== 'superseded' && q.affects.length)}
       <article class="note" class:chosen={selected === thread.id} class:needs-attention={thread.status.needs_me} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
@@ -88,7 +89,7 @@
           <InputStatus {data} {thread} {connected} {pending} {busy} />
           {#if kept(thread.id)}<p class="kept">{kept(thread.id)} {written.toLowerCase()}</p>{/if}
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
-          {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{frame ? frame.summary : preview}</p>{/if}
+          {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{preview}</p>{/if}
             {#if frame}<p class="next"><span>{thread.interpretation?.current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
           <div class="note-foot"><span>{actorName(data, thread.session)}</span><span>{thread.coverage.count} ↗</span></div>
         </button>
