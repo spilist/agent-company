@@ -57,8 +57,8 @@ One warm-cache measurement on this host, with a debug-profile hook executable, 1
 | New-session handoff | 0.24–0.25 s | 22 MiB |
 | Resume recovery from the 130 MiB rollout, twice | 0.40–0.42 s | 48 MiB |
 
-Every prompt pays the first row, because the wrapper re-hashes the sources and executable before each run.
-The retained hook generations had reached 27 directories and 630 MiB within two days of source edits; builds now remove generations older than seven days, which the dated fixture exercised and which has removed nothing here yet.
+Every prompt pays the first row, because the wrapper re-hashes the sources before each run; it now hashes the executable once per generation, which took 20 prompt events against scratch state from about 175 ms to about 52 ms each.
+The retained hook generations had reached 27 directories and 630 MiB within two days of source edits; builds keep three generations and the thirty newest links to retired ones, because the earlier seven-day rule never fired while each build re-dated every link, and one build over a copy of 104 such links removed 74.
 These are single observations, not cold-cache or sustained measurements, and say nothing about provider-side cost of the added context.
 
 The archive's Claude Code adapter imported this checkout's first Claude session transcript, 1,741,049 bytes, into an isolated store in 0.22 seconds with 19 MiB maximum RSS.

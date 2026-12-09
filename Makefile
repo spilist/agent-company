@@ -22,7 +22,7 @@ DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
 TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own web-browser company-view web-verify model-check test journal-view workspace-view
+.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -41,7 +41,7 @@ hooks:
 hook-test:
 	sh .githooks/test-pre-commit
 
-context-hook-build:
+context-hook-build: tools-own
 	sh .codex/build-context-hook.sh
 
 install:
@@ -54,7 +54,7 @@ upgrade:
 	$(MAKE) workspace-view
 	target/release/ac workspace upgrade "$${AC_STORE:-$$HOME/.local/share/agent-company}" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" web/dist/workspace "$$(git rev-parse HEAD)"
 
-doctor:
+doctor: tools-own
 	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
 	@test "$$(awiki --version)" = '$(AWIKI_VERSION)' || { echo 'awiki must match tools.mk; run make bootstrap.' >&2; exit 1; }
 	@test "$$(nose --version)" = 'nose $(NOSE_VERSION)' || { echo 'nose must match tools.mk; run make bootstrap.' >&2; exit 1; }
@@ -84,6 +84,19 @@ web-share:
 
 web-own:
 	@test ! -L web/node_modules || { echo 'web/node_modules links to another checkout, so checks would read that checkout'"'"'s sources. Run make web-share.' >&2; exit 1; }
+
+# A hook build writes its generations into .tools and selects one there, so a worktree links the
+# main checkout's bin and lib and never the folder itself.
+tools-share:
+	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/.tools"; \
+	if [ -L .tools ]; then unlink .tools; fi; \
+	if [ "$$main" -ef .tools ]; then echo 'This is the main checkout; run make bootstrap.' >&2; exit 1; fi; \
+	test -d "$$main/bin" || { echo "Run make bootstrap in $$(dirname "$$main") first." >&2; exit 1; }; \
+	if [ -d .tools/bin ] && [ ! -L .tools/bin ]; then echo '.tools is already its own install.' >&2; exit 1; fi; \
+	mkdir -p .tools; ln -sfn "$$main/bin" .tools/bin; ln -sfn "$$main/lib" .tools/lib
+
+tools-own:
+	@test ! -L .tools || { echo '.tools links to another checkout, so a hook build would replace that checkout'"'"'s hook. Run make tools-share.' >&2; exit 1; }
 
 web-browser:
 	cd web && $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium

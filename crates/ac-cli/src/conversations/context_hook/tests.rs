@@ -249,32 +249,19 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     .unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(root.join("source"), "original").unwrap();
-    let manifest = Command::new("shasum")
-        .args(["-a", "256", ".codex/context-hook.sh", "source"])
-        .current_dir(root)
-        .output()
+    let seal = |paths: &[&str], name: &str| {
+        let mut shasum = Command::new("shasum");
+        let output = shasum.args(["-a", "256"]).args(paths).current_dir(root);
+        let digests = output.output().unwrap().stdout;
+        fs::write(
+            root.join(".tools/context-generations/gen.test").join(name),
+            digests,
+        )
         .unwrap();
-    assert!(manifest.status.success());
-    fs::write(
-        root.join(".tools/context-generations/gen.test/source.manifest"),
-        manifest.stdout,
-    )
-    .unwrap();
-    let manifest = Command::new("shasum")
-        .args([
-            "-a",
-            "256",
-            ".tools/context-generations/gen.test/ac-context",
-        ])
-        .current_dir(root)
-        .output()
-        .unwrap();
-    assert!(manifest.status.success());
-    fs::write(
-        root.join(".tools/context-generations/gen.test/binary.manifest"),
-        manifest.stdout,
-    )
-    .unwrap();
+    };
+    let binary = [".tools/context-generations/gen.test/ac-context"];
+    seal(&[".codex/context-hook.sh", "source"], "source.manifest");
+    seal(&binary, "binary.manifest");
     let run = || {
         let output = Command::new("sh")
             .arg(".codex/context-hook.sh")
@@ -285,7 +272,20 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         assert!(output.status.success());
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
+    let original = fs::read(&executable).unwrap();
+    let verified = root.join(".tools/context-verified");
+    let tamper = |later: u64| {
+        fs::write(&executable, original.to_ascii_uppercase()).unwrap();
+        let time = std::time::SystemTime::now() + std::time::Duration::from_secs(later);
+        let file = fs::File::options().write(true).open(&executable).unwrap();
+        file.set_modified(time).unwrap();
+        let refused = run()["systemMessage"].to_string();
+        fs::write(&executable, &original).unwrap();
+        refused.contains("failed verification")
+    };
+    assert!(tamper(0) && !verified.exists());
     assert_eq!(run()["captured"], true);
+    assert!(verified.exists() && tamper(60));
     let failing = |provider: &str| {
         Command::new("sh")
             .args([".codex/context-hook.sh", provider])
@@ -323,20 +323,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         "#!/bin/sh\nif [ \"$2\" = context-hook-version ]; then echo 2; exit; fi\n: > unsupported-marker\n",
     )
     .unwrap();
-    let manifest = Command::new("shasum")
-        .args([
-            "-a",
-            "256",
-            ".tools/context-generations/gen.test/ac-context",
-        ])
-        .current_dir(root)
-        .output()
-        .unwrap();
-    fs::write(
-        root.join(".tools/context-generations/gen.test/binary.manifest"),
-        manifest.stdout,
-    )
-    .unwrap();
+    seal(&binary, "binary.manifest");
     assert!(
         run()["systemMessage"]
             .as_str()
