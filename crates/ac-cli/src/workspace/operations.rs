@@ -48,7 +48,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     let target = target_key(db, request)?;
     let session = store::load_session(db, &request.actor).is_ok();
     let commander = request.actor == "commander";
-    let administrator = commander || request.actor == "controller";
+    let administrator = commander || request.actor == "administration";
+    if let Some(acting) = &request.acting {
+        if request.actor != "administration" {
+            return Err("Only the administration key names an acting session".into());
+        }
+        store::load_session(db, acting)?;
+    }
     let assigned: Option<String> = if let Some(thread) = request.command.thread() {
         db.query_row(
             "SELECT session FROM workspace_threads WHERE id=?1",
@@ -69,11 +75,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         participant: commander || session,
         create: has(Capability::Create)?,
         work: has(Capability::Work)?,
-        manage: generated::assignment_authority(
-            request.command.action(),
-            administrator,
-            has(Capability::Manage)?,
-        ),
+        manage: has(Capability::Manage)?,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
         routed: assigned.as_deref().is_none_or(|id| id == request.actor),
@@ -140,7 +142,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             label,
         } => {
             journal::store::validate_key(session)?;
-            if ["controller", "commander"].contains(&session.as_str()) {
+            if generated::reserved(session) {
                 return Err("Session identity is reserved".into());
             }
             if !super::provider::generated::provider_kind(engine) {
@@ -408,9 +410,6 @@ pub(super) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     Ok(())
 }
 pub(super) fn authority_text(db: &Connection, request: &Request) -> Result<String> {
-    if request.actor == "controller" {
-        return Ok("Authenticated workspace administrator controller".into());
-    }
     Ok(format!(
         "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
         serde_json::to_string(&decision_authority(db, request)?)?

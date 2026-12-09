@@ -142,6 +142,7 @@ pub fn execute(
             let grant = Grant {
                 id: request.key.clone(),
                 issuer: request.actor.clone(),
+                acting: request.acting.clone(),
                 session: session.clone(),
                 scope: scope.clone(),
                 capabilities: capabilities.clone(),

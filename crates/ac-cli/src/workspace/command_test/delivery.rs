@@ -16,6 +16,7 @@ struct Stand {
     panes: Vec<Value>,
     then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
+    lost: Option<Value>,
     observations: usize,
     posts: Vec<(bool, u16, Value)>,
 }
@@ -66,18 +67,18 @@ impl Overlord {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
-            if sent["target"] == "uncertain" {
+            let asked_again = stand.lost.as_ref() == Some(&sent);
+            let failure = match sent["target"].as_str().unwrap() {
+                "bad" => Some(409),
+                "uncertain" => Some(500),
+                "lost" if !asked_again => Some(500),
+                _ => None,
+            };
+            if let Some(status) = failure {
+                stand.lost = Some(sent);
                 write!(
                     stream,
-                    "HTTP/1.1 500 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
-                )
-                .unwrap();
-                return;
-            }
-            if sent["target"] == "bad" {
-                write!(
-                    stream,
-                    "HTTP/1.1 400 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
                 )
                 .unwrap();
                 return;

@@ -10,20 +10,23 @@ use std::{
 
 pub mod generated;
 
-const HELP: &str = "usage: ac worker start STORE ENDPOINT NAME TASK AGENT TARGET
-       ac worker pass STORE ENDPOINT NAME
+const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK AGENT TARGET
+       ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
 
 start, run in the repository, claims a work slot labelled NAME, records the start in the slot,
 asks the overlord daemon at AC_OVERLORD for a window beside pane TARGET and types this program's
 path with `worker enter NAME` there. pass prints where the session stands and does one thing:
-registers NAME with the session id overlord reports and grants it work on TASK alone, types the
-agent's exit text after its report, closes the pane, or revokes the grant and releases a slot
-without uncommitted work. enter is the typed line: it runs AGENT once, only in the recorded pane,
-with a terminal program's environment, and writes its exit status.
-STORE is the workspace store whose key administers; ENDPOINT includes /agent-company.
-Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at;
-a start that cannot create a window releases its slot.";
+registers NAME with the session id overlord reports, grants it work on TASK alone and assigns it
+TASK's conversation, types the agent's exit text after its report, closes the pane, or revokes the
+grant and releases a slot without uncommitted work. enter is the typed line: it runs AGENT once,
+only in the recorded pane, with a terminal program's environment, and writes its exit status.
+KEY is the credential file of the session that starts the worker: it reads the workspace and
+assigns the conversation under that session's own name, which needs manage on TASK. STORE is the
+workspace store whose administration key registers, grants and revokes, naming that session as
+acting; ENDPOINT includes /agent-company.
+Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at.
+A start that made no window releases its slot; one that may have made a window keeps it.";
 
 const KEPT: [&str; 11] = [
     "PATH",
@@ -69,70 +72,70 @@ fn source(view: &Value, task: &Value) -> Result<Value> {
     Ok(last.ok_or("The mission has no revision")?["source"].clone())
 }
 
+/// The task's own conversation, refused while another session is working the task.
+fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
+    let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
+    let phase = named(&view["journal"]["tasks"], "id", task).map(|task| &task["state"]["phase"]);
+    if phase == Some(&json!("running")) && thread["session"] != json!(name) {
+        return Err(format!(
+            "Refused: session {} has taken task {task} and is working it; nothing was taken from it",
+            thread["session"]
+        )
+        .into());
+    }
+    Ok(thread)
+}
+
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
     let agent = agent.ok_or("AGENT is not a known agent")?;
     Ok(agent.interactive(tree, &files.join("prompt.txt")))
 }
 
-fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -> Result<Value> {
+fn start(store: &Path, endpoint: &str, starter: &Path, names: [&str; 4]) -> Result<Value> {
+    let [name, task, agent, target] = names;
     crate::journal::store::validate_key(name)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
     let (base, store) = (base()?, fs::canonicalize(store)?);
-    let view = client::json_call(endpoint, &store.join("controller.key"), "state", None)?;
-    if !generated::name_available(
-        named(&view["sessions"], "id", &json!(name)).is_some(),
-        credentials::path(&store, Some(name))?.exists(),
-    ) {
-        return Err(format!(
-            "Worker name {name} was already registered or has a credential; choose a new name"
-        )
-        .into());
+    let view = client::json_call(endpoint, starter, "state", None)?;
+    if named(&view["sessions"], "id", &json!(name)).is_some() {
+        return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
     source(&view, &json!(task))?;
+    conversation(&view, &json!(task), name)?;
     ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
     let claim = slots::claim(Path::new("."), name, "HEAD")?;
-    let prepared = (|| -> Result<_> {
-        let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
-        let files = tree.join(".worker");
-        let _ = fs::remove_dir_all(&files);
-        fs::create_dir(&files)?;
-        fs::write(files.join(".gitignore"), "*\n")?;
-        let (ac, key) = (
-            std::env::current_exe()?,
-            store.join(format!("credentials/{name}.key")),
-        );
-        let (at, folder) = (tree.display(), files.display());
-        let (ac_text, key) = (ac.display(), key.display());
-        let prompt = format!(
-            "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac_text}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
-        );
-        fs::write(files.join("prompt.txt"), prompt)?;
-        let begun = begin(&json!(agent), &tree, &files)?;
-        let cwd = begun.cwd.to_string_lossy().into_owned();
-        let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
-        let record = json!({"task":task,"agent":agent,"request":request});
-        fs::write(files.join("worker.json"), record.to_string())?;
-        Ok((files, ac, cwd, request, record))
-    })();
-    let (files, ac, cwd, request, mut record) = match prepared {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
-            return Err(error);
-        }
-    };
+    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
+    let files = tree.join(".worker");
+    let _ = fs::remove_dir_all(&files);
+    fs::create_dir(&files)?;
+    fs::write(files.join(".gitignore"), "*\n")?;
+    let (ac, key) = (
+        std::env::current_exe()?,
+        store.join(format!("credentials/{name}.key")),
+    );
+    let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
+    let prompt = format!(
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
+    );
+    fs::write(files.join("prompt.txt"), prompt)?;
+    let begun = begin(&json!(agent), &tree, &files)?;
+    let cwd = begun.cwd.to_string_lossy();
+    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
+    let mut record = json!({"task":task,"agent":agent,"request":request});
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    let pane = match overlord::create(&base, &request, target, &cwd) {
-        Ok(Ok(pane)) => pane,
-        Ok(Err(error)) => {
+    save(&record)?;
+    let pane = overlord::create(&base, &request, target, &cwd)
+        .map_err(|error| format!("Window creation is uncertain; the slot stays held: {error}"))?;
+    let pane = match pane {
+        Ok(pane) => pane,
+        Err(refusal) => {
             slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
-            return Err(error.into());
-        }
-        Err(error) => {
-            return Err(format!("Window creation is uncertain; slot remains held: {error}").into());
+            return Err(
+                format!("No window was created and the slot is released: {refusal}").into(),
+            );
         }
     };
     let listed = overlord::sessions(&base)?;
@@ -147,16 +150,16 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
     save(&record)?;
-    let line = format!("{} worker enter {name}", ac.display());
+    let line = format!("{ac} worker enter {name}");
     if let Some(refusal) = overlord::keys(&base, &pane, None, &request, &line)? {
         return Err(format!("The enter line was not typed: {refusal}").into());
     }
     Ok(record)
 }
 
-fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
+fn pass(store: &Path, endpoint: &str, starter: &Path, name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
-    let (base, admin) = (base()?, store.join("controller.key"));
+    let (base, admin) = (base()?, store.join("administration.key"));
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
     let (status, marked) = (mark("status"), mark("exit").is_some());
     let child = mark("agent").filter(|_| status.is_none());
@@ -170,7 +173,7 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
     let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
-    let view = client::json_call(endpoint, &admin, "state", None)?;
+    let view = client::json_call(endpoint, starter, "state", None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task = named(&view["journal"]["tasks"], "id", &record["task"]);
     let did =
@@ -189,13 +192,18 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
     };
     let standing = generated::stand(&facts);
     let act = generated::standing_act(standing);
-    let apply = |key: &str, command: Value| {
-        let request = json!({"key":format!("{name}-{key}"),"command":command});
-        client::json_call(endpoint, &admin, "commands", Some(&request))
+    let acting = fs::read_to_string(starter)?;
+    let acting = acting.split_once(':').map(|(session, _)| session);
+    let send = |by: &Path, key: &str, mut request: Value| {
+        request["key"] = json!(format!("{name}-{key}"));
+        client::json_call(endpoint, by, "commands", Some(&request))
     };
+    let apply =
+        |key: &str, command: Value| send(&admin, key, json!({"acting":acting,"command":command}));
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {
+            let thread = conversation(&view, &record["task"], name)?;
             apply(
                 "register",
                 json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
@@ -205,20 +213,9 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
                 "grant",
                 json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
             )?;
-            let thread = view["threads"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|t| {
-                    t["id"] == record["task"]
-                        && t["target"] == json!({"kind":"task","id":record["task"]})
-                })
-                .ok_or("The task has no conversation")?;
             if thread["session"] != json!(name) {
-                apply(
-                    "assign",
-                    json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task"}),
-                )?;
+                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task"});
+                send(starter, "assign", json!({"command":assign}))?;
             }
             credentials::key(store, Some(name))?;
         }
@@ -293,10 +290,13 @@ fn enter(name: &str) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
-        ["start", store, endpoint, name, task, agent, target] => {
-            start(Path::new(store), endpoint, [name, task, agent, target])?
+        ["start", store, endpoint, key, name, task, agent, target] => {
+            let names = [*name, *task, *agent, *target];
+            start(Path::new(store), endpoint, Path::new(key), names)?
         }
-        ["pass", store, endpoint, name] => pass(Path::new(store), endpoint, name)?,
+        ["pass", store, endpoint, key, name] => {
+            pass(Path::new(store), endpoint, Path::new(key), name)?
+        }
         ["enter", name] => return enter(name),
         ["--help" | "-h"] => {
             println!("{HELP}");

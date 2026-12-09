@@ -16,10 +16,10 @@ pub fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
 pub(super) fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
     match session {
         None => Ok(root.join("commander.key")),
-        Some("controller") => Ok(root.join("controller.key")),
+        Some("administration") => Ok(root.join("administration.key")),
         Some(session) => {
             journal::store::validate_key(session)?;
-            if ["commander", "controller"].contains(&session) {
+            if super::generated::reserved(session) {
                 return Err("Reserved credential identity".into());
             }
             Ok(root.join("credentials").join(format!("{session}.key")))
@@ -30,7 +30,7 @@ fn valid(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 pub fn key(root: &Path, session: Option<&str>) -> Result<String> {
-    if let Some(session) = session.filter(|id| *id != "controller") {
+    if let Some(session) = session.filter(|id| *id != "administration") {
         let db = rusqlite::Connection::open_with_flags(
             root.join("journal.sqlite3"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,

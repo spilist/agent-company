@@ -89,6 +89,9 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
+/// Asks for a window. The inner refusal made nothing: it is overlord's own, or nothing listened.
+/// Any other failure may have made the window, so the same request is asked once more, which
+/// overlord answers with the first pane; an error after that is uncertain.
 pub fn create(
     base: &str,
     request: &str,
@@ -96,25 +99,22 @@ pub fn create(
     cwd: &str,
 ) -> Result<std::result::Result<String, String>> {
     let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
-    let mut response = agent(10)
-        .post(format!("{base}/api/terminal-create"))
-        .header("x-overlord", "ac")
-        .send_json(body)?;
-    let status = response.status();
-    let body: Value = response.body_mut().read_json().unwrap_or_default();
-    if status.is_client_error() && status.as_u16() != 408 {
-        return Ok(Err(format!(
-            "overlord answered {status}: {}",
-            body["error"].as_str().unwrap_or("no reason given")
-        )));
+    let ask = || post(base, "terminal-create", body.clone());
+    let refused = |error: &ureq::Error| match error {
+        ureq::Error::Io(io) => io.kind() == std::io::ErrorKind::ConnectionRefused,
+        other => matches!(other, ureq::Error::ConnectionFailed),
+    };
+    let answer = ask().or_else(|error| match error.downcast_ref().is_some_and(refused) {
+        true => Ok(Err(format!("nothing listens at {base}"))),
+        false => ask(),
+    })?;
+    match answer {
+        Ok(answer) => Ok(Ok(answer["pane"]
+            .as_str()
+            .ok_or("overlord named no pane")?
+            .into())),
+        Err(refusal) => Ok(Err(refusal)),
     }
-    if !status.is_success() {
-        return Err(format!("overlord answered {status}; window creation is uncertain").into());
-    }
-    Ok(Ok(body["pane"]
-        .as_str()
-        .ok_or("overlord named no pane; window creation is uncertain")?
-        .into()))
 }
 
 pub fn close(base: &str, pane: &str) -> Result<()> {

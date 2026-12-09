@@ -21,9 +21,6 @@ structure Facts where
   rested : Bool
   dirty : Bool
 
-/-- A name already registered or holding a credential is never reused. -/
-def nameAvailable (registered credential : Bool) : Bool := !registered && !credential
-
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
@@ -101,7 +98,6 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
         f.registered = true ∧ f.rested = false) := by facts
 
 rust_module rules where
-  emit_fn nameAvailable
   emit_type Facts
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand

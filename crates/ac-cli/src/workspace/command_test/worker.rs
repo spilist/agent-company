@@ -30,15 +30,35 @@ fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
     command
 }
 
+const STARTER: &str = "z-main";
+
+fn begin(w: &Workspace, name: &str, agent: &str, target: &str) -> Command {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    let key = key.to_str().unwrap();
+    let args = ["start", store, &w.endpoint, key, name, TASK, agent, target];
+    worker(w, "", &args)
+}
+
 fn start(w: &Workspace, name: &str) -> Option<i32> {
-    let store = w.store.to_str().unwrap();
-    let args = ["start", store, &w.endpoint, name, TASK, "codex", "%1"];
-    worker(w, "", &args).output().unwrap().status.code()
+    begin(w, name, "codex", "%1")
+        .output()
+        .unwrap()
+        .status
+        .code()
+}
+
+fn refused(mut start: Command, says: &str) {
+    let output = start.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.code() == Some(2) && said.contains(says),
+        "{said}"
+    );
 }
 
 fn pass(w: &Workspace) -> Value {
-    let store = w.store.to_str().unwrap();
-    let args = ["pass", store, &w.endpoint, "w5"];
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), "w5"];
     let output = worker(w, "", &args).output().unwrap();
     let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
     let fine = !standing.is_null() && standing["act"] != "look";
@@ -63,6 +83,11 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
     w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion", "session":null}));
+    w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
+    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
+        .output();
+    assert!(keyed.unwrap().status.success());
     let slot = |n: u8| format!("{}/slots/{n}", root.display());
     let listed =
         |agent: &str, state: &str, facts: Value| pane("%5", agent, "thread-9", state, facts);
@@ -74,32 +99,20 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         listed("shell", "running", facts)
     };
 
-    let invalid = [
-        "start",
-        w.store.to_str().unwrap(),
-        &w.endpoint,
-        "bad-agent",
-        TASK,
-        "not-an-agent",
-        "%1",
-    ];
-    assert_eq!(
-        worker(&w, "", &invalid).output().unwrap().status.code(),
-        Some(2)
+    refused(
+        begin(&w, "bad-agent", "not-an-agent", "%1"),
+        "not a known agent",
     );
-    let args = [
-        "start",
-        w.store.to_str().unwrap(),
-        &w.endpoint,
-        "bad-window",
-        TASK,
-        "codex",
-        "bad",
-    ];
-    assert_eq!(
-        worker(&w, "", &args).output().unwrap().status.code(),
-        Some(2)
+    refused(
+        begin(&w, "bad-window", "codex", "bad"),
+        "No window was created",
     );
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed = format!("http://{}", port.local_addr().unwrap());
+    drop(port);
+    let mut unheard = begin(&w, "unheard", "codex", "%1");
+    unheard.env("AC_OVERLORD", closed);
+    refused(unheard, "nothing listens");
 
     let unfit = [
         vec![shell(&slot(1), json!({"pane":"%6"}))],
@@ -128,7 +141,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
 
     let (home, files) = (slot(5), format!("{}/tree/.worker", slot(5)));
     stand.set(vec![shell(&home, json!({}))]);
-    assert_eq!(start(&w, "w5"), Some(0));
+    let lost = begin(&w, "w5", "codex", "lost").output().unwrap();
+    assert!(lost.status.success(), "a create asked again names its pane");
     let line = stand.post(200, 0);
     let entering = format!("{} worker enter w5", env!("CARGO_BIN_EXE_ac"));
     assert_eq!(
@@ -178,24 +192,42 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         "unseen",
     );
     assert_eq!(
-        w.show()["sessions"],
-        json!([]),
+        w.show()["sessions"].as_array().unwrap().len(),
+        1,
         "only an exact session id registers"
     );
+    stand.set(vec![agent("working", json!({}))]);
+    assert_eq!(
+        pass(&w),
+        Value::Null,
+        "a starter without manage assigns nothing"
+    );
+    let view = w.show();
+    assert_eq!(view["grants"][0]["id"], "w5-grant");
+    assert!(
+        !w.credential("w5").exists() && view["threads"][0]["session"].is_null(),
+        "the credential waits for the assignment"
+    );
+    let source = view["comments"][0]["source"].clone();
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"The starter manages this task"}));
     stands(vec![agent("working", json!({}))], "seen");
+    std::fs::remove_file(w.credential("w5")).unwrap();
+    stands(vec![agent("working", json!({}))], "seen");
+    assert!(
+        w.credential("w5").exists(),
+        "a lost credential is written again"
+    );
     let view = w.show();
     assert_eq!(view["sessions"][0]["provider_session"], "thread-9");
     let scope = json!({"kind":"target","key":format!("task:{TASK}")});
     assert_eq!(view["grants"][0]["scope"], scope);
     assert_eq!(view["grants"][0]["capabilities"], json!(["work"]));
-    assert_eq!(view["grants"][0]["issuer"], "controller");
-    let task_thread = view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == TASK)
-        .unwrap();
-    assert_eq!(task_thread["session"], "w5");
+    assert_eq!(view["grants"][0]["issuer"], "administration");
+    assert_eq!(view["grants"][0]["acting"], STARTER);
+    assert_eq!(view["threads"][0]["id"], TASK);
+    assert_eq!(view["threads"][0]["session"], "w5");
+    let recorded = view["journal"].to_string();
+    assert!(recorded.contains(STARTER) && !recorded.contains("administration"));
 
     w.apply(
         "take",
@@ -203,6 +235,10 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stands(vec![agent("idle", json!({}))], "stalled");
+    refused(
+        begin(&w, "w6", "codex", "%1"),
+        "session \"w5\" has taken task",
+    );
     w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(
@@ -278,22 +314,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     stands(vec![], "released");
     assert!(w.show()["grants"][0]["revoked_at"].is_string());
     assert!(!w.credential("w5").exists() && !Path::new(&files).exists());
-    assert_eq!(
-        start(&w, "w5"),
-        Some(2),
-        "a registered name cannot be reused"
-    );
-    let args = [
-        "start",
-        w.store.to_str().unwrap(),
-        &w.endpoint,
-        "uncertain",
-        TASK,
-        "codex",
-        "uncertain",
-    ];
-    let output = worker(&w, "", &args).output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("uncertain; slot remains held"));
-    assert!(Path::new(&files).join("worker.json").exists());
+    refused(begin(&w, "w5", "codex", "%1"), "already registered");
+    refused(begin(&w, "w7", "codex", "uncertain"), "the slot stays held");
+    refused(begin(&w, "w7", "codex", "%1"), "already holds a slot");
 }

@@ -46,10 +46,25 @@ def required : Action → List Guard
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
 
-def assignmentAuthority (action : Action) (administrator manage : Bool) : Bool :=
-  match action with
-  | .assign => administrator || manage
-  | _ => manage
+/-- Names no session may register under: the person, the server's own posts and the key file. -/
+def reserved (name : String) : Bool :=
+  name == "commander" || name == "controller" || name == "administration"
+
+/-- What the administration key presents: an identified administrator that is never the commander,
+a session, a participant, a holder of any capability or a party to a commission, whatever evidence
+the request carries. -/
+def administration (evidence : Guard → Bool) (guard : Guard) : Bool :=
+  match guard with
+  | .authenticated | .administrator => true
+  | .commander | .session | .participant | .create | .work | .manage | .assess | .publish
+  | .lifecycle => false
+  | other => evidence other
+
+theorem administration_passes_exactly_register_grant_and_revoke (action : Action)
+    (evidence : Guard → Bool) :
+    allowed action (administration evidence) = true ↔
+      action = .register ∨ action = .grant ∨ action = .revoke := by
+  cases action <;> simp [allowed, required, administration]
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
@@ -240,7 +255,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nThe commander or administrator changes grants; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
@@ -314,7 +329,7 @@ rust_module rules where
   emit_fn Guard.capability
   emit_fn Action.capability
   emit_fn allowed
-  emit_fn assignmentAuthority
+  emit_fn reserved
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible

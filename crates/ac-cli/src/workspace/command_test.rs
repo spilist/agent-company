@@ -351,8 +351,8 @@ impl Workspace {
         }
     }
     fn credential(&self, actor: &str) -> PathBuf {
-        if actor == "commander" {
-            self.store.join("commander.key")
+        if ["commander", "administration"].contains(&actor) {
+            self.store.join(format!("{actor}.key"))
         } else {
             self.store.join("credentials").join(format!("{actor}.key"))
         }
