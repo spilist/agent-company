@@ -4,6 +4,16 @@ namespace AcDocs
 
 open Lean
 
+def lengthAccepts (lines : Nat) (record : Option Nat) : Bool :=
+  match record with
+  | none => lines ≤ 500
+  | some n => lines > 500 && lines == n
+
+theorem length_accepts_iff (lines : Nat) (record : Option Nat) :
+    lengthAccepts lines record = true ↔
+      (record = none ∧ lines ≤ 500) ∨ (∃ n, record = some n ∧ 500 < lines ∧ lines = n) := by
+  cases record <;> simp [lengthAccepts]
+
 abbrev Path := List String
 
 inductive Shape where

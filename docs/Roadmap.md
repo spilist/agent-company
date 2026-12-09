@@ -3,6 +3,8 @@ The sequence follows the [accepted decisions](Decisions.md); runnable commands b
 The [operating coverage map](<Operating Coverage.md>) tracks narrowed behavior and unmigrated responsibilities against original intent.
 The [intent-restoration flow](<design/Intent Restoration.md>) is qualified for delegated decisions and conversation-based knowledge; its [record](<design/Delegated Workspace Qualification.md>) preserves the observed limits.
 
+The [growth gate research](<design/Growth Gate.md>) records the legacy size checks and the unresolved measurement decisions for the requested new gate.
+
 ## Development foundation
 
 Use actual owned inputs and representative violations to qualify each tool before treating its gate as complete.
@@ -88,3 +90,5 @@ The initial qualification covers bounded large-directory work, native playback, 
 
 Reuse the incoming terminal and mobile keyboard implementation when available.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company or file-browser work.
+
+The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.

@@ -1,0 +1,10 @@
+520 crates/ac-cli/src/conversations/command_test/sources.rs
+721 crates/ac-cli/src/conversations/context_hook.rs
+703 crates/ac-cli/src/conversations/context_hook/tests.rs
+570 crates/ac-cli/src/conversations/sources.rs
+559 crates/ac-cli/src/conversations/spec/Containers.lean
+526 crates/ac-cli/src/conversations/tests.rs
+514 crates/ac-cli/src/slots/mod.rs
+1176 crates/ac-cli/src/workspace/command_test.rs
+743 crates/ac-cli/src/workspace/command_test/delivery.rs
+527 crates/ac-cli/src/workspace/files/mod.rs
