@@ -1,7 +1,10 @@
 //! Read-only projections of the authored company vocabulary.
 mod generated;
-#[cfg(test)]
-mod model_tests;
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("company", &[("company", generated::rule)]);
+}
+
 #[cfg(test)]
 mod tests;
 

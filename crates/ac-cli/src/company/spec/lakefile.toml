@@ -10,3 +10,7 @@ roots = ["Contract"]
 [[lean_exe]]
 name = "companyspec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../spec"

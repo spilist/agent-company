@@ -1,4 +1,5 @@
-use super::{Facts, Result, RuleRow, generated};
+use super::Result;
+use super::generated::{self, Facts, RuleRow};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,25 +33,25 @@ pub fn facts(title: bool, design: bool, body: &str) -> Result<Facts> {
         design,
         existing_practice: meaningful(section(generated::PRACTICE_SECTION)),
         proposal: rows.first().is_some_and(complete),
-        alternatives: if distinct.len() == rows.len() {
-            rows.len().saturating_sub(1)
+        alternatives: generated::enough(if distinct.len() == rows.len() {
+            rows.len().saturating_sub(1) as u64
         } else {
             0
-        },
+        }),
         comparison_evidence: !rows.is_empty() && rows.iter().all(complete),
         smaller_alternative: meaningful(section(generated::SMALLER_SECTION)),
         no_rules: paragraphs(section(generated::RULES_SECTION))
             .iter()
             .any(|text| text == generated::NO_RULES),
-        rule_rows: rules
-            .iter()
-            .map(|row| RuleRow {
+        rows: !rules.is_empty(),
+        placed: rules.iter().all(|row| {
+            generated::rule_row_placed(&RuleRow {
                 rule: filled(row, 0),
                 home: row.get(1).map(|s| s.trim().to_owned()).unwrap_or_default(),
                 reason: filled(row, 2),
                 test: filled(row, 3),
             })
-            .collect(),
+        }),
         recommendation: meaningful(section("Recommendation")),
         acceptance: meaningful(section("Acceptance")),
     })

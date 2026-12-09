@@ -53,6 +53,7 @@ Derived replacement relations record claims about supersession and do not change
 Lean proves that composition preserves scope and the connecting endpoint, support does not chain, declared edges survive inference, and every inferred edge has a chain of declared support or is the inverse of one.
 These statements concern normalized endpoints and declarations.
 The Rust generator, Markdown and YAML parsing, path resolution, byte locations, and runtime traversal remain outside the proof.
+The vocabulary's names, inverses, transitivity and acyclicity are translated from their Lean definitions and compared with them by the domain's single rule comparison.
 Differential graph cases compare runtime inference with the executable Lean reference; boundary tests exercise both authoring forms and their diagnostics.
 The same generated declaration checks serve frontmatter and rich links.
 

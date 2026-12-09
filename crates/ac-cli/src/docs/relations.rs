@@ -229,7 +229,7 @@ pub fn build(paths: &[PathBuf]) -> io::Result<Graph> {
         .collect();
     let known = closure(&base);
     for (edge, via) in &known {
-        if generated::forbidden_cycle(edge) {
+        if edge.source == edge.target && generated::acyclic(&edge.kind) {
             let origin = graph.declarations[via[0]].origin.clone();
             graph.reject(
                 &origin,
@@ -257,7 +257,11 @@ fn closure(base: &[RelationEdge]) -> BTreeMap<RelationEdge, Vec<usize>> {
     for _ in 0..base.len() {
         for (left, via) in known.clone() {
             for (index, right) in base.iter().enumerate() {
-                if generated::composable(&left, right) {
+                if left.target == right.source
+                    && left.kind == right.kind
+                    && left.scope == right.scope
+                    && generated::transitive(&left.kind)
+                {
                     let edge = RelationEdge {
                         target: right.target.clone(),
                         ..left.clone()
@@ -282,12 +286,12 @@ fn inferred(known: &BTreeMap<RelationEdge, Vec<usize>>) -> Vec<Inference> {
             via: via.clone(),
             inverse: false,
         });
-        if let Some((inverse, _, _)) = generated::relation_policy(&edge.kind) {
+        if let Some(kind) = generated::policy(&edge.kind) {
             output.push(Inference {
                 edge: RelationEdge {
                     source: edge.target.clone(),
                     target: edge.source.clone(),
-                    kind: inverse.into(),
+                    kind: generated::kind_inverse(kind),
                     scope: edge.scope.clone(),
                 },
                 via: via.clone(),

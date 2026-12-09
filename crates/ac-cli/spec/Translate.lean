@@ -57,8 +57,8 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
     let result ← typeOf body
     let text := s!"pub fn {rust}({signature}) -> {result.owned} \{\n{← tail body}\n}\n"
     let call := ", ".intercalate (types.toList.zipIdx.map fun (type, i) => reader type s!"args[{i}]")
-    let reads (word : String) := types.any fun type => (type.owned.splitOn word).length > 1
-    return (text, s!"{quote rust} => {rust}({call}).show(),", reads "u64", reads "String")
+    let reads (leaf : Name) := params.anyM fun param => do holds (← inferType param) leaf
+    return (text, s!"{quote rust} => {rust}({call}).show(),", ← reads ``Nat, ← reads ``String)
   let ((text, arm, readsNats, readsStrs), state) ← run.run { self := some (declName, rust) }
   let called := (info.value.getUsedConstants.toList.filterMap (ruleExt.getState env).find?)
   let nats := (state.nats ++ called.flatMap (·.nats)).eraseDups
@@ -98,7 +98,7 @@ def emitCase (type : Name) : CommandElabM String := do
     let shown := (vars fields.length).map fun var => s!"Translate.Sample.json {var}"
     let shown := if struct then shown else s!"Lean.Json.str {quote (variant ctor)}" :: shown
     s!"| _root_.{ctor} {" ".intercalate (vars fields.length)} => Lean.Json.arr #[{", ".intercalate shown}]")
-  let command := s!"instance : Translate.Sample _root_.{type} where\n  values pool := List.flatten <$> List.mapM id [{values}]\n  json {json}"
+  let command := s!"instance : Translate.Sample _root_.{type} where\n  values {if ctors.all (·.2.isEmpty) then "_" else "pool"} := List.flatten <$> List.mapM id [{values}]\n  json {json}"
   match Parser.runParserCategory (← getEnv) `command command with
   | .ok parsed => elabCommand parsed
   | .error message => throwError "Translate: {message} in {command}"

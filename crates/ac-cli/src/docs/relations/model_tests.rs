@@ -75,10 +75,8 @@ fn generated_inference_matches_lean_and_every_result_retains_its_declarations() 
             }
             if result.inverse {
                 std::mem::swap(&mut reconstructed.source, &mut reconstructed.target);
-                reconstructed.kind = generated::relation_policy(&reconstructed.kind)
-                    .unwrap()
-                    .0
-                    .into();
+                reconstructed.kind =
+                    generated::kind_inverse(generated::policy(&reconstructed.kind).unwrap());
             }
             assert_eq!(reconstructed, result.edge);
         }

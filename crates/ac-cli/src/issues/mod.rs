@@ -23,36 +23,7 @@ pub struct Draft {
     body: String,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Facts {
-    title: bool,
-    summary: bool,
-    design: bool,
-    #[serde(rename = "existingPractice")]
-    existing_practice: bool,
-    proposal: bool,
-    alternatives: usize,
-    #[serde(rename = "comparisonEvidence")]
-    comparison_evidence: bool,
-    #[serde(rename = "smallerAlternative")]
-    smaller_alternative: bool,
-    #[serde(rename = "noRules")]
-    no_rules: bool,
-    #[serde(rename = "ruleRows")]
-    rule_rows: Vec<RuleRow>,
-    recommendation: bool,
-    acceptance: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct RuleRow {
-    rule: bool,
-    home: String,
-    reason: bool,
-    test: bool,
-}
-
-fn draft_facts(draft: &Draft) -> Result<Facts> {
+fn draft_facts(draft: &Draft) -> Result<generated::Facts> {
     markdown::facts(
         !draft.title.trim().is_empty(),
         draft
@@ -74,10 +45,7 @@ pub fn note_errors(listed: bool, note: Option<(Option<&Value>, &str)>) -> Vec<St
     let (metadata, body) = note.unwrap_or_default();
     let marked = metadata.and_then(|data| data.get(key)?.as_str()) == Some(value);
     match markdown::facts(true, marked, if marked { body } else { "" }) {
-        Ok(facts) => generated::check_note(note.is_some(), listed, &facts)
-            .into_iter()
-            .map(String::from)
-            .collect(),
+        Ok(facts) => generated::check_note(note.is_some(), listed, &facts),
         Err(error) => vec![error.to_string()],
     }
 }
@@ -205,8 +173,10 @@ fn submit(store: &str, repo: &str, number: Option<&str>, path: &str) -> Result<(
     Ok(())
 }
 
-#[cfg(test)]
-mod model_tests;
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("issues", &[("issues", generated::rule)]);
+}
 
 #[cfg(test)]
 mod tests;

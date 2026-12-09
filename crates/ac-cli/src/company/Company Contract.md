@@ -17,8 +17,7 @@ The command writes nothing; invalid input produces no projection.
 ## Proof boundary
 
 The Lean model proves that a projected edge is unchanged from a declared edge, has both endpoints selected, and that every declared internal edge is retained.
-The same endpoint definitions emit the Rust predicate.
-Differential cases compare the Lean executable with generated Rust for every subset of a small identifier set and known, missing and empty endpoints.
+The visibility predicate is translated from its Lean definition and compared with it over every sample by the domain's single rule comparison.
 
 YAML parsing, reference validation, serialization, natural-language truth, Dagre layout and Svelte rendering are outside those proofs.
 Boundary tests cover malformed and changed inputs; the [Svelte view](../../../../web/Structure.md) checks actual rendered navigation, escaping and source changes in a browser.

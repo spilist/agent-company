@@ -1,17 +1,30 @@
 import Emit
+import Translate
 
 open Lean AcDocs
+
+rust_module translated where
+  emit_fn lengthAccepts
+  emit_type Relations.Kind
+  emit_fn Relations.vocabulary
+  emit_fn Relations.Kind.name
+  emit_fn Relations.Kind.inverse
+  emit_fn Relations.Kind.transitive
+  emit_fn Relations.Kind.acyclic
+  emit_fn Relations.policy
+  emit_fn Relations.transitive
+  emit_fn Relations.acyclic
 
 def generatedPath := "crates/ac-cli/src/docs/generated.rs"
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] =>
-    IO.FS.writeFile generatedPath generatedSource
+    IO.FS.writeFile generatedPath (generatedSource ++ "\n" ++ translated.rust)
     return 0
   | ["check-generated"] =>
     let actual ← IO.FS.readFile generatedPath
-    if actual == generatedSource then return 0
+    if actual == generatedSource ++ "\n" ++ translated.rust then return 0
     (← IO.getStderr).putStrLn s!"{generatedPath}: must match its specification. Run make generate and review the diff. See docs/Development.md#commands."
     return 1
   | ["rules"] =>
@@ -19,6 +32,9 @@ def main (args : List String) : IO UInt32 := do
     return 0
   | ["ir"] =>
     (← IO.getStdout).putStr ir
+    return 0
+  | ["cases"] =>
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated)])).compress
     return 0
   | ["eval", name] =>
     let some profile := checkedProfiles.find? (fun profile => profile.name == name)
@@ -39,5 +55,5 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (toJson (graphs.map Relations.inferred)).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | eval metadata|adr|files | eval-relations"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval metadata|adr|files | eval-relations"
     return 2

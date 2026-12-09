@@ -32,7 +32,8 @@ def Action.name : Action → String
 
 /-- Whether a slot is held after `action`, or `none` when the action is refused.
 `token` says that the request carries the token of the slot's current claim. -/
-def step (held token : Bool) : Action → Option Bool
+def step (held token : Bool) (action : Action) : Option Bool :=
+  match action with
   | .claim => if held then none else some true
   | .release => if held && token then some false else none
 
@@ -65,34 +66,7 @@ theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index 
 def readable : String :=
   "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot and lasts until it is released; a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
 
-def rustBool (value : Bool) : String := if value then "true" else "false"
-
-def combinations : List (Bool × Bool × Bool) :=
-  [false, true].flatMap fun a => [false, true].flatMap fun b => [false, true].map fun c => (a, b, c)
-
 def pairs : List (Bool × Bool) := [false, true].flatMap fun a => [false, true].map fun b => (a, b)
-
-def rustSource : String :=
-  "// Generated from slots/spec/Slots.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n" ++
-  s!"pub const DEFAULT_SLOTS: u64 = {defaultSlots};\npub const MAXIMUM_SLOTS: u64 = {maximumSlots};\n" ++
-  s!"pub const DEFAULT_MEGABYTES: u64 = {defaultMegabytes};\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Action {\n" ++
-  String.join (actions.map fun a => "    " ++ a.name ++ ",\n") ++ "}\n\n" ++
-  "pub fn valid_count(count: u64) -> bool {\n    (1..=MAXIMUM_SLOTS).contains(&count)\n}\n\n" ++
-  "pub fn overgrown(megabytes: u64, limit: u64) -> bool {\n    limit < megabytes\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn releasable(uncommitted: bool, unreferenced: bool, discard: bool) -> bool {\n" ++
-  "    match (uncommitted, unreferenced, discard) {\n" ++
-  String.join (combinations.map fun (u, r, d) =>
-    s!"        ({rustBool u}, {rustBool r}, {rustBool d}) => {rustBool (releasable u r d)},\n") ++
-  "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn step(held: bool, token: bool, action: Action) -> Option<bool> {\n" ++
-  "    match (held, token, action) {\n" ++
-  String.join (pairs.flatMap fun (h, t) => actions.filterMap fun a =>
-    (step h t a).map fun next =>
-      s!"        ({rustBool h}, {rustBool t}, Action::{a.name}) => Some({rustBool next}),\n") ++
-  "        _ => None,\n    }\n}\n\n" ++
-  "pub fn choose(held: &[bool]) -> Option<usize> {\n    held.iter().position(|held| !held)\n}\n"
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 

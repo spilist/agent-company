@@ -371,6 +371,11 @@ fn known_keys(value: &Value, allowed: &[&str]) -> bool {
         .is_some_and(|object| object.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("docs", &[("docs", generated::rule)]);
+}
+
 #[cfg(test)]
 mod model_tests;
 

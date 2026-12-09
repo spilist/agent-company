@@ -126,4 +126,6 @@ fn invalid_declarations_and_cycles_withhold_inference() {
     )
     .unwrap();
     assert!(build(&[root.to_owned()]).unwrap().errors.is_empty());
+    fs::write(&input, "[B](Input.md){rel=\"supports\" scope=\"a\"}").unwrap();
+    assert!(build(&[root.to_owned()]).unwrap().errors.is_empty());
 }

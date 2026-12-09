@@ -69,7 +69,7 @@ fn megabytes_limit() -> Result<u64> {
         Ok(text) => Ok(text
             .parse()
             .map_err(|_| "AC_SLOT_MEGABYTES must be a number")?),
-        Err(_) => Ok(generated::DEFAULT_MEGABYTES),
+        Err(_) => Ok(generated::default_megabytes()),
     }
 }
 fn size(path: &Path) -> u64 {
@@ -90,10 +90,10 @@ fn size(path: &Path) -> u64 {
 fn count() -> Result<usize> {
     let count = match std::env::var("AC_SLOT_COUNT") {
         Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,
-        Err(_) => generated::DEFAULT_SLOTS,
+        Err(_) => generated::default_slots(),
     };
     if !generated::valid_count(count) {
-        return Err(format!("AC_SLOT_COUNT must be 1 to {}", generated::MAXIMUM_SLOTS).into());
+        return Err(format!("AC_SLOT_COUNT must be 1 to {}", generated::maximum_slots()).into());
     }
     Ok(usize::try_from(count)?)
 }
@@ -228,7 +228,7 @@ fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
     locked(&root, |state| {
         let slots = &mut state.slots[..count];
         let held: Vec<_> = slots.iter().map(|slot| slot.holder.is_some()).collect();
-        let Some(index) = generated::choose(&held) else {
+        let Some(index) = generated::choose(&held).map(|index| index as usize) else {
             let holders: Vec<_> = slots
                 .iter()
                 .zip(1..)
@@ -367,5 +367,7 @@ pub fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod model_tests;
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("slots", &[("slots", generated::rule)]);
+}

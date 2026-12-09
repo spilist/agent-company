@@ -7,7 +7,7 @@ open Lean
 def lengthAccepts (lines : Nat) (record : Option Nat) : Bool :=
   match record with
   | none => lines ≤ 500
-  | some n => lines > 500 && lines == n
+  | some n => 500 < lines && lines == n
 
 theorem length_accepts_iff (lines : Nat) (record : Option Nat) :
     lengthAccepts lines record = true ↔

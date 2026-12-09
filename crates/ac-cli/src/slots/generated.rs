@@ -1,8 +1,37 @@
 // Generated from slots/spec/Slots.lean.
 pub const RULES: &str = "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot and lasts until it is released; a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n";
-pub const DEFAULT_SLOTS: u64 = 3;
-pub const MAXIMUM_SLOTS: u64 = 16;
-pub const DEFAULT_MEGABYTES: u64 = 3072;
+
+/// A machine keeps a fixed number of work slots.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn default_slots() -> u64 {
+    3
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn maximum_slots() -> u64 {
+    16
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn valid_count(count: u64) -> bool {
+    (1 <= count) && (count <= maximum_slots())
+}
+
+/// What a free slot may keep between claims, in megabytes; above it the ignored files go.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn default_megabytes() -> u64 {
+    3072
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn overgrown(megabytes: u64, limit: u64) -> bool {
+    limit < megabytes
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -10,38 +39,75 @@ pub enum Action {
     Release,
 }
 
-pub fn valid_count(count: u64) -> bool {
-    (1..=MAXIMUM_SLOTS).contains(&count)
-}
-
-pub fn overgrown(megabytes: u64, limit: u64) -> bool {
-    limit < megabytes
-}
-
+/// Whether a slot is held after `action`, or `none` when the action is refused.
+/// `token` says that the request carries the token of the slot's current claim.
 #[rustfmt::skip]
-pub fn releasable(uncommitted: bool, unreferenced: bool, discard: bool) -> bool {
-    match (uncommitted, unreferenced, discard) {
-        (false, false, false) => true,
-        (false, false, true) => true,
-        (false, true, false) => false,
-        (false, true, true) => true,
-        (true, false, false) => false,
-        (true, false, true) => true,
-        (true, true, false) => false,
-        (true, true, true) => true,
-    }
-}
-
-#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn step(held: bool, token: bool, action: Action) -> Option<bool> {
-    match (held, token, action) {
-        (false, false, Action::Claim) => Some(true),
-        (false, true, Action::Claim) => Some(true),
-        (true, true, Action::Release) => Some(false),
-        _ => None,
+    match action {
+        Action::Claim => {
+            if held {
+                None
+            } else {
+                Some(true)
+            }
+        }
+        Action::Release => {
+            if held && token {
+                Some(false)
+            } else {
+                None
+            }
+        }
     }
 }
 
-pub fn choose(held: &[bool]) -> Option<usize> {
-    held.iter().position(|held| !held)
+/// Releasing drops what the slot holds, so work that exists nowhere else needs an explicit discard:
+/// uncommitted changes, or commits that no branch or other reference reaches.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn releasable(uncommitted: bool, unreferenced: bool, discard: bool) -> bool {
+    discard || (!uncommitted && !unreferenced)
+}
+
+/// The position of the slot to claim: the first that is not held.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn choose(held: &[bool]) -> Option<u64> {
+    held.iter().position(|&x| !x).map(|index| index as u64)
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Action {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Claim" => Self::Claim,
+            "Release" => Self::Release,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Claim => serde_json::json!(["Claim"]),
+            Self::Release => serde_json::json!(["Release"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "default_slots" => default_slots().show(),
+        "maximum_slots" => maximum_slots().show(),
+        "valid_count" => valid_count(Case::read(&args[0])).show(),
+        "default_megabytes" => default_megabytes().show(),
+        "overgrown" => overgrown(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "step" => step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "releasable" => releasable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "choose" => choose(&<Vec<bool>>::read(&args[0])).show(),
+        _ => return None,
+    })
 }

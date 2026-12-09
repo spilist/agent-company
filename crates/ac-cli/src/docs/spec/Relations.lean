@@ -4,22 +4,40 @@ namespace AcDocs.Relations
 
 open Lean
 
-structure Kind where
-  name : String
-  inverse : String
-  transitive : Bool
-  acyclic : Bool
-  meaning : String
+inductive Kind where
+  | dependsOn | refines | supersedes | supports
   deriving Repr, DecidableEq
 
-def vocabulary : List Kind := [
-  ⟨"depends_on", "required_by", true, true, "The source requires the target within the stated scope."⟩,
-  ⟨"refines", "refined_by", true, true, "The source specializes the target within the stated scope."⟩,
-  ⟨"supersedes", "superseded_by", true, true, "The source replaces the target within the stated scope; this declaration does not adopt policy."⟩,
-  ⟨"supports", "supported_by", false, false, "The source provides evidence for the target within the stated scope; support is not transitive."⟩
-]
+def vocabulary : List Kind := [.dependsOn, .refines, .supersedes, .supports]
+
+def Kind.name : Kind → String
+  | .dependsOn => "depends_on" | .refines => "refines" | .supersedes => "supersedes" | .supports => "supports"
+
+def Kind.inverse : Kind → String
+  | .dependsOn => "required_by" | .refines => "refined_by" | .supersedes => "superseded_by" | .supports => "supported_by"
+
+/-- Support is evidence for one claim, so it neither chains nor forbids a cycle. -/
+def Kind.transitive (kind : Kind) : Bool := !(kind == .supports)
+
+def Kind.acyclic (kind : Kind) : Bool := !(kind == .supports)
+
+def Kind.meaning : Kind → String
+  | .dependsOn => "The source requires the target within the stated scope."
+  | .refines => "The source specializes the target within the stated scope."
+  | .supersedes => "The source replaces the target within the stated scope; this declaration does not adopt policy."
+  | .supports => "The source provides evidence for the target within the stated scope; support is not transitive."
 
 def policy (kind : String) : Option Kind := vocabulary.find? (·.name == kind)
+
+def transitive (kind : String) : Bool :=
+  match policy kind with
+  | some known => known.transitive
+  | none => false
+
+def acyclic (kind : String) : Bool :=
+  match policy kind with
+  | some known => known.acyclic
+  | none => false
 
 def relationRules : List Rule := [
   ⟨"relation.fields", [], .keys ["kind", "target", "scope", "revision"], [],
@@ -57,7 +75,7 @@ structure Edge where
 
 def composable (left right : Edge) : Bool :=
   left.target == right.source && left.kind == right.kind && left.scope == right.scope &&
-    (policy left.kind).any (·.transitive)
+    transitive left.kind
 
 def joined (left right : Edge) : Edge :=
   ⟨left.source, right.target, left.kind, left.scope⟩
@@ -96,7 +114,7 @@ def inferred (base : List Edge) : List Edge :=
   known ++ known.filterMap inverse
 
 def forbiddenCycle (edge : Edge) : Bool :=
-  edge.source == edge.target && (policy edge.kind).any (·.acyclic)
+  edge.source == edge.target && acyclic edge.kind
 
 theorem compose_respects_scope (left right : Edge) (h : composable left right = true) :
     left.scope = right.scope := by
@@ -110,7 +128,7 @@ theorem compose_respects_endpoint (left right : Edge) (h : composable left right
 
 theorem supports_does_not_chain (left right : Edge) (h : left.kind = "supports") :
     composable left right = false := by
-  simp [composable, policy, vocabulary, h]
+  simp [composable, transitive, policy, vocabulary, Kind.name, Kind.transitive, h]
 
 theorem extend_supported (base known : List Edge)
     (sound : ∀ edge ∈ known, Supported base edge) :
