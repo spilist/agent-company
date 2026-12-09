@@ -21,15 +21,16 @@
 </section>
 
 <style>
-  .goals { padding: 4px 0 10px; border-bottom: 1px solid #eee; font-size: 13px; }
-  strong { font-size: 18px; }
-  p { margin: 0; color: #666; }
-  button { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; width: 100%; max-width: 534px; border: 0; background: none; padding: 3px 0; text-align: left; overflow-wrap: anywhere; }
-  .goal { margin-top: 4px; color: #1a4fa0; }
-  .tally, .work span { color: #666; }
+  .goals { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
+  strong { font-size: var(--fs-read); letter-spacing: .03em; }
+  p { margin: 0; color: var(--dim); }
+  button { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; width: 100%; max-width: 534px; border-radius: 0; background: none; padding: 3px 0; text-align: left; overflow-wrap: anywhere; }
+  button:hover { background: var(--row); }
+  .goal { margin-top: 4px; color: var(--work); }
+  .tally, .work span { color: var(--dim); }
   .tally { white-space: nowrap; }
   .work { padding-left: 14px; }
-  .work.undecided span { color: #7a4a00; font-weight: 600; }
-  details { margin-top: 4px; color: #666; }
+  .work.undecided span { color: var(--need); font-weight: 600; }
+  details { margin-top: 4px; color: var(--dim); }
   summary { cursor: pointer; padding: 2px 0; }
 </style>
