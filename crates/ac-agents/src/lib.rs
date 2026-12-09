@@ -124,15 +124,12 @@ pub trait Agent: Sync {
             Moment::Stop => "Stop",
             _ => "SessionStart",
         };
-        let mut output = serde_json::Map::new();
-        if let Some(message) = message {
-            output.insert("systemMessage".into(), json!(message));
+        let context = context.map(|text| json!({"hookEventName":name,"additionalContext":text}));
+        let mut output = json!({"systemMessage":message,"hookSpecificOutput":context});
+        if let Some(fields) = output.as_object_mut() {
+            fields.retain(|_, value| !value.is_null());
         }
-        if let Some(text) = context {
-            let context = json!({"hookEventName":name,"additionalContext":text});
-            output.insert("hookSpecificOutput".into(), context);
-        }
-        format!("{}\n", Value::Object(output))
+        format!("{output}\n")
     }
 }
 

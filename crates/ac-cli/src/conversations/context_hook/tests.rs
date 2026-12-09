@@ -210,6 +210,7 @@ fn stale_output_preserves_recovery_context_and_reports_its_version() {
             .unwrap()
             .contains("source marker")
     );
+    assert_eq!(stale(Moment::Stop, "handed"), "handed");
     let result: Value = serde_json::from_str(&stale(Moment::Prompt, "{}")).unwrap();
     assert!(
         result["systemMessage"]

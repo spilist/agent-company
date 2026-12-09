@@ -8,7 +8,7 @@ use crate::{
     workspace::{Result, images, store, threads},
 };
 use rusqlite::{Connection, params};
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -165,10 +165,8 @@ pub(super) fn claim(
         }
     }
     due.sort();
-    let (first, flying) = (
-        due.into_iter().next(),
-        generated::occupied(&unseen(&tx, id)?),
-    );
+    let (first, flying) = (due.into_iter().next(), unseen(&tx, id)?);
+    let flying = generated::occupied(&flying);
     let granted = generated::granted(&session.provider_session, provider, first.is_some(), flying);
     let (true, Some((_, _, thread))) = (granted, first) else {
         return Ok(None);
@@ -293,11 +291,7 @@ fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
     Ok(())
 }
 
-pub fn tick(
-    root: &Path,
-    base: Option<&str>,
-    endpoint: &str,
-) -> Result<Option<std::time::Duration>> {
+pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     let (owed, marked);
     let mut waiting: Vec<String> = {
@@ -309,7 +303,7 @@ pub fn tick(
                 r.get(0)
             })?;
         if waiting.is_empty() && !watched {
-            return Ok(Some(std::time::Duration::MAX));
+            return Ok(Some(Duration::MAX));
         }
         waiting
     };
@@ -368,14 +362,9 @@ fn serve(
         Receiver::Busy => matching[0].state.clone(),
         _ => String::new(),
     };
+    let own = (&session.id[..], &session.provider_session[..]);
     if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, true))
-        && let Some((id, text)) = claim(
-            db,
-            root,
-            (&session.id, &session.provider_session),
-            known,
-            None,
-        )?
+        && let Some((id, text)) = claim(db, root, own, known, None)?
     {
         match overlord::keys(
             base,
@@ -399,11 +388,8 @@ fn serve(
     }
     let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook') AND json_extract(document,'$.provider_session')=?2)", params![session.id, session.provider_session], |r| r.get(0))?;
     let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
-    let said: Vec<&str> = [&detail[..], &off]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect();
-    note(db, &session.id, known, said.join(" · "))
+    let said = [detail, off].into_iter().filter(|part| !part.is_empty());
+    note(db, &session.id, known, said.collect::<Vec<_>>().join(" · "))
 }
 
 #[cfg(test)]

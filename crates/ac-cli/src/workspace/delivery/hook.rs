@@ -1,7 +1,4 @@
-use super::{
-    generated::{self, Receiver},
-    store as attempts,
-};
+use super::{generated, store as attempts};
 use crate::{
     journal::store::validate_key,
     storage,
@@ -61,13 +58,10 @@ pub(super) fn mark(db: &Connection, root: &Path, endpoint: &str) -> Result<(Vec<
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    let engine = store::load_session(&db, actor)?.engine;
-    let text = match limit(&engine) {
-        limit @ Some(_) => {
-            attempts::claim(&mut db, root, (actor, provider), Receiver::Ready, limit)?
-        }
-        None => None,
-    };
+    let limit = limit(&store::load_session(&db, actor)?.engine);
+    let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
+    let known = generated::Receiver::Ready;
+    let text = attempts::claim(&mut db, root, (actor, provider), known, Some(limit))?;
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
@@ -80,14 +74,10 @@ fn claim(agent: &dyn Agent, hook: &Hook) -> Option<String> {
     validate_key(&hook.session).ok().filter(|()| carried)?;
     let marker = fs::read_to_string(folder()?.join(&hook.session)).ok()?;
     let (endpoint, credential) = marker.trim_end().split_once('\n')?;
-    let claim = json!({"session": hook.session});
-    let (http, url, key) =
-        client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;
-    let mut answer = http
-        .post(&url)
-        .header("authorization", &key)
-        .send_json(&claim)
-        .ok()?;
+    let call = client::connection(endpoint, credential.as_ref(), "hook-claims", 2);
+    let (http, url, key) = call.ok()?;
+    let claim = http.post(&url).header("authorization", &key);
+    let mut answer = claim.send_json(json!({"session": hook.session})).ok()?;
     let answer: Value = answer.body_mut().read_json().ok()?;
     Some(agent.render(hook.moment, None, Some(answer["text"].as_str()?)))
 }

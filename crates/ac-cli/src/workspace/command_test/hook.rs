@@ -69,6 +69,8 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     quiet(&w, "Stop", other, "a session without a marker");
     assert_eq!(claim(&w, "worker-a", "thread-other")["text"], Value::Null);
     assert!(claim(&w, "commander", OWN)["error"].is_string());
+    assert!(claim(&w, "automat", "thread-automat")["error"].is_string());
+    say(&w, "automat", &thread, "job");
     assert_eq!(w.show()["delivery"]["attempts"], json!([]));
 
     let race = ["Stop", "PostToolBatch"].map(|name| hook(&w, name, json!({})));
@@ -112,14 +114,31 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let whole = typed.starts_with("Agent Company delivery ") && typed.ends_with("> second\n");
     assert!(whole && !typed.contains("First line"), "{typed}");
     stand.set(own("working"));
-    say(&w, "commander", &thread, "third");
+    w.apply(
+        "third",
+        "commander",
+        json!({"operation":"comment","thread":thread,"body":"x".repeat(11_000)}),
+    );
     until("a marker", || marker.exists().then_some(()));
     quiet(&w, "Stop", json!({}), "a typed attempt in flight");
     stand.rounds();
     sql(&w, EXPIRE);
-    assert!(said(hook(&w, "PostToolBatch", json!({}))).contains("> third"));
+    let third: Value = serde_json::from_str(&said(hook(&w, "PostToolBatch", json!({})))).unwrap();
+    let third = third["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    let named = third.ends_with(
+        "> [11000 bytes, too long to type; read message third with ac workspace show]\n",
+    );
+    assert!(named && third.chars().count() <= 10_000, "{third}");
     quiet(&w, "PostToolBatch", json!({}), "a second claim");
     assert_eq!(stand.posts(200).len(), 1);
+    let later = || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        stand.0.lock().unwrap().observations
+    };
+    let rested = later() == later();
+    assert!(rested, "a handed attempt is not watched for");
 
     w.stop();
     std::fs::remove_dir_all(w.directory.path().join("run")).unwrap();
