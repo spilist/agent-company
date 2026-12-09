@@ -80,5 +80,6 @@ Reuse the incoming terminal and mobile keyboard implementation when available.
 That implementation is overlord, and the page links to it instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company work.
 The [end picture](<design/End Picture.md>) restates the commander's whole picture of the board and overlord as one product, maps it to what exists and orders the steps; none of it is built.
+The product's [areas](Areas.yaml) name its five lasting concerns and what good means in each; their [design](<design/Areas.md>) records the borders and what the legacy learned, and the page does not draw them yet.
 
 The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.

@@ -119,10 +119,10 @@ fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
 }
 
 #[test]
-fn an_interactive_start_never_asks_and_adds_only_what_its_sandbox_needs() {
+fn an_interactive_start_never_asks_and_has_no_sandbox() {
     let start = |name: &str| {
         let adapter = agent(name).unwrap();
-        let start = adapter.interactive("/slot/tree".as_ref(), &["/git".into()], "/p".as_ref());
+        let start = adapter.interactive("/slot/tree".as_ref(), "/p".as_ref());
         let argv: Vec<_> = start
             .argv
             .iter()
@@ -134,14 +134,13 @@ fn an_interactive_start_never_asks_and_adds_only_what_its_sandbox_needs() {
     assert_eq!((cwd, exit), ("/slot/tree".into(), "/exit"));
     assert_eq!(
         argv,
-        "claude --permission-mode dontAsk Read the file /p and do what it says."
+        "claude --dangerously-skip-permissions Read the file /p and do what it says."
     );
     let (cwd, argv, _) = start("codex");
     assert_eq!(cwd, std::path::PathBuf::from("/slot"));
-    assert!(argv.starts_with("codex --no-daemon --no-alt-screen -a never -s workspace-write "));
-    assert!(
-        argv.ends_with("--add-dir /git Read the file /p and do what it says."),
-        "{argv}"
+    assert_eq!(
+        argv,
+        r#"codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c tui.terminal_title=["spinner","run-state","thread-id"] Read the file /p and do what it says."#
     );
 }
 

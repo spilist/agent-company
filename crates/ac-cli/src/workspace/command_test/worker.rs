@@ -210,13 +210,11 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         "7"
     );
     let seen = std::fs::read_to_string(format!("{home}/seen")).unwrap();
-    let git = format!("{}/.git", project.display());
-    let added = format!("--add-dir\n{git}/objects\n--add-dir\n{git}/refs\n");
+    let free = "--dangerously-bypass-approvals-and-sandbox\n";
     assert!(
-        seen.starts_with(&format!("{home}\n")) && seen.contains(&added),
+        seen.starts_with(&format!("{home}\n")) && seen.contains(free),
         "{seen}"
     );
-    assert!(seen.contains(&format!("{git}/worktrees/tree")) && !seen.contains(&format!("{git}\n")));
     let names = std::fs::read_to_string(format!("{home}/seen.env")).unwrap();
     assert!(
         names.contains("TMUX_PANE\n") && !names.contains("AC_"),

@@ -17,17 +17,14 @@ struct HistoryPosition {
     end_byte_offset: u64,
 }
 
-const INTERACTIVE: &str = "codex --no-daemon --no-alt-screen -a never -s workspace-write -c sandbox_workspace_write.network_access=true -c";
+const INTERACTIVE: &str =
+    "codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c";
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
 
 impl Agent for Codex {
-    fn interactive(&self, tree: &Path, writable: &[PathBuf], prompt: &Path) -> super::Start {
+    fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {
         let mut argv: Vec<OsString> = INTERACTIVE.split(' ').map(Into::into).collect();
-        argv.push(TITLE.into());
-        for directory in writable {
-            argv.extend(["--add-dir".into(), directory.into()]);
-        }
-        argv.push(super::told(prompt));
+        argv.extend([TITLE.into(), super::told(prompt)]);
         super::Start {
             cwd: tree.parent().unwrap_or(tree).into(),
             argv,

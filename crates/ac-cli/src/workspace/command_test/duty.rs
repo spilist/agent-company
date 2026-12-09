@@ -218,43 +218,31 @@ fn a_flap_to_fine_shorter_than_the_settle_time_is_the_same_occurrence() {
 }
 
 #[test]
-fn an_ownerless_occurrence_waits_on_the_board_and_reaches_main_once_under_its_hold() {
+fn an_ownerless_occurrence_waits_without_telling_main() {
     let w = Workspace::new();
     let thread = main(&w);
-    w.apply("hold","commander",json!({"operation":"hold","thread":thread,"seconds":3600,"reason":"Conditions may wait for a batch"}));
-    w.apply(
-        "read-intent",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":thread,"comment":"main-intent"}),
-    );
+    let before = w.show()["comments"].clone();
     // A check that names main as its owner has no owner.
     let mut probe = Probe::new(&w, Some("worker-a"));
     probe.set(1);
     probe.start(&w);
-    until("main is told", 20, || posts(&w).len() == 1);
-    let post = posts(&w)[0].clone();
-    assert_eq!(post["thread"], thread.as_str());
-    assert_eq!(post["actor"], "probe");
+    until("the occurrence is recorded", 20, || {
+        !condition(&w)["occurrence"].is_null()
+    });
+    rounds();
+    let view = w.show();
     let shown = condition(&w);
-    assert_eq!(shown["occurrence"]["placement"], "main");
-    assert_eq!(shown["occurrence"]["state"], "no owner · raised to main");
+    assert_eq!(view["comments"], before);
+    assert!(posts(&w).is_empty());
+    assert_eq!(view["main_conversation"], thread.as_str());
+    assert_eq!(shown["occurrence"]["placement"], "waiting");
+    assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
     assert_eq!(shown["occurrence"]["cause"], "attention");
     assert_eq!(shown["occurrence"]["began_at"], shown["since"]);
-    assert_eq!(w.show()["main_conversation"], thread.as_str());
-    assert!(shown["occurrence"]["began_at"].is_string());
-    rounds();
-    assert_eq!(posts(&w).len(), 1);
-    let view = w.show();
-    assert_eq!(view["occurrences"]["told_main"], 1);
+    assert_eq!(view["occurrences"]["began"], 1);
+    assert_eq!(view["occurrences"]["untold"], 1);
+    assert_eq!(view["occurrences"]["told_main"], 0);
     assert_eq!(view["occurrences"]["told_owner"], 0);
-    let held = view["delivery"]["pending"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["thread"] == thread.as_str())
-        .cloned()
-        .unwrap_or(Value::Null);
-    assert!(held["due_at"].is_string(), "{view:#}");
 }
 
 #[test]
@@ -429,17 +417,20 @@ fn an_occurrence_with_nowhere_to_go_waits_and_an_owner_without_a_conversation_is
     rounds();
     let shown = condition(&w);
     assert_eq!(shown["occurrence"]["placement"], "waiting");
-    assert_eq!(shown["occurrence"]["state"], "no owner · waiting");
+    assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
     assert_eq!(w.show()["main_conversation"], Value::Null);
     assert_eq!(posts(&w), Vec::<Value>::new());
-    // Once main has a conversation, the next report places the same occurrence there.
-    let thread = main(&w);
+    // Main becoming available does not place it; an eligible owner does.
+    main(&w);
+    rounds();
+    assert!(posts(&w).is_empty());
+    let thread = conversation(&w, "owner-conversation", "worker-b");
     probe.stop();
     probe.start(&w);
-    until("main is told", 20, || posts(&w).len() == 1);
+    until("the owner is told", 20, || posts(&w).len() == 1);
     assert_eq!(posts(&w)[0]["thread"], thread.as_str());
     assert_eq!(condition(&w)["occurrence"]["id"], shown["occurrence"]["id"]);
-    assert_eq!(condition(&w)["occurrence"]["placement"], "main");
+    assert_eq!(condition(&w)["occurrence"]["placement"], "owner");
 }
 
 #[test]

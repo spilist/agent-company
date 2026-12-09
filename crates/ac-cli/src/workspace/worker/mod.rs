@@ -71,13 +71,8 @@ fn source(view: &Value, task: &Value) -> Result<Value> {
 
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
-    let common = PathBuf::from(slots::shared(tree)?);
-    let own = slots::line(tree, &["rev-parse", "--absolute-git-dir"])?;
-    let mut writable = vec![PathBuf::from(own)];
-    writable.extend(["objects", "refs", "logs"].map(|part| common.join(part)));
-    writable.retain(|directory| directory.is_dir());
     let agent = agent.ok_or("AGENT is not a known agent")?;
-    Ok(agent.interactive(tree, &writable, &files.join("prompt.txt")))
+    Ok(agent.interactive(tree, &files.join("prompt.txt")))
 }
 
 fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -> Result<Value> {
