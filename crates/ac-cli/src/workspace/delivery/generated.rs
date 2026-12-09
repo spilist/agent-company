@@ -100,16 +100,16 @@ pub fn receiver_label(x: Receiver) -> String {
     }
 }
 
-/// A conversation shows a pane when exactly one pane runs its receiver's registered session;
-/// with none or several it shows no pane.
+/// Whether overlord certainly names the one pane that runs the session; a conversation links to
+/// its receiver's pane only then.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn shown(matching: u64) -> bool {
-    matching == 1
+pub fn receiver_certain(known: Receiver) -> bool {
+    (((known == Receiver::Busy) || (known == Receiver::Question)) || (known == Receiver::Occupied)) || (known == Receiver::Ready)
 }
 
-/// Panes are observed for a page while its last request is this many seconds old, and an
-/// observation of this age is still shown.
+/// Panes are observed for a page while its last request is this many seconds old; after that the
+/// last observation is forgotten.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn watched(age: u64) -> bool {
@@ -288,7 +288,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
-        "shown" => shown(Case::read(&args[0])).show(),
+        "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
         "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),

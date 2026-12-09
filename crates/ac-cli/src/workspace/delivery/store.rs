@@ -277,49 +277,51 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
-type Panes = Vec<(String, String, String)>;
+pub type Panes = Vec<(String, String, String, bool)>;
 
 #[derive(Default)]
 pub struct Watch {
     asked: Mutex<Option<Instant>>,
-    seen: Mutex<Option<(Instant, Panes)>>,
-}
-
-fn recent(at: Option<Instant>) -> bool {
-    at.is_some_and(|at| generated::watched(at.elapsed().as_secs()))
+    seen: Mutex<Panes>,
 }
 
 impl Watch {
     pub fn panes(&self) -> Panes {
         *self.asked.lock().unwrap() = Some(Instant::now());
-        let seen = self.seen.lock().unwrap();
-        match &*seen {
-            Some((at, panes)) if recent(Some(*at)) => panes.clone(),
-            _ => vec![],
-        }
+        self.seen.lock().unwrap().clone()
     }
     pub fn observe(&self, base: &str) {
-        if recent(*self.asked.lock().unwrap()) {
-            let panes = overlord::sessions(base)
+        let asked = *self.asked.lock().unwrap();
+        let panes = if asked.is_some_and(|at| generated::watched(at.elapsed().as_secs())) {
+            overlord::sessions(base)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state)))
-                .collect();
-            *self.seen.lock().unwrap() = Some((Instant::now(), panes));
-        }
+                .filter_map(|pane| {
+                    Some((pane.session_id?, pane.pane, pane.state, pane.state_approx))
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        *self.seen.lock().unwrap() = panes;
     }
 }
 
-pub fn shown<'a>(
-    panes: &'a [(String, String, String)],
-    provider: &str,
-) -> Option<(&'a str, &'a str)> {
+pub fn shown<'a>(panes: &'a Panes, provider: &str) -> Option<(&'a str, &'a str)> {
     let matching: Vec<_> = panes
         .iter()
         .filter(|(session, ..)| generated::runs(provider, session))
-        .map(|(_, pane, state)| (pane.as_str(), state.as_str()))
         .collect();
-    generated::shown(matching.len() as u64).then(|| matching[0])
+    let facts: Vec<generated::Pane> = matching
+        .iter()
+        .map(|(_, _, state, approximate)| generated::Pane {
+            idle: generated::is_idle(state),
+            approximate: *approximate,
+            asked: false,
+        })
+        .collect();
+    generated::receiver_certain(generated::receiver(true, true, false, &facts))
+        .then(|| (matching[0].1.as_str(), matching[0].2.as_str()))
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {

@@ -196,7 +196,9 @@ With no such pane, or several, it shows neither.
 A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes when the pane or its state word does, and the page only draws it.
-A page opened after a pause therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
+A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
+A pane overlord is not certain of gets no link, as it gets no typed input.
+`AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
 The page asks overlord nothing itself.
 
 ## Implementation

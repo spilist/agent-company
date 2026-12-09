@@ -51,16 +51,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !address.ip().is_loopback() {
         return Err("Bind to a loopback address and use a tailnet-only reverse proxy".into());
     }
-    let uri: Uri = origin.parse()?;
-    if uri.authority().is_none()
-        || uri.path() != "/"
-        || uri.query().is_some()
-        || !(uri.scheme_str() == Some("https")
-            || (uri.scheme_str() == Some("http")
-                && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
-        || origin.ends_with('/')
-    {
-        return Err("Origin must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path".into());
+    let terminals = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
+    for (name, origin) in [("Origin", origin), ("AC_OVERLORD_PAGE", &terminals)] {
+        if !(exact(origin) || (name != "Origin" && origin.is_empty())) {
+            return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
+        }
     }
     let assets = assets.canonicalize()?;
     if !assets.join("index.html").is_file() {
@@ -82,7 +77,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         address,
         overlord: std::env::var("AC_OVERLORD")
             .ok()
-            .zip(std::env::var("AC_OVERLORD_PAGE").ok())
+            .zip(Some(terminals))
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
         host: std::sync::OnceLock::new(),
         watch: Default::default(),
@@ -156,6 +151,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .await
     })?;
     Ok(())
+}
+
+fn exact(origin: &str) -> bool {
+    origin.parse::<Uri>().is_ok_and(|uri| {
+        uri.authority().is_some()
+            && uri.path() == "/"
+            && uri.query().is_none()
+            && (uri.scheme_str() == Some("https")
+                || (uri.scheme_str() == Some("http")
+                    && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+            && !origin.ends_with('/')
+    })
 }
 
 fn every(
