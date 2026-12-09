@@ -80,13 +80,11 @@ pub struct Whiteboard {
     pub kind: &'static str,
     pub title: String,
     pub threads: Vec<String>,
-    /// The goals whose area this is.
     pub goals: Vec<String>,
     /// The standing checks that belong here.
     pub readings: Vec<String>,
 }
 
-/// What has no area, counted so that the lack stays visible.
 #[derive(Debug, Serialize)]
 pub struct NoArea {
     pub goals: u64,
