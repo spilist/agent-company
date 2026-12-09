@@ -196,8 +196,8 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
 
 #[test]
 fn stale_output_preserves_recovery_context_and_reports_its_version() {
-    let result: Value =
-        serde_json::from_str(&format_output(true, "source marker", true).unwrap()).unwrap();
+    let stale = |moment, output| format_output(agent("codex").unwrap(), moment, output, true);
+    let result: Value = serde_json::from_str(&stale(Moment::Start, "source marker")).unwrap();
     assert!(
         result["systemMessage"]
             .as_str()
@@ -210,7 +210,7 @@ fn stale_output_preserves_recovery_context_and_reports_its_version() {
             .unwrap()
             .contains("source marker")
     );
-    let result: Value = serde_json::from_str(&format_output(false, "{}", true).unwrap()).unwrap();
+    let result: Value = serde_json::from_str(&stale(Moment::Prompt, "{}")).unwrap();
     assert!(
         result["systemMessage"]
             .as_str()

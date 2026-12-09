@@ -77,7 +77,26 @@ fn a_claude_code_session_is_interactive_headless_or_of_no_known_kind() {
 #[test]
 fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
     let hook = |event: Value| hook(&event);
-    assert_eq!(hook(json!({"hook_event_name":"Stop"})).unwrap(), None);
+    assert_eq!(
+        hook(json!({"hook_event_name":"SubagentStop"})).unwrap(),
+        None
+    );
+    let mid = |name: &str, more: Value| {
+        let mut event = json!({"hook_event_name":name, "session_id":"s"});
+        event
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let hook = hook(event).unwrap().unwrap();
+        (hook.moment, hook.subagent)
+    };
+    assert_eq!(mid("Stop", json!({})), (Moment::Stop, false));
+    assert_eq!(mid("PostToolBatch", json!({})), (Moment::Boundary, false));
+    assert_eq!(
+        mid("PostToolBatch", json!({"agent_id":"a"})),
+        (Moment::Boundary, true)
+    );
+    assert!(hook(json!({"hook_event_name":"Stop"})).is_err());
     let other = hook(json!({"hook_event_name":"SessionStart", "source":"other"})).unwrap();
     assert_eq!(other.unwrap().moment, Moment::Other);
     let unfilled = hook(json!({"hook_event_name":"UserPromptSubmit", "session_id":"s"}));
@@ -90,6 +109,7 @@ fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
         turn: "t".into(),
         prompt: Some("p".into()),
         transcript: None,
+        subagent: false,
     };
     assert_eq!(hook(prompt).unwrap(), Some(expected));
     let compact = json!({"hook_event_name":"SessionStart", "source":"compact", "session_id":"s", "prompt":"p", "transcript_path":"/log"});
@@ -123,4 +143,18 @@ fn an_interactive_start_never_asks_and_adds_only_what_its_sandbox_needs() {
         argv.ends_with("--add-dir /git Read the file /p and do what it says."),
         "{argv}"
     );
+}
+
+#[test]
+fn hook_output_is_context_named_for_its_moment_and_never_a_decision() {
+    let claude = agent("claude").unwrap();
+    for (moment, name) in [(Moment::Boundary, "PostToolBatch"), (Moment::Stop, "Stop")] {
+        let output: Value = serde_json::from_str(&claude.render(moment, None, Some("w"))).unwrap();
+        let context = json!({"hookEventName":name, "additionalContext":"w"});
+        assert_eq!(output, json!({"hookSpecificOutput":context}));
+    }
+    let warned = claude.render(Moment::Prompt, Some("warning"), None);
+    assert_eq!(warned, "{\"systemMessage\":\"warning\"}\n");
+    let limits = (claude.limit(), agent("codex").unwrap().limit());
+    assert_eq!(limits, (Some(10_000), None));
 }

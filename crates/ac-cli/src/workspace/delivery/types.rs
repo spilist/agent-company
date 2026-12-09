@@ -14,6 +14,8 @@ pub struct Delivery {
     pub provider_session: String,
     pub thread: String,
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hook: bool,
     pub messages: Vec<Message>,
 }
 

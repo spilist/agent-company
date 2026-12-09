@@ -304,9 +304,8 @@ impl Workspace {
     fn start(&mut self) {
         static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _start = START.lock().unwrap();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let bound = std::net::TcpListener::bind("127.0.0.1:0");
+        let address = bound.unwrap().local_addr().unwrap();
         self.endpoint = format!("http://{address}/agent-company");
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
@@ -322,6 +321,7 @@ impl Workspace {
         let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
         server.env("AC_OVERLORD", overlord.unwrap_or_default());
         server.env("AC_OVERLORD_PAGE", "https://overlord.test");
+        server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
         self.server = Some(
             server
                 .args(["workspace", "serve"])

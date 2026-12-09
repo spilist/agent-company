@@ -2,7 +2,7 @@ mod claude;
 mod codex;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -60,6 +60,8 @@ pub enum Moment {
     Clear,
     Compact,
     Other,
+    Boundary,
+    Stop,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +71,7 @@ pub struct Hook {
     pub turn: String,
     pub prompt: Option<String>,
     pub transcript: Option<String>,
+    pub subagent: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -107,6 +110,30 @@ pub trait Agent: Sync {
     fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
     fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Located;
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>);
+    /// The characters of context a hook may add inside a running turn; `None` means the agent
+    /// has no mid-turn channel.
+    fn limit(&self) -> Option<u64> {
+        None
+    }
+    /// The hook output for this agent's CLI: a message shown to the person and context for the
+    /// model, never a decision.
+    fn render(&self, moment: Moment, message: Option<&str>, context: Option<&str>) -> String {
+        let name = match moment {
+            Moment::Prompt => "UserPromptSubmit",
+            Moment::Boundary => "PostToolBatch",
+            Moment::Stop => "Stop",
+            _ => "SessionStart",
+        };
+        let mut output = serde_json::Map::new();
+        if let Some(message) = message {
+            output.insert("systemMessage".into(), json!(message));
+        }
+        if let Some(text) = context {
+            let context = json!({"hookEventName":name,"additionalContext":text});
+            output.insert("hookSpecificOutput".into(), context);
+        }
+        format!("{}\n", Value::Object(output))
+    }
 }
 
 type Named = (&'static str, &'static dyn Agent);
@@ -159,6 +186,8 @@ pub fn hook(event: &Value) -> Result<Option<Hook>> {
         (Some("SessionStart"), Some("clear")) => Moment::Clear,
         (Some("SessionStart"), Some("compact")) => Moment::Compact,
         (Some("SessionStart"), _) => Moment::Other,
+        (Some("PostToolBatch"), _) => Moment::Boundary,
+        (Some("Stop"), _) => Moment::Stop,
         _ => return Ok(None),
     };
     let text = |key: &str| event[key].as_str().filter(|text| !text.is_empty());
@@ -174,6 +203,7 @@ pub fn hook(event: &Value) -> Result<Option<Hook>> {
         turn: event["turn_id"].as_str().unwrap_or_default().into(),
         prompt: prompt.map(str::to_owned),
         transcript: text("transcript_path").map(str::to_owned),
+        subagent: text("agent_id").is_some(),
     }))
 }
 

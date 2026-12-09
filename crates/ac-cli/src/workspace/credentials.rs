@@ -65,6 +65,10 @@ pub fn key(root: &Path, session: Option<&str>) -> Result<String> {
     }
     Ok(value)
 }
+pub fn file(root: &Path, session: &str) -> Result<PathBuf> {
+    key(root, Some(session))?;
+    path(root, Some(session))
+}
 pub fn authenticate(root: &Path, token: &str) -> Option<String> {
     let (session, secret) = token
         .split_once(':')

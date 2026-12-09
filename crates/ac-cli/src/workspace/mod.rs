@@ -41,6 +41,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
+pub(crate) use delivery::ask as ask_hook;
 pub(crate) use delivery::mentions as delivery_mentions;
 pub(crate) use source_inventory::{attribute_all, generated as origin};
 use std::{
