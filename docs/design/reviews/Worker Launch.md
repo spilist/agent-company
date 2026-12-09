@@ -135,7 +135,7 @@ Size, as lines against `origin/main` and beside the same count at `db574dc`:
 | Handwritten Rust outside tests | +109 −34 | +110 −35 |
 | Lean | +20 −9 | +31 −9 |
 | Generated Rust | +30 −7 | +20 −7 |
-| Process tests | +70 −0 | +188 −10 |
+| Process tests | +70 −0 | +194 −10 |
 
 The lines the review named are gone: `create` goes through `post`, the preparation closure, `nameAvailable`, `assignmentAuthority`, the target clause and the `controller` text.
 The handwritten total did not fall, because the same number came back for what the fixes ask: the starter's key and the `acting` field, the refusal of a running task, and the repeated create.
