@@ -81,3 +81,67 @@ The second worker session, `comment-ux-2`, answered both reviews on `worker/comm
 - To remove. Removed: the `draft` of a saved submission, the old storage key, and the three shortcut tests, now one helper over the generated `keyAction`.
 - Typed and unwritten text showing nowhere, the goal's board, the input's width and the page's language. Deferred; with drafts on the server the tab-title count and leave warning the review offered as a minimum were not added.
 - Changed behaviour to know: Write needs the workspace, so offline the text stays in its input.
+
+## Recheck, 2026-12-10
+
+The same two reviewers examined commit `2ee540e` on `worker/comment-ux-2`.
+Fresh-Eye Satisfaction: parent-delegated.
+
+### Server
+
+The reviewer recommended merging after two small fixes to the model.
+It ran the workspace domain's proofs, models and 62 process tests, applied 27 mutants, drove the draft routes on a throwaway server and upgraded a fresh copy of the live store from schema 12 to 14.
+
+The four server findings are closed in code and each is held by a test that fails when the defect is put back.
+An acknowledgement that records the latest text whatever digest it names fails the hand acknowledgement test.
+An amendment that cannot be cited, one cited from another conversation and a mission that shows no amendment fail the intent test.
+An amended answer fails its own test.
+The six earlier survivors and the unreadable amendment row are killed.
+No sender of `acknowledge` exists outside tests, the page's instructions and the contract state the digest, and a client that omits it is refused with the missing field named.
+A draft is read, changed, removed and sent by its author alone; another identity's post under its id is refused and leaves nothing in the request log; two sends started together record one message; a draft changes no coverage, delivery or journal entry.
+The copy of the live store, 151 messages and 134 acknowledgements, upgraded with every row byte-identical and the same view as the running service.
+The split of the delivery store moved lines without changing them.
+
+- The undo's condition, that a refusal takes back only the text its attempt gave, is pinned by nothing: without it the model reports no error and the same 1,912,116 states, and the Rust call survives the same change, while the record above says the model found it. Act Before Ship: an invariant that a text acknowledged by hand is never taken back, with a broken variant and a process test of that order, or the sentence is corrected.
+- The model takes 40 seconds and 775 MB at two messages where one message with one amendment gives 7,944 states in 2.4 seconds with all six broken variants still rejected. Act Before Ship: `Messages = {1}`, or two messages with two attempts at 5.9 seconds.
+- A draft kept by one identity changes the state tag every identity reads, so every open page fetches the same view again. Valid but Defer.
+- Two draft mutants survived, an id longer than 96 bytes and images not checked when a draft is kept; both are checked again when the draft is sent. Valid but Defer.
+- An unknown image in a draft is refused with "Query returned no rows". Valid but Defer.
+
+Not examined by the server recheck: the page and its browser tests, a real overlord or pane, the whole of `make verify`, and a draft or an amended message that carries an image.
+
+### Page
+
+The reviewer walked the page on a fixture server at 390x664 and 390x844 with touch and at 1280x800, reran the earlier survivors and applied nineteen fresh mutants, of which eighteen were killed.
+The verdict was ready for the owner to judge on his desktop and phone: nine of the eleven hesitation points of the first review are gone, two have moved to something smaller, and nothing that remains loses text.
+
+- A slow draft save shows nothing: with the request held for three seconds the text stays in the input and Write stays enabled, and typing on leaves the first text both written and at the start of the input, so writing again duplicates it. Act Before Ship.
+- A refused save is announced under the top bar, far from the input, in the server's words alone, without saying the text was not written. Act Before Ship.
+- One mutant survived: sending goes on although an open edit could not be saved. Act Before Ship: the send stops and says so, under a test.
+- "Open the terminal" is 110x14 px on a phone. Act Before Ship: a 44 px touch target that leaves the desktop look alone.
+- Text typed but not written is kept in that browser alone and shows nowhere once its conversation closes. Valid but Defer.
+- Two devices editing one written message: the last save wins without notice. Valid but Defer.
+- With a keyboard taking 300 px of a 664 px phone the conversation is 30 px tall, a long written block shows about two lines of its editor, "Terminals" truncates the update time at 390 px, "Original · edited" puts the time before the arrow on a phone, and writing on desktop shrinks the conversation without scrolling again. Valid but Defer.
+- "New post-it" does nothing visible when its board holds a written item, a goal's board appears only after its name is clicked, and the message input, "Source & receipt", the company button and the view switch are under 44 px and older than this work. Valid but Defer.
+
+Not examined by the page recheck: a real phone's keyboard, where `interactive-widget=resizes-content` and the visual viewport were only emulated, a real Korean input method, and whether the send row clears the home indicator.
+
+### Dispositions of the recheck
+
+The third worker session, `comment-ux-fix`, answered the recheck on `worker/comment-ux-2`.
+
+- The undo's condition. Fixed by pinning it, in the model and in the product.
+  `Delivery.tla` gains `kept`, the highest text a hand acknowledgement recorded as held, the invariant `HandKept` that an undo never lowers what is held below it, and the constant `OwnText`; the variant `Delivery-UndoAny`, which restores what the attempt corrected whatever is held by then, violates `HandKept`.
+  The invariant is narrower than the reviewer's wording: an acknowledgement that raised nothing, of the refused text itself or of an older one, is still dropped with the refused attempt, which the delivery contract already accepts.
+  `a_refused_attempt_takes_back_only_its_own_text_and_not_one_acknowledged_by_hand_since` holds the stand-in overlord's answer while the original is in flight, amends, acknowledges the amendment by hand and then refuses the original: the acknowledgement stays and nothing is typed. With `restored` replaced by `message.corrects` at its call that test fails.
+- The model's size. Fixed: the model and all seven variants run with `Messages = {1}`, `Attempts = 2`, `Runs = 2` and `Amendments = 1`, 1,876 distinct states and about one second each, most of it the start of the Java machine; every variant violates its named invariant there.
+  They still do with one run, but one run leaves the controller stop out of the model, so two were kept.
+  The whole model was also run once at the earlier constants, two messages, three attempts and three runs, with `HandKept`: 1,912,116 states and no error in 43 seconds.
+- A slow save. Fixed: the text leaves the input when Write is pressed and shows above it as "Writing…" until the workspace answers, what is typed meanwhile stays in the input, the send button counts the text being written, and the browser remembers a text whose answer has not come and returns it to the input on the next load unless the workspace kept it.
+  `comment-keep.spec.ts` holds the draft request, and a second test answers it only after the page has read the draft from the workspace, where it must show once.
+- A refused save. Fixed: the refusal is said beneath the input, once, as "The written message was not kept; it is still in its input." followed by the workspace's reason, and the text returns to the input before what was typed since; a refused edit, deletion and undo of a deletion are said there too.
+- Sending past an unsaved edit. Fixed: the send stops, the edit stays open and its input says "Nothing was sent: this edit could not be saved."; the surviving mutant now fails `sending stops and says so when an open edit cannot be saved`.
+- The terminal link. Fixed: under a coarse pointer or phone width its touch target is at least 44 px each way, reaching up over the title and not into the view buttons, and its line stays where it was; desktop is unchanged.
+- Twelve page mutants of these four fixes were applied and each fails a test of `comment-keep.spec.ts`.
+- Recorded limits, not built: text typed but not written is kept in that browser alone and shows nowhere once its conversation closes; with one written message open in two browsers the last save wins; a draft kept or removed changes the state tag of every identity, so every open page reads its view again; a draft's id length and images are checked when it is kept but no test holds that, and the send checks them again. The page's instructions and the workspace contract now state them.
+- The text of the unknown-image refusal and the remaining layout points. Deferred as the reviewers proposed; none was changed.

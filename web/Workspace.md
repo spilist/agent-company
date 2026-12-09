@@ -21,11 +21,15 @@ An input belongs to what it writes to: an open conversation has its **Message** 
 No input floats over the page.
 Writing and sending are two steps.
 **Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: the workspace holds it as a draft of the connected identity, outside the message record, so it shows where it was written and is counted on its post-it in every browser of that identity, and it can be edited there or deleted until it is sent.
-A deletion offers **Undo delete** once, and a change made in another browser since the draft was read is refused and said instead of overwritten.
+The text leaves the input when Write is pressed and shows above it as **Writing…** until the workspace answers, so a slow answer is seen and nothing is written twice; what is typed meanwhile stays in the input.
+A deletion offers **Undo delete** once, and a change made in another browser since the draft was read is refused and said at the input instead of overwritten.
+An editor left open in one browser keeps its text while another browser saves the same written message, and once the page has read that save, saving the open editor replaces it without notice: the last save wins.
 The send button of an input says what it will do, **Send**, **Write and send all (N)** or **Send all (N)**, with the number written on other post-its beneath it, and is off while nothing is typed and nothing is written.
 It, **Send N written** in the header at desktop width, and Ctrl/⌘+Shift+Enter anywhere on the page send everything written, on every post-it, in the order written; an open edit of a written message is saved first, and in an input that key first keeps the text being typed.
+When an open edit cannot be saved, nothing is sent and its input says so.
 A message the workspace refuses stays written with the reason shown, and the others still leave.
-When the workspace cannot be reached, Write keeps nothing: the text stays in its input, which each browser remembers, and the page says so.
+When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there.
+Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
 A new post-it sent by itself opens its conversation.

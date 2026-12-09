@@ -26,8 +26,9 @@
   let draftEpoch = 0;
   const holds = new Set<() => Promise<boolean>>();
   const settling = new Set<Promise<boolean>>();
+  let reason = '';
   // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
-  function settle(change: () => Promise<boolean>) { const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
+  function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
   let alone = false;
   let refused = false;
@@ -50,8 +51,8 @@
   const address = $derived(root + place.map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/'));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
-    get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; },
-    write: command => settle(async () => { const kept = await draft(crypto.randomUUID(), 0, command); if (kept) written.push(kept); return !!kept; }),
+    get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
+    write: (command, id = crypto.randomUUID()) => settle(async () => { const kept = await draft(id, 0, command); if (kept) written = [...written.filter(w => w.id !== id), kept]; return !!kept; }),
     revise: (id, body) => settle(async () => {
       const item = written.find(w => w.id === id);
       if (!item || outbox.locked === id) return false;
@@ -81,19 +82,18 @@
     try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
     catch { error = 'A saved submission could not be decoded. Its original record is retained.'; return null; }
   }
-  // Keeps a draft with the workspace, or removes it when no command is given; a refusal is said and the current drafts are read again.
+  // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
   async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
-    error = '';
     try {
       const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       ++draftEpoch;
       if (response.ok) return result;
-      error = result.error ?? 'The written message could not be kept.'; void refresh();
-    } catch (cause) { error = `The written message was not kept; it is still in its input. ${cause instanceof Error ? cause.message : String(cause)}`; }
+      reason = result.error ?? 'The workspace refused it.'; void refresh();
+    } catch (cause) { reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
     return null;
   }
-  // One send for everything written, in the order written, after every open edit is saved; a refused message stays written and the rest still leave.
+  // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
   async function sendAll() {
     if (sending) return;
     sending = true;

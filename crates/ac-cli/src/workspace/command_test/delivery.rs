@@ -18,6 +18,8 @@ struct Stand {
     panes: Vec<Value>,
     then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
+    held: bool,
+    waiting: usize,
     observations: usize,
     posts: Vec<(bool, u16, Value)>,
 }
@@ -56,6 +58,12 @@ impl Overlord {
                 break found;
             }
         };
+        if head.starts_with("post /api/keys ") {
+            self.0.lock().unwrap().waiting += 1;
+            until("the answer to be let go", || {
+                (!self.0.lock().unwrap().held).then_some(())
+            });
+        }
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
@@ -98,6 +106,14 @@ impl Overlord {
     }
     fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
+    }
+    fn holds(&self, held: bool) {
+        self.0.lock().unwrap().held = held;
+    }
+    fn asked(&self) {
+        until("a request in flight", || {
+            (self.0.lock().unwrap().waiting > 0).then_some(())
+        });
     }
     fn posts(&self, status: u16) -> Vec<Value> {
         let posts = &self.0.lock().unwrap().posts;

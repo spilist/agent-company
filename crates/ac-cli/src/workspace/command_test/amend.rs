@@ -177,6 +177,50 @@ fn a_hand_acknowledgement_names_the_text_it_read_so_a_later_text_still_arrives_o
 }
 
 #[test]
+fn a_refused_attempt_takes_back_only_its_own_text_and_not_one_acknowledged_by_hand_since() {
+    let own = || pane("%1", "codex", OWN, "idle", json!({}));
+    let (w, stand, thread) = started(vec![]);
+    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
+    assert!(key.output().unwrap().status.success());
+    stand.holds(true);
+    stand.answers(Some((409, "input box is not empty")));
+    stand.set(vec![own()]);
+    stand.asked();
+    let view = w.show();
+    assert!(view["delivery"]["attempts"][0]["messages"][0]["corrects"].is_null());
+    assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
+
+    w.apply(
+        "fix-1",
+        "commander",
+        amend(&thread, "request", "Fixed first"),
+    );
+    let latest = w.show()["comments"][0]["amended"]["digest"].clone();
+    w.apply(
+        "read-latest",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":latest}),
+    );
+    stand.holds(false);
+    stand.post(409, 0);
+    until("the refused attempt to be taken back", || {
+        let attempts = w.show()["delivery"]["attempts"].clone();
+        attempts.as_array().unwrap().is_empty().then_some(())
+    });
+    let view = w.show();
+    assert_eq!(
+        view["comments"][0]["acknowledged_by"],
+        json!(["worker-a"]),
+        "the refusal of the original leaves the text acknowledged by hand held"
+    );
+    assert_eq!(view["delivery"]["pending"], json!([]));
+    stand.answers(None);
+    stand.rounds();
+    assert_eq!(stand.posts(200), Vec::<Value>::new(), "nothing is typed");
+}
+
+#[test]
 fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blank() {
     let (w, _stand, thread) = started(vec![]);
     let other = w.apply(

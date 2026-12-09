@@ -100,6 +100,8 @@ A draft is written text its author has not sent, kept in `workspace_drafts` outs
 The state and `show` carry `drafts` only for the identity that asks; each has its `id`, `revision`, the `comment` or `discuss` command that sends it, and when it was written and last changed.
 `PUT api/drafts/ID` with `revision` and `command` keeps a draft, as a new one with revision zero or in place of the revision read, and `DELETE api/drafts/ID?revision=N` removes it; both are refused when the draft changed since or belongs to another identity.
 A `comment` or `discuss` posted under a draft's id sends it: the posted command must equal the stored one, and the message and the draft's removal commit together, so a draft leaves exactly as stored and once.
+Keeping a draft also refuses an id over 96 bytes and an unknown image; no test holds those two refusals, and the send checks both again.
+A draft kept or removed changes the state tag of every identity, so every open page reads its own unchanged view once more and learns only that the store changed.
 One identity keeps at most 200 drafts, each within a message's size; [Compose.lean](<../journal/spec/Compose.lean>) holds who keeps, changes, removes and sends a draft and when an amendment is refused.
 Images are authenticated, content-addressed stored bytes linked to the preserved message; they can be downloaded through `workspace image` for agent inspection.
 `frame` records agent-authored title, summary, next condition and attention ownership against the exact thread basis.
