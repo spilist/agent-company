@@ -113,7 +113,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
-    await expect(page.getByText(/^Updated /)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
     await expect((await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true })).toHaveValue('');
@@ -373,7 +373,7 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
     await expect(plot.getByRole('img', { name: 'Needs attention', exact: true })).toBeVisible();
     await expect(plot).toContainText('▲ 1 of 2 checks: deployment');
     await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
-    await page.getByRole('link', { name: "The company's work", exact: true }).click();
+    await plot.getByRole('link', { name: "The company's work", exact: true }).click();
     const strip = page.getByRole('region', { name: 'Standing conditions' });
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
     await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('nobody notified · waiting · since');

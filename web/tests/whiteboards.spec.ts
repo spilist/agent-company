@@ -62,7 +62,10 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await page.goBack();
     await expect(page).toHaveURL(root);
     await expect(page.locator('[data-board]').first()).toBeVisible();
-    await page.goForward(); await page.goForward();
+    await page.goForward();
+    await expect(page).toHaveURL(`${root}mission:${goal}`);
+    await page.goForward();
+    await expect(page).toHaveURL(`${root}mission:${goal}/${thread}`);
     await page.reload();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();

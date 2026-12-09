@@ -226,6 +226,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let boards = super::board::boards(&journal, &threads, &goals, &conditions);
+    let links = super::links::all(&boards, &wiki);
     Ok(View {
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
@@ -237,6 +238,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         interpretations,
         goals,
         boards,
+        links,
         journal,
         sessions,
         threads,

@@ -11,6 +11,7 @@ mod duty;
 mod generated;
 mod images;
 mod lifecycle;
+mod links;
 mod operations;
 mod provider;
 mod readings;

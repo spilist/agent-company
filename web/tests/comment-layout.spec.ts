@@ -12,7 +12,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     const f = await started(page);
     try {
       await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox')).toHaveCount(0);
+      await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
       const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
@@ -40,7 +40,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
         const p = await box(pane(page)); const c = await box(form); const b = await box(pane(page).locator('.pane-body'));
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
       }).toBe(true);
-      expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 560) - 30);
+      expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 520) - 30);
       for (const view of ['Knowledge', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
       await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
     } finally { await f.close(); }
@@ -131,11 +131,11 @@ test('an empty board shows its open input or none, and the button toggles it', a
   try {
     await f.start(); await f.connect(page);
     const add = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
-    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
     await add.click();
     await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
     await add.click();
-    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
   } finally { await f.close(); }
 });
 

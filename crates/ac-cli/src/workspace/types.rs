@@ -273,6 +273,8 @@ pub struct View {
     pub goals: Vec<super::board::Goal>,
     /// The whiteboards of level 0 and which conversation is on which.
     pub boards: super::board::Boards,
+    /// Every main address, listed from what exists.
+    pub links: Vec<super::links::Link>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

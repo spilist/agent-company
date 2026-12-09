@@ -1,0 +1,77 @@
+<script lang="ts">
+  import Squares from './Squares.svelte';
+  import Decisions from './Decisions.svelte';
+  import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
+  let { data, root, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, send, disabled, visit }: { data: Workspace; root: string; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  let search = $state('');
+  const q = $derived(search.trim().toLowerCase());
+  const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
+  const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
+  const text = (board: Whiteboard) => `${board.title} ${notes(board).map(t => `${threadTitle(data, t)} ${data.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`).join(' ')}`.toLowerCase();
+  const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
+  const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
+  const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
+  const recent = $derived(data.threads.map(t => ({ thread: t, said: lastWords(data, t) })).filter(r => r.said && (!q || `${threadTitle(data, r.thread)} ${r.said.line}`.toLowerCase().includes(q))).sort((a, b) => b.said!.at.localeCompare(a.said!.at)));
+  const waiting = $derived(data.decisions?.length ?? 0);
+  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+</script>
+
+{#snippet row(board: Whiteboard)}
+  <a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{board.title}</span>{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>●</span>{/if}{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+{/snippet}
+
+<nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
+  {#if !collapsed || menu}
+    <div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>
+    <div class="list">
+      <Decisions {data} {root} {send} {disabled} {open} {visit} />
+      {#if view === 'recent'}
+        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
+      {:else}
+        <a class="home" class:here={!zoomed && view === 'boards'} href={root} onclick={e => inside(e, () => { setView('boards'); zoomTo(''); })}>Company</a>
+        {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
+        {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
+      {/if}
+    </div>
+  {/if}
+  <div class="toolbar" role="toolbar" aria-label="Views">
+    <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu} onclick={toggle}>☰{#if waiting}<sup>{waiting}</sup>{/if}</button>
+    <button aria-label="Whiteboards" aria-pressed={view === 'boards'} onclick={() => { setView('boards'); zoomTo(''); }}>▦</button>
+    <button aria-label="Recent" aria-pressed={view === 'recent'} onclick={() => setView(view === 'recent' ? 'boards' : 'recent')}>↺</button>
+    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>⛓</button>
+    <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}{#if collapsed && waiting}<sup>{waiting}</sup>{/if}</button>
+  </div>
+</nav>
+
+<style>
+  .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line-strong); background: var(--bg); }
+  .find { padding: 8px 10px 4px; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 10px; }
+  h2 { margin: 12px 0 4px; font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  .home, .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 6px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; border-left: 3px solid transparent; }
+  .board { grid-template-columns: minmax(0, 1fr) auto; }
+  .board :global(.squares) { grid-column: 1 / -1; }
+  .home { font-weight: 700; margin-top: 6px; }
+  .here { border-left-color: var(--fg); font-weight: 700; background: var(--row); }
+  .name { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .needs { color: var(--need); }
+  .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details { margin-top: 10px; color: var(--dim); }
+  .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); }
+  .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; }
+  .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
+  .toolbar .wide { margin-left: auto; }
+  sup { font-size: var(--fs-meta); color: var(--need); font-weight: 700; }
+  .narrow { display: none; }
+  @media (max-width: 899px) {
+    .side { width: 44px; }
+    .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; }
+    .side:not(.menu) .toolbar { padding: 4px 0; }
+    .toolbar button { min-width: 42px; padding: 0; }
+    .wide { display: none; }
+    .narrow { display: inline-block; }
+    .side.menu { position: fixed; inset: var(--workspace-top, 48px) 0 0 0; width: auto; z-index: 30; }
+    .side.menu .toolbar { flex-direction: row; }
+  }
+  @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
+</style>

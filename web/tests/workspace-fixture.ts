@@ -86,7 +86,7 @@ export class Fixture {
   async zoom(page: Page, board = 'Everything else', thread?: string) {
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();
-    await page.getByRole('link', { name: board, exact: true }).click();
+    await page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('link', { name: board, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: board, exact: true })).toBeVisible();
     if (thread) await page.locator(`article[data-thread="${thread}"] .note-content`).click();
   }

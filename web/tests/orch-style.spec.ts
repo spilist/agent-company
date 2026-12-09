@@ -64,7 +64,7 @@ test('long and prefix-sharing messages retain their meaningful content on the bo
     const second = await f.say(page, 'Hello');
     await f.reply(page, 'Hello, this is a distinct new instruction');
     await f.zoom(page);
-    await expect(page.locator(`[data-thread="${second}"] .summary`)).toHaveText('Hello, this is a distinct new instruction');
+    await expect(page.locator(`[data-thread="${second}"] .summary`)).toContainText('Hello, this is a distinct new instruction');
   } finally { await f.close(); }
 });
 

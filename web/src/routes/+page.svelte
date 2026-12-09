@@ -3,6 +3,8 @@
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Zoom from '../Zoom.svelte';
+  import Sidebar from '../Sidebar.svelte';
+  import Links from '../Links.svelte';
   import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, placeOf, pressed, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
@@ -14,11 +16,15 @@
   let loaded = $state(false);
   let error = $state('');
   let connectionError = $state('');
-  let updated = $state('');
   let tag = '';
   let selected = $state('');
   // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
+  let view = $state<'boards' | 'recent' | 'links'>('boards');
+  let collapsed = $state(false);
+  let menu = $state(false);
+  // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
+  let resolving = $state(true);
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
   let draftEpoch = 0;
@@ -111,7 +117,7 @@
       if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
       if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
-      data = snapshot; connected = true; needsLogin = false; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      data = snapshot; connected = true; needsLogin = false; connectionError = '';
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
@@ -184,9 +190,10 @@
     return result;
   }
   function compose(board: Board) { selected = ''; zoomed = board.key; }
-  function open(id: string) { selected = id; }
+  function open(id: string) { selected = id; menu = false; }
+  const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function zoomTo(key: string) { zoomed = key; selected = ''; scrollTo({ top: 0 }); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (key) view = view === 'links' ? 'boards' : view; scrollTo({ top: 0 }); }
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   function arrive([board, id]: string[]) {
@@ -200,13 +207,15 @@
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     landing = here();
-    loaded = true; void (token ? refresh() : identify());
+    try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     const back = () => { landing = here(); };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
+  $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (!data || landing || address === location.pathname || (lost && !place.length)) return;
@@ -236,16 +245,18 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; zoomed = ''; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}<span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
-  {#if needsLogin || !data}
+  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; zoomed = ''; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}{#if data && !connected}<span class="dot"></span><span>Disconnected · showing last observation</span>{/if}{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
+  {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#if data}
-    <div hidden={needsLogin}>
-    <main class="workspace">
+    <div hidden={needsLogin} class="frame" class:collapsed>
+    <Sidebar {data} {root} {zoomed} {view} {collapsed} {menu} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    <main class="workspace stage">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
-      {#if !zoomedBoard}
-        <Decisions {data} {root} {send} disabled={blocked} {open} {visit} />
+      {#if view === 'links'}
+        <Links {data} {root} zoom={zoomTo} />
+      {:else if !zoomedBoard}
         {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
         <Plots {data} {root} {open} zoom={zoomTo} {outbox} {upload} {loadImage} />
       {:else}
@@ -262,7 +273,15 @@
 <style>
   .top { position: sticky; top: 0; z-index: 25; background: var(--bg); }.topbar { height: 48px; padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: var(--g3); border-bottom: 1px solid var(--line); }
   .wordmark { font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; text-decoration: none; color: var(--fg); white-space: nowrap; }
-  .connection { display: flex; align-items: center; gap: var(--g2); color: var(--fg-muted); font-size: var(--fs-ui); }.connection button { background: none; font-size: var(--fs-title); padding: 4px 8px; }.connection .send-written { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); font-size: var(--fs-ui); padding: 4px 10px; white-space: nowrap; }.connection .send-written:hover { background: var(--surface-hi); }.dot { width: 7px; height: 7px; background: var(--err); border-radius: 50%; }.dot.online { background: var(--dim); }
+  .connection { display: flex; align-items: center; gap: var(--g2); color: var(--fg-muted); font-size: var(--fs-ui); }.connection button { background: none; font-size: var(--fs-title); padding: 4px 8px; }.connection .send-written { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); font-size: var(--fs-ui); padding: 4px 10px; white-space: nowrap; }.connection .send-written:hover { background: var(--surface-hi); }.dot { width: 7px; height: 7px; background: var(--err); border-radius: 50%; }
+  .frame { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
+  .frame[hidden] { display: none; }
+  .stage { min-width: 0; }
+  @media (min-width: 900px) {
+    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 48px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame.collapsed { grid-template-columns: 52px minmax(0, 1fr) auto; }
+    .stage { overflow-y: auto; overscroll-behavior: contain; }
+  }
   .workspace { padding: 12px 16px 36px; }
   .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }

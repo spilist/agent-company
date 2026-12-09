@@ -53,4 +53,5 @@
   details { font-size: var(--fs-ui); margin: 10px 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: 8px; background: var(--row); font-size: var(--fs-ui); margin-top: 10px; }.evidence { line-height: 1.5; overflow-wrap: anywhere; }
   @media (max-width: 650px) { .pane-body { padding: 10px 12px; }header { padding: 8px 12px 0; }h2 { margin: 4px 12px; }.owner { margin: 0 12px 6px; }nav button { padding: 0 10px; font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close { min-width: var(--tap); min-height: var(--tap); }.owner a { display: inline-block; padding: 27px 0 2px; margin: -27px 0 -2px; } }
+  @media (min-width: 900px) { .pane { position: static; width: 520px; max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>

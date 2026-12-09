@@ -48,7 +48,7 @@
 </div>
 
 <style>
-  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
   .plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 8px 10px 10px; min-width: 0; }
   .plot.closed { border-width: 1px; }
   h2 { margin: 0 0 4px; font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
