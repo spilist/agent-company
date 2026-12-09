@@ -16,7 +16,7 @@ pub struct Pane {
     #[serde(default)]
     pub pid: u64,
     #[serde(default)]
-    pub started: u64,
+    pub started: Option<u64>,
     #[serde(default)]
     pub cwd: String,
     #[serde(default)]

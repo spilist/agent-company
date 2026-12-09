@@ -86,26 +86,21 @@ pub struct Located {
     pub kind: Option<&'static str>,
 }
 
+/// How to start an agent CLI for one prompt in a slot: where to run it, its arguments, and the
+/// names of the environment variables it needs beyond a terminal program's.
 pub struct Start {
+    pub cwd: PathBuf,
     pub argv: Vec<OsString>,
-    pub exit: &'static str,
+    pub env: &'static [&'static str],
 }
 
-fn start(head: &[&str], writable: &[PathBuf], tail: &[&str], prompt: &Path) -> Start {
-    let mut argv: Vec<OsString> = head.iter().map(Into::into).collect();
-    for directory in writable {
-        argv.extend(["--add-dir".into(), directory.into()]);
-    }
-    argv.extend(tail.iter().map(Into::into));
-    argv.push(format!("Read the file {} and do what it says.", prompt.display()).into());
-    Start {
-        argv,
-        exit: "/exit",
-    }
+fn told(prompt: &Path) -> OsString {
+    format!("Read the file {} and do what it says.", prompt.display()).into()
 }
 
 pub trait Agent: Sync {
-    fn interactive(&self, writable: &[PathBuf], prompt: &Path) -> Start;
+    fn interactive(&self, tree: &Path, writable: &[PathBuf], prompt: &Path) -> Start;
+    fn exit(&self) -> &'static str;
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;

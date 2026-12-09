@@ -3,19 +3,12 @@ import Translate
 
 namespace AcWorker
 
-/-- A session's work is over once its sortie was reported or set waiting, or its turn ended with
-nothing taken. -/
-def over (taken reported rested : Bool) : Bool := reported || (rested && !taken)
-
-theorem work_is_over_exactly_on_a_report_or_a_turn_that_took_nothing (taken reported rested : Bool) :
-    over taken reported rested = true ↔ reported = true ∨ (rested = true ∧ taken = false) := by
-  simp [over]
-
 /-- What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
-whose process is the recorded shell or the agent that `enter` started; `matching`: that pane's
-directory is the recorded one too; `marked`: the exit mark exists; `registered`: its grant is
-recorded; `certain`: the pane shows an agent with a certain session id; `exited`: the exit status
-is written; `resting`: the agent waits for input; `dirty`: the slot holds uncommitted work. -/
+whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
+that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
+is recorded; `certain`: the pane shows an agent with an exact session id; `exited`: the exit status
+is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
+ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work. -/
 structure Facts where
   gone : Bool
   matching : Bool
@@ -23,55 +16,94 @@ structure Facts where
   registered : Bool
   certain : Bool
   exited : Bool
-  over : Bool
-  resting : Bool
+  taken : Bool
+  reported : Bool
+  rested : Bool
   dirty : Bool
 
-/-- What one pass does for a session; `exit` writes the exit mark and then types the exit text. -/
-inductive Act where
-  | wait | register | exit | close | release | keep
+/-- Where a session stands. -/
+inductive Standing where
+  | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
+  | finishing | quit | stalled | working
   deriving Repr, DecidableEq
 
-def act (f : Facts) : Act :=
-  if f.gone then (if f.marked && !f.dirty then .release else .keep)
-  else if !f.matching then .keep
-  else if f.marked then .close
-  else if !f.registered then (if f.exited then .keep else if f.certain then .register else .wait)
-  else if !f.over then (if f.exited then .keep else .wait)
-  else if f.exited || f.resting then .exit
-  else .wait
+def stand (f : Facts) : Standing :=
+  if f.gone then (if !f.marked then .vanished else if f.dirty then .leftWork else .released)
+  else if !f.matching then .foreign
+  else if f.marked then (if f.taken && !f.reported then .owing else .ended)
+  else if !f.registered then (if f.exited then .died else if f.certain then .seen else .unseen)
+  else if f.reported || (f.rested && !f.taken) then
+    (if f.exited || f.rested then .finished else .finishing)
+  else if f.exited then .quit
+  else if f.rested then .stalled
+  else .working
 
-theorem a_session_is_registered_exactly_when_its_matching_pane_shows_a_certain_running_agent
-    (f : Facts) : act f = .register ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
-      f.registered = false ∧ f.exited = false ∧ f.certain = true := by
-  obtain ⟨g, m, k, r, c, e, o, s, d⟩ := f
-  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases o <;> cases s <;>
-    cases d <;> simp [act]
+/-- What one pass does; `exit` types the exit text and marks it once typed, and `look` does nothing
+and fails so that a person looks. -/
+inductive Act where
+  | wait | register | exit | close | release | look
+  deriving Repr, DecidableEq
 
-theorem the_exit_is_marked_exactly_for_a_registered_matching_session_whose_work_is_over
-    (f : Facts) : act f = .exit ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
-      f.registered = true ∧ f.over = true ∧ (f.exited = true ∨ f.resting = true) := by
-  obtain ⟨g, m, k, r, c, e, o, s, d⟩ := f
-  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases o <;> cases s <;>
-    cases d <;> simp [act]
+def Standing.act : Standing → Act
+  | .released => .release
+  | .ended => .close
+  | .seen => .register
+  | .finished => .exit
+  | .unseen => .wait
+  | .finishing => .wait
+  | .working => .wait
+  | _ => .look
 
-theorem a_pane_is_closed_exactly_when_it_matches_and_its_exit_is_marked (f : Facts) :
-    act f = .close ↔ f.gone = false ∧ f.matching = true ∧ f.marked = true := by
-  obtain ⟨g, m, k, r, c, e, o, s, d⟩ := f
-  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases o <;> cases s <;>
-    cases d <;> simp [act]
+def Standing.says : Standing → String
+  | .released => "Ended: the pane is gone and the slot is released"
+  | .leftWork => "Look: the session ended and its slot holds uncommitted work"
+  | .vanished => "Look: the pane is gone and no exit was typed"
+  | .foreign => "Look: the pane is no longer in the recorded directory"
+  | .owing => "Look: the exit was typed while taken work is unreported"
+  | .ended => "Ended: closing the pane"
+  | .died => "Look: the agent exited before it was registered"
+  | .seen => "Registering the session overlord reports"
+  | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
+  | .finished => "Typing the exit text: the work is reported or nothing was taken"
+  | .finishing => "Waiting: the work is reported and the agent is still in its turn"
+  | .quit => "Look: the agent exited without a report"
+  | .stalled => "Look: the agent rests with taken work unreported"
+  | .working => "Waiting: the agent is working"
 
-theorem a_slot_is_released_exactly_after_its_marked_pane_is_gone_with_no_uncommitted_work
-    (f : Facts) : act f = .release ↔ f.gone = true ∧ f.marked = true ∧ f.dirty = false := by
-  obtain ⟨g, m, k, r, c, e, o, s, d⟩ := f
-  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases o <;> cases s <;>
-    cases d <;> simp [act]
+local macro "facts" : tactic => `(tactic| (
+  intro f; obtain ⟨g, m, k, r, c, e, t, p, s, d⟩ := f
+  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases t <;> cases p <;>
+    cases s <;> cases d <;> simp [stand, Standing.act]))
+
+theorem a_session_is_registered_exactly_when_its_matching_pane_shows_a_certain_running_agent :
+    ∀ f : Facts, (stand f).act = .register ↔ f.gone = false ∧ f.matching = true ∧
+      f.marked = false ∧ f.registered = false ∧ f.exited = false ∧ f.certain = true := by facts
+
+theorem the_exit_is_typed_exactly_for_a_registered_session_that_reported_or_rests_untaken :
+    ∀ f : Facts, (stand f).act = .exit ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
+      f.registered = true ∧ (f.reported = true ∧ (f.exited = true ∨ f.rested = true) ∨
+        f.reported = false ∧ f.rested = true ∧ f.taken = false) := by facts
+
+theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
+    ∀ f : Facts, (stand f).act = .close ↔ f.gone = false ∧ f.matching = true ∧ f.marked = true ∧
+      (f.taken = false ∨ f.reported = true) := by facts
+
+theorem a_slot_is_released_exactly_after_its_marked_pane_is_gone_with_no_uncommitted_work :
+    ∀ f : Facts, (stand f).act = .release ↔ f.gone = true ∧ f.marked = true ∧ f.dirty = false := by
+  facts
+
+theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
+    ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
+      f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
+        f.registered = true ∧ f.rested = false) := by facts
 
 rust_module rules where
-  emit_fn over
   emit_type Facts
+  emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn stand
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn act
+  emit_fn Standing.act
+  emit_fn Standing.says
 
 def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ rules.rust
 

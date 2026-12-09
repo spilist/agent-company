@@ -118,7 +118,7 @@ fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn line(directory: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn line(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
 }
 pub(crate) fn shared(directory: &Path) -> Result<String> {

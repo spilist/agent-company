@@ -14,6 +14,7 @@ mod worker;
 #[derive(Default)]
 struct Stand {
     panes: Vec<Value>,
+    then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
     observations: usize,
     posts: Vec<(bool, u16, Value)>,
@@ -56,17 +57,17 @@ impl Overlord {
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
-            (
-                200,
-                json!({"host":"fixture","now":0,"sessions":stand.panes}),
-            )
+            let listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
+            if let Some(next) = stand.then.take() {
+                stand.panes = next;
+            }
+            (200, listed)
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
-            let scratch =
-                std::path::Path::new(sent["cwd"].as_str().unwrap()).with_file_name("scratch");
-            let record = std::fs::read_to_string(scratch.join("worker.json")).ok();
+            let record = format!("{}/tree/.worker/worker.json", sent["cwd"].as_str().unwrap());
+            let record = std::fs::read_to_string(record).ok();
             stand
                 .posts
                 .push((true, 201, json!({"sent":sent,"record":record})));
@@ -89,6 +90,9 @@ impl Overlord {
     }
     fn set(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().panes = panes;
+    }
+    fn then(&self, panes: Vec<Value>) {
+        self.0.lock().unwrap().then = Some(panes);
     }
     fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;

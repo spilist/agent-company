@@ -99,27 +99,28 @@ fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
 }
 
 #[test]
-fn an_interactive_start_never_asks_and_may_write_the_given_directories() {
+fn an_interactive_start_never_asks_and_adds_only_what_its_sandbox_needs() {
     let start = |name: &str| {
-        let writable = ["/git".into(), "/scratch".into()];
-        let start = agent(name).unwrap().interactive(&writable, "/p".as_ref());
-        assert_eq!(start.exit, "/exit");
+        let adapter = agent(name).unwrap();
+        let start = adapter.interactive("/slot/tree".as_ref(), &["/git".into()], "/p".as_ref());
         let argv: Vec<_> = start
             .argv
             .iter()
             .map(|part| part.to_str().unwrap())
             .collect();
-        argv.join(" ")
+        (start.cwd, argv.join(" "), adapter.exit())
     };
-    let end = "Read the file /p and do what it says.";
+    let (cwd, argv, exit) = start("claude");
+    assert_eq!((cwd, exit), ("/slot/tree".into(), "/exit"));
     assert_eq!(
-        start("claude"),
-        format!("claude --add-dir /git --add-dir /scratch --permission-mode dontAsk {end}")
+        argv,
+        "claude --permission-mode dontAsk Read the file /p and do what it says."
     );
-    assert_eq!(
-        start("codex"),
-        format!(
-            "codex --no-daemon --no-alt-screen -a never -s workspace-write -c sandbox_workspace_write.network_access=true -c tui.terminal_title=[\"spinner\",\"run-state\",\"thread-id\"] --add-dir /git --add-dir /scratch {end}"
-        )
+    let (cwd, argv, _) = start("codex");
+    assert_eq!(cwd, std::path::PathBuf::from("/slot"));
+    assert!(argv.starts_with("codex --no-daemon --no-alt-screen -a never -s workspace-write "));
+    assert!(
+        argv.ends_with("--add-dir /git Read the file /p and do what it says."),
+        "{argv}"
     );
 }

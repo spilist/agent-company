@@ -2,15 +2,23 @@ use super::{Agent, Decoded, Event, Lineage, Located, Marks, Result, Turn, Vars, 
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub struct Claude;
 
 impl Agent for Claude {
-    fn interactive(&self, writable: &[PathBuf], prompt: &std::path::Path) -> super::Start {
-        let mode = ["--permission-mode", "dontAsk"];
-        super::start(&["claude"], writable, &mode, prompt)
+    fn interactive(&self, tree: &Path, _: &[PathBuf], prompt: &Path) -> super::Start {
+        let head = ["claude", "--permission-mode", "dontAsk"].map(Into::into);
+        super::Start {
+            cwd: tree.into(),
+            argv: head.into_iter().chain([super::told(prompt)]).collect(),
+            env: &["CLAUDE_CONFIG_DIR"],
+        }
+    }
+
+    fn exit(&self) -> &'static str {
+        "/exit"
     }
 
     fn decode(&self, record: &Value) -> Result<Decoded> {
