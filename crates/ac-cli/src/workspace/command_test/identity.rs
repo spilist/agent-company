@@ -1,0 +1,93 @@
+use super::Workspace;
+use serde_json::Value;
+
+fn identity(w: &Workspace, headers: &str) -> (String, String) {
+    get(w, "identity", headers)
+}
+
+fn get(w: &Workspace, route: &str, headers: &str) -> (String, String) {
+    use std::io::{Read, Write};
+    let address = w
+        .endpoint
+        .trim_start_matches("http://")
+        .trim_end_matches("/agent-company");
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.write_all(format!("GET /agent-company/api/{route} HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n").as_bytes()).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    (head.lines().next().unwrap().into(), body.into())
+}
+
+#[test]
+fn only_the_configured_tailnet_login_receives_the_commander_credential() {
+    let w = Workspace::new();
+    let name = "Tailscale-User-Login: commander@fixture.test\r\n";
+    let from = |source: &str| format!("X-Forwarded-For: {source}\r\n");
+    let login = &format!("{name}{}", from("192.0.2.1"));
+    let routed = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
+        socket.connect("192.0.2.1:9")?;
+        socket.local_addr()
+    });
+    let own = routed.map_or("127.0.0.2".into(), |address| address.ip().to_string());
+    for refused in [
+        String::new(),
+        from("192.0.2.1"),
+        format!(
+            "Tailscale-User-Login: visitor@fixture.test\r\n{}",
+            from("192.0.2.1")
+        ),
+        format!(
+            "Tailscale-User-Login: Commander@fixture.test\r\n{}",
+            from("192.0.2.1")
+        ),
+        format!("{login}Tailscale-User-Login: visitor@fixture.test\r\n"),
+        name.into(),
+        format!("{name}{}", from("127.0.0.1")),
+        format!("{name}{}", from(&own)),
+        format!("{login}{}", from("192.0.2.2")),
+        format!("{name}{}", from("192.0.2.2, 192.0.2.1")),
+        format!("{name}{}", from("192.0.2.1:443")),
+        format!("{name}{}", from("unknown")),
+        format!("{name}{}", from("fe80::1")),
+        format!("{login}{}", from("é")),
+    ] {
+        let (status, body) = identity(&w, &refused);
+        assert!(status.contains("404"), "{refused:?} {status}");
+        assert!(!body.contains("credential"));
+    }
+    let (status, body) = identity(&w, &format!("{login}Origin: https://elsewhere.test\r\n"));
+    assert!(status.contains("403"), "{status}");
+    assert!(!body.contains("credential"));
+    let (status, body) = identity(&w, &format!("{login}Sec-Fetch-Site: cross-site\r\n"));
+    assert!(status.contains("403"), "{status}");
+    assert!(!body.contains("credential"));
+    let (status, _) = get(&w, "state", login);
+    assert!(status.contains("401"), "{status}");
+    let (status, body) = identity(&w, login);
+    assert!(status.contains("200"), "{status}");
+    let start = body.find('{').unwrap();
+    let end = body.rfind('}').unwrap();
+    let granted: Value = serde_json::from_str(&body[start..=end]).unwrap();
+    assert_eq!(
+        granted["credential"].as_str().unwrap(),
+        std::fs::read_to_string(w.credential("commander")).unwrap()
+    );
+}
+
+#[test]
+fn a_local_client_that_is_not_the_proxy_user_receives_no_credential() {
+    use std::os::unix::fs::MetadataExt;
+    let mut w = Workspace::empty();
+    std::fs::write(w.directory.path().join("root-proxy"), "").unwrap();
+    if std::fs::metadata(w.directory.path()).unwrap().uid() == 0 {
+        return;
+    }
+    w.start();
+    let (status, body) = identity(
+        &w,
+        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 192.0.2.1\r\n",
+    );
+    assert!(status.contains("404"), "{status}");
+    assert!(!body.contains("credential"));
+}

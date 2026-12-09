@@ -18,6 +18,7 @@ The security reviewer probed the built binary on a throwaway store; the consumer
 - Disconnect is undone by a reload. Over-Worry: Disconnect still reaches the form for a session credential, and the guide states the reload behaviour.
 - `same_origin` reads only the first Origin header. Valid but Defer: browsers send one, and the rule predates this change.
 - The form is visible briefly while the page asks. Valid but Defer.
+- Found on 2026-12-09 after shipment: Tailscale Serve names the machine owner for every connection that starts on its own machine, so any local account received the credential through the tailnet address. Fixed by [identity origin](<../Identity Origin.md>), which refuses a forwarded source that is this machine's own, absent or unreadable.
 
 The repairs after the review were not reviewed again.
 Requiring the request's Host to match the origin was considered and replaced by the socket owner rule, which does not depend on what the proxy forwards.

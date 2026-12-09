@@ -217,6 +217,43 @@ pub fn fresh(age: u64, valid: u64) -> bool {
     age <= valid
 }
 
+/// Where the proxy says a forwarded request began: on this machine, on another, or without one
+/// readable address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Unknown,
+    Here,
+    Elsewhere,
+}
+
+/// How the identity route answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Identity {
+    Credential,
+    Nobody,
+    Foreign,
+}
+
+/// The identity route gives the commander credential only to the workspace's own page, forwarded by
+/// the proxy from another machine under exactly the configured login. The proxy names the machine
+/// owner for every connection that starts on its own machine, whichever local account opened it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn identity(proxied: bool, login: &Option<String>, sent: &[String], source: Source, origin: bool, site: bool) -> Identity {
+    match login {
+        Some(name) => {
+            if !((proxied && (*sent == *(&vec![name.to_owned()]))) && (source == Source::Elsewhere)) {
+                Identity::Nobody
+            } else if origin && site {
+                Identity::Credential
+            } else {
+                Identity::Foreign
+            }
+        }
+        None => Identity::Nobody,
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Action {
@@ -380,6 +417,46 @@ impl crate::test_lean::Case for Facts {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Source {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Here" => Self::Here,
+            "Elsewhere" => Self::Elsewhere,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Here => serde_json::json!(["Here"]),
+            Self::Elsewhere => serde_json::json!(["Elsewhere"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Identity {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Credential" => Self::Credential,
+            "Nobody" => Self::Nobody,
+            "Foreign" => Self::Foreign,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Credential => serde_json::json!(["Credential"]),
+            Self::Nobody => serde_json::json!(["Nobody"]),
+            Self::Foreign => serde_json::json!(["Foreign"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -392,6 +469,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "fresh" => fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })
 }
