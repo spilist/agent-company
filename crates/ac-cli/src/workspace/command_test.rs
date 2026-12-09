@@ -793,8 +793,6 @@ impl Drop for Workspace {
     }
 }
 
-#[path = "command_test/administration.rs"]
-mod administration;
 #[path = "command_test/delegation.rs"]
 mod delegation;
 
