@@ -233,6 +233,7 @@ partial def tr (e : Expr) : M String := do
       let name ← bind candidate .ref
       return s!"{← place items}.iter().any(|{name}| *{name} == *{← place item})"
   | ``List.isEmpty, #[_, items] => return s!"{← place items}.is_empty()"
+  | ``List.length, #[_, items] => return s!"({← tr items}.len() as u64)"
   | ``Option.toList, #[_, option] => return s!"{← tr option}.into_iter().collect::<Vec<_>>()"
   | ``Option.any, #[_, f, option] => optional option f .value "is_some_and"
   | ``Option.filter, #[_, f, option] => optional option f .ref "filter"

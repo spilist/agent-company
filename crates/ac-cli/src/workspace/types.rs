@@ -259,8 +259,6 @@ pub struct View {
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
-    /// The words each task's phase is shown with, by task.
-    pub task_labels: std::collections::BTreeMap<String, String>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

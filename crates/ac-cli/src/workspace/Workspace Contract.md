@@ -110,7 +110,13 @@ Every `label` and `status` word here is display wording and may change; `state`,
 Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.
 An interpretation stops being current when the conversation's basis changes or a journal entry about what it concerns is recorded at or after it; a time that cannot be read never establishes currency.
 It concerns its conversation's target, its links and the goals and work that conversation was interpreted into, with each such task's mission and each such mission's tasks.
-`goals` lists each mission as closed once it has work and all of it is accepted or cancelled, and `task_labels` gives the words for each task's phase.
+`goals` lists each mission as closed once it has work and all of it is accepted or cancelled, with how much of that work is `met`, accepted by its consumer, and how much `dropped`, cancelled.
+Each goal's `work` lists its tasks with the `judge`, the consumer named to assess it, the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
+A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
+A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
+`standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
+The page folds closed goals into one count except those with undecided work, which stay listed.
+Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
 Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
 Each delivery attempt carries its `label` and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.

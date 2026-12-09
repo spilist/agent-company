@@ -99,6 +99,46 @@ pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> As
     }
 }
 
+/// A question nobody has settled: neither answered nor replaced by a later one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn unsettled(x: Asking) -> bool {
+    match x {
+        Asking::Answered => false,
+        Asking::Superseded => false,
+        _ => true,
+    }
+}
+
+/// Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
+/// about that work or names the work among what it affects. The work's phase plays no part, so a
+/// question on accepted work still shows.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn undecided(task: &str, target: &Option<String>, affects: &[String], state: Asking) -> bool {
+    unsettled(state) && (&[target.to_owned().into_iter().collect::<Vec<_>>(), affects.to_owned()].concat()).iter().any(|candidate| *candidate == *task)
+}
+
+/// How much of a goal's work its consumer accepted, and how much was cancelled.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn met(work: &[Phase]) -> u64 {
+    work.iter().filter(|&&x| (x == Phase::Accepted)).cloned().collect::<Vec<_>>().len() as u64
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn dropped(work: &[Phase]) -> u64 {
+    work.iter().filter(|&&x| (x == Phase::Cancelled)).cloned().collect::<Vec<_>>().len() as u64
+}
+
+/// A goal nobody has begun or questioned, which the board keeps to one line.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn untouched(asked: bool, work: &[Phase]) -> bool {
+    !asked && work.iter().all(|&x| (x == Phase::Ready))
+}
+
 /// What a conversation shows as its standing on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -207,6 +247,26 @@ pub fn phase_label(x: Phase) -> String {
         Phase::Reported => "Needs consumer assessment".to_owned(),
         Phase::Accepted => "Complete".to_owned(),
         Phase::Cancelled => "Cancelled".to_owned(),
+    }
+}
+
+/// The words a goal's work is listed with. A question the viewer must answer replaces them, and
+/// another unsettled question comes before them; reported work awaits its judge.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn work_label(yours: bool, asked: bool, phase: Phase) -> String {
+    if yours {
+        "Your decision".to_owned()
+    } else {
+        [(if asked {
+            "Undecided · ".to_owned()
+        } else {
+            "".to_owned()
+        }), (if phase == Phase::Reported {
+            "Awaiting judgement".to_owned()
+        } else {
+            phase_label(phase)
+        })].concat()
     }
 }
 
@@ -450,10 +510,16 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
         "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "unsettled" => unsettled(Case::read(&args[0])).show(),
+        "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
+        "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
+        "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
+        "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
+        "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
