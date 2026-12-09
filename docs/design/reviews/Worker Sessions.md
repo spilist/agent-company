@@ -14,8 +14,9 @@ Fresh-Eye Satisfaction: parent-delegated.
 - What main hears, and what long-lived means, were unstated. Act Before Ship: stated.
 - The legacy's three `--add-dir` were dropped, so a sandboxed worker could not commit in a slot. Act Before Ship: the argv adds the Git directory and scratch, and step 1 accepts only with a commit.
 - Typing and closing went by pane id alone, which restarts with the tmux server. Act Before Ship: pid, start time and working directory are recorded and must match.
-- A failed start was told from a dead one by the screen. Act Before Ship: a marker before the CLI and its exit status after; a retry first looks for the shell pane of the slot.
-- One typed line had no guard. Act Before Ship: one upstream request gives the create a session name and a command; step 1 types the line by hand with an explicit target and step 2 waits.
+- A failed start was told from a dead one by the screen, and the typed line could run twice or in another pane once overlord's memory was lost. Act Before Ship: `enter` runs once by an exclusive mark with its pid, only in the recorded pane, by an absolute path, exporting nothing from the store, and writes the exit status; a retry first looks for the shell pane of the slot.
+- Whether `enter` replaces itself with the CLI. Act Before Ship: it runs the CLI as a child for the exit status, since overlord detects an agent below the pane's process, and Codex runs inline so its last lines survive.
+- One typed line had no session guard. Act Before Ship: it fails closed by the rules above, so the upstream request asks only for a session name and a command stays optional.
 - A taken task is never offered again, because only `assign` unroutes it. Act Before Ship: the check reports such a task for main, and the table row no longer overstates.
 - Authority was softened. Act Before Ship: the acting identity is named, the grant is scoped to the offered tasks and revoked at release, the check flags a grant no held slot accounts for, and the trust boundary is stated without a fix.
 - Trust dialogs could stop a first start. Act Before Ship: stated per CLI from help output, to be observed in step 1.
