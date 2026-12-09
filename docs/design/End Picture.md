@@ -160,6 +160,18 @@ Decided by the commander since the first revision, in comments `2fe22124-73ff-4a
 - The earlier recommendation argued from 257 legacy timer-started sessions of which 232 opened no pull request; those were non-interactive runs, and an interactive session under a member skill had never been tried there, so the count says nothing about this experiment and the condition drawn from it is withdrawn.
 - Periodic devices run separately and only let main and the team know the situation (`4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512`); the n-hourly self-check of S15 is a task or a separate run that leaves its result on the board, and main is not woken.
 
+- The board's look and structure, on 2026-12-09 and 10 in `adfea0b9-6538-4a6d-9d82-3d205176b0a7`, `b2a73086-e3da-4fa8-b4c7-9bb356b8025a`, `02d723d7-d7c3-4a77-a86f-25e5610671a1` and `34ad7a2a-dd9c-4b56-ad50-65610453201d`, after he judged the first themed board "전반적으로 안 좋음":
+  - the layout is overlord's: a left sidebar with decisions, goals, areas and other boards, collapsible and a rail on a phone, and the chosen whiteboard on the right; a post-it does not cover the sidebar;
+  - a whiteboard is a large rectangle with its threads inside it; choosing one zooms into it at its own address, and a thread opens its post-it;
+  - Overview and Working, the goal expansion and the Work & evidence tab go; a thread with work shows one line of it;
+  - a condition is one small square, filled when met, as on the legacy board;
+  - colour is as sparing as overlord's, kept for attention and for what needs him; light and dark modes exist in both products, and each atlas shows both by address;
+  - the font is overlord's file at overlord's address, not a copy in this repository;
+  - no update time is shown, a refresh moves nothing on the page, and the access key form never flashes before the tailnet identity answers;
+  - a "main links" page is built from the repository's documents, the wiki and the boards, like an encyclopedia of ac;
+  - a recent view lists threads by their last message, and every thread shows the first line of that message;
+  - a decision can be answered with an image.
+
 One question stays his: should main or each receiver handle a comment?
 He said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that he does not know yet; showing on each of his comments what became of it, from existing records (answered, became a condition, became work, declined with a reason), serves either answer and is recommended.
 
