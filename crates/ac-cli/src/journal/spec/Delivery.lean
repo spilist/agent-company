@@ -99,6 +99,14 @@ def occupied (unseen : List Nat) : Bool := !unseen.all fun age => !inFlight age
 theorem a_session_is_occupied_exactly_while_an_unseen_attempt_is_in_flight (unseen : List Nat) :
     occupied unseen = true ↔ ∃ age ∈ unseen, age < 30 := by simp [occupied, inFlight]
 
+/-- The seconds overlord has to answer a request to type. -/
+def answerLimit : Nat := 10
+
+/-- A refusal is read within the answer limit, so the attempt it takes back is still in flight and
+no other attempt of its session was recorded since. -/
+theorem a_refusal_is_read_while_its_attempt_is_in_flight (age : Nat) (answered : age ≤ answerLimit) :
+    inFlight age = true := by simp [inFlight, answerLimit] at *; omega
+
 def sendable (known : Receiver) (owed : Bool) : Bool := known == .ready && owed
 
 theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
@@ -317,6 +325,7 @@ rust_module rules where
   emit_fn watched
   emit_fn inFlight
   emit_fn occupied
+  emit_fn answerLimit
   emit_fn sendable
   emit_fn seen
   emit_fn outstanding

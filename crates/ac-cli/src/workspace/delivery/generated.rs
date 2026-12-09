@@ -130,6 +130,13 @@ pub fn occupied(unseen: &[u64]) -> bool {
     !unseen.iter().all(|&age| !in_flight(age))
 }
 
+/// The seconds overlord has to answer a request to type.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn answer_limit() -> u64 {
+    10
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn sendable(known: Receiver, owed: bool) -> bool {
@@ -345,6 +352,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
+        "answer_limit" => answer_limit().show(),
         "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seen" => seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "outstanding" => outstanding(Case::read(&args[0]), Case::read(&args[1])).show(),

@@ -199,7 +199,7 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
     let (w, stand, thread) = started(with(vec![]));
     sql(
         &w,
-        "INSERT INTO workspace_acknowledgements SELECT 'worker-a',id,recorded_at FROM workspace_comments",
+        "INSERT INTO workspace_acknowledgements SELECT 'worker-a',id,recorded_at,0 FROM workspace_comments",
     );
     let shown = || w.show()["panes"].clone();
     let one = json!({thread: {"host":"fixture","pane":"%1"}});

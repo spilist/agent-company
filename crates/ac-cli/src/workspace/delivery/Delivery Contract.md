@@ -3,7 +3,7 @@ The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records
 
 ## Readiness and selection
 
-The controller holds `AC_OVERLORD`; without it nothing is sent and pending input says so.
+The controller holds `AC_OVERLORD`; without it nothing is delivered and pending input says so.
 Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
 A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
 Each other case is its own reason, stored once per change with overlord's state word or error and shown beside the pending input: unconfigured, unanswered, unmatched, ambiguous, approximate, busy, question, or occupied while an earlier text to that session is in flight.
@@ -24,14 +24,18 @@ A message always leaves with its latest text.
 A receiver holds the latest text it was given of each message, so a message its author amended before the receiver was given it leaves once, like any other.
 A message amended after the receiver was given an earlier text is unread again and leaves once more, as a correction: its line adds that its author corrected it, when, and that it replaces the text the receiver was given.
 Several amendments made before that text leaves are one correction, and an author is never sent a correction of its own message.
+A session that acknowledges a message by hand names the digest of the text it read and then holds that text, unless it already holds a later one; a session that was typed the original and acknowledges it after an amendment is therefore still owed the correction, once.
+A latest amendment that cannot be read fails the claim; the original is not typed in its place.
 
 ## Record, send and seen
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
 Overlord answers 409 when it would not type, whatever its reason; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
-A refused correction gives the receiver back the text it held, so the next reading sends it as a correction again.
-While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted; the removal also drops an acknowledgement the receiver made of those messages in that moment, which is accepted too.
-Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again.
+A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
+A later text the receiver acknowledged in that moment stays held; an acknowledgement of the refused text itself is dropped with it, which is accepted.
+The ten-second limit is shorter than the thirty seconds an attempt is in flight, so a refusal is read while no other attempt of that session can have been recorded.
+While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted.
+Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
 The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing.
 Overlord cuts `latest_request` to 240 characters, so the id leads the text; a person who types the id into that pane also marks it seen, which only shortens the thirty seconds and is accepted.
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
@@ -55,9 +59,11 @@ An earlier attempt keeps its row and document: `sent_at` is its submission time,
 The connector observations and `workspace_delivery_requests`, the earlier claims and receipts, are dropped, and the observation table becomes `workspace_receivers`.
 Schema 12 is one-way: an earlier build refuses the store, and restoring that backup loses what was recorded since; unsetting `AC_OVERLORD` stops all typing without a rollback.
 
-Lean proves, as equivalences, when a receiver is ready, when a session is occupied, when input is sendable, which messages a text selects, which authors are automated, when input is due, when a text is outstanding for a receiver and when it is a correction; the rules are translated to Rust and compared with their definitions by the workspace's single rule comparison.
+Lean proves, as equivalences, when a receiver is ready, when a session is occupied, when input is sendable, which messages a text selects, which authors are automated, when input is due, when a text is outstanding for a receiver, when it is a correction, what a hand acknowledgement holds and what a refusal takes back, and that a refusal within the answer limit finds its attempt in flight; the rules are translated to Rust and compared with their definitions by the workspace's single rule comparison.
 The unread selection is SQL that asks the translated `outstanding` rule for each message through a SQLite function, so the rule has one text.
-In the bounded model a message stands for one text of it: an amended message is a new text, and the same invariants cover its correction.
-The [bounded model](../../journal/spec/Delivery.tla) checks that no interleaving of a controller stop, a late answer, a refusal and expiry types a message twice, types before the record or leaves two attempts in flight; four broken variants, sending before recording, undoing without an answer, sharing a session and a hook claim that ignores an attempt in flight, must each fail.
-Unit tests cover the renderer and the migration, and [process tests](../command_test/delivery.rs) drive the controller against a stand-in overlord through each waiting reason, a refusal, one send, a restart, expiry, seen, a held batch and a failed request, [an amendment](../command_test/amend.rs) before and after its message was given, with a refusal and the author's own message, and drive the hook entry and the claim through a marker's life, each refusal, two racing hooks and both orders of a hook claim beside a typed send.
+The [bounded model](../../journal/spec/Delivery.tla) holds, for one session, each message's texts, the text the session is recorded as holding, the texts it read for itself, amendment, hand acknowledgement and the undo that takes a text back.
+It checks that no interleaving of a controller stop, a late answer, a refusal, expiry, an amendment and an acknowledgement types one text of a message twice, types before the record, leaves two attempts in flight, or records as held a text that no recorded attempt gave and the session did not read.
+Six broken variants must each fail: sending before recording, undoing without an answer, sharing a session, a hook claim that ignores an attempt in flight, an acknowledgement that records the latest text whatever was read, and a refusal that leaves its text held.
+The model takes a refusal to be undone while its attempt is in flight, which the limits above give, and does not hold several sessions, reassignment, several messages in one text or the hold.
+Unit tests cover the renderer and the migration, and [process tests](../command_test/delivery.rs) drive the controller against a stand-in overlord through each waiting reason, a refusal, one send, a restart, expiry, seen, a held batch and a failed request, [an amendment](../command_test/amend.rs) before and after its message was given, with a refusal, the author's own message and a hand acknowledgement of an earlier and of the latest text, and drive the hook entry and the claim through a marker's life, each refusal, two racing hooks and both orders of a hook claim beside a typed send.
 No test reaches a real daemon or pane; overlord's own behaviour was qualified by hand, as the adoption design records.

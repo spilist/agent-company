@@ -2,19 +2,14 @@ use super::{
     generated::{self, Receiver},
     hook, overlord, render,
     types::*,
+    unread::Unread,
 };
 use crate::{
     journal, storage,
     workspace::{Result, amendments, images, store, threads},
 };
 use rusqlite::{Connection, params};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::Path,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, time::Duration};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
@@ -85,57 +80,6 @@ impl Waiting {
             params![self.oldest, format!("+{} seconds", self.hold)],
             |r| r.get(0),
         )?)
-    }
-}
-
-/// One unread message as its receiver is owed it: its latest text, and for a correction the
-/// amendment the receiver held and when the author amended it.
-struct Unread {
-    id: String,
-    digest: String,
-    actor: String,
-    at: String,
-    engine: String,
-    source: String,
-    body: String,
-    sequence: i64,
-    version: u64,
-    corrects: Option<u64>,
-    corrected: Option<String>,
-}
-
-impl Unread {
-    fn read(r: &rusqlite::Row) -> rusqlite::Result<Self> {
-        let held = r
-            .get::<_, Option<i64>>(8)?
-            .and_then(|n| u64::try_from(n).ok());
-        let latest: Option<String> = r.get(9)?;
-        // A latest amendment that cannot be read fails the claim; the original is not typed in its place.
-        let latest: Option<(u64, String, String, String)> = latest
-            .map(|json| serde_json::from_str(&json))
-            .transpose()
-            .map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, e.into())
-            })?;
-        let version = latest.as_ref().map_or(0, |amended| amended.0);
-        let correction = generated::correction(held, version);
-        let (body, digest, amended) = match latest {
-            Some((_, body, digest, at)) => (body, digest, Some(at)),
-            None => (r.get(6)?, r.get(1)?, None),
-        };
-        Ok(Self {
-            id: r.get(0)?,
-            digest,
-            actor: r.get(2)?,
-            at: r.get(3)?,
-            engine: r.get(4)?,
-            source: r.get(5)?,
-            body,
-            sequence: r.get(7)?,
-            version,
-            corrects: held.filter(|_| correction),
-            corrected: amended.filter(|_| correction),
-        })
     }
 }
 
@@ -381,66 +325,6 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
         .as_deref()
         .is_some_and(|id| generated::runs(provider, id))
-}
-
-pub type Panes = Vec<(String, String, bool)>;
-
-#[derive(Default)]
-pub struct Watch {
-    asked: Mutex<Option<Instant>>,
-    seen: Mutex<Panes>,
-}
-
-impl Watch {
-    pub fn panes(&self) -> Panes {
-        *self.asked.lock().unwrap() = Some(Instant::now());
-        self.seen.lock().unwrap().clone()
-    }
-    pub fn observe(&self, base: &str) {
-        let asked = *self.asked.lock().unwrap();
-        let panes = if asked.is_some_and(|at| generated::watched(at.elapsed().as_secs())) {
-            overlord::sessions(base)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state_approx)))
-                .collect()
-        } else {
-            vec![]
-        };
-        *self.seen.lock().unwrap() = panes;
-    }
-}
-
-fn shown<'a>(panes: &'a Panes, provider: &str) -> Option<&'a str> {
-    let matching: Vec<_> = panes
-        .iter()
-        .filter(|(session, ..)| generated::runs(provider, session))
-        .collect();
-    let facts: Vec<generated::Pane> = matching
-        .iter()
-        .map(|(_, _, approximate)| generated::Pane {
-            idle: false,
-            approximate: *approximate,
-            asked: false,
-        })
-        .collect();
-    generated::receiver_certain(generated::receiver(true, true, false, &facts))
-        .then(|| matching[0].1.as_str())
-}
-
-pub fn chosen(root: &Path, panes: &Panes) -> Result<BTreeMap<String, String>> {
-    if panes.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let routes = db
-        .prepare("SELECT t.id,json_extract(s.document,'$.provider_session') FROM workspace_threads t JOIN workspace_sessions s ON s.id=t.session")?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(routes
-        .into_iter()
-        .filter_map(|(thread, provider)| Some((thread, shown(panes, &provider)?.to_owned())))
-        .collect())
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
