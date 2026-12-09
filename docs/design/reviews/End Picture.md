@@ -74,3 +74,17 @@ The reviewer's recheck at `6b0386f` closed all ten findings and raised five, eac
 - The recorded phone call had no rule for who may invoke it. Act Before Ship: a rule-placement row limits it to a session holding main's commission, and the page's token reaches no route that sends keys.
 - The draw-over risk had a mitigation in no step. Act Before Ship: step 1 removes `'unsafe-inline'` from ac's script policy, question 1 says what the commander accepts, the note states that a compromised page can point the frame at any pane and after step 4 ask for a shell, and that `X-Frame-Options` is dropped when an ancestor is configured.
 - The spike was third while the recommendation said first, and the note claimed the reviewer confirmed all overlord facts. Act Before Ship: the spike is step 1, the dependency sentence is corrected, and the confirmation is limited to the facts the record lists.
+
+### Decisions since
+
+The commander decided the following after the note was merged; the note's recommendation, security paragraph, steps and acceptance were rewritten on 2026-12-10 to follow them, and the findings above are kept as they were written, for the frame revision they judged.
+
+- 2026-12-09, comment `2fe22124-73ff-4a1d-b4d5-cb637258f366`: "one product" meant the repository, and overlord's domain stays overlord's, which closes question 1; every product must have the areas its developers care for; and the legacy never ran an interactive session under a member skill, so main, without cron, may start sessions with one line, as an experiment.
+- 2026-12-09, comment `fb12748a-e941-4059-9ee3-2649983791fd`: no overlord screen under a post-it, a link is enough, and ac should still feel like one product, for which overlord's sidebar may be adjusted without going upstream; start with the five areas, as disjoint as possible, after reading how the legacy managed them; worker CLIs always start in their no-ask mode and what cannot be undone is raised to him.
+- The frame, recommended after this review's first finding, is now the dropped alternative. Its spike worked in headless Chromium, with overlord's keyboard typing in the frame and back returning, and was never judged on his phone; it was dropped by his decision and not by a defect, so the first finding's reading of "내장" as drawing inside the board is what he corrected.
+- The recheck's draw-over risk and the frame's ancestor rule no longer apply; the phone back defect of the second fact finding stands and is repaired on our overlord branch; removing `'unsafe-inline'` stays worth doing and gates nothing.
+- Question 2 closed for areas: the list is [Areas.yaml](../../Areas.yaml) with its [design](<../Areas.md>), and step 16 draws it; a free-topic board stays in step 11.
+- Question 3 became his experiment, and the note withdraws the condition it drew from 257 legacy sessions of which 232 opened no pull request, because those were non-interactive runs; main conceded this in reply `reply3-end-picture-20261210`.
+- Recorded with main's stated position from reply `reply4-end-picture-20261210`: no extension point for irreversible acts or deployment is built until a second product needs one.
+- Step numbers were kept and their order changed to 1, 5, 2, 3, 4, since the same look is what makes two pages one product.
+- Not reviewed: these changes were made by the author of the areas design and no fresh reviewer has read this revision.
