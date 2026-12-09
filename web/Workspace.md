@@ -190,9 +190,11 @@ Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete
 
 ## Show a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane framed under the conversation, from `AC_OVERLORD_PAGE/t/HOST/PANE`, with a link to the same address and a button that enlarges the frame over the conversation.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane framed under the conversation, from `AC_OVERLORD_PAGE/t/HOST/PANE`, with a link to the same address.
+On a phone-width screen a button enlarges the frame over the conversation, because the space between the conversation's header and the composer, about 380 pixels, is less than overlord's keyboard and a usable terminal need.
 With no such pane, or several, it shows nothing.
-The server chooses the pane from overlord's session list on each state request, as `overlord` and `panes` in the state; the page only draws it.
+The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes when the pane does, and the page only draws it.
+A page opened after a pause therefore shows the frame a few seconds later, and a pane that closed stays framed for up to about five seconds, in which overlord's page shows what it shows for a pane it no longer lists.
 Overlord refuses the frame until the board's browser origin is listed in its `OVERLORD_FRAME_ANCESTORS`; that origin stays out of overlord's allowed origins, so the page shows a terminal and can send it nothing.
 The page's content policy allows frames from `AC_OVERLORD_PAGE` alone, and scripts from its own files and the one start script whose hash the build writes into `index.html`, which the server reads when it starts.
 

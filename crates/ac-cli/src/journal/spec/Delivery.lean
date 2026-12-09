@@ -74,6 +74,13 @@ def shown (matching : Nat) : Bool := matching == 1
 theorem a_conversation_shows_a_pane_exactly_when_one_pane_runs_its_receiver (matching : Nat) :
     shown matching = true ↔ matching = 1 := by simp [shown]
 
+/-- Panes are observed for a page while its last request is this many seconds old, and an
+observation of this age is still shown. -/
+def watched (age : Nat) : Bool := decide (age < 10)
+
+theorem panes_are_watched_and_shown_for_ten_seconds (age : Nat) :
+    watched age = true ↔ age < 10 := by simp [watched]
+
 /-- An unseen attempt of this age in seconds still keeps its session to itself. -/
 def inFlight (age : Nat) : Bool := decide (age < 30)
 
@@ -176,6 +183,7 @@ rust_module rules where
   emit_fn receiver
   emit_fn Receiver.label
   emit_fn shown
+  emit_fn watched
   emit_fn inFlight
   emit_fn occupied
   emit_fn sendable

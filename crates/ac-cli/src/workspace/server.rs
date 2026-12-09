@@ -34,6 +34,7 @@ struct App {
     address: SocketAddr,
     overlord: Option<(String, String)>,
     host: std::sync::OnceLock<String>,
+    watch: super::delivery::Watch,
     policy: HeaderValue,
     started: SystemTime,
 }
@@ -85,6 +86,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             .zip(std::env::var("AC_OVERLORD_PAGE").ok())
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
         host: std::sync::OnceLock::new(),
+        watch: Default::default(),
         policy: policy(&fs::read_to_string(assets.join("index.html"))?)?,
         started: SystemTime::now(),
     });
@@ -97,6 +99,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let overlord = std::env::var("AC_OVERLORD")
         .ok()
         .filter(|base| !base.is_empty());
+    if let Some((base, _)) = state.overlord.clone() {
+        let app = state.clone();
+        std::thread::spawn(move || {
+            loop {
+                app.watch.observe(&base);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref())
     });
@@ -333,7 +344,7 @@ async fn snapshot(
             let _ = app.host.set(host);
         }
         let overlord = app.overlord.as_ref().zip(app.host.get());
-        let panes = overlord.map_or_else(Vec::new, |((base, _), _)| super::delivery::panes(base));
+        let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
         let session = selection.session.as_deref();
         let view = format!(
             "{:?}{}{session:?}{overlord:?}{panes:?}",

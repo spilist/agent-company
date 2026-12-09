@@ -1,5 +1,5 @@
-use super::{super::Workspace, sql, until};
-use serde_json::json;
+use super::{super::Workspace, OWN, pane, sql, started, until};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
@@ -189,4 +189,36 @@ fn an_idle_controller_still_sees_a_reading_dated_ahead_once_its_time_arrives() {
     until("the reading's time arrives", || {
         (occurrences(&w, "cause='attention'") == 1).then_some(())
     });
+}
+
+#[test]
+fn a_conversation_shows_the_one_pane_of_its_receiver_and_the_state_tag_follows_it() {
+    let own = |id: &str| pane(id, "codex", OWN, "working", json!({}));
+    let stranger = pane("%7", "codex", "thread-b", "idle", json!({}));
+    let (w, stand, thread) = started(vec![own("%1"), stranger.clone()]);
+    let mut tag = state(&w, "").1;
+    let mut shows = |panes: Vec<Value>, expected: Value| {
+        stand.set(panes);
+        until("the state to follow the panes", || {
+            (w.show()["panes"] == expected).then_some(())
+        });
+        let (status, next) = state(&w, &tag);
+        assert_eq!(status, 200);
+        assert_ne!(next, tag);
+        assert_eq!(state(&w, &next).0, 304);
+        tag = next;
+    };
+    let one = json!({thread: {"host":"fixture","pane":"%1"}});
+    shows(vec![own("%1"), stranger.clone()], one.clone());
+    shows(vec![own("%1"), own("%2")], Value::Null);
+    shows(vec![own("%1")], one);
+    shows(vec![stranger], Value::Null);
+    assert_eq!(w.show()["overlord"], "https://overlord.test");
+    let page = ureq::get(format!("{}/", w.endpoint)).call().unwrap();
+    let policy = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("; script-src 'self'; "), "{policy}");
+    assert!(
+        policy.contains("; frame-src https://overlord.test; "),
+        "{policy}"
+    );
 }

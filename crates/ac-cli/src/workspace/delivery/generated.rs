@@ -108,6 +108,14 @@ pub fn shown(matching: u64) -> bool {
     matching == 1
 }
 
+/// Panes are observed for a page while its last request is this many seconds old, and an
+/// observation of this age is still shown.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn watched(age: u64) -> bool {
+    age < 10
+}
+
 /// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -235,6 +243,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
         "shown" => shown(Case::read(&args[0])).show(),
+        "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
         "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),

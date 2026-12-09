@@ -409,6 +409,8 @@ test('An open conversation frames the pane of its receiver from overlord and cal
     await expect(pane.locator('iframe')).toHaveAttribute('src', address);
     await expect(pane.getByRole('link', { name: 'Open this terminal in overlord' })).toHaveAttribute('href', address);
     await expect(pane.frameLocator('iframe').getByText('Fixture pane')).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Enlarge the terminal' })).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 664 });
     await pane.getByRole('button', { name: 'Enlarge the terminal' }).click();
     await expect(pane.getByRole('button', { name: 'Show the conversation' })).toHaveAttribute('aria-pressed', 'true');
     expect(overlord).toEqual([`document ${address}`]);

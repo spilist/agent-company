@@ -8,7 +8,7 @@ use crate::{
     workspace::{Result, images, store, threads, types::Session},
 };
 use rusqlite::{Connection, params};
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Mutex, time::Instant};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -248,12 +248,37 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
-pub fn panes(base: &str) -> Vec<(String, String)> {
-    overlord::sessions(base)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|pane| Some((pane.session_id?, pane.pane)))
-        .collect()
+type Panes = Vec<(String, String)>;
+
+#[derive(Default)]
+pub struct Watch {
+    asked: Mutex<Option<Instant>>,
+    seen: Mutex<Option<(Instant, Panes)>>,
+}
+
+fn recent(at: Option<Instant>) -> bool {
+    at.is_some_and(|at| generated::watched(at.elapsed().as_secs()))
+}
+
+impl Watch {
+    pub fn panes(&self) -> Panes {
+        *self.asked.lock().unwrap() = Some(Instant::now());
+        let seen = self.seen.lock().unwrap();
+        match &*seen {
+            Some((at, panes)) if recent(Some(*at)) => panes.clone(),
+            _ => vec![],
+        }
+    }
+    pub fn observe(&self, base: &str) {
+        if recent(*self.asked.lock().unwrap()) {
+            let panes = overlord::sessions(base)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|pane| Some((pane.session_id?, pane.pane)))
+                .collect();
+            *self.seen.lock().unwrap() = Some((Instant::now(), panes));
+        }
+    }
 }
 
 pub fn shown<'a>(panes: &'a [(String, String)], provider: &str) -> Option<&'a str> {

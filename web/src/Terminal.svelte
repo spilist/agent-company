@@ -11,7 +11,9 @@
   </section>
 {/if}
 <style>
-  .terminal { margin-top: 12px; display: flex; flex-direction: column; }.large { position: absolute; inset: 0; z-index: 1; margin: 0; background: #fff; }
+  .terminal { margin-top: 12px; display: flex; flex-direction: column; }
   p { margin: 0; padding: 4px 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }button { font-size: 12px; min-height: 32px; }
-  iframe { width: 100%; height: clamp(420px, 72dvh, 640px); border: 1px solid #ddd; }.large iframe { flex: 1; height: auto; min-height: 0; }
+  iframe { width: 100%; height: clamp(300px, 48dvh, 560px); border: 1px solid #ddd; }
+  @media (min-width: 651px) { button { display: none; } }
+  @media (max-width: 650px) { .large { position: absolute; inset: 0; z-index: 1; margin: 0; background: #fff; }.large iframe { flex: 1; height: auto; min-height: 0; } }
 </style>
