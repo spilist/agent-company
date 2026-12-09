@@ -56,7 +56,7 @@
   h2 a:hover { text-decoration: underline; }
   .flag { margin-left: 6px; color: var(--err); }
   .squares { margin: 0 0 6px; }
-  .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: 6px; }
+  .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
   .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
   .note:hover { text-decoration: underline; }

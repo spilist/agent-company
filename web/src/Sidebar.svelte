@@ -38,7 +38,7 @@
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu} onclick={toggle}>☰{#if waiting}<sup>{waiting}</sup>{/if}</button>
     <button aria-label="Whiteboards" aria-pressed={view === 'boards'} onclick={() => { setView('boards'); zoomTo(''); }}>▦</button>
     <button aria-label="Recent" aria-pressed={view === 'recent'} onclick={() => setView(view === 'recent' ? 'boards' : 'recent')}>↺</button>
-    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>⛓</button>
+    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>↗</button>
     <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}{#if collapsed && waiting}<sup>{waiting}</sup>{/if}</button>
   </div>
 </nav>
@@ -65,6 +65,7 @@
   .narrow { display: none; }
   @media (max-width: 899px) {
     .side { width: 44px; }
+    .side:not(.menu) .find, .side:not(.menu) .list { display: none; }
     .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; }
     .side:not(.menu) .toolbar { padding: 4px 0; }
     .toolbar button { min-width: 42px; padding: 0; }
