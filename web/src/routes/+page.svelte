@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import Whiteboard from '../Whiteboard.svelte';
-  import Conditions from '../Conditions.svelte';
-  import Goals from '../Goals.svelte';
+  import Plots from '../Plots.svelte';
+  import Zoom from '../Zoom.svelte';
   import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, boards, parentTitle, targetKey, threadTitle, pressed, type Board, type Depth, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, keyOfTarget, placeOf, pressed, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -18,9 +17,8 @@
   let updated = $state('');
   let tag = '';
   let selected = $state('');
-  let target = $state<Target>({ kind: 'main' });
-  let depth = $state<Depth>('working');
-  let search = $state('');
+  // The whiteboard zoomed into, by its key; empty is level 0.
+  let zoomed = $state('');
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
   let draftEpoch = 0;
@@ -47,8 +45,9 @@
   const root = resolve('/');
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
-  const place = $derived(selectedThread ? [targetKey(selectedThread.target), selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
-  const address = $derived(addressOf(root, selectedThread?.target ?? target, selectedThread?.id));
+  const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
+  const address = $derived(place.length ? addressOf(root, place[0], place[1]) : root);
+  const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
     get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
@@ -68,12 +67,6 @@
     hold(save) { holds.add(save); return () => { holds.delete(save); }; },
     sendAll,
   };
-  const allBoards = $derived(data ? boards(data, target) : []);
-  const visible = $derived(allBoards.map(board => ({ ...board, threads: board.threads.filter(t => {
-    const query = search.trim().toLowerCase();
-    return !query || `${board.title} ${threadTitle(data!, t)} ${data!.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`.toLowerCase().includes(query);
-  }) })).filter(b => b.threads.length || (!search && (b.key === 'main' || b.key === targetKey(target)))));
-  const omitted = $derived((data?.threads.length ?? 0) - visible.reduce((n, b) => n + b.threads.length, 0));
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
 
   function loadPending(actor: string): SavedSubmission | null {
@@ -190,25 +183,23 @@
     if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
     return result;
   }
-  function compose(board: Board) { selected = ''; target = board.target; }
-  function open(id: string) { selected = id; const thread = data?.threads.find(t => t.id === id); if (thread) target = thread.target; }
+  function compose(board: Board) { selected = ''; zoomed = board.key; }
+  function open(id: string) { selected = id; }
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function visit(destination: Target) { target = destination; selected = ''; search = ''; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
-  function focusGoal(id: string) { visit({ kind: 'mission', id }); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; scrollTo({ top: 0 }); }
+  function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   function arrive([board, id]: string[]) {
-    const thread = data!.threads.find(t => t.id === id);
-    const found = boards(data!).find(b => b.key === (board ?? 'main'));
-    lost = id ? !thread : !found;
-    if (thread) open(thread.id);
-    else if (board && found && !id) visit(found.target);
-    else { selected = ''; target = { kind: 'main' }; }
+    const thread = id ? data!.threads.find(t => t.id === id) : undefined;
+    const found = !!board && data!.boards.list.some(b => b.key === board);
+    lost = id ? !thread : !!board && !found;
+    if (thread) { open(thread.id); zoomed = placeOf(data!, thread); }
+    else { selected = ''; zoomed = !id && found ? board : ''; }
     if (!lost) history.replaceState(history.state, '', address);
   }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     landing = here();
-    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); depth = saved.depth === 'overview' ? 'overview' : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
@@ -216,7 +207,6 @@
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
-  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ depth })); });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (!data || landing || address === location.pathname || (lost && !place.length)) return;
@@ -246,7 +236,7 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; target = { kind: 'main' }; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}<span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
+  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; zoomed = ''; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}<span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
   {#if needsLogin || !data}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -254,15 +244,13 @@
     <div hidden={needsLogin}>
     <main class="workspace">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
-      <Decisions {data} {root} {send} disabled={blocked} {open} {visit} />
-      <Goals {data} focus={focusGoal} {open} />
-      <Conditions {data} />
-      <h1 class="workspace-title">Conversations</h1>
-      <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
-      {#if search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => search = ''}>Show everything</button></p>{/if}
-      {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-      <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
-
+      {#if !zoomedBoard}
+        <Decisions {data} {root} {send} disabled={blocked} {open} {visit} />
+        {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+        <Plots {data} {root} {open} zoom={zoomTo} {outbox} {upload} {loadImage} />
+      {:else}
+        <Zoom {data} {root} board={zoomedBoard} up={() => zoomTo('')} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
+      {/if}
     </main>
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
@@ -275,13 +263,12 @@
   .top { position: sticky; top: 0; z-index: 25; background: var(--bg); }.topbar { height: 48px; padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: var(--g3); border-bottom: 1px solid var(--line); }
   .wordmark { font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; text-decoration: none; color: var(--fg); white-space: nowrap; }
   .connection { display: flex; align-items: center; gap: var(--g2); color: var(--fg-muted); font-size: var(--fs-ui); }.connection button { background: none; font-size: var(--fs-title); padding: 4px 8px; }.connection .send-written { background: var(--accent-bg); color: var(--accent-fg); font-size: var(--fs-ui); padding: 4px 10px; white-space: nowrap; }.connection .send-written:hover { background: var(--accent-bg-press); }.dot { width: 7px; height: 7px; background: var(--err); border-radius: 50%; }.dot.online { background: var(--dim); }
-  .workspace { padding: 12px 16px 36px; }.workspace-title { margin: 22px 0 4px; font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; }
-  .toolbar { display: flex; gap: var(--g3); align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }.toolbar { position: sticky; top: var(--workspace-top, 48px); z-index: 7; background: var(--bg); }.toolbar button { font-size: var(--fs-ui); min-height: var(--ctl-l); }.view-switch { display: flex; }.view-switch button { border-radius: 0; border-bottom: 2px solid transparent; background: none; padding: 0 14px; min-height: 40px; font-size: var(--fs-body); color: var(--dim); }.view-switch button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--work); }.search { margin-left: auto; display: flex; align-items: center; gap: var(--g1); color: var(--dim); }.search input { width: 190px; font-size: var(--fs-body); padding: 2px 6px; min-height: 30px; border-radius: var(--r-s); }.scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--work); padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .canvas { display: flex; flex-wrap: wrap; align-items: start; gap: 16px; padding: 12px 0; min-height: 200px; }.empty-search { font-size: var(--fs-body); color: var(--dim); }
+  .workspace { padding: 12px 16px 36px; }
+  .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--work); padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-panel { position: fixed; right: 12px; top: calc(var(--workspace-top, 48px) + 8px); width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--workspace-top, 48px) - 20px); overflow: auto; z-index: 26; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--row); box-shadow: var(--shade); padding: 12px 16px; }.company-panel h2 { font-size: var(--fs-read); margin: 0; }.company-panel h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-panel p, .company-panel details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; padding: 0 4px; background: none; font-size: var(--fs-title); }
   .notice { width: 100%; padding: 6px 10px; background: var(--need-bg); color: var(--need); display: flex; align-items: center; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
   @media (max-width: 650px) { .connection .send-written { display: none; } }
   .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  @media (max-width: 650px) { .topbar { padding: 4px 12px; }.workspace { padding: 8px 12px 24px; }.toolbar { gap: var(--g1); }.search { width: 100%; margin: 4px 0 0; }.search input { width: 100%; font-size: var(--fs-input); }.canvas { gap: 12px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; }.connection { min-width: 0; }.connection > span:not(.dot) { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  @media (max-width: 650px) { .topbar { padding: 4px 12px; }.workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; }.connection { min-width: 0; }.connection > span:not(.dot) { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 </style>

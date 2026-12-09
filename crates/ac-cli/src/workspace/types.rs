@@ -271,6 +271,8 @@ pub struct View {
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
+    /// The whiteboards of level 0 and which conversation is on which.
+    pub boards: super::board::Boards,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

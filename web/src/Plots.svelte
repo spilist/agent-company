@@ -1,0 +1,65 @@
+<script lang="ts">
+  import Squares from './Squares.svelte';
+  import Composer from './Composer.svelte';
+  import { addressOf, contextOf, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
+  let { data, root, open, zoom, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let composing = $state('');
+  const context = (board: Whiteboard) => `board.${targetKey(targetOf(board)!)}`;
+  // The input stays open while the board holds something written, so a written message is never hidden.
+  const drafting = (board: Whiteboard) => composing === board.key || outbox.items.some(item => contextOf(item.command) === context(board));
+  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+  const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
+  const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
+  const squares = (board: Whiteboard) => goal(board)?.work.flatMap(w => w.conditions.map(c => c.square)) ?? [];
+  const checks = (board: Whiteboard) => (data.conditions ?? []).filter(c => board.readings.includes(c.subject));
+  const wrong = (board: Whiteboard) => checks(board).filter(c => c.level !== 'ok');
+  const needs = (board: Whiteboard) => notes(board).some(t => t.status.needs_me);
+  const area = $derived(data.boards.no_area);
+</script>
+
+<div class="plots" aria-label="Whiteboards">
+  {#each data.boards.list as board (board.key)}
+    <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
+      <h2><a href={addressOf(root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">▲</span>{/if}</h2>
+      {#if board.kind === 'goal'}<p class="squares"><Squares squares={squares(board)} /></p>{/if}
+      {#if board.kind === 'area'}
+        {#if board.goals.length}<ul class="lines">{#each board.goals as id (id)}<li>{data.goals.find(g => g.mission === id)?.title}</li>{/each}</ul>{/if}
+        {#if board.readings.length}<p class="line">{#if wrong(board).length}<b>▲ {wrong(board).length} of {board.readings.length} checks: {wrong(board).map(c => c.subject).join(', ')}</b>{:else}{board.readings.length} checks, none needs attention{/if}</p>{/if}
+        {#if !board.goals.length && !board.readings.length}<p class="line">No goal names this area yet.</p>{/if}
+      {/if}
+      {#if board.kind !== 'area'}
+        <ul class="notes" aria-label="Conversations">
+          {#each notes(board) as thread (thread.id)}
+            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}{threadTitle(data, thread)}</a></li>
+          {:else}<li class="line">No conversation yet.</li>{/each}
+        </ul>
+      {/if}
+      {#if targetOf(board)}
+        <button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting(board)} onclick={() => composing = composing === board.key ? '' : board.key}>＋ New post-it</button>
+        {#if drafting(board)}<div class="new-note"><Composer context={context(board)} thread={null} target={targetOf(board)!} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = ''} /></div>{/if}
+      {/if}
+      {#if board.kind === 'other'}<p class="line">{area.threads} of {data.threads.length} conversations and {area.goals} of {data.goals.length} goals have no area yet.</p>{/if}
+    </section>
+  {/each}
+</div>
+
+<style>
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
+  .plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 8px 10px 10px; min-width: 0; }
+  .plot.closed { border-width: 1px; }
+  h2 { margin: 0 0 4px; font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  h2 a { color: inherit; text-decoration: none; }
+  h2 a:hover { text-decoration: underline; }
+  .flag { margin-left: 6px; color: var(--err); }
+  .squares { margin: 0 0 6px; }
+  .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: 6px; }
+  .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
+  .note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
+  .note:hover { text-decoration: underline; }
+  .note.needs { border-left: 4px solid var(--need); font-weight: 700; }
+  .add { margin-top: 6px; font-size: var(--fs-ui); text-decoration: underline; background: none; padding: 2px 0; }
+  .new-note { margin-top: 6px; }
+  .line { margin: 4px 0 0; color: var(--dim); font-size: var(--fs-ui); grid-column: 1 / -1; }
+  .line b { color: var(--err); }
+  @media (max-width: 650px), (pointer: coarse) { .note, .add { min-height: var(--tap); } }
+</style>

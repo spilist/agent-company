@@ -14,20 +14,20 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(page.locator('.composer-dock')).toHaveCount(0);
       await expect(page.getByRole('textbox')).toHaveCount(1);
       await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
-      const board = page.getByRole('region', { name: 'Main whiteboard', exact: true });
+      const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
       await expect(note).toBeFocused();
       expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThan(Math.min(width, 534) - 60);
-      await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh).toBeHidden();
       await f.fresh(page);
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
       await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).focus();
-      await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
       await expect(note, 'and the button leads to it').toBeFocused();
 
@@ -92,7 +92,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await f.apply('commander', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Alpha plan, amended' });
       await page.reload();
       await open(page, 'Alpha plan, amended');
-      const sized: [string, Locator][] = [['New post-it', page.getByRole('button', { name: 'New post-it on Main', exact: true })], ['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
+      const sized: [string, Locator][] = [['New post-it', page.getByRole('button', { name: 'New post-it on Everything else', exact: true })], ['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
       const button = (label: string) => pane(page).getByRole('button', { name: label, exact: true });
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
       const attached = pane(page).locator('.thumb img');
@@ -136,7 +136,7 @@ test('an empty board shows its invitation or its open input, never both', async 
     await invitation.click();
     await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
     await expect(invitation).toHaveCount(0);
-    await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+    await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
     await expect(invitation).toBeVisible();
   } finally { await f.close(); }
 });

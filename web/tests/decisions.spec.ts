@@ -35,7 +35,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(region(page)).toContainText('No decision is waiting for you.');
     expect((await region(page).boundingBox())!.height).toBeLessThan(40);
     const top = await page.evaluate(() => [...document.querySelectorAll('main.workspace > section')].map(s => s.getAttribute('aria-label')));
-    expect(top.slice(0, 2)).toEqual(['Decisions waiting for you', 'Goals and commitments']);
+    expect(top.slice(0, 1)).toEqual(['Decisions waiting for you']);
     await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await shots('none', 0);
 

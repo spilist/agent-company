@@ -33,7 +33,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
   page.on('pageerror', e => errors.push(e.message));
   try {
     await f.start(); await f.connect(page);
-    await expect(page.getByRole('region', { name: 'Main whiteboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     for (const name of ['Title','Acceptance criteria','Assigned session','Named consumer']) await expect(page.getByRole('textbox', { name, exact: true })).toHaveCount(0);
     await expect(page.getByRole('combobox')).toHaveCount(0);
     const original = '  Make first use work. <script>window.injected=true</script>\nKeep my words.  ';
@@ -61,7 +61,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     expect(f.show().journal.tasks[0].id).toBe(task.result.object);
     expect(f.show().journal.missions[0].revisions[0].source).toEqual(source);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    const board = page.getByRole('region', { name: 'Main whiteboard', exact: true });
+    const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
     await expect(board.locator('[data-thread]')).toHaveCount(2);
     const note = board.locator(`[data-thread="${thread}"]`);
     const handle = note.getByRole('button', { name: /^Move / });
@@ -348,7 +348,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const page = await known.newPage();
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await f.say(page, 'Signed in by tailnet identity.');
     await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
@@ -360,7 +360,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const visitor = await other.newPage();
     await visitor.goto(`${f.origin}/agent-company/`);
     await expect(visitor.getByLabel('Access key', { exact: true })).toBeVisible();
-    await expect(visitor.getByRole('button', { name: 'New post-it on Main', exact: true })).toHaveCount(0);
+    await expect(visitor.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
     await other.close();
   } finally { await f.close(); }
 });

@@ -2,21 +2,22 @@
   import { resolve } from '$app/paths';
   import Whiteboard from '../../Whiteboard.svelte';
   import QuestionCard from '../../QuestionCard.svelte';
-  import Goals from '../../Goals.svelte';
+  import Plots from '../../Plots.svelte';
+  import Zoom from '../../Zoom.svelte';
   import Decisions from '../../Decisions.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
   import Composer from '../../Composer.svelte';
   import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
-  import { boards, type ImageRef } from '../../workspace.ts';
+  import { boardOf, type ImageRef } from '../../workspace.ts';
 
-  const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Goals'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
+  const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
   const visible = (id: string) => !only || only === id;
   function focusArea(id: string) { only = id; history.replaceState({}, '', id ? `?only=${encodeURIComponent(id)}` : location.pathname); }
-  const board = boards(ATLAS).find(b => b.key === 'session:atlas')!;
+  const board = boardOf(ATLAS, 'other')!;
   const decision = ATLAS.threads.find(t => t.id === ATLAS_THREADS.decision)!;
   const outbox = atlasOutbox([ATLAS_DRAFT]);
   const none = atlasOutbox([]);
@@ -27,8 +28,7 @@
   const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   let pressed = $state(true);
   let conditions = $state<HTMLElement>();
-  $effect(() => { conditions?.querySelector('details')?.setAttribute('open', ''); });
-</script>
+  </script>
 <svelte:head><title>Board design atlas · AC</title></svelte:head>
 {#snippet head(id: string, title: string)}<div class="atlas-sec-head"><h2>{title}</h2>{#if !only}<button type="button" onclick={() => focusArea(id)}>Focus</button>{/if}</div>{/snippet}
 <div class="atlas-page" class:solo={!!only} class:capture>
@@ -53,22 +53,23 @@
       </div>
     </section>{/if}
     {#if visible('post-its')}<section class="atlas-section" data-area="post-its">{@render head('post-its', 'Post-its on a Board')}
-      <div class="frame"><Whiteboard data={ATLAS} {board} depth="working" selected="atlas-plain" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
+      <div class="frame"><Whiteboard data={ATLAS} {board} selected="atlas-plain" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('decisions')}<section class="atlas-section" data-area="decisions">{@render head('decisions', 'Decisions First on Level 0')}
       <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}><Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} /></div>{/each}</div>
     </section>{/if}
     {#if visible('decision')}<section class="atlas-section" data-area="decision">{@render head('decision', 'Decision (Question) Card')}
-      <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} />{/each}</div>
+      <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} {upload} {loadImage} />{/each}</div>
     </section>{/if}
-    {#if visible('goals')}<section class="atlas-section" data-area="goals">{@render head('goals', 'Goal Lines')}
-      <div class="frame narrow"><Goals data={ATLAS} focus={noop} open={noop} /></div>
+    {#if visible('goals')}<section class="atlas-section" data-area="goals">{@render head('goals', 'Whiteboards on Level 0 and a Goal Zoomed In')}
+      <div class="frame"><Plots data={ATLAS} root={resolve('/')} open={noop} zoom={noop} outbox={none} {upload} {loadImage} /></div>
+      <div class="frame"><Zoom data={ATLAS} root={resolve('/')} board={ATLAS.boards.list[0]} up={noop} selected="" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('conditions')}<section class="atlas-section" data-area="conditions">{@render head('conditions', 'Condition Lines')}
       <div class="frame narrow" bind:this={conditions}><Conditions data={ATLAS} /></div>
     </section>{/if}
     {#if visible('conversation')}<section class="atlas-section" data-area="conversation">{@render head('conversation', 'Messages, Written Text & Input')}
-      <div class="phone-frame"><div class="phone-scroll"><Conversation data={ATLAS} thread={decision} {send} disabled={false} {loadImage} visit={noop} /></div><Composer context="thread.atlas-decision" thread="atlas-decision" target={decision.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" /></div>
+      <div class="phone-frame"><div class="phone-scroll"><Conversation data={ATLAS} thread={decision} {send} disabled={false} {upload} {loadImage} visit={noop} /></div><Composer context="thread.atlas-decision" thread="atlas-decision" target={decision.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" /></div>
     </section>{/if}
     {#if visible('controls')}<section class="atlas-section" data-area="controls">{@render head('controls', 'Buttons, Chips & Notices')}
       <div class="frame narrow controls">

@@ -64,10 +64,10 @@ export class Fixture {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toBeVisible();
   }
   /** The new post-it input of a board, opened if it is closed. */
-  async fresh(page: Page, board = 'Main') {
+  async fresh(page: Page, board = 'Everything else') {
     const form = page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();

@@ -31,7 +31,7 @@
     {#if mode === 'conversation'}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <InputStatus {data} {thread} {connected} {pending} {busy} />
-      <Conversation {data} {thread} {send} {disabled} {loadImage} {visit} />
+      <Conversation {data} {thread} {send} {disabled} {upload} {loadImage} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
     {:else}
       {#if thread.target.kind === 'document'}<section><h3>Document context</h3><p>{#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if}</p><p class="muted">Observed version: {thread.target.version}</p>{#if thread.target.anchor}<blockquote class="prose">{thread.target.anchor}</blockquote>{/if}</section>{/if}

@@ -62,6 +62,160 @@ pub struct GoalWork {
     pub label: String,
     pub standing: String,
     pub undecided: bool,
+    /// The task's numbered completion conditions, each drawn as one square.
+    pub conditions: Vec<GoalCondition>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GoalCondition {
+    pub text: String,
+    pub square: generated::Square,
+}
+
+/// One whiteboard of level 0: a goal's, an area's, or the one for everything else.
+#[derive(Debug, Serialize)]
+pub struct Whiteboard {
+    /// `mission:ID`, `area:ID` or `other`; the page's address of the board.
+    pub key: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub threads: Vec<String>,
+    /// The goals whose area this is.
+    pub goals: Vec<String>,
+    /// The standing checks that belong here.
+    pub readings: Vec<String>,
+}
+
+/// What has no area, counted so that the lack stays visible.
+#[derive(Debug, Serialize)]
+pub struct NoArea {
+    pub goals: u64,
+    pub threads: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Boards {
+    pub list: Vec<Whiteboard>,
+    pub no_area: NoArea,
+}
+
+#[derive(serde::Deserialize)]
+struct Areas {
+    areas: Vec<Area>,
+}
+
+#[derive(serde::Deserialize)]
+struct Area {
+    id: String,
+    name: String,
+}
+
+/// The area that holds the standing checks of the legacy runtime: its evidence in `docs/Areas.yaml`
+/// names them as the conditions of the company's work.
+const READINGS_AREA: &str = "company";
+
+fn areas() -> Vec<(String, String)> {
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/Areas.yaml"));
+    serde_saphyr::from_str::<Areas>(source)
+        .map(|areas| areas.areas.into_iter().map(|a| (a.id, a.name)).collect())
+        .unwrap_or_default()
+}
+
+/// The numbered lines of a task's requirements; a task with none is one condition, its title.
+fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
+    let mut found: Vec<String> = vec![];
+    for line in requirements.lines() {
+        let digits = line.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 && line[digits..].starts_with(". ") {
+            found.push(line[digits + 2..].trim().to_owned());
+        } else if let Some(last) = found.last_mut() {
+            if !line.trim().is_empty() {
+                last.push(' ');
+                last.push_str(line.trim());
+            }
+        }
+    }
+    if found.is_empty() {
+        found.push(title.to_owned());
+    }
+    found
+}
+
+/// The whiteboards of level 0 in the order they are drawn: the goals with work still open, the
+/// areas, the board of everything else, then the finished goals. Each conversation is on exactly
+/// one board, its goal's or the one of everything else.
+pub fn boards(
+    journal: &Journal,
+    threads: &[ThreadView],
+    goals: &[Goal],
+    readings: &[Condition],
+) -> Boards {
+    let works = works(journal);
+    let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
+    let goal_of = |view: &ThreadView| {
+        generated::goal_of(&object(&view.thread.target), &missions, &works)
+    };
+    let claims: Vec<(String, String)> = vec![];
+    let goal_boards = |closed: bool| -> Vec<Whiteboard> {
+        goals
+            .iter()
+            .filter(|goal| goal.closed == closed)
+            .map(|goal| Whiteboard {
+                key: format!("mission:{}", goal.mission),
+                kind: "goal",
+                title: goal.title.clone(),
+                threads: threads
+                    .iter()
+                    .filter(|t| generated::board_of(&goal_of(t)).as_deref() == Some(&goal.mission))
+                    .map(|t| t.thread.id.clone())
+                    .collect(),
+                goals: vec![],
+                readings: vec![],
+            })
+            .collect()
+    };
+    let mut list = goal_boards(false);
+    for (id, name) in areas() {
+        let owned = |goal: &&Goal| {
+            generated::area_of(&Some(goal.mission.clone()), &claims).as_deref() == Some(&id)
+        };
+        list.push(Whiteboard {
+            key: format!("area:{id}"),
+            kind: "area",
+            title: name,
+            threads: vec![],
+            goals: goals.iter().filter(owned).map(|g| g.mission.clone()).collect(),
+            readings: if id == READINGS_AREA {
+                readings.iter().map(|r| r.subject.clone()).collect()
+            } else {
+                vec![]
+            },
+        });
+    }
+    list.push(Whiteboard {
+        key: "other".into(),
+        kind: "other",
+        title: "Everything else".into(),
+        threads: threads
+            .iter()
+            .filter(|t| generated::board_of(&goal_of(t)).is_none())
+            .map(|t| t.thread.id.clone())
+            .collect(),
+        goals: vec![],
+        readings: vec![],
+    });
+    list.extend(goal_boards(true));
+    let no_area = NoArea {
+        goals: goals
+            .iter()
+            .filter(|g| generated::area_of(&Some(g.mission.clone()), &claims).is_none())
+            .count() as u64,
+        threads: threads
+            .iter()
+            .filter(|t| generated::area_of(&goal_of(t), &claims).is_none())
+            .count() as u64,
+    };
+    Boards { list, no_area }
 }
 
 /// Reads each distinct time once for a snapshot.
@@ -279,7 +433,15 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
                         })
                     };
                     let undecided = asked(false);
+                    let square = generated::condition_square(task.state.phase, undecided);
                     GoalWork {
+                        conditions: conditions_of(
+                            &task.requirements().title,
+                            &task.requirements().requirements,
+                        )
+                        .into_iter()
+                        .map(|text| GoalCondition { text, square })
+                        .collect(),
                         task: task.id.clone(),
                         title: task.requirements().title.clone(),
                         judge: task.requirements().consumer.clone(),

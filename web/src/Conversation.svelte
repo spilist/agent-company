@@ -3,8 +3,8 @@
   import MessageImage from './MessageImage.svelte';
   import { tick } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, pressed, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { data, thread, send, disabled, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { data, thread, send, disabled, upload, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   const comments = $derived(data.comments.filter(c => c.thread === thread.id));
   let editing = $state('');
   let revision = $state('');
@@ -38,7 +38,7 @@
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
-      {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} />{/if}
+      {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
       <details><summary>Source & receipt</summary><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></details>
     </article>

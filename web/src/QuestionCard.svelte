@@ -1,13 +1,27 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, question, send, disabled, visit }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  let { data, question, send, disabled, visit, upload, loadImage }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let answer = $state('');
+  let images = $state<ImageRef[]>([]);
+  let uploading = $state(false);
+  let problem = $state('');
+  let input = $state<HTMLInputElement>();
   let loaded = $state(false);
   onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, answer); });
-  async function respond(body: string) { if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body }) && answer === body) answer = ''; }
+  async function respond(body: string) {
+    const sent = images.map(i => i.id);
+    if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, images: sent.length ? sent : undefined })) { if (answer === body) answer = ''; images = []; }
+  }
+  async function attach(files: File[]) {
+    uploading = true; problem = '';
+    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
+    catch (e) { problem = e instanceof Error ? e.message : String(e); }
+    finally { uploading = false; }
+  }
+  function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
 <section class="question" data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
@@ -17,9 +31,13 @@
   {:else}
     <p class="eyebrow">YOUR DECISION</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respond(option)}>{option}</button>{/each}</div>
-    <form onsubmit={e => { e.preventDefault(); void respond(answer); }}><label>Your answer<textarea rows="2" bind:value={answer} placeholder="Or explain it in your own words…" required></textarea></label><button disabled={disabled || !answer.trim()}>Send answer ↗</button></form>
+    <form onsubmit={e => { e.preventDefault(); void respond(answer); }}><label>Your answer<textarea rows="2" bind:value={answer} placeholder="Or explain it in your own words, or paste an image…" onpaste={paste} required={!images.length}></textarea></label>
+      {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
+      <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
+      <button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button disabled={disabled || uploading || (!answer.trim() && !images.length)}>Send answer ↗</button>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}</form>
   {/if}
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
 </section>
-<style>.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--work); box-shadow: inset 0 0 0 1px var(--work); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { background: var(--accent-bg); color: var(--accent-fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+<style>
+  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--work); box-shadow: inset 0 0 0 1px var(--work); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { background: var(--accent-bg); color: var(--accent-fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   @media (max-width: 650px), (pointer: coarse) { .options button, form button { min-height: var(--tap); }textarea { font-size: var(--fs-input); } }</style>

@@ -199,9 +199,17 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             thread,
             question,
             body,
+            images,
             ..
         } => {
-            operations::append_comment(db, request, thread, body, at)?;
+            operations::append_with_images(
+                db,
+                request,
+                thread,
+                body,
+                images.as_deref().unwrap_or(&[]),
+                at,
+            )?;
             db.execute(
                 "INSERT INTO workspace_answers(id,question) VALUES(?1,?2)",
                 params![request.key, question],

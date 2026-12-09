@@ -49,7 +49,7 @@ test('a board and a conversation each have an address that survives reload, anot
     for (const address of ['main/no-such-conversation', 'session:nobody']) {
       await phone.goto(root + address);
       await expect(phone.getByRole('status').filter({ hasText: 'Not found' })).toBeVisible();
-      await expect(phone.getByRole('region', { name: 'Main whiteboard', exact: true })).toBeVisible();
+      await expect(phone.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
       await expect(pane(phone)).toHaveCount(0);
     }
     await phone.getByRole('button', { name: 'Go to the boards', exact: true }).click();
@@ -57,7 +57,7 @@ test('a board and a conversation each have an address that survives reload, anot
     await expect(phone).toHaveURL(root);
     await phone.getByRole('button', { name: 'New post-it on fixture-codex', exact: true }).click();
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);
-    await phone.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+    await phone.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
     await expect(phone).toHaveURL(root);
     await phone.goBack();
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);
