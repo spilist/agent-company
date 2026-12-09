@@ -13,6 +13,24 @@ fn the_socket_table_names_one_owner_for_an_exact_loopback_connection() {
 }
 
 #[test]
+fn the_socket_table_counts_sockets_by_inode_and_never_an_unowned_row() {
+    let head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+    let row = |sl: u8, uid: u32, inode: u32| {
+        format!(
+            "   {sl}: 0100007F:C350 0100007F:12D1 01 00000000:00000000 00:00000000 00000000  {uid}        0 {inode} 1 0000000000000000 20 4 30 10 -1\n"
+        )
+    };
+    let owner = |rows: &[String]| {
+        let at = |port: u16| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        super::server::owner(&format!("{head}{}", rows.concat()), at(50000), at(4817))
+    };
+    assert_eq!(owner(&[row(0, 1008, 7), row(1, 1008, 7)]), Some(1008));
+    assert_eq!(owner(&[row(0, 1008, 7), row(1, 1008, 8)]), None);
+    assert_eq!(owner(&[row(0, 1008, 0)]), None);
+    assert_eq!(owner(&[row(0, 1008, 7), row(1, 1009, 7)]), None);
+}
+
+#[test]
 fn a_reading_is_shown_as_reported_only_while_its_last_report_is_recent_and_readable() {
     let db = rusqlite::Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY); INSERT INTO workspace_sessions VALUES ('w');")
