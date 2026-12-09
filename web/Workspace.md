@@ -47,6 +47,7 @@ The endpoint includes `/agent-company`; request JSON contains `key` and `command
 The server derives the actor from the credential.
 Use the current thread basis returned by the snapshot when proposing knowledge, and the journal task basis for pickup or reporting.
 `workspace admin-apply` and `journal apply` are explicit stopped-controller administration; they cannot substitute for a delegated flow.
+A session takes the main role with the `relieve` skill in `.agents/skills/relieve`, which sends `revoke_commission`, `commission`, `bind` and `hold` in order; the [relief design](<../docs/design/Relief.md>) records why it is not one operation.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
 ## Connect a running Codex session
