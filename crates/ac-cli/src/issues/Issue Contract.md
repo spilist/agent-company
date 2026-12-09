@@ -13,7 +13,7 @@ Review must judge the substance, truth, and relevance of the alternatives and ev
 
 The proofs cover the declared facts, not the Markdown parser, generator, GitHub service, or SQLite implementation.
 The admission rules and their messages are translated from the Lean definitions and compared with them by the domain's single rule comparison.
-The facts are sampled at all false, all true and every combination of two of them from either, since their full product is too large.
+The facts are Booleans and every combination of them is compared.
 
 ## Design notes
 

@@ -43,6 +43,13 @@ pub fn rule_row_placed(row: &RuleRow) -> bool {
     row.rule && ((&model_homes()).iter().any(|candidate| *candidate == *(&row.home)) || (((*(&row.home) == *(&handwritten_home())) && row.reason) && row.test))
 }
 
+/// Whether a comparison names enough alternatives after its proposal.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn enough(alternatives: u64) -> bool {
+    minimum_alternatives() <= alternatives
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub title: bool,
@@ -50,12 +57,15 @@ pub struct Facts {
     pub design: bool,
     pub existing_practice: bool,
     pub proposal: bool,
-    pub alternatives: u64,
+    /// Whether the comparison names enough alternatives.
+    pub alternatives: bool,
     pub comparison_evidence: bool,
     pub smaller_alternative: bool,
     pub no_rules: bool,
-    /// Whether each rule placement row is placed.
-    pub placed: Vec<bool>,
+    /// Whether the rule placement table has a row.
+    pub rows: bool,
+    /// Whether every rule placement row is placed.
+    pub placed: bool,
     pub recommendation: bool,
     pub acceptance: bool,
 }
@@ -90,11 +100,11 @@ pub fn rule_holds(rule: Rule, facts: &Facts) -> bool {
         Rule::Acceptance => facts.acceptance,
         Rule::ExistingPractice => !facts.design || facts.existing_practice,
         Rule::Proposal => !facts.design || facts.proposal,
-        Rule::Alternatives => !facts.design || (minimum_alternatives() <= facts.alternatives),
+        Rule::Alternatives => !facts.design || facts.alternatives,
         Rule::ComparisonEvidence => !facts.design || facts.comparison_evidence,
         Rule::SmallerAlternative => !facts.design || facts.smaller_alternative,
-        Rule::RulesStated => !facts.design || (facts.no_rules == (&facts.placed).is_empty()),
-        Rule::RulesPlaced => !facts.design || (&facts.placed).iter().all(|&x| x),
+        Rule::RulesStated => !facts.design || (facts.no_rules == !facts.rows),
+        Rule::RulesPlaced => !facts.design || facts.placed,
         Rule::Recommendation => !facts.design || facts.recommendation,
     }
 }
@@ -227,10 +237,10 @@ impl crate::test_lean::Case for RuleRow {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { title: crate::test_lean::Case::read(&value[0]), summary: crate::test_lean::Case::read(&value[1]), design: crate::test_lean::Case::read(&value[2]), existing_practice: crate::test_lean::Case::read(&value[3]), proposal: crate::test_lean::Case::read(&value[4]), alternatives: crate::test_lean::Case::read(&value[5]), comparison_evidence: crate::test_lean::Case::read(&value[6]), smaller_alternative: crate::test_lean::Case::read(&value[7]), no_rules: crate::test_lean::Case::read(&value[8]), placed: crate::test_lean::Case::read(&value[9]), recommendation: crate::test_lean::Case::read(&value[10]), acceptance: crate::test_lean::Case::read(&value[11]) }
+        Self { title: crate::test_lean::Case::read(&value[0]), summary: crate::test_lean::Case::read(&value[1]), design: crate::test_lean::Case::read(&value[2]), existing_practice: crate::test_lean::Case::read(&value[3]), proposal: crate::test_lean::Case::read(&value[4]), alternatives: crate::test_lean::Case::read(&value[5]), comparison_evidence: crate::test_lean::Case::read(&value[6]), smaller_alternative: crate::test_lean::Case::read(&value[7]), no_rules: crate::test_lean::Case::read(&value[8]), rows: crate::test_lean::Case::read(&value[9]), placed: crate::test_lean::Case::read(&value[10]), recommendation: crate::test_lean::Case::read(&value[11]), acceptance: crate::test_lean::Case::read(&value[12]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.title), crate::test_lean::Case::show(&self.summary), crate::test_lean::Case::show(&self.design), crate::test_lean::Case::show(&self.existing_practice), crate::test_lean::Case::show(&self.proposal), crate::test_lean::Case::show(&self.alternatives), crate::test_lean::Case::show(&self.comparison_evidence), crate::test_lean::Case::show(&self.smaller_alternative), crate::test_lean::Case::show(&self.no_rules), crate::test_lean::Case::show(&self.placed), crate::test_lean::Case::show(&self.recommendation), crate::test_lean::Case::show(&self.acceptance)])
+        serde_json::json!([crate::test_lean::Case::show(&self.title), crate::test_lean::Case::show(&self.summary), crate::test_lean::Case::show(&self.design), crate::test_lean::Case::show(&self.existing_practice), crate::test_lean::Case::show(&self.proposal), crate::test_lean::Case::show(&self.alternatives), crate::test_lean::Case::show(&self.comparison_evidence), crate::test_lean::Case::show(&self.smaller_alternative), crate::test_lean::Case::show(&self.no_rules), crate::test_lean::Case::show(&self.rows), crate::test_lean::Case::show(&self.placed), crate::test_lean::Case::show(&self.recommendation), crate::test_lean::Case::show(&self.acceptance)])
     }
 }
 
@@ -299,6 +309,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "model_homes" => model_homes().show(),
         "handwritten_home" => handwritten_home().show(),
         "rule_row_placed" => rule_row_placed(&<RuleRow>::read(&args[0])).show(),
+        "enough" => enough(Case::read(&args[0])).show(),
         "rules" => rules().show(),
         "rule_holds" => rule_holds(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
         "admits" => admits(&<Facts>::read(&args[0])).show(),

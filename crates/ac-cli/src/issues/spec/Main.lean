@@ -9,6 +9,7 @@ rust_module rules where
   emit_fn handwrittenHome
   emit_type RuleRow
   emit_fn RuleRow.placed
+  emit_fn enough
   emit_type Facts
   emit_type Rule
   emit_fn AcIssues.rules

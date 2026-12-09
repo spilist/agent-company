@@ -17,18 +17,24 @@ structure RuleRow where
 def RuleRow.placed (row : RuleRow) : Bool :=
   row.rule && (modelHomes.contains row.home || (row.home == handwrittenHome && row.reason && row.test))
 
+/-- Whether a comparison names enough alternatives after its proposal. -/
+def enough (alternatives : Nat) : Bool := minimumAlternatives ≤ alternatives
+
 structure Facts where
   title : Bool
   summary : Bool
   design : Bool
   existingPractice : Bool
   proposal : Bool
-  alternatives : Nat
+  /-- Whether the comparison names enough alternatives. -/
+  alternatives : Bool
   comparisonEvidence : Bool
   smallerAlternative : Bool
   noRules : Bool
-  /-- Whether each rule placement row is placed. -/
-  placed : List Bool
+  /-- Whether the rule placement table has a row. -/
+  rows : Bool
+  /-- Whether every rule placement row is placed. -/
+  placed : Bool
   recommendation : Bool
   acceptance : Bool
 
@@ -47,11 +53,11 @@ def Rule.holds (rule : Rule) (facts : Facts) : Bool :=
   | .acceptance => facts.acceptance
   | .existingPractice => !facts.design || facts.existingPractice
   | .proposal => !facts.design || facts.proposal
-  | .alternatives => !facts.design || minimumAlternatives ≤ facts.alternatives
+  | .alternatives => !facts.design || facts.alternatives
   | .comparisonEvidence => !facts.design || facts.comparisonEvidence
   | .smallerAlternative => !facts.design || facts.smallerAlternative
-  | .rulesStated => !facts.design || (facts.noRules == facts.placed.isEmpty)
-  | .rulesPlaced => !facts.design || facts.placed.all (·)
+  | .rulesStated => !facts.design || (facts.noRules == !facts.rows)
+  | .rulesPlaced => !facts.design || facts.placed
   | .recommendation => !facts.design || facts.recommendation
 
 def admits (facts : Facts) : Bool := rules.all fun rule => rule.holds facts
@@ -71,11 +77,12 @@ def NoteRule.holds (rule : NoteRule) (present listed : Bool) (facts : Facts) : B
 def admitsNote (present listed : Bool) (facts : Facts) : Bool :=
   noteRules.all fun rule => rule.holds present listed facts
 
-theorem design_requires_alternatives (facts : Facts)
+theorem design_requires_alternatives (facts : Facts) (count : Nat)
+    (read : facts.alternatives = enough count)
     (accepted : admits facts = true) (design : facts.design = true) :
-    minimumAlternatives ≤ facts.alternatives := by
+    minimumAlternatives ≤ count := by
   have checked := List.all_eq_true.mp accepted .alternatives (by simp [rules])
-  simpa [Rule.holds, design] using checked
+  simpa [Rule.holds, design, read, enough] using checked
 
 theorem design_requires_evidence (facts : Facts)
     (accepted : admits facts = true) (design : facts.design = true) :
@@ -103,18 +110,18 @@ theorem design_requires_smaller_alternative (facts : Facts)
 
 theorem design_states_rule_placement (facts : Facts)
     (accepted : admits facts = true) (design : facts.design = true) :
-    facts.noRules = true ∧ facts.placed = [] ∨ facts.noRules = false ∧ facts.placed ≠ [] := by
+    facts.noRules = true ∧ facts.rows = false ∨ facts.noRules = false ∧ facts.rows = true := by
   have checked := List.all_eq_true.mp accepted .rulesStated (by simp [rules])
   simp only [Rule.holds, design, Bool.not_true, Bool.false_or] at checked
-  cases stated : facts.noRules <;> cases rows : facts.placed <;> simp_all
+  cases stated : facts.noRules <;> cases rows : facts.rows <;> simp_all
 
 theorem handwritten_rule_requires_reason_and_test (facts : Facts) (rows : List RuleRow)
-    (read : facts.placed = rows.map RuleRow.placed)
+    (read : facts.placed = rows.all RuleRow.placed)
     (accepted : admits facts = true) (design : facts.design = true)
     (row : RuleRow) (member : row ∈ rows) (handwritten : row.home = handwrittenHome) :
     row.reason = true ∧ row.test = true := by
   have checked := List.all_eq_true.mp accepted .rulesPlaced (by simp [rules])
-  simp only [Rule.holds, design, Bool.not_true, Bool.false_or, read, List.all_map] at checked
+  simp only [Rule.holds, design, Bool.not_true, Bool.false_or, read] at checked
   have placed := List.all_eq_true.mp checked row member
   simp [RuleRow.placed, handwritten, modelHomes, handwrittenHome] at placed
   exact ⟨placed.2.1, placed.2.2⟩
@@ -148,14 +155,14 @@ theorem absent_unlisted_path_is_admitted (facts : Facts) :
   simp [admitsNote, noteRules, NoteRule.holds]
 
 theorem complete_work_is_admitted :
-    admits ⟨true, true, false, false, false, 0, false, false, false, [], false, true⟩ = true := by decide
+    admits ⟨true, true, false, false, false, false, false, false, false, false, true, false, true⟩ = true := by decide
 
 theorem complete_design_is_admitted :
-    admits ⟨true, true, true, true, true, 2, true, true, false,
-      [RuleRow.placed ⟨true, "Lean", false, false⟩, RuleRow.placed ⟨true, "Handwritten", true, true⟩], true, true⟩ = true := by decide
+    admits ⟨true, true, true, true, true, enough 2, true, true, false, true,
+      [⟨true, "Lean", false, false⟩, ⟨true, "Handwritten", true, true⟩].all RuleRow.placed, true, true⟩ = true := by decide
 
 theorem design_without_rules_is_admitted :
-    admits ⟨true, true, true, true, true, 2, true, true, true, [], true, true⟩ = true := by decide
+    admits ⟨true, true, true, true, true, enough 2, true, true, true, false, true, true, true⟩ = true := by decide
 
 def noRulesStatement : String := "This design introduces or changes no decision, transition or selection."
 

@@ -22,3 +22,13 @@ The revision that answers them has not been reviewed again.
 - 838 generated lines are test-only readers. Valid but Defer: deriving serde under `cfg(test)` needs the Lean side to follow each type's serde renaming, which is not small.
 - Labels are returned as owned strings where they were static. Valid but Defer: a static form needs the translator to know a result is built only from literals.
 - `rebuild_from` recurses once per original. Valid but Defer: originals are a container's snapshots and few; a fold with a proof of equivalence would make it a loop.
+
+## Second batch
+
+The company, slot, issue and document vocabulary rules were reviewed at `67a9d17`; the verdict was to merge after one fix.
+The findings reached the author as one list from the delegating session.
+The revision that answers them has not been reviewed again.
+
+- A structure with more than 32,768 combinations was sampled by varying two fields at a time, and 11 of 16 mutants that join three or more issue facts survived where the deleted test had run the full product. Act Before Ship: the pairwise path, `choices` and `productLimit` are deleted, so a structure over the row limit fails again; the issue facts are thirteen Booleans compared at all 8,192 combinations, and eleven joint-field mutants of `rule_holds`, `admits` and `check` now fail.
+- Dropping the translated `acyclic` from the handwritten cycle check survived the relation tests. Act Before Ship: a `supports` relation from a document to itself is asserted to raise no error.
+- `toString` of a number has an arm for one message. Accepted as is.

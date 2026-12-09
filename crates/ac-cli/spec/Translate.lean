@@ -89,10 +89,9 @@ def emitCase (type : Name) : CommandElabM String := do
   let vars (count : Nat) := (List.range count).map fun i => s!"a{i}"
   let values := ", ".intercalate (ctors.map fun (ctor, fields) =>
     let held := vars fields.length
-    let made := held.zipIdx.foldr (fun (var, i) inner => s!"(l{var}[ix[{i}]!]?).bind fun {var} => {inner}")
-      s!"some (_root_.{ctor} {" ".intercalate held})"
-    let made := s!"(Translate.choices [{", ".intercalate (held.map fun var => s!"l{var}.length")}]).filterMap fun ix => {made}"
-    if held.isEmpty then s!"pure [_root_.{ctor}]" else
+    let made := held.foldr (fun var inner => s!"List.flatMap (fun {var} => {inner}) l{var}")
+      s!"[_root_.{ctor} {" ".intercalate held}]"
+    if held.isEmpty then s!"pure {made}" else
       s!"(fun {" ".intercalate (held.map ("l" ++ ·))} => {made}) <$> " ++
         " <*> ".intercalate (held.map fun _ => "Translate.Sample.values pool"))
   let json := " ".intercalate (ctors.map fun (ctor, fields) =>
