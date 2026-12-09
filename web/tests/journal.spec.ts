@@ -22,7 +22,7 @@ function fixture() {
       internal_chat_message_metadata_passthrough: { content_item_metadata: [{ provenance: { type: 'user' } }] } } },
   ];
   writeFileSync(log, records.map(record => JSON.stringify(record) + '\n').join(''));
-  const imported = JSON.parse(execFileSync(ac, ['conversations', 'import-codex', store, log], { encoding: 'utf8' }));
+  const imported = JSON.parse(execFileSync(ac, ['conversations', 'import', 'codex', store, log], { encoding: 'utf8' }));
   let serial = 0;
   function apply(actor: string, command: Record<string, unknown>) {
     const key = 'operation-' + ++serial;

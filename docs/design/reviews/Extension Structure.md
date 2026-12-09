@@ -21,3 +21,16 @@ The operations officer decided the dispositions below and the author revised the
 - Six inventory items were missing, and the engine allow-list's dependency on the adoption's step 3 was not stated. Bundle Anyway: added.
 - `AC_EXTENSIONS` would not be visible to a hook that the CLI starts. Bundle Anyway: the enable list is a file every `ac` process reads.
 - A notifier that wakes ac, and confinement of external `locate` and `decode`. Valid but Defer: until polling is measured to cost and until an external adapter exists.
+
+## Step 1
+
+One reviewer examined commit `bff979e` of the first migration step and accepted it after two fixes; the operations officer decided the dispositions.
+The reviewer rebuilt the base and the head and ran 18 import and select steps, adversarial transcripts included; every dump and output was identical, and naming an adapter module from core failed to compile.
+
+- The context hook took Codex marks through event decoding, so a row without an identity or a timestamp lost its harness exclusion, and a hook fixture had been edited to hide it. Act Before Ship: marks are read from the raw row and the fixture is restored to the base.
+- A row that no adapter owns fell to the Codex role-only rule and was accepted as a person's source, on the base as well. Act Before Ship, in its own commit: the Codex adapter owns only its own payload kinds with an identity, and an unowned row has no marks and is never a source.
+- The decoded marks, the adapter's source label, the list of names and a 51-line golden test were more than the step needed. Act Before Ship: removed, and two existing import tests assert the digest of the stored rows.
+- `locate` could not take a provider home from core without core naming an agent. Valid but Defer: step 2, where the adapter reads its own home from its own environment.
+- A stored row carries no adapter. Valid but Defer: step 2 adds a nullable `agent` column on `snapshots` without a schema version, before step 3 stores external rows.
+- Removing the old command names waits for the commander. Bundle Anyway: the removal is a branch stacked on this one, and this one keeps the names as aliases.
+- Hook generations built before the move list deleted files. Bundle Anyway: the development guide says they report stale until rebuilt.

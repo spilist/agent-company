@@ -19,10 +19,10 @@ if [ -n "$current_name" ] && [ -x ".tools/$current/ac-context" ] && "$@" -c ".to
 fi
 generation=$(mktemp -d .tools/context-generations/gen.XXXXXXXX)
 hash_sources() {
-  find crates/ac-cli/src -type f \( -name '*.rs' -o -name '*.sql' \) -print0 > "$generation/paths"
+  find crates/*/src crates/*/Cargo.toml -type f \( -name '*.rs' -o -name '*.sql' -o -name Cargo.toml \) -print0 > "$generation/paths"
   LC_ALL=C sort -z "$generation/paths" > "$generation/sorted-paths"
   xargs -0 "$@" < "$generation/sorted-paths"
-  "$@" .codex/context-hook.sh .codex/build-context-hook.sh Makefile Cargo.toml Cargo.lock rust-toolchain.toml crates/ac-cli/Cargo.toml
+  "$@" .codex/context-hook.sh .codex/build-context-hook.sh Makefile Cargo.toml Cargo.lock rust-toolchain.toml
 }
 hash_sources "$@" > "$generation/before"
 # Each change to dependencies or features leaves another copy of the crate's build output; drop

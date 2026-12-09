@@ -1,19 +1,9 @@
-use super::{Result, codex::Snapshot, generated};
-use serde::Deserialize;
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
-
-#[derive(Deserialize)]
-struct HistoryPosition {
-    thread_id: String,
-    end_ordinal_exclusive: u64,
-    end_byte_offset: u64,
-}
+use super::{Result, generated, snapshot::Snapshot};
+use ac_agents::Base;
+use std::collections::{HashMap, HashSet};
 
 struct Layout {
-    parent: Option<HistoryPosition>,
+    parent: Option<Base>,
     start: u64,
     end: u64,
 }
@@ -26,26 +16,28 @@ pub struct Selection {
 
 impl Selection {
     pub fn resolve(snapshots: &[Snapshot]) -> Result<Self> {
-        let head = snapshots.first().ok_or("select a Codex head log")?;
+        let head = snapshots.first().ok_or("select a head log")?;
         let mut available = HashMap::new();
         for (index, snapshot) in snapshots.iter().enumerate() {
-            if let Some(id) = rollout_id(snapshot)
-                && available.insert(id.clone(), index).is_some()
+            if let Some(id) = &snapshot.lineage.rollout
+                && available.insert(id, index).is_some()
             {
                 return Err(format!("ambiguous sources for rollout {id}").into());
             }
         }
         let mut index = 0;
-        let mut cutoff: Option<HistoryPosition> = None;
+        let mut cutoff: Option<Base> = None;
         let mut seen = HashSet::new();
         let mut segments = Vec::new();
         loop {
             let snapshot = &snapshots[index];
-            let id = rollout_id(snapshot).ok_or_else(|| {
-                format!("{} must retain its Codex rollout filename", snapshot.path)
-            })?;
+            let id = snapshot
+                .lineage
+                .rollout
+                .as_ref()
+                .ok_or_else(|| format!("{} must retain its rollout filename", snapshot.path))?;
             if !seen.insert(id) {
-                return Err("cycle in Codex history_base references".into());
+                return Err("cycle in history base references".into());
             }
             if snapshot.session != head.session {
                 return Err(
@@ -55,7 +47,7 @@ impl Selection {
             let layout = Layout::read(snapshot)?;
             let stop = cutoff
                 .as_ref()
-                .map_or(layout.end, |position| position.end_ordinal_exclusive);
+                .map_or(layout.end, |position| position.end_ordinal);
             if !generated::valid_range(layout.start, stop, layout.end) {
                 return Err(
                     format!("{} has an out-of-range history boundary", snapshot.path).into(),
@@ -63,7 +55,7 @@ impl Selection {
             }
             let records = usize::try_from(stop - layout.start)?;
             if let Some(position) = &cutoff
-                && u64::try_from(snapshot.records[records - 1].end)? != position.end_byte_offset
+                && u64::try_from(snapshot.records[records - 1].end)? != position.end_byte
             {
                 return Err(format!(
                     "{} has inconsistent ordinal and byte boundaries",
@@ -87,10 +79,10 @@ impl Selection {
                 .collect::<Vec<_>>();
             segments.push(events);
             let Some(parent) = layout.parent else { break };
-            index = *available.get(&parent.thread_id).ok_or_else(|| {
+            index = *available.get(&parent.rollout).ok_or_else(|| {
                 format!(
                     "missing ancestor rollout {}; supply its original log",
-                    parent.thread_id
+                    parent.rollout
                 )
             })?;
             cutoff = Some(parent);
@@ -105,20 +97,8 @@ impl Selection {
 
 impl Layout {
     fn read(snapshot: &Snapshot) -> Result<Self> {
-        let metadata = snapshot
-            .metadata
-            .as_ref()
-            .ok_or("a selected log must start with session_meta")?;
-        if metadata["history_mode"] != "paginated" {
-            return Err("conversation selection requires paginated Codex logs".into());
-        }
-        let parent: Option<HistoryPosition> = match metadata.get("history_base") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(value) => Some(serde_json::from_value(value.clone())?),
-        };
-        let start = parent
-            .as_ref()
-            .map_or(0, |position| position.end_ordinal_exclusive);
+        let parent = snapshot.lineage.base.clone()?;
+        let start = parent.as_ref().map_or(0, |position| position.end_ordinal);
         let end = start
             .checked_add(u64::try_from(snapshot.records.len())?)
             .ok_or("rollout ordinal overflow")?;
@@ -134,14 +114,6 @@ impl Layout {
         }
         Ok(Self { parent, start, end })
     }
-}
-
-fn rollout_id(snapshot: &Snapshot) -> Option<String> {
-    let name = Path::new(&snapshot.path).file_name()?.to_str()?;
-    let core = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
-    let ids = core.get(19..)?.strip_prefix('-')?;
-    let (owner, rollout) = ids.split_once('_').unwrap_or((ids, ids));
-    (owner == snapshot.session && !rollout.is_empty()).then(|| rollout.to_owned())
 }
 
 #[cfg(test)]

@@ -96,12 +96,12 @@ Marks: V help output or file names read here, L ran in the legacy runtime, D pub
 | Run; read-only; reply; exhaustion | `claude -p` L; tool and permission flags V L; `result` L; stderr text L | `codex exec -` L; `-s read-only` V L; `-o FILE` V L; `rate_limits` in the rollout L | `muse exec --prompt-file` V L; `--disable-write --disable-shell` V L; `--json` terminal event L; `muse usage --json` V L | `opencode run` D; config rules D; `--format json` D; ? | `agy -p` D; `--sandbox` D; `response` D; ? |
 | Hooks; skills; overlord side | `settings.json`; `.claude/skills`; built in | `.codex/hooks.json`; `.agents/skills` R; built in | plugin hooks V, events ?; `muse skills import` V; external, verified on a throwaway pane | JS plugins D; `.agents/skills` D; external by file-state drop D | `hooks.json` D; `.agents/skills` D; built in |
 
-| Step | What | Expected lines |
-|---|---|---|
-| 1 | The adapter crate with trait and registry; `claude.rs` and `codex.rs` move behind `decode`; the person rule; `import AGENT` and `select` replace the three old commands | rust +90 and 365 moved, lean +15, rust-test +30, docs +30 −10 |
-| 2 | The context hook reads the pushed event; `codex_tail`, `claude_tail`, the `Provider` enum and the thread-state lookups give way to `locate` and `decode`; neutral engine names in tests; the word check lands | rust −150 +50, rust-test −60 +40, docs moved |
-| 3 | After the adoption's step 3: the external runner with its limits and lock, the list file, and the first external package with its overlord adapter, qualified by hand | rust +130, rust-test +70, docs +40 |
-| 4 | `run` and `exhausted`, with the duty run's step two; opencode and `agy` packages follow outside core once installed on a host | rust +80, lean +10 |
+| Step | What | Expected lines | Status |
+|---|---|---|---|
+| 1 | The adapter crate with trait and registry; `claude.rs` and `codex.rs` move behind `decode`; the person rule; `import AGENT` and `select` replace the three old commands | rust +90 and 365 moved, lean +15, rust-test +30, docs +30 −10 | Built on `ext/step-1` without `locate` and without Lean, as the [contract](<../../crates/ac-cli/src/conversations/Conversation Contract.md#agent-adapters>) states; the old command names stay as aliases until the commander answers question 3 |
+| 2 | The context hook reads the pushed event; `codex_tail`, `claude_tail`, the `Provider` enum and the thread-state lookups give way to `locate` and `decode`; neutral engine names in tests; the word check lands | rust −150 +50, rust-test −60 +40, docs moved | Not started; also takes `locate`, for which the adapter reads its own home from its own environment variables and core supplies none, and a nullable `agent` column on `snapshots`, where NULL means the legacy choice by row shape and the schema version stays, required before step 3 stores external rows |
+| 3 | After the adoption's step 3: the external runner with its limits and lock, the list file, and the first external package with its overlord adapter, qualified by hand | rust +130, rust-test +70, docs +40 | Not started |
+| 4 | `run` and `exhausted`, with the duty run's step two; opencode and `agy` packages follow outside core once installed on a host | rust +80, lean +10 | Not started |
 
 Each step leaves `make verify` passing; totals in core are rust about +200, rust-test +80, lean +25, tla 0, web 0 and docs +60, so this buys a capability, not a deletion.
 The assumption most likely to change this is that Muse Code's session file can be decoded record by record; if it cannot, its adapter must be compiled in or export whole documents, and `locate` changes for it.

@@ -1,5 +1,5 @@
 use super::{
-    import_claude, import_codex, markdown, read,
+    import, markdown, read,
     test_support::{SESSION, containers, counts, message, stored, write_log},
 };
 use rusqlite::Connection;
@@ -23,7 +23,7 @@ fn provider_metadata_keeps_decimal_precision_beyond_a_binary_float() {
         "\"create_time\":1796301607.7229373,\"large_counter\":123456789012345678901234567890}}\n"
     );
     fs::write(&log, raw).unwrap();
-    import_codex(&store, &[log]).unwrap();
+    import("codex", &store, &[log]).unwrap();
     let saved = &read(&store, SESSION, None).unwrap().entries[0].event.record["payload"];
     assert_eq!(saved["create_time"].to_string(), "1796301607.7229373");
     assert_eq!(
@@ -52,11 +52,11 @@ fn exact_content_short_replies_and_question_context_survive_replay_and_export() 
         message(5, "user", "A"),
     ]);
     let bytes = write_log(&log, &records);
-    let receipt = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let receipt = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(receipt[0].inserted, 6);
     assert_eq!(receipt[0].deferred_bytes, 0);
     assert_eq!(stored(&store, &receipt[0].snapshot).unwrap(), bytes);
-    let replay = import_codex(&store, &[log]).unwrap();
+    let replay = import("codex", &store, &[log]).unwrap();
     assert_eq!((replay[0].inserted, replay[0].replayed), (0, 6));
     assert_eq!(counts(&store), (6, 1, 6));
     let conversation = read(&store, SESSION, None).unwrap();
@@ -97,7 +97,7 @@ fn incomplete_tail_is_reported_then_imported_after_the_writer_finishes() {
         .unwrap()
         .write_all(&next[..half])
         .unwrap();
-    let partial = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let partial = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((partial[0].inserted, partial[0].deferred_bytes), (1, half));
     fs::OpenOptions::new()
         .append(true)
@@ -105,7 +105,7 @@ fn incomplete_tail_is_reported_then_imported_after_the_writer_finishes() {
         .unwrap()
         .write_all(&next[half..])
         .unwrap();
-    let unterminated = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let unterminated = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(
         (unterminated[0].inserted, unterminated[0].deferred_bytes),
         (0, next.len())
@@ -116,7 +116,7 @@ fn incomplete_tail_is_reported_then_imported_after_the_writer_finishes() {
         .unwrap()
         .write_all(b"\n")
         .unwrap();
-    let completed = import_codex(&store, &[log]).unwrap();
+    let completed = import("codex", &store, &[log]).unwrap();
     assert_eq!(
         (
             completed[0].inserted,
@@ -137,7 +137,7 @@ fn rewritten_source_opens_a_container_apart_and_a_shorter_one_refers_by_length()
         &log,
         &[message(1, "user", "first"), message(2, "user", "second")],
     );
-    let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let first = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((first[0].stored, first[0].apart_from), ("open", None));
     let rewritten = write_log(
         &log,
@@ -146,7 +146,7 @@ fn rewritten_source_opens_a_container_apart_and_a_shorter_one_refers_by_length()
             message(3, "user", "new"),
         ],
     );
-    let apart = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let apart = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(
         (apart[0].stored, apart[0].apart_from, apart[0].added_bytes),
         ("apart", Some(first[0].container), rewritten.len() as u64)
@@ -165,20 +165,20 @@ fn rewritten_source_opens_a_container_apart_and_a_shorter_one_refers_by_length()
     assert_eq!(stored(&store, &first[0].snapshot).unwrap(), original);
     assert_eq!(stored(&store, &apart[0].snapshot).unwrap(), rewritten);
     let shorter = write_log(&log, &[message(9, "user", "a different prefix")]);
-    let prefix = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let prefix = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(
         (prefix[0].stored, prefix[0].container, prefix[0].added_bytes),
         ("by_length", apart[0].container, 0)
     );
     assert_eq!(stored(&store, &prefix[0].snapshot).unwrap(), shorter);
     fs::write(&log, &rewritten).unwrap();
-    let known = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let known = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((known[0].stored, known[0].replayed), ("known", 2));
     let mut longer = rewritten.clone();
     longer.extend_from_slice(&serde_json::to_vec(&message(4, "user", "more")).unwrap());
     longer.push(b'\n');
     fs::write(&log, &longer).unwrap();
-    let extended = import_codex(&store, &[log]).unwrap();
+    let extended = import("codex", &store, &[log]).unwrap();
     assert_eq!(
         (
             extended[0].stored,
@@ -203,12 +203,12 @@ fn conflicting_identity_rolls_back_new_events_and_receipts_without_rewriting_sou
     let store = directory.path().join("store");
     let original = directory.path().join("original.jsonl");
     let bytes = write_log(&original, &[message(1, "user", "original")]);
-    let first = import_codex(&store, &[original]).unwrap();
+    let first = import("codex", &store, &[original]).unwrap();
     let pending = directory.path().join("pending.jsonl");
     write_log(&pending, &[message(2, "user", "must roll back")]);
     let conflict = directory.path().join("conflict.jsonl");
     write_log(&conflict, &[message(1, "user", "rewritten")]);
-    let error = import_codex(&store, &[pending, conflict])
+    let error = import("codex", &store, &[pending, conflict])
         .unwrap_err()
         .to_string();
     assert!(error.contains("conflicts with the preserved record"));
@@ -230,14 +230,14 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
     let store = directory.path().join("store");
     let log = directory.path().join("source.jsonl");
     let bytes = write_log(&log, &[message(1, "user", "original")]);
-    let receipt = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let receipt = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     fs::OpenOptions::new()
         .append(true)
         .open(&log)
         .unwrap()
         .write_all(b"not JSON\n")
         .unwrap();
-    assert!(import_codex(&store, std::slice::from_ref(&log)).is_err());
+    assert!(import("codex", &store, std::slice::from_ref(&log)).is_err());
     assert_eq!(counts(&store), (1, 1, 1));
     fs::write(&log, &bytes).unwrap();
     let container = store.join("sources").join("1.container");
@@ -272,7 +272,7 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
         .write_all(format!("{}\n", message(2, "user", "later")).as_bytes())
         .unwrap();
     assert!(
-        import_codex(&store, std::slice::from_ref(&log))
+        import("codex", &store, std::slice::from_ref(&log))
             .unwrap_err()
             .to_string()
             .contains("shorter than its record")
@@ -288,7 +288,7 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
         "message-1"
     );
     assert!(crate::journal::intent::streaming_event(&journal, &store, &source).is_ok());
-    assert_eq!(import_codex(&store, &[log]).unwrap()[0].stored, "extend");
+    assert_eq!(import("codex", &store, &[log]).unwrap()[0].stored, "extend");
 }
 
 #[cfg(unix)]
@@ -298,18 +298,18 @@ fn a_container_moved_behind_a_symlink_is_still_read_and_extended() {
     let store = directory.path().join("store");
     let log = directory.path().join("source.jsonl");
     write_log(&log, &[message(1, "user", "same input")]);
-    let first = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let first = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     let container = store.join("sources").join("1.container");
     let target = directory.path().join("moved.container");
     fs::rename(&container, &target).unwrap();
     std::os::unix::fs::symlink(&target, &container).unwrap();
-    let replay = import_codex(&store, std::slice::from_ref(&log)).unwrap();
+    let replay = import("codex", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((replay[0].inserted, replay[0].replayed), (0, 1));
     let longer = write_log(
         &log,
         &[message(1, "user", "same input"), message(2, "user", "more")],
     );
-    let extended = import_codex(&store, &[log]).unwrap();
+    let extended = import("codex", &store, &[log]).unwrap();
     assert_eq!(extended[0].stored, "extend");
     assert!(container.is_symlink());
     assert_eq!(stored(&store, &extended[0].snapshot).unwrap(), longer);
@@ -329,7 +329,7 @@ fn concurrent_imports_share_one_original_and_complete_receipts() {
             let (store, log, start) = (store.clone(), log.clone(), start.clone());
             std::thread::spawn(move || {
                 start.wait();
-                import_codex(&store, &[log]).map_err(|error| error.to_string())
+                import("codex", &store, &[log]).map_err(|error| error.to_string())
             })
         })
         .collect();
@@ -422,7 +422,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         ),
     ];
     write_rows(&log, &rows);
-    let receipt = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(
         (
             receipt[0].session.as_str(),
@@ -504,11 +504,11 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         json!({"origin": {"kind": "human"}, "promptSource": "queued"}),
     ));
     write_rows(&log, &rows);
-    let extended = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    let extended = import("claude", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((extended[0].inserted, extended[0].replayed), (1, 4));
     rows[2]["message"]["content"] = json!("rewritten");
     write_rows(&log, &rows);
-    let apart = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    let apart = import("claude", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(
         (apart[0].stored, apart[0].apart_from, apart[0].inserted),
         ("apart", Some(extended[0].container), 0)
@@ -521,6 +521,6 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         json!({"sessionId": "another"}),
     ));
     write_rows(&log, &rows);
-    let error = import_claude(&store, &[log]).unwrap_err().to_string();
+    let error = import("claude", &store, &[log]).unwrap_err().to_string();
     assert!(error.contains("only one session identity"), "{error}");
 }

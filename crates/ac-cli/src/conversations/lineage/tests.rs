@@ -1,6 +1,6 @@
 use super::super::{
-    codex::Snapshot,
-    history, import_codex, read, select_codex,
+    history, import, read, select,
+    snapshot::Snapshot,
     test_support::{counts, message},
 };
 use rusqlite::Connection;
@@ -28,7 +28,7 @@ fn rollout(
     };
     let path = directory.join(format!("rollout-2026-12-05T00-00-00-{suffix}.jsonl"));
     let base = parent.map(|(path, count)| {
-        let source = Snapshot::read(path).unwrap();
+        let source = Snapshot::read("codex", path).unwrap();
         let name = path.file_stem().unwrap().to_str().unwrap();
         let id = name.rsplit_once('_').map_or(SESSION, |(_, id)| id);
         json!({"thread_id": id, "end_ordinal_exclusive": source.records[count - 1].ordinal.unwrap() + 1,
@@ -84,7 +84,7 @@ fn nested_edits_preserve_original_evidence_and_migrate_an_existing_archive() {
         ],
     );
     let original = fs::read(&root).unwrap();
-    import_codex(&store, std::slice::from_ref(&root)).unwrap();
+    import("codex", &store, std::slice::from_ref(&root)).unwrap();
     let original_event =
         serde_json::to_value(&read(&store, SESSION, None).unwrap().entries[2].event).unwrap();
     Connection::open(store.join("conversations.sqlite3")).unwrap().execute_batch(
@@ -100,7 +100,7 @@ fn nested_edits_preserve_original_evidence_and_migrate_an_existing_archive() {
             message(6, "assistant", "answer after edit"),
         ],
     );
-    let selected = select_codex(&store, None, &[first.clone(), root.clone()]).unwrap();
+    let selected = select("codex", &store, None, &[first.clone(), root.clone()]).unwrap();
     assert_eq!(
         ids(&store),
         ["message-1", "message-2", "message-5", "message-6"]
@@ -121,7 +121,7 @@ fn nested_edits_preserve_original_evidence_and_migrate_an_existing_archive() {
     assert_eq!(serde_json::to_value(&entry.event).unwrap(), original_event);
     assert_eq!(entry.selected, Some(false));
     assert_eq!(fs::read(&root).unwrap(), original);
-    import_codex(&store, std::slice::from_ref(&root)).unwrap();
+    import("codex", &store, std::slice::from_ref(&root)).unwrap();
     assert_eq!(
         read(&store, SESSION, None).unwrap().head.as_deref(),
         Some(selected.head.as_str())
@@ -136,13 +136,13 @@ fn nested_edits_preserve_original_evidence_and_migrate_an_existing_archive() {
         ],
     );
     let paths = [second, first, root];
-    let next = select_codex(&store, Some(&selected.head), &paths).unwrap();
+    let next = select("codex", &store, Some(&selected.head), &paths).unwrap();
     assert_eq!(
         ids(&store),
         ["message-1", "message-2", "message-7", "message-8"]
     );
     let before = counts(&store);
-    let replay = select_codex(&store, Some(&selected.head), &paths).unwrap();
+    let replay = select("codex", &store, Some(&selected.head), &paths).unwrap();
     assert_eq!(replay.head, next.head);
     assert!(replay.imports.iter().all(|receipt| receipt.inserted == 0));
     assert_eq!(counts(&store), before);
@@ -154,7 +154,7 @@ fn malformed_or_incomplete_lineage_does_not_publish_a_partial_selection() {
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
     let root = rollout(directory.path(), 1, None, &[message(1, "user", "retained")]);
-    let selected = select_codex(&store, None, std::slice::from_ref(&root)).unwrap();
+    let selected = select("codex", &store, None, std::slice::from_ref(&root)).unwrap();
     let before = counts(&store);
     let child = rollout(
         directory.path(),
@@ -168,7 +168,7 @@ fn malformed_or_incomplete_lineage_does_not_publish_a_partial_selection() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     let reject = |paths: &[PathBuf], expected: &str| {
-        let error = select_codex(&store, Some(&selected.head), paths)
+        let error = select("codex", &store, Some(&selected.head), paths)
             .unwrap_err()
             .to_string();
         assert!(error.contains(expected), "{error}");
@@ -208,7 +208,7 @@ fn malformed_or_incomplete_lineage_does_not_publish_a_partial_selection() {
     write_records(&child, &records);
     reject(&[child.clone(), root.clone()], "discontinuous");
     write_records(&child, &source);
-    let error = select_codex(&store, Some("stale"), &[child, root])
+    let error = select("codex", &store, Some("stale"), &[child, root])
         .unwrap_err()
         .to_string();
     assert!(error.contains("head changed"));
@@ -225,7 +225,7 @@ fn competing_selections_accept_one_head_and_roll_back_the_losing_import() {
         None,
         &[message(1, "user", "before edit")],
     );
-    let initial = select_codex(&store, None, std::slice::from_ref(&root)).unwrap();
+    let initial = select("codex", &store, None, std::slice::from_ref(&root)).unwrap();
     let left = rollout(
         directory.path(),
         2,
@@ -250,7 +250,7 @@ fn competing_selections_accept_one_head_and_roll_back_the_losing_import() {
             );
             std::thread::spawn(move || {
                 barrier.wait();
-                select_codex(&store, Some(&expected), &[leaf, root])
+                select("codex", &store, Some(&expected), &[leaf, root])
                     .map_err(|error| error.to_string())
             })
         })
@@ -284,7 +284,7 @@ fn selection_reports_an_unfinished_tail_and_includes_it_only_after_completion() 
         .unwrap()
         .write_all(next.to_string().as_bytes())
         .unwrap();
-    let first = select_codex(&store, None, std::slice::from_ref(&root)).unwrap();
+    let first = select("codex", &store, None, std::slice::from_ref(&root)).unwrap();
     assert!(first.imports[0].deferred_bytes > 0);
     assert!(read(&store, SESSION, None).unwrap().entries.is_empty());
     fs::OpenOptions::new()
@@ -293,6 +293,6 @@ fn selection_reports_an_unfinished_tail_and_includes_it_only_after_completion() 
         .unwrap()
         .write_all(b"\n")
         .unwrap();
-    select_codex(&store, Some(&first.head), &[root]).unwrap();
+    select("codex", &store, Some(&first.head), &[root]).unwrap();
     assert_eq!(ids(&store), ["message-1"]);
 }

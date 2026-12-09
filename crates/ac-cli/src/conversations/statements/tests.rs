@@ -1,8 +1,9 @@
-use super::{Marks, plain, statements};
+use super::{plain, statements};
 use crate::{
-    conversations::{claude, import_claude, read, test_support::delivery_store},
+    conversations::{import, read, test_support::delivery_store},
     workspace::origin::Sender,
 };
+use ac_agents::Marks;
 use serde_json::{Value, json};
 use std::fs;
 
@@ -104,7 +105,12 @@ fn notice(delivery: &str) -> String {
 
 #[test]
 fn each_real_row_shape_yields_its_origin_fields() {
-    let read = |name| claude::marks(&shape(name, "u", 0, "text"));
+    let marks = |row: Value| {
+        let event = json!({"id": "", "timestamp": "", "kind": "", "role": "", "origin": "",
+            "content": [], "record": {"payload": row}});
+        ac_agents::marks(&serde_json::from_value(event).unwrap())
+    };
+    let read = |name| marks(shape(name, "u", 0, "text"));
     let person = Marks {
         person: true,
         ..Marks::default()
@@ -137,7 +143,7 @@ fn each_real_row_shape_yields_its_origin_fields() {
     side["isSidechain"] = json!(true);
     side["entrypoint"] = json!("sdk-cli");
     assert_eq!(
-        claude::marks(&side),
+        marks(side),
         Marks {
             person: true,
             sidechain: true,
@@ -207,7 +213,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         fs::write(&log, lines).unwrap();
     };
     write(&rows);
-    let receipt = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!(receipt[0].inserted, 16);
     let archived = read(&store, SESSION, Some("attached")).unwrap();
     let attached = &archived.entries[2].event;
@@ -270,7 +276,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     rows.push(shape("typed", "later", 21, "Typed after the first import."));
     rows.push(shape("typed", "late-repeat", 22, &notice("delivery-a")));
     write(&rows);
-    let again = import_claude(&store, std::slice::from_ref(&log)).unwrap();
+    let again = import("claude", &store, std::slice::from_ref(&log)).unwrap();
     assert_eq!((again[0].inserted, again[0].replayed), (2, 16));
     assert_eq!(events(Sender::Person), [&person[..], &["later"]].concat());
     assert_eq!(events(Sender::SentByAc), sent);

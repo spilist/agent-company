@@ -31,7 +31,7 @@ impl Fixture {
         let store = directory.path().join("store");
         let imported = success(
             Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["conversations", "import-codex"])
+                .args(["conversations", "import", "codex"])
                 .arg(&store)
                 .arg(&log)
                 .output()

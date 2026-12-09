@@ -34,6 +34,7 @@ name = "slots-command"
 path = "src/slots/command_test.rs"
 
 [dependencies]
+ac-agents = { path = "../ac-agents" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
 serde-saphyr = { version = "=2.2.0", default-features = false, features = ["deserialize"] }

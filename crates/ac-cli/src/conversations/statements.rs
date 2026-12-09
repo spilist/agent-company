@@ -1,21 +1,10 @@
-use super::{Event, Result, claude, codex, reader::history, view::fenced};
+use super::{Event, Result, reader::history, view::fenced};
 use crate::workspace::{
     attribute_all, delivery_mentions,
     origin::{self, Sender},
 };
 use serde::Serialize;
 use std::path::Path;
-
-/// The origin fields a provider row carries; the generated rule decides what they mean.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Marks {
-    pub person: bool,
-    pub automated: bool,
-    pub meta: bool,
-    pub summary: bool,
-    pub sidechain: bool,
-    pub headless: bool,
-}
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Statement {
@@ -56,7 +45,7 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
         .iter()
         .zip(mentions)
         .map(|(event, mentions)| {
-            let marks = claude::row(event).map_or_else(|| codex::marks(event), claude::marks);
+            let marks = ac_agents::marks(event);
             origin::Row {
                 person: marks.person,
                 marked: origin::marked(
