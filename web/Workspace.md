@@ -25,7 +25,7 @@ A bound, authorized, running receiver interprets the preserved conversation into
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
-**Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
+**Overview** and **Working** set how much each post-it shows, not where you are; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
@@ -183,28 +183,33 @@ Use `journalctl --user -u agent-company-workspace.service` for service diagnosti
 
 The page serves no file; overlord does.
 Set `AC_OVERLORD_PAGE` in `~/.config/agent-company/workspace.env` to the browser origin of overlord's page on this host, such as `https://HOST.TAILNET.ts.net:7377`, beside `AC_OVERLORD`, and restart the controller.
-A reference in a report, assessment or interpretation that is an absolute path, optionally ending in `:LINE`, then opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in a new tab, where `HOST` is the name overlord gives itself; any other reference, and every path while the setting is absent or overlord has not answered, is text.
+A reference in a report, assessment or interpretation that is an absolute path, optionally ending in `:LINE`, then opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in the same tab with `&from=ADDRESS`, where `HOST` is the name overlord gives itself; any other reference, and every path while the setting is absent or overlord has not answered, is text.
 Overlord refuses source and data types such as `.json` and `.log` on a dot-path unless a directory in `OVERLORD_FILE_ROOTS` holds them.
 List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
 
-## Show a receiver's terminal
+## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane framed under the conversation, from `AC_OVERLORD_PAGE/t/HOST/PANE`, with a link to the same address.
-On a phone-width screen a button enlarges the frame over the conversation, because the space between the conversation's header and the composer, about 380 pixels, is less than overlord's keyboard and a usable terminal need.
-With no such pane, or several, it shows nothing.
-The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes when the pane does, and the page only draws it.
-A page opened after a pause therefore shows the frame a few seconds later, and a pane that closed stays framed for up to about five seconds, in which overlord's page shows what it shows for a pane it no longer lists.
-Overlord refuses the frame until the board's browser origin is listed in its `OVERLORD_FRAME_ANCESTORS`; that origin stays out of overlord's allowed origins, so the page shows a terminal and can send it nothing.
-The page's content policy allows frames from `AC_OVERLORD_PAGE` alone, and scripts from its own files and the one start script whose hash the build writes into `index.html`, which the server reads when it starts.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane's state word and **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
+With no such pane, or several, it shows neither.
+A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
+Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
+The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes when the pane or its state word does, and the page only draws it.
+A page opened after a pause therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
+The page asks overlord nothing itself.
 
 ## Implementation
 
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.
 The Vite configuration owns the `/agent-company` base path and generated script CSP hashes.
 The UI polls one consistent projection every three seconds while visible and keeps boards and conversations in stable identity order.
-The active selection and open evidence sections survive refresh; pending write payloads and drafts survive reload.
+A board's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `main` or the target's kind and id, such as `task:ID`; level 0 and the Main board share `/agent-company/`.
+Selecting a board or conversation changes the address, so reload, a sent link and the browser's back keep the place.
+A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
+The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
+An address with a malformed percent-encoding does not open the page.
+The zoom depth and open evidence sections survive refresh; pending write payloads and drafts survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.

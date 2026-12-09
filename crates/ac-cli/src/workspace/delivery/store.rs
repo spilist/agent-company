@@ -277,7 +277,7 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
-type Panes = Vec<(String, String)>;
+type Panes = Vec<(String, String, String)>;
 
 #[derive(Default)]
 pub struct Watch {
@@ -303,18 +303,21 @@ impl Watch {
             let panes = overlord::sessions(base)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|pane| Some((pane.session_id?, pane.pane)))
+                .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state)))
                 .collect();
             *self.seen.lock().unwrap() = Some((Instant::now(), panes));
         }
     }
 }
 
-pub fn shown<'a>(panes: &'a [(String, String)], provider: &str) -> Option<&'a str> {
-    let matching: Vec<&str> = panes
+pub fn shown<'a>(
+    panes: &'a [(String, String, String)],
+    provider: &str,
+) -> Option<(&'a str, &'a str)> {
+    let matching: Vec<_> = panes
         .iter()
-        .filter(|(session, _)| generated::runs(provider, session))
-        .map(|(_, pane)| pane.as_str())
+        .filter(|(session, ..)| generated::runs(provider, session))
+        .map(|(_, pane, state)| (pane.as_str(), state.as_str()))
         .collect();
     generated::shown(matching.len() as u64).then(|| matching[0])
 }

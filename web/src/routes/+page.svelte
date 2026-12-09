@@ -23,6 +23,8 @@
   let search = $state('');
   let mine = $state(false);
   let pending = $state<SavedSubmission | null>(null);
+  let landing = $state<string[] | null>(null);
+  let lost = $state(false);
   let showCompany = $state(false);
   let needsLogin = $state(false);
   let rejected = false;
@@ -33,8 +35,11 @@
   let commitEpoch = 0;
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
-  const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
+  const root = resolve('/');
+  const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
+  const place = $derived(selectedThread ? [targetKey(selectedThread.target), selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
+  const address = $derived(root + place.map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/'));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
   const allBoards = $derived(data ? boards(data, target) : []);
@@ -146,16 +151,33 @@
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
   function visit(destination: Target) { target = destination; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
   function focusGoal(id: string) { visit({ kind: 'mission', id }); }
+  function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
+  function arrive([board, id]: string[]) {
+    const thread = data!.threads.find(t => t.id === id);
+    const found = boards(data!).find(b => b.key === (board ?? 'main'));
+    lost = id ? !thread : !found;
+    if (thread) open(thread.id);
+    else if (board && found && !id) visit(found.target);
+    else { selected = ''; target = { kind: 'main' }; }
+    if (!lost) history.replaceState(history.state, '', address);
+  }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    landing = here();
+    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); depth = saved.depth === 'overview' ? 'overview' : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    const back = () => { landing = here(); };
+    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
+    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
-  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ selected, target, depth })); });
+  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ depth })); });
+  $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
+  $effect(() => {
+    if (!data || landing || address === location.pathname || (lost && !place.length)) return;
+    lost = false; history[place[1] && here()[1] === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
+  });
   $effect(() => {
     const element = dock; if (!element) return;
     const update = () => document.documentElement.style.setProperty('--workspace-dock', `${element.offsetHeight}px`);
@@ -169,23 +191,24 @@
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => { if (e.key === 'Escape') { close(); showCompany = false; } }} />
 <div class="shell">
-  <header class="topbar"><a class="wordmark" href={resolve('/')}>Agent Company</a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
+  <header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; target = { kind: 'main' }; }}>Agent Company</a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
   {#if needsLogin || !data}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#if data}
     <div hidden={needsLogin}>
     <main class="workspace">
+      {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       <Goals {data} focus={focusGoal} {open} />
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
-      <div class="toolbar"><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
 
     </main>
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
     <div class="composer-dock" bind:this={dock}>{#if !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}{#key context}<Composer {context} title={contextTitle} target={selectedThread?.target ?? target} thread={selectedThread?.id ?? null} {send} disabled={busy || !!pending || !connected} {upload} newConversation={() => { if (selectedThread) target = selectedThread.target; selected = ''; }} />{/key}</div>
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
     </div>

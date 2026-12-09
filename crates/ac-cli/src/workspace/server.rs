@@ -35,7 +35,6 @@ struct App {
     overlord: Option<(String, String)>,
     host: std::sync::OnceLock<String>,
     watch: super::delivery::Watch,
-    policy: HeaderValue,
     started: SystemTime,
 }
 
@@ -87,7 +86,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
         host: std::sync::OnceLock::new(),
         watch: Default::default(),
-        policy: policy(&fs::read_to_string(assets.join("index.html"))?)?,
         started: SystemTime::now(),
     });
     every(
@@ -126,11 +124,19 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .route("/identity", get(identity))
-        .with_state(state.clone());
+        .route(
+            "/{*other}",
+            axum::routing::any(|| async { StatusCode::NOT_FOUND }),
+        )
+        .with_state(state);
+    let index = std::fs::read(assets.join("index.html"))?;
     let app = Router::new()
         .nest("/agent-company/api", api)
-        .nest_service("/agent-company", ServeDir::new(assets))
-        .layer(middleware::from_fn_with_state(state, headers));
+        .nest_service(
+            "/agent-company",
+            ServeDir::new(&assets).fallback(get(move |headers| page(index.clone(), headers))),
+        )
+        .layer(middleware::from_fn(headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -289,34 +295,7 @@ pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
-fn policy(index: &str) -> Result<HeaderValue> {
-    let scripts: String = index
-        .split('\'')
-        .filter(|word| {
-            word.strip_prefix("sha256-").is_some_and(|hash| {
-                hash.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
-            })
-        })
-        .map(|hash| format!(" '{hash}'"))
-        .collect();
-    let frames = match std::env::var("AC_OVERLORD_PAGE") {
-        Ok(page)
-            if page.parse::<Uri>().is_ok_and(|uri| uri.path() == "/")
-                && page
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-.:/[]".contains(&b)) =>
-        {
-            format!(" frame-src {page};")
-        }
-        _ => String::new(),
-    };
-    Ok(HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self'{scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self';{frames} object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
-    ))?)
-}
-
-async fn headers(State(app): State<Arc<App>>, request: HttpRequest<Body>, next: Next) -> Response {
+async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     for (name, value) in [
@@ -324,11 +303,25 @@ async fn headers(State(app): State<Arc<App>>, request: HttpRequest<Body>, next: 
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
+        (
+            "content-security-policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+        ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
-    headers.insert("content-security-policy", app.policy.clone());
     response
+}
+
+async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
+    let accept = headers
+        .get("accept")
+        .and_then(|accept| accept.to_str().ok());
+    if accept.is_some_and(|accept| accept.contains("text/html")) {
+        axum::response::Html(index).into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
 }
 
 async fn snapshot(
@@ -369,7 +362,9 @@ async fn snapshot(
                 if let Some(pane) = receiver
                     .and_then(|session| super::delivery::shown(&panes, &session.provider_session))
                 {
-                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
+                    let (pane, state) = pane;
+                    view["panes"][&thread.thread.id] =
+                        json!({"host":host,"pane":pane,"state":state});
                 }
             }
         }

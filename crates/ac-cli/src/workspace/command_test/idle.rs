@@ -208,17 +208,10 @@ fn a_conversation_shows_the_one_pane_of_its_receiver_and_the_state_tag_follows_i
         assert_eq!(state(&w, &next).0, 304);
         tag = next;
     };
-    let one = json!({thread: {"host":"fixture","pane":"%1"}});
+    let one = json!({thread: {"host":"fixture","pane":"%1","state":"working"}});
     shows(vec![own("%1"), stranger.clone()], one.clone());
     shows(vec![own("%1"), own("%2")], Value::Null);
     shows(vec![own("%1")], one);
     shows(vec![stranger], Value::Null);
     assert_eq!(w.show()["overlord"], "https://overlord.test");
-    let page = ureq::get(format!("{}/", w.endpoint)).call().unwrap();
-    let policy = page.headers()["content-security-policy"].to_str().unwrap();
-    assert!(policy.contains("; script-src 'self'; "), "{policy}");
-    assert!(
-        policy.contains("; frame-src https://overlord.test; "),
-        "{policy}"
-    );
 }
