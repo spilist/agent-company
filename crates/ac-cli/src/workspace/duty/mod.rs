@@ -201,6 +201,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
         let request = Request {
             key: generated::duty_key(u64::try_from(id)?, "controller"),
             actor: "controller".into(),
+            acting: None,
             command: Command::Comment {
                 thread: thread.clone(),
                 body: body.clone(),

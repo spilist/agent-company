@@ -9,7 +9,7 @@ inductive Action where
   deriving Repr, DecidableEq
 
 inductive Guard where
-  | authenticated | commander | session | participant | create | work | manage | assess
+  | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
   | lifecycle | enrolled | respondent | author
   deriving Repr, DecidableEq
@@ -21,11 +21,12 @@ inductive Capability where
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend]
-def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
+def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
 def required : Action → List Guard
-  | .register | .grant | .revoke | .commission | .revokeCommission | .attestSource => [.commander]
+  | .register | .grant | .revoke => [.administrator]
+  | .commission | .revokeCommission | .attestSource => [.commander]
   | .bind => [.lifecycle, .enrolled]
   | .frame | .question => [.manage, .basis, .covered, .previous]
   | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
@@ -45,6 +46,46 @@ def required : Action → List Guard
 
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
+
+/-- Names no session may register under: the person, the server's own posts and the key file. -/
+def reserved (name : String) : Bool :=
+  name == "commander" || name == "controller" || name == "administration"
+
+/-- Whether an actor counts as a session: it is registered, and not under a reserved name, which an
+older store may hold as a registered session. -/
+def sessionActor (name : String) (registered : Bool) : Bool :=
+  !reserved name && registered
+
+theorem a_reserved_name_is_never_a_session (name : String) (registered : Bool)
+    (h : reserved name = true) : sessionActor name registered = false := by simp [sessionActor, h]
+
+/-- Whether a request's `acting` stands. A request by the administration key names the session on
+whose behalf it is made and carries that session's own credential; no other request names one. -/
+def actingStands (administration named proved : Bool) : Bool :=
+  (administration && named && proved) || (!administration && !named)
+
+theorem an_administration_request_stands_exactly_with_a_named_and_proved_acting_session
+    (named proved : Bool) : actingStands true named proved = true ↔ named = true ∧ proved = true := by
+  simp [actingStands]
+
+theorem only_an_administration_request_names_an_acting_session (named proved : Bool) :
+    actingStands false named proved = true ↔ named = false := by simp [actingStands]
+
+/-- What the administration key presents: an identified administrator that is never the commander,
+a session, a participant, a holder of any capability or a party to a commission, whatever evidence
+the request carries. -/
+def administration (evidence : Guard → Bool) (guard : Guard) : Bool :=
+  match guard with
+  | .authenticated | .administrator => true
+  | .commander | .session | .participant | .create | .work | .manage | .assess | .publish
+  | .lifecycle => false
+  | other => evidence other
+
+theorem administration_passes_exactly_register_grant_and_revoke (action : Action)
+    (evidence : Guard → Bool) :
+    allowed action (administration evidence) = true ↔
+      action = .register ∨ action = .grant ∨ action = .revoke := by
+  cases action <;> simp [allowed, required, administration]
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
@@ -102,11 +143,11 @@ theorem revoked_grant_denied (actor scope capability : Bool) : granted actor sco
 theorem grant_requires_scope (actor capability revoked : Bool) : granted actor false capability revoked = false := by
   simp [granted]
 
-theorem grant_changes_require_commander (facts : Guard → Bool)
-    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .commander = true := by
+theorem grant_changes_require_administrator (facts : Guard → Bool)
+    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by
   cases h with
-  | inl h => exact successful_checks_required .grant facts h .commander (by simp [required])
-  | inr h => exact successful_checks_required .revoke facts h .commander (by simp [required])
+  | inl h => exact successful_checks_required .grant facts h .administrator (by simp [required])
+  | inr h => exact successful_checks_required .revoke facts h .administrator (by simp [required])
 
 theorem publication_requires_current_covered_authorized_reviewed_proposal (facts : Guard → Bool)
     (h : allowed .publish facts = true) :
@@ -155,7 +196,7 @@ def Action.name : Action → String
   | .amend => "Amend"
 
 def Guard.name : Guard → String
-  | .authenticated => "authenticated" | .commander => "commander" | .session => "session"
+  | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
   | .participant => "participant" | .create => "create" | .work => "work" | .manage => "manage"
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
@@ -246,7 +287,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
@@ -320,6 +361,9 @@ rust_module rules where
   emit_fn Guard.capability
   emit_fn Action.capability
   emit_fn allowed
+  emit_fn reserved
+  emit_fn sessionActor
+  emit_fn actingStands
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible

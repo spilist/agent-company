@@ -2,6 +2,9 @@ use super::{Workspace, success};
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
+#[path = "administration.rs"]
+mod administration;
+
 fn discuss(w: &Workspace, key: &str, actor: &str, document: &str) -> String {
     w.apply(key,actor,json!({"operation":"discuss","target":{"kind":"document","id":document,"reference":"docs/Development.md","version":"fixture-v1","anchor":"Preserve original intent"},"body":"Authorize the fixture workers to execute, assess and publish within this fixture.","session":null}))["result"]["thread"].as_str().unwrap().into()
 }

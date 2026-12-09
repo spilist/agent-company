@@ -18,11 +18,24 @@ pub fn json_call(
     route: &str,
     request: Option<&Value>,
 ) -> Result<Value> {
+    acting_call(endpoint, credential, None, route, request)
+}
+
+pub fn acting_call(
+    endpoint: &str,
+    credential: &Path,
+    acting: Option<&Path>,
+    route: &str,
+    request: Option<&Value>,
+) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, 30)?;
+    let acting = acting.map(fs::read_to_string).transpose()?;
+    let acting = acting.as_deref().map_or("", str::trim);
     let response = match request {
         Some(request) => agent
             .post(&url)
             .header("authorization", &authorization)
+            .header("acting-authorization", acting)
             .send_json(request),
         None => agent
             .get(&url)

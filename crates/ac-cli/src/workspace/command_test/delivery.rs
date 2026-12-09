@@ -18,6 +18,7 @@ struct Stand {
     panes: Vec<Value>,
     then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
+    lost: Option<Value>,
     held: bool,
     waiting: usize,
     observations: usize,
@@ -76,6 +77,22 @@ impl Overlord {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            let asked_again = stand.lost.as_ref() == Some(&sent);
+            let failure = match sent["target"].as_str().unwrap() {
+                "bad" => Some(409),
+                "uncertain" => Some(500),
+                "lost" if !asked_again => Some(500),
+                _ => None,
+            };
+            if let Some(status) = failure {
+                stand.lost = Some(sent);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                )
+                .unwrap();
+                return;
+            }
             let record = format!("{}/tree/.worker/worker.json", sent["cwd"].as_str().unwrap());
             let record = std::fs::read_to_string(record).ok();
             stand

@@ -15,6 +15,10 @@ Its concise value guidance identifies current snapshot bases, preserved source a
 Unknown operations fail; descriptions neither grant authority nor claim a complete JSON Schema for nested review objects.
 
 The commander credential remains in `commander.key`.
+The server also keeps `administration.key`, whose requests are stored under the reserved actor `administration`: it passes register, grant and revoke and no other operation, as [Workspace.lean](../journal/spec/Workspace.lean) proves, so it stores no words, assigns no conversation and issues no commission.
+Every request by that key carries `acting`, the registered session on whose behalf it is made, and that session's own credential in the `acting-authorization` header, which `ac workspace apply` reads from a last argument; a request without the name, without its credential or with another session's is refused, no other request may carry `acting`, and the receipt and a grant record it.
+A reserved name is never a session, even where an older store holds one registered under it: as an actor it is no participant and holds no capability or commission, and it cannot be named as `acting`.
+`controller` stays the server's own name for the posts it writes itself.
 `ac workspace key STORE [SESSION]` explicitly bootstraps a private credential for the commander or an already registered session.
 Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.
 Credentials do not appear in request documents, receipts, URLs or server logs.
@@ -44,7 +48,7 @@ The [operations guide](../../../../web/Workspace.md) owns startup, exposure and 
 
 Only the commander registers provider sessions, issues grants and revokes them.
 Registration records a real Codex or Claude provider identity; it does not establish liveness or decision authority.
-`commander` and `controller` are reserved identities.
+`commander`, `controller` and `administration` are reserved identities.
 A replacement provider receives a new registry identity; an explicit commission may authorize replacement within a finite enrolled set.
 Only the commander creates or revokes that standing commission.
 `bind` checks its expected generation and enrolled successor, records evidence, and reroutes only conversations explicitly following main.

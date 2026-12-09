@@ -11,7 +11,38 @@ A session that stays `unseen` is at a dialog or has no session yet, and overlord
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
-Requests are made with the store's key as commander until the [administration identity](<../../../../../docs/design/Workspace Authority.md>) exists.
+
+## Whose authority
+
+`start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
+`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`.
+Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
+Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
+The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
+The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
+A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
+The same starter must repeat that `pass`, because the stored register and grant requests name it.
+
+## What a start refuses
+
+- A KEY that is the commander's or the administration's, before a slot is claimed; whether KEY's session has `manage` on the task is not checked until `pass` assigns.
+- A NAME that is already registered, before a slot is claimed; a name is used once.
+- A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
+  After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its two-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
+- An AGENT it does not know, before a slot is claimed.
+- A window overlord refuses with 409, or an overlord that is not listening: nothing was created, and the slot is released.
+
+Any other failure of the create, a timeout, another status or an answer without a pane, may have made the window.
+`start` then sends the same create once more with the recorded `request_id`, which overlord answers with the first pane.
+If that fails too, `start` says the creation is uncertain and keeps the slot and its record, and `pass` answers that the pane is gone with status 2.
+A person then looks in overlord for a window whose directory is the slot `ac slot list` shows for NAME, closes it if it exists, and runs `ac slot release` with that slot's token; NAME was never registered, so it can be started again.
+
+## Limits
+
+- Two starts with one NAME at the same moment both pass the name check, which is a read by the client, and both claim a slot and ask for a window; `pass` and `enter` find only the first slot, so the second slot and its window are released by hand as above.
+- `administration.key` and `commander.key` lie in the same store folder, mode 600, owned by the user every agent runs as, so an agent that is not sandboxed can read both; the keys separate names in the record, not holders.
+- That 409 means nothing was created is an assumption about overlord that no shared contract states; overlord also answers 409 when tmux returned an invalid pane, after which a window may exist.
+- A store made by an older server gets `administration.key` when the server next starts; until then `pass` fails on the missing file.
 
 ## Observed
 

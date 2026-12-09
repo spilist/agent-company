@@ -46,8 +46,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         );
     }
     let target = target_key(db, request)?;
-    let session = store::load_session(db, &request.actor).is_ok();
+    let registered = |name: &str| store::load_session(db, name).is_ok();
+    let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
+    let administrator = commander || request.actor == "administration";
+    authority::acting(request, &registered)?;
     let assigned: Option<String> = if let Some(thread) = request.command.thread() {
         db.query_row(
             "SELECT session FROM workspace_threads WHERE id=?1",
@@ -58,11 +61,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         None
     };
     let has = |capability| -> Result<bool> {
-        Ok(authority::find(db, &request.actor, target.as_deref(), capability)?.is_some())
+        let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
+        Ok((commander || session) && found.is_some())
     };
     let mut facts = Facts {
-        authenticated: commander || session,
+        authenticated: administrator || session,
         commander,
+        administrator,
         session,
         participant: commander || session,
         create: has(Capability::Create)?,
@@ -75,6 +80,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     };
     wiki::authority(db, request, &mut facts)?;
     super::lifecycle::authority(db, request, &mut facts)?;
+    facts.lifecycle &= commander || session;
     super::conversation::authority(db, request, &mut facts)?;
     super::amendments::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), &facts) {
@@ -135,7 +141,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             label,
         } => {
             journal::store::validate_key(session)?;
-            if ["controller", "commander"].contains(&session.as_str()) {
+            if generated::reserved(session) {
                 return Err("Session identity is reserved".into());
             }
             if !super::provider::generated::provider_kind(engine) {

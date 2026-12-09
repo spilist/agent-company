@@ -66,6 +66,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let _writer = storage::writer_lock(root)?;
     store::initialize(root)?;
     super::credentials::key(root, None)?;
+    super::credentials::key(root, Some("administration"))?;
     let state = Arc::new(App {
         root: root.canonicalize()?,
         origin: origin.into(),
@@ -387,14 +388,17 @@ async fn snapshot(
 async fn command(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
+    headers: axum::http::HeaderMap,
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {
+        super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
         store::apply(
             &app.root,
             &Request {
                 key: input.key,
                 actor: actor.0,
+                acting: input.acting,
                 command: input.command,
             },
             "authenticated_workspace",

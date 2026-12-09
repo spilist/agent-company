@@ -117,7 +117,7 @@ The key file without attestation, and `admin-apply` with any actor that is not a
 It passes exactly register, grant, revoke, commission, revoke commission and bind.
 It holds no capability, so it is refused every action that stores a comment event (open, discuss, comment, frame, question, answer, interpret, work, propose) and answer, assess, review, dispose, publish and source attestation.
 Context, assign, revise, cancel and hold need `manage` and are likewise refused: cancelling and revising are judgements about work, and a hold is tuning by whoever manages the conversation, so a registered session with a `manage` grant does them under its own name.
-An administration request names the registered session that is acting, and the receipt records it; the name is checked to exist and is not proved.
+An administration request names the registered session that is acting, and the receipt records it; the name is checked to exist and, since the [worker launch recheck](<reviews/Worker Launch.md#recheck>), is proved by that session's own credential accompanying the request.
 Grants and commissions by administration stay permitted, because agents issue them today, no page exists for the commander to issue them, and each already cites a preserved source (`authority.rs:141`).
 
 ### Stored words

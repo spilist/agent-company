@@ -57,7 +57,10 @@ pub fn host(base: &str) -> Result<String> {
         .into())
 }
 
-fn post(base: &str, route: &str, body: Value) -> Result<std::result::Result<Value, String>> {
+/// An answer from overlord, or its refusal.
+type Answer<T> = std::result::Result<T, String>;
+
+fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
     let mut response = agent(super::generated::answer_limit())
         .post(format!("{base}/api/{route}"))
         .header("x-overlord", "ac")
@@ -89,13 +92,24 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
-pub fn create(base: &str, request: &str, target: &str, cwd: &str) -> Result<String> {
+/// Asks for a window. A refusal made nothing: it is overlord's own, or nothing listened. Any other
+/// failure may have made the window, so the same request is asked once more, which overlord
+/// answers with the first pane; an error after that is uncertain.
+pub fn create(base: &str, request: &str, target: &str, cwd: &str) -> Result<Answer<String>> {
     let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
-    let answer = post(base, "terminal-create", body)??;
-    Ok(answer["pane"]
-        .as_str()
-        .ok_or("overlord named no pane")?
-        .into())
+    let ask = || post(base, "terminal-create", body.clone());
+    let unheard = |error: &ureq::Error| matches!(error, ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused);
+    let answer = ask().or_else(|error| match error.downcast_ref().is_some_and(unheard) {
+        true => Ok(Err(format!("nothing listens at {base}"))),
+        false => ask(),
+    })?;
+    Ok(match answer {
+        Ok(answer) => Ok(answer["pane"]
+            .as_str()
+            .ok_or("overlord named no pane")?
+            .into()),
+        Err(refusal) => Err(refusal),
+    })
 }
 
 pub fn close(base: &str, pane: &str) -> Result<()> {

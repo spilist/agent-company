@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct Request {
     pub key: String,
     pub actor: String,
+    /// The registered session on whose behalf the administration key acts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acting: Option<String>,
     pub command: Command,
 }
 
@@ -14,6 +17,8 @@ pub struct Request {
 #[serde(deny_unknown_fields)]
 pub struct ClientRequest {
     pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acting: Option<String>,
     pub command: Command,
 }
 
@@ -69,6 +74,8 @@ pub enum Scope {
 pub struct Grant {
     pub id: String,
     pub issuer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acting: Option<String>,
     pub session: String,
     pub scope: Scope,
     pub capabilities: Vec<Capability>,
