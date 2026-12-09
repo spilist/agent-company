@@ -3,7 +3,7 @@ profile: design
 ---
 
 Verification consumes repeated build time and slot disk space, while its phases have no elapsed-time output.
-Developers and CI need the same checks with less repeated work and visible costs.
+Developers and CI need the same checks with less repeated work and visible costs, as described in [development](../Development.md).
 
 ## Existing practice
 
