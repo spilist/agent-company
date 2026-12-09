@@ -63,3 +63,4 @@ Main accepted every finding, and the revision after `d7c795a` answers them as fo
 - Facts: the depth switch is folded in and deleted at step 2; the token and keyboard sizes are corrected; "since its first commit" is removed.
 - Less: the host rule and the old question 5 are deleted, the old question 1 is a notice under step 5, and the joined steps are split.
 - Not done: the embed statement made in the terminal is still in no workspace record, and the keyboard inside a frame stays untested until step 3.
+- After the review: the commander's comment `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` closed the self-check question, kept the comment handling question open and moved the composer into the post-it at step 2.

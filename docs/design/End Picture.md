@@ -114,7 +114,7 @@ Steps, each judged on the phone; steps 1 and 2 depend on nothing, and the rest f
 | Step | What the commander sees | Size | Deletes |
 |---|---|---|---|
 | 1 | `/agent-company/<board>/<thread>` opens that post-it, reload stays there and a link can be sent; the thread id alone finds its board | web 60, rust 15, lean 15 | `selected` and `target` in `ac.canvas` |
-| 2 | Level 0 starts with the decisions waiting for him, each answerable in place with its age and goal, and boards drawn by address level | web 60, lean 10 | The **Needs me** filter, the depth switch and `depth` in `ac.canvas` |
+| 2 | Level 0 starts with the decisions waiting for him, each answerable in place with its age and goal, and boards drawn by address level; the composer sits inside the post-it it writes to and a board has only a separate "new post-it" entry, judged on desktop and phone | web 90, lean 10 | The **Needs me** filter, the depth switch, `depth` in `ac.canvas` and the page-wide composer row |
 | 3 | A post-it with a live session shows that pane framed under it, with overlord's keyboard; tested once on his phone | overlord 20, rust 30, web 30 | Nothing |
 | 4 | A post-it's terminal button opens a shell in that frame; a stored path opens its preview there, and the pane's drawer is the file explorer | rust 60, web 20 | The new-tab file link |
 | 5 | The board in overlord's tokens, and `/agent-company/design/` with post-it, decision and goal row from the test fixture | web 400, mostly replacing 220 colour literals | Those literals and the sizes typed into the page's styles |
@@ -129,6 +129,7 @@ Steps, each judged on the phone; steps 1 and 2 depend on nothing, and the rest f
 | 14 | Statistics from worker and journal records on the index | not sized | Nothing |
 | 15 | The browser suite at phone width against the installed build with a throwaway store, as a standing check | not sized | Nothing |
 
+Step 2 moves the composer because he found the comment UI "very strange" in comment `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512`: on desktop he could not find where a comment goes, and did not imagine that the one composer row writes to whatever is open in the side pane.
 Step 3 passes `/api/terminal-create` and the session's pane through ac's server, so its Rust serves the link fallback too.
 Step 5 ends the white dashboard look of the [visual language](<Workspace Visual Language.md>) he asked for on 2026-12-08, since "the style itself is overlord's" and overlord is dark only; Tufte's and Few's rules stay, as rules about ink and not palette.
 Step 5 takes the 13 variables of `/ext/theme.css`; the keyboard also reads `--accent-fg`, `--accent-strong`, the safe-area variables and its own sizes from `web/src/app.css`, which step 6 brings.
@@ -140,8 +141,9 @@ Questions only the commander can answer:
 1. "하나로 다 통합": what must one product mean on the phone: the terminal on the post-it's screen (recommended, steps 3 and 4), one address bar, or one look? One address bar is the proxy, which is not recommended.
 2. Areas and free-topic whiteboards: now, or when a conversation fits no goal, session, document or main? Recommended: later; the main board holds them today.
 3. Is the cron with a member skill the best form, as you doubted? Recommended: yes with one change: of 257 legacy timer-started sessions 232 opened no pull request, so a session starts only when the offered list changed.
-4. Comment handling, which you want to discuss again: should each of your comments show what became of it, from existing records (answered, became a condition, became work, declined with a reason)? Recommended: yes, with no new record.
-5. The n-hourly self-check: on main, or as a task a worker takes? Recommended: a task; main is not woken, as decided on 2026-12-08.
+4. Comment handling, which you want to discuss again: should main or each receiver handle a comment? You said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that you do not know yet, so it stays open; showing on each of your comments what became of it, from existing records (answered, became a condition, became work, declined with a reason), serves either answer and is recommended.
+
+Closed by the same comment: periodic devices run separately and only let main and the team know the situation, and do not always notify main; so the n-hourly self-check of S15 is a task or a separate run that leaves its result on the board, and main is not woken.
 
 The assumption most likely to change this is that overlord's keyboard works inside a frame on his phone; if it does not, steps 3 and 4 open overlord by link with a return link, and the rest stands.
 
