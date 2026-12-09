@@ -24,32 +24,46 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
     let w = Workspace::new();
     let name = "Tailscale-User-Login: commander@fixture.test\r\n";
     let from = |source: &str| format!("X-Forwarded-For: {source}\r\n");
-    let login = &format!("{name}{}", from("192.0.2.1"));
-    let routed = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
-        socket.connect("192.0.2.1:9")?;
-        socket.local_addr()
-    });
-    let own = routed.map_or("127.0.0.2".into(), |address| address.ip().to_string());
+    let login = &format!("{name}{}", from("100.64.0.1"));
+    let routes = std::fs::read_to_string("/proc/net/fib_trie").unwrap_or_default();
+    let mut local = routes
+        .lines()
+        .zip(routes.lines().skip(1))
+        .filter_map(|(address, kind)| {
+            let address = address.trim().strip_prefix("|-- ")?;
+            (kind.contains("host LOCAL") && address.starts_with("100.")).then_some(address)
+        });
+    let own = local.next().unwrap_or("127.0.0.2");
     for refused in [
         String::new(),
-        from("192.0.2.1"),
+        from("100.64.0.1"),
         format!(
             "Tailscale-User-Login: visitor@fixture.test\r\n{}",
-            from("192.0.2.1")
+            from("100.64.0.1")
         ),
         format!(
             "Tailscale-User-Login: Commander@fixture.test\r\n{}",
-            from("192.0.2.1")
+            from("100.64.0.1")
         ),
         format!("{login}Tailscale-User-Login: visitor@fixture.test\r\n"),
         name.into(),
         format!("{name}{}", from("127.0.0.1")),
-        format!("{name}{}", from(&own)),
-        format!("{login}{}", from("192.0.2.2")),
-        format!("{name}{}", from("192.0.2.2, 192.0.2.1")),
-        format!("{name}{}", from("192.0.2.1:443")),
+        format!("{name}{}", from(own)),
+        format!("{login}{}", from("100.64.0.2")),
+        format!("{name}{}", from("100.64.0.2, 100.64.0.1")),
+        format!("{name}{}", from("100.64.0.1:443")),
         format!("{name}{}", from("unknown")),
-        format!("{name}{}", from("fe80::1")),
+        format!("{name}{}", from("172.17.0.2")),
+        format!("{name}{}", from("192.0.2.1")),
+        format!("{name}{}", from("100.63.255.255")),
+        format!("{name}{}", from("100.128.0.0")),
+        format!("{name}{}", from("100.192.0.1")),
+        format!("{name}{}", from("101.64.0.1")),
+        format!("{name}{}", from("fd7a:115c:a1df:ffff::1")),
+        format!("{name}{}", from("fd7a:115c:a1e1::1")),
+        format!("{name}{}", from("fd7b:115c:a1e0::1")),
+        format!("{name}{}", from("fd7a:115d:a1e0::1")),
+        format!("{name}{}", from("::ffff:100.64.0.1")),
         format!("{login}{}", from("é")),
     ] {
         let (status, body) = identity(&w, &refused);
@@ -62,6 +76,15 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
     let (status, body) = identity(&w, &format!("{login}Sec-Fetch-Site: cross-site\r\n"));
     assert!(status.contains("403"), "{status}");
     assert!(!body.contains("credential"));
+    for allowed in [
+        "100.64.0.0",
+        "100.127.255.255",
+        "fd7a:115c:a1e0::",
+        "fd7a:115c:a1e0:ffff:ffff:ffff:ffff:ffff",
+    ] {
+        let (status, _) = identity(&w, &format!("{name}{}", from(allowed)));
+        assert!(status.contains("200"), "{allowed} {status}");
+    }
     let (status, _) = get(&w, "state", login);
     assert!(status.contains("401"), "{status}");
     let (status, body) = identity(&w, login);
@@ -86,7 +109,7 @@ fn a_local_client_that_is_not_the_proxy_user_receives_no_credential() {
     w.start();
     let (status, body) = identity(
         &w,
-        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 192.0.2.1\r\n",
+        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 100.64.0.1\r\n",
     );
     assert!(status.contains("404"), "{status}");
     assert!(!body.contains("credential"));

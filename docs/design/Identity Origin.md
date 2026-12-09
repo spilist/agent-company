@@ -12,7 +12,7 @@ The sibling project overlord closed the same hole the same day: `same_host` in i
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Refuse unless exactly one forwarded source parses and cannot be bound here | Closes the hole with one probe per request; the commander's own browser on this machine is refused too. | 18 of 18 mutants of the rule and the boundary are killed. |
+| Refuse unless exactly one forwarded source parses, cannot be bound here and lies in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` | Closes the hole with one probe per request; the commander's own browser on this machine is refused too, and the ranges, legitimate because the route exists only behind Tailscale Serve, also refuse a local container's address and a tailnet that uses other ranges. | Every mutant of the rule and the boundary is killed. |
 | Ask tailscaled who the forwarded address is | Could tell local accounts apart only if tailscaled knew them, and it reports the machine owner for all. | The login header already carries that answer. |
 | Remove the route and keep the typed key | No hole, but undoes the sign-in the commander approved in the [review record](<reviews/Tailnet Identity.md>). | The commander asked for it on a tailnet-only address. |
 
@@ -25,7 +25,7 @@ Considered: one handwritten branch on the header; dropped because the route's de
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | The route answers with the credential exactly for the proxy's connection, the configured login sent once, a source elsewhere, and the page's own origin and site; otherwise nobody or foreign | Lean | | |
-| Reading the headers, the socket owner and whether the source can be bound here | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`. |
+| Reading the headers, the socket owner and whether the source can be bound here and is a tailnet address | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`. |
 
 ## Recommendation
 

@@ -212,9 +212,16 @@ pub fn source(sent: &[String]) -> Source {
     let [only] = sent else {
         return Source::Unknown;
     };
-    match only.parse().map(|ip: IpAddr| UdpSocket::bind((ip, 0))) {
-        Ok(Ok(_)) => Source::Here,
-        Ok(Err(error)) if error.kind() == ErrorKind::AddrNotAvailable => Source::Elsewhere,
+    let Ok(ip) = only.parse::<IpAddr>() else {
+        return Source::Unknown;
+    };
+    let tailnet = match ip {
+        IpAddr::V4(ip) => ip.octets()[0] == 100 && ip.octets()[1] & 0xC0 == 0x40,
+        IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    };
+    match UdpSocket::bind((ip, 0)) {
+        Ok(_) => Source::Here,
+        Err(error) if tailnet && error.kind() == ErrorKind::AddrNotAvailable => Source::Elsewhere,
         _ => Source::Unknown,
     }
 }

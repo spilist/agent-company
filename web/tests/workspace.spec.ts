@@ -323,7 +323,7 @@ test('the configured tailnet identity opens the workspace without an access key,
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
   try {
     await f.start();
-    const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '192.0.2.1' } });
+    const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const page = await known.newPage();
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
@@ -334,7 +334,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await known.close();
-    const other = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'visitor@fixture.test', 'X-Forwarded-For': '192.0.2.1' } });
+    const other = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'visitor@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const visitor = await other.newPage();
     await visitor.goto(`${f.origin}/agent-company/`);
     await expect(visitor.getByLabel('Access key', { exact: true })).toBeVisible();
