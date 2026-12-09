@@ -321,6 +321,7 @@ impl Workspace {
         }
         let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
         server.env("AC_OVERLORD", overlord.unwrap_or_default());
+        server.env("AC_OVERLORD_PAGE", "https://overlord.test");
         self.server = Some(
             server
                 .args(["workspace", "serve"])

@@ -38,6 +38,15 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(response.body_mut().read_json::<Sessions>()?.sessions)
 }
 
+pub fn host(base: &str) -> Result<String> {
+    let mut response = agent(2).get(format!("{base}/api/peers")).call()?;
+    let body: Value = response.body_mut().read_json()?;
+    Ok(body["self"]
+        .as_str()
+        .ok_or("overlord named no host")?
+        .into())
+}
+
 pub fn keys(base: &str, pane: &str, session: &str, id: &str, text: &str) -> Result<Option<String>> {
     let mut response = agent(10)
         .post(format!("{base}/api/keys"))

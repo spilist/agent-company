@@ -179,10 +179,12 @@ Use `journalctl --user -u agent-company-workspace.service` for service diagnosti
 
 ## Open a stored path
 
-The page shows a file reference in a report, assessment or interpretation as text and serves no file.
-Overlord opens such a path on its host from any pane, as `/t/HOST/PANE?file=PATH`; it has no address for a file without a pane, so the page does not link there.
-Overlord refuses source and data types such as `.json` and `.log` on a dot-path outside the pane's directory.
-List the store's `evidence` folder in `OVERLORD_FILE_ROOTS` when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
+The page serves no file; overlord does.
+Set `AC_OVERLORD_PAGE` in `~/.config/agent-company/workspace.env` to the browser origin of overlord's page on this host, such as `https://HOST.TAILNET.ts.net:7377`, beside `AC_OVERLORD`, and restart the controller.
+A reference in a report, assessment or interpretation that is an absolute path, optionally ending in `:LINE`, then opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in a new tab, where `HOST` is the name overlord gives itself; any other reference, and every path while the setting is absent or overlord has not answered, is text.
+Overlord refuses source and data types such as `.json` and `.log` on a dot-path unless a directory in `OVERLORD_FILE_ROOTS` holds them.
+List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
+The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
 
 ## Implementation

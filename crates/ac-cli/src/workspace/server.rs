@@ -28,6 +28,8 @@ struct App {
     commander_login: Option<String>,
     proxy_uid: u32,
     address: SocketAddr,
+    overlord: Option<(String, String)>,
+    files: std::sync::OnceLock<String>,
 }
 
 #[derive(Clone)]
@@ -72,6 +74,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             Err(_) => 0,
         },
         address,
+        overlord: std::env::var("AC_OVERLORD")
+            .ok()
+            .zip(std::env::var("AC_OVERLORD_PAGE").ok())
+            .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
+        files: std::sync::OnceLock::new(),
     });
     let store = state.root.clone();
     std::thread::spawn(move || {
@@ -247,7 +254,15 @@ async fn snapshot(
 ) -> ApiResult {
     blocking(move || {
         let view = store::show(&app.root, selection.session.as_deref(), Some(&actor.0))?;
-        Ok(serde_json::to_value(view)?)
+        let mut view = serde_json::to_value(view)?;
+        if let Some((base, page)) = &app.overlord
+            && app.files.get().is_none()
+            && let Ok(host) = super::delivery::host(base)
+        {
+            let _ = app.files.set(format!("{page}/f/{host}"));
+        }
+        view["files"] = json!(app.files.get());
+        Ok(view)
     })
     .await
 }

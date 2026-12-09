@@ -57,6 +57,8 @@ impl Overlord {
                 200,
                 json!({"host":"fixture","now":0,"sessions":stand.panes}),
             )
+        } else if head.starts_with("get /api/peers ") {
+            (200, json!({"self":"fixture","peers":[]}))
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
@@ -168,6 +170,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     ];
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
     let (mut w, stand, thread) = started(strangers.clone());
+    assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
     for (panes, word, detail) in [
         (vec![], "unmatched", ""),
         (vec![own("working", json!({}))], "busy", "working"),
@@ -317,6 +320,7 @@ fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_
         w.start();
         let waiting = receiver(&w, word);
         assert_eq!(waiting["label"], label);
+        assert_eq!(w.show()["files"], Value::Null);
         assert_eq!(
             waiting["detail"].as_str().unwrap().is_empty(),
             base.is_empty()

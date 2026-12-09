@@ -39,7 +39,7 @@ Each actual migration must add its exact source revision, caller, state, install
 | Feedback, daily use and maintenance; Kody 10, 13 | Feedback ledger, daily report, performance and gardening owners | Actual delegated ac self-development, independent findings, technical assessment and adopted evidence | One real shared flow qualified; recurring feedback classification and review remain manual |
 | Evaluation and limited promotion | Product feedback, prior DSPy/GEPA proposal | No evaluation pipeline | Deferred until observed cases justify it; protect policy and holdouts from optimization |
 | Machine and CI budgets, model cost | Legacy CPU/memory/seat/CI owners | Hosted CI and manual tool runs | Not migrated; measure operator wait and contention before choosing policy |
-| Machine files and terminal views | Later accepted web requirements | Overlord serves files and the live terminal; ac shows a stored path as text ([adoption](<design/Overlord Adoption.md>)) | Overlord has no address for a file without a pane, so the page does not link to one |
+| Machine files and terminal views | Later accepted web requirements | Overlord serves files and the live terminal; the page links a stored absolute path to overlord's file address ([adoption](<design/Overlord Adoption.md>)) | The link needs `AC_OVERLORD_PAGE`, the evidence folder in `OVERLORD_FILE_ROOTS`, and an overlord page the device can reach |
 
 ## Migration decision rule
 

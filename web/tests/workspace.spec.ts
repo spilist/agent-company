@@ -276,7 +276,7 @@ test('finished tasks retain their result when their conversation has no assigned
       const task = receipt.result.object;
       if (phase === 'accepted') {
         const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
-        const report = await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: 'browser fixture', observation: 'Inspect the terminal state after receiver removal.' }] });
+        const report = await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: '/srv/.store/evidence/run log.json:12', observation: 'Inspect the terminal state after receiver removal.' }] });
         await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Consumer accepted the result.' }] });
       } else if (phase === 'cancelled') {
         await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'This work is no longer needed.' });
@@ -290,6 +290,9 @@ test('finished tasks retain their result when their conversation has no assigned
       await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
     }
+    await page.route('**/api/state*', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByRole('button', { name: 'Work & evidence' }).click();
+    await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', 'https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12');
   } finally { await f.close(); }
 });
 

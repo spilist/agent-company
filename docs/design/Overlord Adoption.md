@@ -156,9 +156,10 @@ Kept: record before send, hold and due, `mention.rs` with `SourceOrigin.lean`, a
 
 Machine files were step 4 and are deleted with no remnant, measured against `59b990c`: rust −1,378, rust-test −744, lean −177, generated −251, web −314 beside 294 lines of browser tests, and docs −548 with the feature's specification, qualification, reviews and evidence indexes.
 No table or stored setting served files, so the schema is unchanged, and `AC_FILES_CONFIG` with its JSON file is simply unread.
-A stored path reference is text on the page: every reference was already shown as text, the "Open file" button beside an exposed path is what went, and an HTTP(S) reference stays a link, so the about 330 stored references render without change to the store.
-Overlord opens a file only inside a pane's page, as `/t/<host>/<pane number>?file=<path>` with `/api/file?pane=&path=` behind it (`web/src/route.ts:16-46` and `src/daemon/files_api.rs` at `a4156ab`), and a stored reference names no pane, so ac builds no link; an address for a file without a pane is a small overlord change, and only then may the page link a path.
-The 163 `.json` and `.log` references under a dot-path open in overlord once `OVERLORD_FILE_ROOTS` in the overlord unit lists their directories, of which the store's `evidence` folder is where ac keeps evidence bytes; `Range` and media are lost, and the stored references have none.
+The installed store, counted read-only in review, holds 206 references: 130 absolute paths, 29 HTTP(S) and 47 relative or other; 118 of the paths are under the store's `evidence` folder (82 `.json`, 17 `.log`, 15 `.md`, 4 `.png`) and 12 under a checkout.
+Overlord addresses a file without a pane as `/f/<host>?file=<absolute path>[&line=N]` (our branch at `b43c92c`, upstream pull request #21), so the page links a reference that is an absolute path, with an optional `:LINE`, to that address in a new tab and leaves every other reference as text.
+The controller holds `AC_OVERLORD_PAGE`, the browser origin of overlord's page, and learns the host name from `self` in `GET /api/peers`; without the setting or an answer every path is text, and ac reads nothing else from a path and never looks at the filesystem.
+The 99 `.json` and `.log` files on a dot-path open only when `OVERLORD_FILE_ROOTS` in the overlord unit lists the store's `evidence` folder; `Range` and media are lost, and the stored references have none.
 
 ### Page
 
@@ -174,7 +175,7 @@ The commander uses two origins, ac on 443 and overlord on 7377, with links only;
 | 1 | Delete the never-used retry path: `Retry`, its evidence, the `retryable` phase and the conflict rule, in Rust, Lean, TLA+, page and tests; reassignment and separate acknowledgement remain as exits | about −200 |
 | 2 | Connection check, `expect_session_id` and the input box check on our overlord branch, installed with `NO_STATUSLINE=1` and the tailnet machine name, then qualified by hand on a throwaway pane | done on 2026-12-09 |
 | 3 | One ac change to the overlord client with the simplified delivery; the pane units are stopped and disabled before the upgrade | about −900 measured |
-| 4 | Machine files deleted; a stored path stays text | about −4,250 measured |
+| 4 | Machine files deleted; a stored absolute path links to overlord | about −4,200 measured |
 | 5 | Other hosts through `/api/peers`, only where the connection check is installed | about +30 |
 
 Rollback of steps 0 and 1 is the previous release with its units; step 3 changes the store one-way, so its rollback is the backup taken by the upgrade, which loses what was recorded since, and its soft rollback is unsetting `AC_OVERLORD`.
