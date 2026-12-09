@@ -301,49 +301,6 @@ impl Workspace {
         }
         fixture
     }
-    fn start(&mut self) {
-        static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _start = START.lock().unwrap();
-        let bound = std::net::TcpListener::bind("127.0.0.1:0");
-        let address = bound.unwrap().local_addr().unwrap();
-        self.endpoint = format!("http://{address}/agent-company");
-        let assets = self.directory.path().join("assets");
-        std::fs::create_dir_all(&assets).unwrap();
-        std::fs::write(assets.join("index.html"), "Fixture").unwrap();
-        let origin = self.endpoint.trim_end_matches("/agent-company");
-        let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
-        server.env("AC_COMMANDER_LOGIN", "commander@fixture.test");
-        if !self.directory.path().join("root-proxy").exists() {
-            use std::os::unix::fs::MetadataExt;
-            let uid = std::fs::metadata(self.directory.path()).unwrap().uid();
-            server.env("AC_IDENTITY_PROXY_UID", uid.to_string());
-        }
-        let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
-        server.env("AC_OVERLORD", overlord.unwrap_or_default());
-        server.env("AC_OVERLORD_PAGE", "https://overlord.test");
-        server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
-        self.server = Some(
-            server
-                .args(["workspace", "serve"])
-                .arg(&self.store)
-                .arg(assets)
-                .arg(origin.trim_start_matches("http://"))
-                .arg(origin)
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
-        for _ in 0..100 {
-            if self.store.join("commander.key").exists()
-                && std::net::TcpStream::connect(origin.trim_start_matches("http://")).is_ok()
-            {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        panic!("Server did not start");
-    }
     fn stop(&mut self) {
         if let Some(mut child) = self.server.take() {
             child.kill().unwrap();
@@ -807,6 +764,9 @@ mod duty;
 
 #[path = "command_test/identity.rs"]
 mod identity;
+
+#[path = "command_test/serve.rs"]
+mod serve;
 
 #[path = "command_test/drafts.rs"]
 mod drafts;

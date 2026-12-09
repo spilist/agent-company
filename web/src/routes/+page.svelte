@@ -5,6 +5,9 @@
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
   import Links from '../Links.svelte';
+  import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
+  import { updateFavicon } from '../favicon';
+  import { loadOverlordFonts } from '../fonts';
   import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, placeOf, pressed, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
@@ -21,6 +24,11 @@
   // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
+  let theme = $state<Theme>(storedTheme());
+  let fontsFrom = '';
+  $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
+  $effect(() => { updateFavicon((data?.decisions?.length ?? 0) > 0); });
+  const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let collapsed = $state(false);
   let menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
@@ -237,7 +245,7 @@
 
 </script>
 
-<svelte:head><title>Company in conversation · AC</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
+<svelte:head><title>Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (e.defaultPrevented) return;
@@ -251,7 +259,7 @@
   {/if}
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    <Sidebar {data} {root} {zoomed} {view} {collapsed} {menu} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    <Sidebar {data} {root} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}

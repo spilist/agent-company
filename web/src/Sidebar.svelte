@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import Decisions from './Decisions.svelte';
   import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, send, disabled, visit }: { data: Workspace; root: string; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  let { data, root, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit }: { data: Workspace; root: string; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -39,6 +39,7 @@
     <button aria-label="Whiteboards" aria-pressed={view === 'boards'} onclick={() => { setView('boards'); zoomTo(''); }}>▦</button>
     <button aria-label="Recent" aria-pressed={view === 'recent'} onclick={() => setView(view === 'recent' ? 'boards' : 'recent')}>↺</button>
     <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>↗</button>
+    <button aria-label={`Colour mode: ${theme}. Change`} title={`Colour mode: ${theme}`} onclick={cycleTheme}>{theme === 'light' ? '☀' : theme === 'dark' ? '☾' : '◐'}</button>
     <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}{#if collapsed && waiting}<sup>{waiting}</sup>{/if}</button>
   </div>
 </nav>

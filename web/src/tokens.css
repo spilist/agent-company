@@ -1,8 +1,11 @@
-/* The design tokens of overlord, so that this page and overlord's read as one product.
-   Source: github.com/corca-ai/overlord, branch ac-live-2, commit 91be632734522f2edaf4a9449840e9442651d457.
-   Every page here takes its colours, type and control sizes from this file and writes none of its own. */
+/* The design tokens of overlord, so that this page and overlord's read as one product, in a dark and a light mode.
+   Source: github.com/corca-ai/overlord, the same ladder of cool-slate greys (hue 250); the light mode inverts it.
+   Colour carries three meanings only: --need (a person must look), --err (something is wrong) and --accent-bg (the main action).
+   There is no link or emphasis colour: a link is the ink with an underline. The mode follows the device and a person can set it
+   with data-theme="light" or "dark" on the root element (web/src/theme.ts). Every page takes its colours, type and control sizes
+   from this file and writes none of its own. */
 :root {
-  /* Copied unchanged from the :root block of web/src/app.css. */
+  color-scheme: dark;
   --termbg: oklch(0.155 0.008 250);
   --bg: oklch(0.175 0.009 250);
   --row: oklch(0.205 0.011 250);
@@ -14,37 +17,105 @@
   --fg: oklch(0.925 0.008 250);
   --fg-muted: oklch(0.79 0.01 250);
   --dim: oklch(0.62 0.013 250);
-  --work: oklch(0.7 0.16 250);
   --need: oklch(0.79 0.16 75);
   --need-bg: oklch(0.22 0.028 75);
   --err: oklch(0.7 0.17 25);
-  --err-bg: oklch(0.24 0.035 25 / 0.95);
-  --err-fg: oklch(0.8 0.075 25);
-  --ind-check: oklch(0.66 0.24 256);
-  --ind-work: oklch(0.68 0.17 150);
   --accent-bg: oklch(0.32 0.075 250);
   --accent-bg-press: oklch(0.39 0.09 250);
-  --accent-strong: oklch(0.48 0.14 250);
   --accent-fg: oklch(0.95 0.025 250);
-  --shortcut-bg: oklch(0.32 0.075 158);
-  --shortcut-bg-press: oklch(0.39 0.09 158);
-  --shortcut-fg: oklch(0.92 0.035 158);
+  --prose: oklch(0.85 0.006 250);
+  --sel: oklch(0.24 0.025 250);
+  --on: oklch(0.32 0.06 250);
+  --page: oklch(0.13 0.008 250);
+  --shade: 0 4px 14px oklch(0 0 0 / 0.6);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --termbg: oklch(0.955 0.005 250);
+    --bg: oklch(0.985 0.003 250);
+    --row: oklch(0.965 0.005 250);
+    --surface: oklch(0.935 0.007 250);
+    --surface-hi: oklch(0.905 0.009 250);
+    --surface-press: oklch(0.85 0.012 250);
+    --line: oklch(0.9 0.008 250);
+    --line-strong: oklch(0.8 0.012 250);
+    --fg: oklch(0.22 0.01 250);
+    --fg-muted: oklch(0.38 0.012 250);
+    --dim: oklch(0.47 0.013 250);
+    --need: oklch(0.42 0.1 70);
+    --need-bg: oklch(0.95 0.045 85);
+    --err: oklch(0.5 0.18 25);
+    --accent-bg: oklch(0.48 0.14 250);
+    --accent-bg-press: oklch(0.41 0.13 250);
+    --accent-fg: oklch(0.98 0.01 250);
+    --prose: oklch(0.3 0.008 250);
+    --sel: oklch(0.93 0.02 250);
+    --on: oklch(0.89 0.03 250);
+    --page: oklch(0.94 0.005 250);
+    --shade: 0 4px 14px oklch(0 0 0 / 0.18);
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --termbg: oklch(0.155 0.008 250);
+  --bg: oklch(0.175 0.009 250);
+  --row: oklch(0.205 0.011 250);
+  --surface: oklch(0.24 0.013 250);
+  --surface-hi: oklch(0.285 0.015 250);
+  --surface-press: oklch(0.365 0.018 250);
+  --line: oklch(0.265 0.013 250);
+  --line-strong: oklch(0.355 0.017 250);
+  --fg: oklch(0.925 0.008 250);
+  --fg-muted: oklch(0.79 0.01 250);
+  --dim: oklch(0.62 0.013 250);
+  --need: oklch(0.79 0.16 75);
+  --need-bg: oklch(0.22 0.028 75);
+  --err: oklch(0.7 0.17 25);
+  --accent-bg: oklch(0.32 0.075 250);
+  --accent-bg-press: oklch(0.39 0.09 250);
+  --accent-fg: oklch(0.95 0.025 250);
+  --prose: oklch(0.85 0.006 250);
+  --sel: oklch(0.24 0.025 250);
+  --on: oklch(0.32 0.06 250);
+  --page: oklch(0.13 0.008 250);
+  --shade: 0 4px 14px oklch(0 0 0 / 0.6);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --termbg: oklch(0.955 0.005 250);
+  --bg: oklch(0.985 0.003 250);
+  --row: oklch(0.965 0.005 250);
+  --surface: oklch(0.935 0.007 250);
+  --surface-hi: oklch(0.905 0.009 250);
+  --surface-press: oklch(0.85 0.012 250);
+  --line: oklch(0.9 0.008 250);
+  --line-strong: oklch(0.8 0.012 250);
+  --fg: oklch(0.22 0.01 250);
+  --fg-muted: oklch(0.38 0.012 250);
+  --dim: oklch(0.47 0.013 250);
+  --need: oklch(0.42 0.1 70);
+  --need-bg: oklch(0.95 0.045 85);
+  --err: oklch(0.5 0.18 25);
+  --accent-bg: oklch(0.48 0.14 250);
+  --accent-bg-press: oklch(0.41 0.13 250);
+  --accent-fg: oklch(0.98 0.01 250);
+  --prose: oklch(0.3 0.008 250);
+  --sel: oklch(0.93 0.02 250);
+  --on: oklch(0.89 0.03 250);
+  --page: oklch(0.94 0.005 250);
+  --shade: 0 4px 14px oklch(0 0 0 / 0.18);
+}
+:root {
   --st: env(safe-area-inset-top, 0px);
   --sb: env(safe-area-inset-bottom, 0px);
   --sl: env(safe-area-inset-left, 0px);
   --sr: env(safe-area-inset-right, 0px);
   --sbp: max(8px, calc(var(--sb) - 16px));
-  /* Copied unchanged from /ext/theme.css (EXT_THEME_CSS in src/daemon/ext_api.rs), the stack overlord gives a page
-     that does not load its font files, as this one does not. */
+  /* The stack overlord gives a page that has not loaded its font: overlord's Inconsolata is loaded by its URL (web/src/fonts.ts),
+     and a device without it, or when overlord cannot be reached, shows the device's own monospace face. */
   --mono: 'Inconsolata Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Values overlord writes as literals in its sheets, named here so a page can use them; each names where it is written. */
   --sans: system-ui, -apple-system, 'Segoe UI', sans-serif; /* .markdown, the face of prose */
-  --prose: oklch(0.85 0.006 250); /* .markdown, the ink of prose */
-  --sel: oklch(0.24 0.025 250); /* .row.sel */
-  --on: oklch(0.32 0.06 250); /* .file-preview footer button.active, .atlas-sec-head button.on */
-  --page: oklch(0.13 0.008 250); /* .atlas-page */
-  --shade: 0 4px 14px oklch(0 0 0 / 0.6); /* .link-menu */
   --off: 0.35; /* button:disabled */
   --fs-tag: 10px; /* .tree-label, .swatch-role */
   --fs-meta: 11px; /* .setting-sub, .atlas-nav a */

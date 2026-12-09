@@ -25,7 +25,10 @@ Considered: one handwritten branch on the header; dropped because the route's de
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | The route answers with the credential exactly for the proxy's connection, the configured login sent once, a source elsewhere, and the page's own origin and site; otherwise nobody or foreign | Lean | | |
-| Reading the headers, the socket owner and whether the source can be bound here and is a tailnet address | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`. |
+| Reading the headers, the socket owner and whether the source can be bound here and is a tailnet address | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`; `the_socket_table_counts_sockets_by_inode_and_never_an_unowned_row` in `workspace/tests.rs`. |
+
+The kernel writes `/proc/net/tcp` one page per read, so a read that overlaps a socket opening or closing can list one connection twice.
+The owner rule therefore counts sockets by inode rather than rows: it admits when exactly one socket with a nonzero inode matches the connection, and a row with inode 0 has no owner.
 
 ## Recommendation
 

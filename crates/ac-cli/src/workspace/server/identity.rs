@@ -81,13 +81,16 @@ pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32>
         SocketAddr::V6(_) => None,
     };
     let (local, remote) = (cell(client)?, cell(server)?);
-    let mut found = table.lines().filter_map(|line| {
+    let sockets = table.lines().filter_map(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() > 7 && fields[1] == local && fields[2] == remote)
-            .then(|| fields[7].parse::<u32>().ok())
+        (fields.len() > 9 && fields[1] == local && fields[2] == remote && fields[9] != "0")
+            .then(|| (fields[9], fields[7].parse::<u32>().ok()))
     });
+    let mut found = sockets
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter();
     match (found.next(), found.next()) {
-        (Some(uid), None) => uid,
+        (Some((_, uid)), None) => uid,
         _ => None,
     }
 }

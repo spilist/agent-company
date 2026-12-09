@@ -10,13 +10,19 @@
   import Composer from '../../Composer.svelte';
   import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
   import { boardOf, type ImageRef } from '../../workspace.ts';
+  import { applyTheme, rememberedOverlord, type Theme } from '../../theme';
 
   const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
   const visible = (id: string) => !only || only === id;
-  function focusArea(id: string) { only = id; history.replaceState({}, '', id ? `?only=${encodeURIComponent(id)}` : location.pathname); }
+  const asked = params.get('theme');
+  const theme: Theme = asked === 'light' || asked === 'dark' ? asked : 'system';
+  if (theme !== 'system') applyTheme(theme);
+  const withTheme = (query: string) => theme === 'system' ? query : `${query}${query ? '&' : '?'}theme=${theme}`;
+  const overlord = rememberedOverlord();
+  function focusArea(id: string) { only = id; history.replaceState({}, '', withTheme(id ? `?only=${encodeURIComponent(id)}` : '') || location.pathname); }
   const board = boardOf(ATLAS, 'other')!;
   const decision = ATLAS.threads.find(t => t.id === ATLAS_THREADS.decision)!;
   const outbox = atlasOutbox([ATLAS_DRAFT]);
@@ -35,7 +41,7 @@
   {#if !only}
     <header class="atlas-topbar">
       <div class="atlas-title"><strong>Agent Company Board Atlas</strong><span>Live board components on overlord's tokens, drawn from sample records</span></div>
-      <nav class="atlas-nav" aria-label="Atlas areas">{#each AREAS as [id, label] (id)}<a href={`?only=${id}`} onclick={e => { e.preventDefault(); focusArea(id); }}>{label}</a>{/each}<a class="atlas-home" href={resolve('/')}>← Board</a></nav>
+      <nav class="atlas-nav" aria-label="Atlas areas">{#each AREAS as [id, label] (id)}<a href={withTheme(`?only=${id}`)} onclick={e => { e.preventDefault(); focusArea(id); }}>{label}</a>{/each}{#each ['system', 'light', 'dark'] as mode (mode)}<a href={mode === 'system' ? location.pathname : `?theme=${mode}`} aria-current={theme === mode ? 'true' : undefined}>{mode === 'system' ? 'Auto' : mode}</a>{/each}{#if overlord}<a href={`${overlord}/design${theme === 'system' ? '' : `?theme=${theme}`}`}>Overlord atlas</a>{/if}<a class="atlas-home" href={resolve('/')}>← Board</a></nav>
     </header>
   {:else if !capture}<div class="atlas-solo-bar"><button type="button" onclick={() => focusArea('')}>← All areas</button><span>{only}</span></div>{/if}
   <main class="atlas-grid">
@@ -98,7 +104,7 @@
   .phone-frame { width: 390px; max-width: 100%; height: 500px; display: flex; flex-direction: column; border-radius: 20px; border: 1px solid var(--line-strong); background: var(--bg); overflow: hidden; }.phone-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }
   .controls .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g3); }.toggle.on { background: var(--on); }
   .chip { font-size: var(--fs-meta); line-height: 15px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-l); color: var(--fg-muted); }.chip.need { color: var(--need); border-color: var(--need); font-weight: 600; }.tag { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }
-  .state-work, .state-need, .state-err, .state-done { font-size: var(--fs-ui); font-weight: 600; }.state-work { color: var(--work); }.state-need { color: var(--need); }.state-err { color: var(--err); }.state-done { color: var(--ind-work); }
+  .state-work, .state-need, .state-err, .state-done { font-size: var(--fs-ui); font-weight: 600; }.state-work { color: var(--fg); text-decoration: underline; }.state-need { color: var(--need); }.state-err { color: var(--err); }.state-done { color: var(--fg-muted); }
   .banner { margin: 0; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }.problem { margin: 0; color: var(--err); }
   @media (max-width: 650px) { .atlas-page { padding: 12px 12px 48px; }.atlas-topbar { margin-top: -12px; }.frame { padding: 12px; }.frame.narrow { width: 100%; } }
 </style>

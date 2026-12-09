@@ -106,6 +106,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
+    let policy = HeaderValue::from_str(&policy(&state.overlord))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/commands", post(command))
@@ -133,7 +134,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             "/agent-company",
             ServeDir::new(&assets).fallback(get(move |headers| page(index.clone(), headers))),
         )
-        .layer(middleware::from_fn(headers));
+        .layer(middleware::from_fn_with_state(policy, headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -225,7 +226,22 @@ pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
-async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
+/// The page's security policy; fonts come from the page itself and from overlord's origin, when one is configured.
+fn policy(overlord: &Option<(String, String)>) -> String {
+    let fonts = match overlord {
+        Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
+        _ => String::new(),
+    };
+    format!(
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+    )
+}
+
+async fn headers(
+    State(policy): State<HeaderValue>,
+    request: HttpRequest<Body>,
+    next: Next,
+) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     for (name, value) in [
@@ -233,13 +249,10 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
-        (
-            "content-security-policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
-        ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
+    headers.insert("content-security-policy", policy);
     response
 }
 
@@ -408,5 +421,25 @@ async fn image_read(
             Json(json!({"error":"Image read unavailable"})),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::policy;
+
+    #[test]
+    fn fonts_come_from_the_page_and_the_configured_overlord_only() {
+        let none = policy(&None);
+        assert!(!none.contains("font-src"), "{none}");
+        let some = policy(&Some(("unix:/run".into(), "https://overlord.test".into())));
+        assert!(
+            some.contains("font-src 'self' https://overlord.test; "),
+            "{some}"
+        );
+        assert!(
+            some.contains("default-src 'self'") && !some.contains('*'),
+            "{some}"
+        );
     }
 }

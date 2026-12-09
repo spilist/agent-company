@@ -239,11 +239,17 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     )
     .unwrap();
     let executable = root.join(".tools/context-generations/gen.test/ac-context");
-    fs::write(
-        &executable,
-        "#!/bin/sh\nif [ \"$2\" = context-hook-version ]; then echo 3; exit; fi\nif [ -n \"${AC_TEST_FAIL:-}\" ]; then exit 2; fi\n: > captured-marker\nif [ -n \"${AC_CONTEXT_SOURCE_STALE:-}\" ]; then printf '%s\\n' '{\"systemMessage\":\"last verified\"}'; else printf '%s\\n' '{\"captured\":true}'; fi\n",
-    )
-    .unwrap();
+    let put = |bytes: &[u8]| {
+        fs::write(root.join("next"), bytes).unwrap();
+        let copy = Command::new("cp")
+            .arg(root.join("next"))
+            .arg(&executable)
+            .status();
+        assert!(copy.unwrap().success());
+    };
+    put(
+        b"#!/bin/sh\nif [ \"$2\" = context-hook-version ]; then echo 3; exit; fi\nif [ -n \"${AC_TEST_FAIL:-}\" ]; then exit 2; fi\n: > captured-marker\nif [ -n \"${AC_CONTEXT_SOURCE_STALE:-}\" ]; then printf '%s\\n' '{\"systemMessage\":\"last verified\"}'; else printf '%s\\n' '{\"captured\":true}'; fi\n",
+    );
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(root.join("source"), "original").unwrap();
     let seal = |paths: &[&str], name: &str| {
@@ -272,12 +278,12 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     let original = fs::read(&executable).unwrap();
     let verified = root.join(".tools/context-verified");
     let tamper = |later: u64| {
-        fs::write(&executable, original.to_ascii_uppercase()).unwrap();
+        put(&original.to_ascii_uppercase());
         let time = std::time::SystemTime::now() + std::time::Duration::from_secs(later);
-        let file = fs::File::options().write(true).open(&executable).unwrap();
+        let file = fs::File::open(&executable).unwrap();
         file.set_modified(time).unwrap();
         let refused = run()["systemMessage"].to_string();
-        fs::write(&executable, &original).unwrap();
+        put(&original);
         refused.contains("failed verification")
     };
     assert!(tamper(0) && !verified.exists());
@@ -315,11 +321,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     );
     assert!(root.join("captured-marker").exists());
     fs::remove_file(root.join("captured-marker")).unwrap();
-    fs::write(
-        &executable,
-        "#!/bin/sh\nif [ \"$2\" = context-hook-version ]; then echo 2; exit; fi\n: > unsupported-marker\n",
-    )
-    .unwrap();
+    put(b"#!/bin/sh\nif [ \"$2\" = context-hook-version ]; then echo 2; exit; fi\n: > unsupported-marker\n");
     seal(&binary, "binary.manifest");
     assert!(
         run()["systemMessage"]
@@ -329,11 +331,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     );
     assert!(!root.join("unsupported-marker").exists());
     fs::write(root.join("source"), "original").unwrap();
-    fs::write(
-        &executable,
-        "#!/bin/sh\nprintf '%s\\n' '{\"replaced\":true}'\n",
-    )
-    .unwrap();
+    put(b"#!/bin/sh\nprintf '%s\\n' '{\"replaced\":true}'\n");
     assert!(
         run()["systemMessage"]
             .as_str()

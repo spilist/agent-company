@@ -10,6 +10,15 @@ import type { Comment, Draft, Workspace } from '../src/workspace.ts';
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
 
+async function freeOrigin() {
+  const socket = createServer();
+  await new Promise<void>(done => socket.listen(0, '127.0.0.1', done));
+  const address = socket.address();
+  if (!address || typeof address === 'string') throw new Error('No test port');
+  await new Promise<void>((done, reject) => socket.close(error => error ? reject(error) : done()));
+  return `http://127.0.0.1:${address.port}`;
+}
+
 export class Fixture {
   directory = '';
   store = '';
@@ -21,27 +30,30 @@ export class Fixture {
   async start() {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
-    const socket = createServer();
-    await new Promise<void>(done => socket.listen(0, '127.0.0.1', done));
-    const address = socket.address();
-    if (!address || typeof address === 'string') throw new Error('No test port');
-    this.origin = `http://127.0.0.1:${address.port}`;
-    await new Promise<void>((done, reject) => socket.close(error => error ? reject(error) : done()));
     for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
       await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
     }
     this.token = execFileSync(binary, ['workspace', 'key', this.store], { encoding: 'utf8' }).trim();
-    await this.restart();
+    await this.restart(true);
     for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
-  async restart() {
+  async restart(moving = false) {
+    for (let attempt = 1; ; attempt++) {
+      if (moving) this.origin = await freeOrigin();
+      try { return await this.serve(); } catch (error) {
+        if (attempt === 20 || !String(error).includes('Address already in use')) throw error;
+        if (!moving) await new Promise(done => setTimeout(done, 250));
+      }
+    }
+  }
+  async serve() {
     this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
       this.server!.stdout!.on('data', chunk => { output += String(chunk); if (output.includes('Workspace listening')) { clearTimeout(timer); done(); } });
       this.server!.stderr!.on('data', chunk => output += String(chunk));
-      this.server!.once('exit', code => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${output}`)); });
+      this.server!.once('close', code => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${output}`)); });
     });
   }
   async stop() {
