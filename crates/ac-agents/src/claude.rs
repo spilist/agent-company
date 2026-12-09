@@ -8,8 +8,8 @@ use std::{
 pub struct Claude;
 
 impl Agent for Claude {
-    fn interactive(&self, tree: &Path, _: &[PathBuf], prompt: &Path) -> super::Start {
-        let head = ["claude", "--permission-mode", "dontAsk"].map(Into::into);
+    fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {
+        let head = ["claude", "--dangerously-skip-permissions"].map(Into::into);
         super::Start {
             cwd: tree.into(),
             argv: head.into_iter().chain([super::told(prompt)]).collect(),

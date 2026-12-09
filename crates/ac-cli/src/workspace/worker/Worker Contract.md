@@ -16,13 +16,21 @@ Requests are made with the store's key as commander until the [administration id
 ## Observed
 
 Codex was started twice on 2026-12-09 against the running overlord, with a scratch store and a throwaway tmux session as `target`; the window joined that tmux session both times.
-With the working root at the slot directory and only the worktree's own Git directory and the common `objects`, `refs` and `logs` added, `git switch -c` and `git commit` worked as ordinary commands, and Git printed `Unable to create '.git/packed-refs.lock': Read-only file system` three times without failing.
-There was no trust or approval dialog, overlord reported the exact session id of the CLI, a grandchild of the pane's shell, within eight seconds of the start, and the reduced environment needed no addition.
+That start was sandboxed to the slot directory and the Git directories a commit needs, which the start no longer is.
+With the working root at the slot directory there was no trust or approval dialog, overlord reported the exact session id of the CLI, a grandchild of the pane's shell, within eight seconds of the start, and the reduced environment needed no addition.
 The session took the task, committed, reported after 47 seconds, was typed `/exit`, left status 0 and its last lines on the screen, and three passes closed the pane, revoked the grant and released the slot.
-The earlier run, with the common Git directory added whole, failed on `HEAD.lock` in the worktree's own Git directory.
-Claude Code's interactive start is unobserved: its one run, with the scratch folder added, stopped at a trust dialog for that folder, and it has not been run without added directories.
+The no-ask argv of each CLI was run once on 2026-12-10 in a throwaway tmux session with the reduced environment, Claude Code 2.1.340 and Codex 0.174.0, each in a plain folder under `/tmp`, which both CLIs already trust.
+Each started without a dialog, read its prompt file, ran `date > made.txt` without asking, and left status 0 after `/exit`.
+In a newly initialised Git repository under the same `/tmp` each stopped at its folder trust dialog instead, Claude Code's with `No, exit` selected, so the no-ask mode does not answer the trust question and a repository root is trusted on its own account.
+Neither CLI has been started in a slot's tree with this argv, so whether a slot's worktree inherits the trust of its repository is unobserved; Codex keeps starting in the slot directory, where no dialog appeared.
+Claude Code shows a confirmation for its no-ask mode unless the user's settings hold `skipDangerousModePermissionPrompt`, which this host's do; ac sets nothing there.
+
+## Decided
+
+A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
+So the start passes `claude --dangerously-skip-permissions` or `codex --dangerously-bypass-approvals-and-sandbox`, and the guard that went away is the Codex sandbox: a Codex worker could write only inside its slot directory and the Git directories a commit needs, and now can write wherever the user can; Claude Code no longer denies what settings do not allow.
+What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
 ## Open
 
-Which tools a Claude Code worker may use without asking is the commander's decision: the start passes the mode that denies what settings do not allow and no allow list, and the legacy ran Claude Code in print mode with all permissions skipped (`bin/tool_policy.py`, `sonnet_command`).
 The timer, the offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.

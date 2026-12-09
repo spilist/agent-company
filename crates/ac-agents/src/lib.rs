@@ -102,7 +102,7 @@ fn told(prompt: &Path) -> OsString {
 }
 
 pub trait Agent: Sync {
-    fn interactive(&self, tree: &Path, writable: &[PathBuf], prompt: &Path) -> Start;
+    fn interactive(&self, tree: &Path, prompt: &Path) -> Start;
     fn exit(&self) -> &'static str;
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
