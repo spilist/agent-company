@@ -138,3 +138,40 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
     let (status, same, _, body) = state("gzip", &tag);
     assert_eq!((status, same, body.len()), (304, tag, 0));
 }
+
+#[test]
+fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_has_no_area() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
+    let plain = w.apply("plain", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let view = w.show();
+    let list = view["boards"]["list"].as_array().unwrap();
+    let keys: Vec<_> = list.iter().map(|b| b["key"].as_str().unwrap()).collect();
+    assert_eq!(
+        keys,
+        [
+            format!("mission:{mission}").as_str(),
+            "area:conversation",
+            "area:board",
+            "area:company",
+            "area:correctness",
+            "area:developer",
+            "other"
+        ]
+    );
+    let on = |key: &str| {
+        list.iter().find(|b| b["key"] == key).unwrap()["threads"].clone()
+    };
+    assert_eq!(on(&format!("mission:{mission}")), json!([task]));
+    assert_eq!(on("other"), json!([main, plain]));
+    assert_eq!(on("area:board"), json!([]));
+    let placed: usize = list.iter().map(|b| b["threads"].as_array().unwrap().len()).sum();
+    assert_eq!(placed, view["threads"].as_array().unwrap().len());
+    assert_eq!(view["boards"]["no_area"], json!({"goals":1,"threads":3}));
+    assert_eq!(list[3]["readings"], json!([]));
+    w.apply("observe", "worker-a", json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"deployment","level":"attention","summary":""}]}));
+    let list = w.show()["boards"]["list"].clone();
+    assert_eq!(list[3]["readings"], json!(["deployment"]));
+    assert_eq!(list[1]["readings"], json!([]));
+}

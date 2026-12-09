@@ -122,7 +122,7 @@ fn areas() -> Vec<(String, String)> {
 }
 
 /// The numbered lines of a task's requirements; a task with none is one condition, its title.
-fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
+pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
     let mut found: Vec<String> = vec![];
     for line in requirements.lines() {
         let digits = line.chars().take_while(char::is_ascii_digit).count();
