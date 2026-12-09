@@ -1,5 +1,5 @@
 // Generated from journal/spec/Delivery.lean.
-pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at its stop or at a tool boundary no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
+pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
@@ -180,11 +180,11 @@ pub fn hooked(commander: bool, limited: bool) -> bool {
     commander && limited
 }
 
-/// A hook moment carries input when it is a stop or a tool boundary that no subagent raised.
+/// A hook moment carries input only when no subagent raised it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn momentary(stop: bool, subagent: bool) -> bool {
-    stop || !subagent
+pub fn momentary(subagent: bool) -> bool {
+    !subagent
 }
 
 /// A claim, typed or by hook, is granted to the registered session with unread input and no
@@ -200,13 +200,6 @@ pub fn granted(provider: &str, session: &str, unread: bool, flying: bool) -> boo
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn reserve(characters: u64) -> u64 {
     limit().saturating_sub(characters)
-}
-
-/// The first line of a text handed to a hook: a fact, not a command.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn handed_line(time: &str, id: &str) -> String {
-    [[[["The commander posted this on the workspace page at ".to_owned(), time.to_owned()].concat(), ", delivery ".to_owned()].concat(), id.to_owned()].concat(), "\n".to_owned()].concat()
 }
 
 /// What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
@@ -289,10 +282,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "oversize" => oversize(Case::read(&args[0]), Case::read(&args[1])).show(),
         "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
         "hooked" => hooked(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "momentary" => momentary(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "momentary" => momentary(Case::read(&args[0])).show(),
         "granted" => granted(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "reserve" => reserve(Case::read(&args[0])).show(),
-        "handed_line" => handed_line(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "channel_note" => channel_note(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })

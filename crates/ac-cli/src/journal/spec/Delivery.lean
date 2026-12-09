@@ -129,18 +129,13 @@ theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
 the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
 def hooked (commander limited : Bool) : Bool := commander && limited
 
-/-- A hook moment carries input when it is a stop or a tool boundary that no subagent raised. -/
-def momentary (stop subagent : Bool) : Bool := stop || !subagent
+/-- A hook moment carries input only when no subagent raised it. -/
+def momentary (subagent : Bool) : Bool := !subagent
 
 /-- A claim, typed or by hook, is granted to the registered session with unread input and no
 attempt in flight. -/
 def granted (provider session : String) (unread flying : Bool) : Bool :=
   runs provider session && unread && !flying
-
-theorem a_hook_carries_exactly_the_commanders_input_at_a_stop_or_the_sessions_own_tool_boundary
-    (commander limited stop subagent : Bool) : (hooked commander limited && momentary stop subagent) = true ↔
-      commander = true ∧ limited = true ∧ (stop = true ∨ subagent = false) := by
-  simp [hooked, momentary, and_assoc]
 
 theorem a_claim_is_granted_exactly_to_the_registered_session_with_unread_input_and_none_in_flight
     (provider session : String) (unread flying : Bool) : granted provider session unread flying = true ↔
@@ -152,10 +147,6 @@ def reserve (characters : Nat) : Nat := limit - characters
 theorem a_hook_text_stays_under_the_adapters_characters (characters heading : Nat)
     (fits : heading ≤ characters) : heading + budget (heading + reserve characters) ≤ characters := by
   simp [budget, reserve, limit]; omega
-
-/-- The first line of a text handed to a hook: a fact, not a command. -/
-def handedLine (time id : String) : String :=
-  "The commander posted this on the workspace page at " ++ time ++ ", delivery " ++ id ++ "\n"
 
 /-- What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
 without a marker, and unproven until the session's hook has claimed once. -/
@@ -201,7 +192,7 @@ def Status.name : Status → String
   | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at its stop or at a tool boundary no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
@@ -225,7 +216,6 @@ rust_module rules where
   emit_fn momentary
   emit_fn granted
   emit_fn reserve
-  emit_fn handedLine
   emit_fn channelNote
 
 def rustSource : String :=

@@ -188,7 +188,8 @@ pub(super) fn claim(
     let reserve = limit.map_or(0, generated::reserve);
     let mut heading = render::heading(&id, &kind, &thread, earlier);
     if limit.is_some() {
-        heading.insert_str(0, &generated::handed_line(&rows[0].3, &id));
+        let fact = "The commander posted this on the workspace page at";
+        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].3));
     }
     let mut blocks = vec![];
     for (id, _, actor, at, engine, source, body, _) in &rows {
