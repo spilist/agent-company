@@ -16,6 +16,10 @@ Real-boundary tests cover exact content, question context, concurrent import and
 
 Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT` and `select AGENT`.
 The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
+A [word check](../testing/agent_words.rs) in `make verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of this crate, `web/src` or `deploy` that is neither Markdown nor a Rust test file.
+It permanently allows three persisted names, the input log's file name `codex-inputs.sqlite3`, that log's column default `DEFAULT 'codex'` and the engine recorded in the frozen `schema3.json` fixture, and it fails when one of them no longer occurs.
+A test file may name an agent as data, namely the `AGENT` argument, a fixture row or path and text the hook prints, and no test decides what to assert by comparing an agent's name.
+Help text takes the agents' names from the registry, and the earlier command names are read as `import-AGENT` and `select-AGENT`.
 [snapshot.rs](snapshot.rs) keeps the bytes, digest, offsets, coverage and the changed-while-reading check.
 `decode` receives one complete source record and answers the session when the record names it, the event with the provider's content and record preserved, and the record's ordinal and rollback mark.
 `lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.

@@ -35,8 +35,8 @@ struct Env<'a> {
 }
 
 fn agent(name: &str) -> Result<&'static dyn Agent> {
-    let known = ac_agents::ids().collect::<Vec<_>>().join(", ");
-    ac_agents::agent(name).ok_or_else(|| format!("unknown agent {name}; known: {known}").into())
+    let unknown = || format!("unknown agent {name}; known: {}", super::agents());
+    Ok(ac_agents::agent(name).ok_or_else(unknown)?)
 }
 
 pub fn run(name: &str) -> Result<()> {
@@ -373,8 +373,8 @@ fn open_store(root: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL); CREATE INDEX IF NOT EXISTS input_event_session ON input_event(session, id);")?;
-    // Earlier hook generations write only the original columns; their rows are Codex inputs
-    // with an unknown checkout, source and time.
+    // Earlier hook generations write only the original columns; their rows take the stored
+    // default agent and have an unknown checkout, source and time.
     let columns = [
         ("provider", "TEXT NOT NULL DEFAULT 'codex'"),
         ("checkout", "TEXT"),
