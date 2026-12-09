@@ -13,4 +13,4 @@ The delegating session relayed the findings and decided each disposition; the au
 - The new snapshot field would have shared the name of the top-level `conditions`. Act Before Ship: it is `work`; `task_labels` is removed with its use in `ThreadPane.svelte`, and the second copy of the phase words in `Journal.svelte` is deleted.
 
 The implementation that followed these dispositions was not reviewed again.
-The first draft estimated about 145 net lines and the dispositions about 80; the change as built is about 143, because the proofs and the list component took more than estimated.
+The first draft estimated about 145 net lines and the dispositions about 80; the change as built is about 144, because the proofs and the list component took more than estimated.

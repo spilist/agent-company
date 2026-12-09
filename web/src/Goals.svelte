@@ -25,7 +25,8 @@
   p { margin: 0; color: #666; }
   button { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; width: 100%; max-width: 534px; border: 0; background: none; padding: 3px 0; text-align: left; overflow-wrap: anywhere; }
   .goal { margin-top: 4px; color: #1a4fa0; }
-  .tally, .work span { color: #666; white-space: nowrap; }
+  .tally, .work span { color: #666; }
+  .tally { white-space: nowrap; }
   .work { padding-left: 14px; }
   .work.undecided span { color: #7a4a00; font-weight: 600; }
   details { margin-top: 4px; color: #666; }

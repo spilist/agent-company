@@ -97,7 +97,7 @@ The existing `goalClosed` and assessment guards are unchanged, and no rule goes 
 ## Recommendation
 
 Adopt the first option; main migrates by hand, removing the typed state lines and splitting only the tasks whose judge differs or whose lines have diverged.
-Lines added and deleted as built: Lean 56 and 0, handwritten Rust 51 and 15, web 41 and 7, tests 27 and 8, contract text 5 and 1, with 45 generated; about 143 net, with no new table, operation or schema version.
+Lines added and deleted as built: Lean 56 and 0, handwritten Rust 51 and 15, web 42 and 7, tests 27 and 8, contract text 5 and 1, with 57 generated; about 144 net, with no new table, operation or schema version.
 The [review](<reviews/Goal Conditions.md>) records what changed from the first draft.
 
 These need the commander.
