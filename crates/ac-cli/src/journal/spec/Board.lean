@@ -137,25 +137,20 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
       (answered = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
   cases answered <;> cases superseded <;> cases current <;> cases mine <;> decide
 
-/-- A question the viewer must decide: open, current and asked of the viewer. -/
-def decides (state : Asking) : Bool := state == .yours
+/-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
+whose work, if it has any, was not cancelled. -/
+def decides (state : Asking) (work : Option Phase) : Bool := state == .yours && !(work == some .cancelled)
 
-/-- A question as the board lists it: its id, its conversation and how it reads to the viewer.
-The list rules below are the model of what Rust does with `decides` over the stored questions;
-they are not translated, because a list of such records has more samples than the comparison takes. -/
-structure Asked where
-  question : String
-  thread : String
-  state : Asking
+theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_stands
+    (answered superseded current mine : Bool) (work : Option Phase) :
+    decides (asking answered superseded current mine) work = true ↔
+      answered = false ∧ superseded = false ∧ current = true ∧ mine = true ∧
+        work ≠ some .cancelled := by
+  cases answered <;> cases superseded <;> cases current <;> cases mine <;> cases work <;>
+    simp [decides, asking] <;> decide
 
-/-- The decisions level 0 lists first. `questions` come in the order they were asked, so the
-question that has waited longest is first. -/
-def decisions (questions : List Asked) : List Asked := questions.filter (decides ·.state)
-
-/-- Whether a conversation holds a decision for the viewer; this is the `asked` fact its standing
-and the count of what needs the viewer are read from. -/
-def asksViewer (thread : String) (questions : List Asked) : Bool :=
-  ((decisions questions).map (·.thread)).contains thread
+theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
+    decides state (some .cancelled) = false := by simp [decides]
 
 /-- The goal a question belongs to: the mission its conversation is about, or the mission of the
 task it is about. -/
@@ -165,25 +160,6 @@ def goalOf (target : Option String) (missions : List String) (journal : List Wor
     if !(missions.filter (· == id)).isEmpty then some id
     else journal.findSome? fun work => if work.task == id then some work.mission else none
   | none => none
-
-theorem a_question_is_listed_exactly_when_it_is_open_current_and_asked_of_the_viewer
-    (questions : List Asked) (asked : Asked) (answered superseded current mine : Bool)
-    (read : asked.state = asking answered superseded current mine) :
-    asked ∈ decisions questions ↔
-      asked ∈ questions ∧ answered = false ∧ superseded = false ∧ current = true ∧ mine = true := by
-  simp [decisions, decides, read, only_the_respondent_of_a_current_open_question_is_asked]
-
-theorem a_stale_replaced_answered_or_anothers_question_is_not_a_decision (questions : List Asked)
-    (asked : Asked) (other : asked.state ≠ .yours) : asked ∉ decisions questions := by
-  simp [decisions, decides, other]
-
-theorem the_list_keeps_the_order_the_questions_were_asked_in (questions : List Asked) :
-    (decisions questions).Sublist questions := by simp [decisions]
-
-theorem a_conversation_asks_the_viewer_exactly_when_the_list_holds_one_of_its_questions
-    (thread : String) (questions : List Asked) :
-    asksViewer thread questions = true ↔ ∃ asked ∈ decisions questions, asked.thread = thread := by
-  simp [asksViewer]
 
 theorem a_question_about_a_goal_or_its_work_belongs_to_that_goal (id : String)
     (missions : List String) (journal : List Work) (goal : String)
@@ -250,7 +226,8 @@ inductive Status where
 
 /-- The facts a conversation's standing is read from, for the one looking at it. -/
 structure Thread where
-  /-- A current open question names the viewer as its respondent. -/
+  /-- One of the conversation's questions `decides` for the viewer; Rust reads it from the same
+  questions it lists as decisions. -/
   asked : Bool
   /-- The viewer is the consumer named by the conversation's task. -/
   consumer : Bool
@@ -297,12 +274,12 @@ def needsMe (t : Thread) : Bool :=
 interpretation that asks the commander to look. -/
 def alsoNeedsMe (t : Thread) : Bool := !t.asked && needsMe t
 
-theorem what_needs_the_viewer_is_a_listed_decision_or_listed_beside_them (t : Thread)
-    (thread : String) (questions : List Asked) (fact : t.asked = asksViewer thread questions) :
-    needsMe t = true ↔
-      (∃ asked ∈ decisions questions, asked.thread = thread) ∨ alsoNeedsMe t = true := by
-  rw [← a_conversation_asks_the_viewer_exactly_when_the_list_holds_one_of_its_questions, ← fact]
+theorem what_needs_the_viewer_is_a_decision_or_listed_beside_the_decisions (t : Thread) :
+    needsMe t = true ↔ t.asked = true ∨ alsoNeedsMe t = true := by
   cases asked : t.asked <;> simp [alsoNeedsMe, needsMe, asked]
+
+theorem a_decision_is_never_listed_again_beside_the_decisions (t : Thread) (asked : t.asked = true) :
+    alsoNeedsMe t = false := by simp [alsoNeedsMe, asked]
 
 theorem a_decision_asked_of_the_viewer_comes_first (t : Thread) (asked : t.asked = true) :
     status t = .yourDecision := by simp [status, asked]

@@ -99,11 +99,12 @@ pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> As
     }
 }
 
-/// A question the viewer must decide: open, current and asked of the viewer.
+/// A question the viewer must decide: open, current and asked of the viewer, in a conversation
+/// whose work, if it has any, was not cancelled.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn decides(state: Asking) -> bool {
-    state == Asking::Yours
+pub fn decides(state: Asking, work: Option<Phase>) -> bool {
+    (state == Asking::Yours) && !(work == Some(Phase::Cancelled))
 }
 
 /// The goal a question belongs to: the mission its conversation is about, or the mission of the
@@ -187,7 +188,8 @@ pub enum Status {
 /// The facts a conversation's standing is read from, for the one looking at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
-    /// A current open question names the viewer as its respondent.
+    /// One of the conversation's questions `decides` for the viewer; Rust reads it from the same
+    /// questions it lists as decisions.
     pub asked: bool,
     /// The viewer is the consumer named by the conversation's task.
     pub consumer: bool,
@@ -546,7 +548,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
         "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "decides" => decides(Case::read(&args[0])).show(),
+        "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),

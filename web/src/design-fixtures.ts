@@ -47,10 +47,8 @@ export const ATLAS: Workspace = {
     condition('runner', 'unknown', ''), condition('main branch', 'ok', ''), condition('disk', 'ok', '61% used'),
   ],
 };
-/** The clock the decision specimens are drawn at, so their waiting times do not move. */
 export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
 const waiting = (id: string, thread: string, recorded_at: string, body: string, options: string[]): Question => ({ ...question(5, 'yours', options), id, thread, recorded_at, body });
-/** Level 0's first section with one decision, with several and something else that needs the viewer, and with none. */
 export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
   ['one', ATLAS],
   ['several', { ...ATLAS,

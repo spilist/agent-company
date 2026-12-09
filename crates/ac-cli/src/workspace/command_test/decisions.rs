@@ -52,6 +52,44 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(standing(&main)["needs_me"], false);
 }
 
+fn show_as(w: &Workspace, actor: &str) -> Value {
+    super::super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential(actor))
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
+    let about = w.apply("about", "commander", json!({"operation":"discuss","target":{"kind":"mission","id":mission},"body":"How far does this goal reach?","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    w.apply("on-goal", "worker-a", question(&w, &about, "commander"));
+    w.apply("on-work", "worker-a", question(&w, &task, "commander"));
+    w.apply("elsewhere", "worker-a", question(&w, &main, "worker-b"));
+    assert_eq!(
+        decisions(&w),
+        json!([
+            {"question":"on-goal","thread":about,"goal":mission},
+            {"question":"on-work","thread":task,"goal":mission}
+        ])
+    );
+    let theirs = json!([{"question":"elsewhere","thread":main,"goal":null}]);
+    assert_eq!(show_as(&w, "worker-b")["decisions"], theirs);
+    assert_eq!(inbox(&w, "worker-b")["decisions"], theirs);
+
+    cancel(&w, "cancel", &task);
+    assert_eq!(w.show()["questions"][1]["state"], "yours");
+    assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
+    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
+    assert_ne!(thread(&w, &task)["status"]["state"], "your_decision");
+}
+
 #[test]
 fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() {
     let w = Workspace::new();

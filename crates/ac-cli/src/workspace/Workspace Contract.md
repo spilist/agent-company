@@ -124,6 +124,7 @@ All prior requirements, reports and assessments remain readable.
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's size or modification time, the reader, the selected session and a controller restart.
 The snapshot is sent gzip-compressed to a reader that accepts it, with the same tag as the uncompressed one, and `304` is answered the same way.
+A `304` carries no `Vary`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
 A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
 A journal file replaced under a running controller with an equal change counter is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
 It includes existing journal tasks even if no workspace route was recorded.
@@ -131,7 +132,8 @@ The snapshot is read for the credential's identity, and the page renders what it
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
 Each conversation carries its `status`: a `state`, a `label`, whether it `needs_me` and whether it `also_needs_me`, which is needing the reader without holding a question for them.
 `decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
-A question is listed exactly while it is unanswered, not superseded, current and asked of the reader, in the order the questions were asked, so the one that has waited longest is first; a conversation's `needs_me` reads the same rule, and Lean proves that what needs the reader is a listed decision's conversation or one that `also_needs_me`.
+A question is listed exactly while it is unanswered, not superseded, current, asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
+A conversation holds a decision when one of the listed questions is in it, and its `needs_me` and `status` read that; Lean proves that what needs the reader is such a conversation or one that `also_needs_me`, never both.
 `state` is one of `your_decision`, `your_assessment`, `question_stale`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`.
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
 Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.

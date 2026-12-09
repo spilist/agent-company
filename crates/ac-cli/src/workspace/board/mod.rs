@@ -149,6 +149,9 @@ pub fn threads(
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
         .collect();
     let journal = works(sources.journal);
+    let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
+        .map(|(_, thread)| thread.id.clone())
+        .collect();
     threads
         .into_iter()
         .map(|thread| {
@@ -173,7 +176,7 @@ pub fn threads(
                 .iter()
                 .find(|p| p.publication.thread == thread.id && p.head);
             let facts = generated::Thread {
-                asked: deciding(sources.questions).any(|q| q.question.thread == thread.id),
+                asked: decided.contains(&thread.id),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
                 outdated: asks(Asking::Stale),
@@ -210,9 +213,20 @@ pub fn threads(
         .collect()
 }
 
-/// The questions the viewer must decide, in the order they were asked.
-fn deciding(questions: &[QuestionView]) -> impl Iterator<Item = &QuestionView> {
-    questions.iter().filter(|q| generated::decides(q.state))
+/// The questions the viewer must decide, in the order they were asked, each with its conversation.
+fn deciding<'a>(
+    journal: &'a Journal,
+    threads: &'a [Thread],
+    questions: &'a [QuestionView],
+) -> impl Iterator<Item = (&'a QuestionView, &'a Thread)> {
+    questions.iter().filter_map(move |q| {
+        let thread = threads.iter().find(|t| t.id == q.question.thread)?;
+        let work = match &thread.target {
+            Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
+            _ => None,
+        };
+        generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+    })
 }
 
 fn works(journal: &Journal) -> Vec<generated::Work> {
@@ -231,19 +245,11 @@ pub fn decisions(
 ) -> Vec<Decision> {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    deciding(questions)
-        .map(|asked| {
-            let thread = &asked.question.thread;
-            let target = threads.iter().find(|t| t.id == *thread);
-            Decision {
-                goal: generated::goal_of(
-                    &target.and_then(|t| object(&t.target)),
-                    &missions,
-                    &works,
-                ),
-                question: asked.question.id.clone(),
-                thread: thread.clone(),
-            }
+    deciding(journal, threads, questions)
+        .map(|(asked, thread)| Decision {
+            goal: generated::goal_of(&object(&thread.target), &missions, &works),
+            question: asked.question.id.clone(),
+            thread: thread.id.clone(),
         })
         .collect()
 }
