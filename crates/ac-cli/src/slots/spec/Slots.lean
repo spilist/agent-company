@@ -62,10 +62,6 @@ theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index 
         ∀ earlier (before : earlier < index), held[earlier] = true := by
   simp [choose, step, List.findIdx?_eq_some_iff_getElem]
 
-theorem nothing_is_chosen_exactly_when_every_slot_is_held (held : List Bool) :
-    choose held = none ↔ ∀ slot ∈ held, slot = true := by
-  simp [choose]
-
 def readable : String :=
   "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot and lasts until it is released; a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
 

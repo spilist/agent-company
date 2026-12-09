@@ -26,7 +26,8 @@ and outlives the claim.
 
 A claim lasts until it is released; a held slot is never taken. When no slot is free, claim fails
 and names each holder. list shows every slot, its holder and its token, so a claim whose holder
-has stopped can be released by anyone. `--hours N` is accepted and ignored.
+has stopped can be released by anyone. A clean tree is also how work waiting for review looks,
+so confirm with the holder or whoever delegated to it before releasing another's claim.
 
 release refuses to drop uncommitted changes or commits that no branch reaches unless --discard is
 given; --discard also releases a slot whose worktree is damaged. A token stops working once its
@@ -144,7 +145,7 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     let mut state: State = match fs::read(&record) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
             format!(
-                "{} is damaged ({error}). Move it aside to start with every slot free; holders must claim again.",
+                "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
                 record.display()
             )
         })?,
@@ -161,7 +162,7 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
 }
 
 fn uncommitted(tree: &Path) -> Result<String> {
-    line(tree, &["status", "--porcelain"])
+    line(tree, &["status", "--porcelain", "--untracked-files=normal"])
 }
 
 fn unreferenced(tree: &Path) -> Result<bool> {
@@ -239,7 +240,7 @@ fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
                 })
                 .collect();
             return Err(format!(
-                "No work slot is free: {}. Ask a holder to release; `ac slot list` shows the token of a holder that has stopped.",
+                "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
                 holders.join("; ")
             )
             .into());
@@ -283,11 +284,11 @@ fn release(token: &str, discard: bool) -> Result<Value> {
             .get_mut(number - 1)
             .ok_or("TOKEN names no slot")?;
         let current = slot.generation == generation;
-        let Some(stays) = generated::step(slot.holder.is_some(), current, Action::Release) else {
+        if generated::step(slot.holder.is_some(), current, Action::Release).is_none() {
             return Err(
                 format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
             );
-        };
+        }
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
         if !discard {
@@ -314,9 +315,7 @@ fn release(token: &str, discard: bool) -> Result<Value> {
         if trimmed {
             let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
         }
-        if !stays {
-            slot.holder = None;
-        }
+        slot.holder = None;
         Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
     })
 }
@@ -349,15 +348,10 @@ pub fn run(args: &[String]) -> Result<()> {
             print!("{}", generated::RULES);
             return Ok(());
         }
-        ["claim", repository, owner, tail @ ..] if !repository.starts_with('-') => {
-            let mut revision = "HEAD";
-            for option in tail.chunks(2) {
-                match option {
-                    ["--ref", value] => revision = value,
-                    ["--hours", _] => {}
-                    _ => return Err(HELP.into()),
-                }
-            }
+        ["claim", repository, owner] if !repository.starts_with('-') => {
+            claim(Path::new(repository), owner, "HEAD")?
+        }
+        ["claim", repository, owner, "--ref", revision] if !repository.starts_with('-') => {
             claim(Path::new(repository), owner, revision)?
         }
         ["release", token] => release(token, false)?,

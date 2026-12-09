@@ -10,7 +10,7 @@ Each definition has a theorem that states exactly when it holds: a claim takes e
 A claim in use is still the slot's claim and finds only its own content, also after its holder stopped, its claim was released by someone else and the slot was claimed again.
 Accepting a release without the current token, or letting a claim take a held slot, makes that check fail; the gate runs both as broken variants.
 
-A claim lasts until it is released; `claim` accepts `--hours N` and ignores it, because callers written for the earlier deadline still pass it, and the option is removed once they stop.
+A claim lasts until it is released, and `--hours` is no longer an option.
 A record written with deadlines is read with them ignored.
 
 The model assumes that the lock file makes each command exclusive, and that anyone who releases another holder's claim does so after that holder has stopped.

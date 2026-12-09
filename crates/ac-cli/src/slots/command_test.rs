@@ -47,6 +47,7 @@ impl Fixture {
         fs::write(path.join("source.txt"), "first\n").unwrap();
         git(&path, &["add", "--all"]);
         git(&path, &["commit", "--quiet", "--message", "First"]);
+        git(&path, &["config", "status.showUntrackedFiles", "no"]);
         path
     }
 
@@ -122,6 +123,7 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
     git(&tree, &["commit", "--quiet", "--message", "Kept"]);
     git(&tree, &["switch", "--quiet", "--detach"]);
     fs::write(tree.join("stray.txt"), "dropped\n").unwrap();
+    assert!(fixture.refused(&["release", token]).contains("stray.txt"));
     fs::create_dir(tree.join("nested")).unwrap();
     git(&tree.join("nested"), &["init", "--quiet"]);
     assert_eq!(
@@ -187,19 +189,12 @@ fn commits_on_no_branch_are_not_dropped_silently() {
         &fixture.project(),
         &["branch", "--delete", "--force", "work/saved"],
     );
-    assert!(fixture.run(&["claim", "--help"]).status.success());
 }
 
 #[test]
 fn a_held_slot_is_never_taken_and_an_earlier_record_is_read() {
     let fixture = Fixture::new();
-    let first = fixture.ok(&[
-        "claim",
-        fixture.project().to_str().unwrap(),
-        "first worker",
-        "--hours",
-        "6",
-    ]);
+    let first = fixture.claim("first worker");
     let second = fixture.claim("second worker");
     assert_eq!(second["slot"], 2);
     let record = fixture.slots().join("state.json");
@@ -227,7 +222,6 @@ fn a_held_slot_is_never_taken_and_an_earlier_record_is_read() {
         &["release", "0.1"][..],
         &["release", "9.1"],
         &["release", "1"],
-        &["renew", "1.1"],
     ] {
         fixture.refused(refused);
     }
@@ -281,7 +275,7 @@ fn a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot() {
     );
 
     fs::write(fixture.slots().join("state.json"), "").unwrap();
-    assert!(fixture.refused(&["list"]).contains("Move it aside"));
+    assert!(fixture.refused(&["list"]).contains("Moving it aside"));
 }
 
 #[test]

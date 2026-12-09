@@ -68,10 +68,11 @@ Dropped because a late release from an earlier holder would then free the next h
 ## Recommendation
 
 Adopt the first option.
-`claim` accepts `--hours` and ignores it for now, because running agents and delegation prompts still pass it; the contract says so and the option goes once they stop.
+`--hours` is removed with the deadline; callers stop passing it at the merge.
 `renew` is removed.
 A record written by the earlier version is read as it is: its deadlines are ignored, so a claim that had lapsed is simply held until released.
 The earlier executable cannot read a record after this one has written it, so the main checkout and the installed `ac` are rebuilt when this merges.
+A clean tree does not show that a holder has stopped, since work waiting for review looks the same, so releasing another's claim is confirmed with the holder or its delegator first.
 
 The model assumes that a person releases another holder's claim only after that holder has stopped; nothing in a shared filesystem enforces it.
 Reconsider if abandoned claims fill the slots often enough that reading a refusal is a burden, or if a second repository claims slots regularly and loses its caches to the first.
