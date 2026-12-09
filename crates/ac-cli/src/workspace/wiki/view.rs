@@ -46,7 +46,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 review_ready,
                 status: generated::proposal_label(current, review_ready),
                 critique_status: generated::critique_label(
-                    proposal.critique.as_ref().map(|c| c.required),
+                    proposal.critique.as_ref().map(|c| u64::from(c.required)),
                     review_ready,
                 ),
                 reviews: super::reviews::recorded(db, &proposal.id)?,
@@ -94,7 +94,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
             publications.push(PublicationView {
                 current: is_current,
-                status: generated::reading(is_current, file, publication.basis.is_some()),
+                status: generated::conclusion_label(is_current, file, publication.basis.is_some()),
                 head: is_head,
                 state,
                 resolved_at,

@@ -1,4 +1,5 @@
 import Lean
+import Translate
 namespace AcWorkspace
 
 inductive Action where
@@ -240,35 +241,25 @@ def readable : String :=
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
   "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
+rust_module rules where
+  emit_type Action
+  emit_type Guard "#[allow(dead_code)]"
+  emit_type Capability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_facts Guard
+  emit_fn required
+  emit_fn Guard.capability
+  emit_fn Action.capability
+  emit_fn allowed
+  emit_fn granted
+  emit_fn commissioned
+  emit_fn reviewEligible
+  emit_fn reviewReady
+  emit_fn fresh
+
 def rustSource : String :=
   "// Generated from journal/spec/Workspace.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
   "pub const COMMAND_DESCRIPTIONS: &str = " ++ (Lean.Json.str commandDescriptions.compress).compress ++ ";\n\n" ++
-  "#[derive(Clone, Copy)]\npub enum Action {\n" ++
-  String.join (actions.map fun a => "    " ++ a.name ++ ",\n") ++ "}\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]\npub enum Capability {\n" ++
-  String.join (capabilities.map fun c => "    " ++ c.name ++ ",\n") ++ "}\n\n" ++
-  "#[derive(Default)]\npub struct Facts {\n" ++
-  String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
-  "impl Action {\n    /// The delegated capability this action's decision rests on, if its rule names one.\n    #[rustfmt::skip]\n    pub fn capability(self) -> Option<Capability> {\n        match self {\n" ++
-  String.join (actions.map fun a => "            Self::" ++ a.name ++ " => " ++
-    (match a.capability with | some c => "Some(Capability::" ++ c.name ++ ")" | none => "None") ++ ",\n") ++
-  "        }\n    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn allowed(action: Action, facts: Facts) -> bool {\n" ++
-  "    facts.authenticated && match action {\n" ++
-  String.join (actions.map fun a => "        Action::" ++ a.name ++ " => " ++
-    String.intercalate " && " ((required a).map fun g => "facts." ++ g.name) ++ ",\n") ++
-  "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {\n    match (actor, scope, capability, revoked) {\n" ++
-  String.join ([false,true].flatMap fun a => [false,true].flatMap fun s => [false,true].flatMap fun c => [false,true].map fun r =>
-    s!"        ({a}, {s}, {c}, {r}) => {granted a s c r},\n") ++ "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {\n    match (subject, independent, complete, available, disposed, blockers) {\n" ++
-  String.join ([false,true].flatMap fun s => [false,true].flatMap fun i => [false,true].flatMap fun c => [false,true].flatMap fun a => [false,true].flatMap fun d => [false,true].map fun b =>
-    s!"        ({s}, {i}, {c}, {a}, {d}, {b}) => {reviewEligible s i c a d b},\n") ++ "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {\n    match (actor, scope, capability, revoked, generation, enrolled) {\n" ++
-  String.join ([false,true].flatMap fun a => [false,true].flatMap fun s => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].flatMap fun g => [false,true].map fun e =>
-    s!"        ({a}, {s}, {c}, {r}, {g}, {e}) => {commissioned a s c r g e},\n") ++ "    }\n}\n\n" ++
-  "/// Whether a reading still stands for the present: its source reported within the validity it declared.\npub fn fresh(age_seconds: u64, valid_seconds: u64) -> bool {\n    age_seconds <= valid_seconds\n}\n\n" ++
-  "pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {\n    required <= 2 && eligible >= required && !blockers\n}\n\n" ++ rustCommands
+  rules.rust ++ rustCommands
 
 end AcWorkspace

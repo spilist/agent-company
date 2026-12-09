@@ -3,27 +3,76 @@ use crate::journal::generated::Phase;
 use crate::workspace::types::{Attention, Level};
 
 /// Work that no longer changes: accepted by its consumer or cancelled.
-pub fn finished(phase: Phase) -> bool {
-    matches!(phase, Phase::Accepted | Phase::Cancelled)
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn finished(x: Phase) -> bool {
+    match x {
+        Phase::Accepted => true,
+        Phase::Cancelled => true,
+        _ => false,
+    }
 }
 
 /// A goal is closed once it has work and all of it is finished.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn goal_closed(work: &[Phase]) -> bool {
-    !work.is_empty() && work.iter().all(|phase| finished(*phase))
+    !work.is_empty() && work.iter().all(|&a| finished(a))
+}
+
+/// Whether a journal entry was recorded before the interpretation; times are milliseconds and
+/// `none` is a time that could not be read.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn earlier(frame: u64, x: Option<u64>) -> bool {
+    match x {
+        Some(entry) => entry < frame,
+        None => false,
+    }
 }
 
 /// An interpretation stands while the conversation's basis is the one it read and every journal
-/// entry about the work it concerns was recorded before it; times are milliseconds and `None` is
-/// a time that could not be read.
+/// entry about the work it concerns was recorded before it.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn frame_current(basis: bool, frame: Option<u64>, entries: &[Option<u64>]) -> bool {
-    basis
-        && frame.is_some_and(|recorded| {
-            entries
-                .iter()
-                .all(|entry| entry.is_some_and(|entry| entry < recorded))
-        })
+    basis && (match frame {
+        Some(entry) => entries.iter().all(|&a| earlier(entry, a)),
+        None => false,
+    })
 }
 
+/// A journal task and the mission it belongs to, by id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Work {
+    pub task: String,
+    pub mission: String,
+}
+
+/// What an interpretation names: its conversation's target, its links, and what that conversation
+/// was interpreted into. `interpretations` pairs a conversation with the mission or task made from it.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn named(thread: &str, target: &Option<String>, links: &[String], interpretations: &[(String, String)]) -> Vec<String> {
+    [[target.to_owned().into_iter().collect::<Vec<_>>(), links.to_owned()].concat(), (&interpretations.iter().filter(|&x_1| (*(&x_1.0) == *thread)).cloned().collect::<Vec<_>>()).iter().map(|x| x.1.to_owned()).collect::<Vec<_>>()].concat()
+}
+
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn touches(names: &[String], work: &Work) -> bool {
+    names.iter().any(|candidate| *candidate == *(&work.task)) || names.iter().any(|candidate| *candidate == *(&work.mission))
+}
+
+/// What an interpretation concerns: what it names, each named task's mission, and each named
+/// mission's tasks. Missions and tasks are told apart by the journal, not by how they were named:
+/// their ids are request keys, which the journal keeps distinct.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn concerned(names: &[String], journal: &[Work]) -> Vec<String> {
+    [names.to_owned(), (&journal.iter().filter(|&work_1| touches(names, work_1)).cloned().collect::<Vec<_>>()).iter().flat_map(|work| vec![work.task.to_owned(), work.mission.to_owned()]).collect::<Vec<_>>()].concat()
+}
+
+/// How a question reads to the one looking at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asking {
@@ -35,24 +84,18 @@ pub enum Asking {
 }
 
 #[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> Asking {
-    match (answered, superseded, current, mine) {
-        (false, false, false, false) => Asking::Stale,
-        (false, false, false, true) => Asking::Stale,
-        (false, false, true, false) => Asking::Waiting,
-        (false, false, true, true) => Asking::Yours,
-        (false, true, false, false) => Asking::Superseded,
-        (false, true, false, true) => Asking::Superseded,
-        (false, true, true, false) => Asking::Superseded,
-        (false, true, true, true) => Asking::Superseded,
-        (true, false, false, false) => Asking::Answered,
-        (true, false, false, true) => Asking::Answered,
-        (true, false, true, false) => Asking::Answered,
-        (true, false, true, true) => Asking::Answered,
-        (true, true, false, false) => Asking::Answered,
-        (true, true, false, true) => Asking::Answered,
-        (true, true, true, false) => Asking::Answered,
-        (true, true, true, true) => Asking::Answered,
+    if answered {
+        Asking::Answered
+    } else if superseded {
+        Asking::Superseded
+    } else if !current {
+        Asking::Stale
+    } else if !mine {
+        Asking::Waiting
+    } else {
+        Asking::Yours
     }
 }
 
@@ -68,160 +111,153 @@ pub enum Status {
     YourAttention,
     CommanderAttention,
     MainToResolve,
+    Work(Phase),
     Awaiting,
     Conversation,
-    Work(Phase),
-}
-
-impl Status {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::YourDecision => "your_decision",
-            Self::YourAssessment => "your_assessment",
-            Self::QuestionStale => "question_stale",
-            Self::NewInput => "new_input",
-            Self::KnowledgeStale => "knowledge_stale",
-            Self::NeedsOwner => "needs_owner",
-            Self::YourAttention => "your_attention",
-            Self::CommanderAttention => "commander_attention",
-            Self::MainToResolve => "main_to_resolve",
-            Self::Awaiting => "awaiting",
-            Self::Conversation => "conversation",
-            Self::Work(_) => "work",
-        }
-    }
-    /// The words a standing is shown with; work the commander has spoken on is marked as work.
-    #[rustfmt::skip]
-    pub fn label(self, spoken: bool) -> &'static str {
-        match (self, spoken) {
-            (Self::YourDecision, _) => "Your decision",
-            (Self::YourAssessment, _) => "Your assessment",
-            (Self::QuestionStale, _) => "Question needs updating",
-            (Self::NewInput, _) => "New input to consider",
-            (Self::KnowledgeStale, _) => "Knowledge needs review",
-            (Self::NeedsOwner, _) => "Needs an owner",
-            (Self::YourAttention, _) => "Your attention",
-            (Self::CommanderAttention, _) => "Commander attention",
-            (Self::MainToResolve, _) => "Main to resolve",
-            (Self::Awaiting, _) => "Awaiting a response",
-            (Self::Conversation, _) => "Conversation",
-            (Self::Work(Phase::Ready), false) => "Ready for pickup",
-            (Self::Work(Phase::Ready), true) => "Work · Ready for pickup",
-            (Self::Work(Phase::Running), false) => "In progress",
-            (Self::Work(Phase::Running), true) => "Work · In progress",
-            (Self::Work(Phase::Waiting), false) => "Waiting on a condition",
-            (Self::Work(Phase::Waiting), true) => "Work · Waiting on a condition",
-            (Self::Work(Phase::Reported), false) => "Needs consumer assessment",
-            (Self::Work(Phase::Reported), true) => "Work · Needs consumer assessment",
-            (Self::Work(Phase::Accepted), false) => "Complete",
-            (Self::Work(Phase::Accepted), true) => "Work · Complete",
-            (Self::Work(Phase::Cancelled), false) => "Cancelled",
-            (Self::Work(Phase::Cancelled), true) => "Work · Cancelled",
-        }
-    }
 }
 
 /// The facts a conversation's standing is read from, for the one looking at it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
+    /// A current open question names the viewer as its respondent.
     pub asked: bool,
+    /// The viewer is the consumer named by the conversation's task.
     pub consumer: bool,
+    /// An open question's context changed after it was asked.
     pub outdated: bool,
     pub framed: bool,
+    /// The latest interpretation is still current.
     pub current: bool,
     pub raised: Attention,
     pub published: bool,
+    /// The adopted knowledge still matches its file and basis.
     pub verified: bool,
     pub phase: Option<Phase>,
     pub owned: bool,
+    /// The viewer is the commander.
     pub commander: bool,
+    /// Unread input awaits the conversation's receiver.
     pub pending: bool,
 }
 
-/// The words a task's phase is shown with.
 #[rustfmt::skip]
-pub fn phase_label(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Ready => "Ready for pickup",
-        Phase::Running => "In progress",
-        Phase::Waiting => "Waiting on a condition",
-        Phase::Reported => "Needs consumer assessment",
-        Phase::Accepted => "Complete",
-        Phase::Cancelled => "Cancelled",
-    }
+#[allow(clippy::all, unused_parens)]
+pub fn assessing(t: &Thread) -> bool {
+    (t.phase == Some(Phase::Reported)) && t.consumer
 }
 
-/// What an interpretation names: its conversation's target, its links, and what that conversation
-/// was interpreted into; `interpretations` pairs a conversation with what was made from it.
 #[rustfmt::skip]
-pub fn named(thread: &str, target: Option<&str>, links: &[&str], interpretations: &[(&str, &str)]) -> Vec<String> {
-    target.into_iter()
-        .chain(links.iter().copied())
-        .chain(interpretations.iter().filter(|(of, _)| *of == thread).map(|(_, object)| *object))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// What an interpretation concerns: what it names, each named task's mission, and each named
-/// mission's tasks; `journal` pairs each task with its mission.
-#[rustfmt::skip]
-pub fn concerned(names: &[String], journal: &[(&str, &str)]) -> Vec<String> {
-    let touched = |id: &str| names.iter().any(|name| name == id);
-    names.iter().cloned()
-        .chain(journal.iter().filter(|(task, mission)| touched(task) || touched(mission))
-            .flat_map(|(task, mission)| [(*task).to_owned(), (*mission).to_owned()]))
-        .collect()
-}
-
-fn assessing(thread: &Thread) -> bool {
-    thread.phase == Some(Phase::Reported) && thread.consumer
-}
-
-pub fn status(thread: &Thread) -> Status {
-    if thread.asked {
-        return Status::YourDecision;
-    }
-    if assessing(thread) {
-        return Status::YourAssessment;
-    }
-    if thread.outdated {
-        return Status::QuestionStale;
-    }
-    if thread.framed && !thread.current {
-        return Status::NewInput;
-    }
-    if thread.published && !thread.verified {
-        return Status::KnowledgeStale;
-    }
-    if let Some(phase) = thread.phase.filter(|phase| finished(*phase)) {
-        return Status::Work(phase);
-    }
-    if !thread.owned {
-        return Status::NeedsOwner;
-    }
-    if thread.framed {
-        match thread.raised {
-            Attention::Commander if thread.commander => return Status::YourAttention,
-            Attention::Commander => return Status::CommanderAttention,
-            Attention::Main => return Status::MainToResolve,
-            Attention::Owner | Attention::None => (),
+#[allow(clippy::all, unused_parens)]
+pub fn status(t: &Thread) -> Status {
+    if t.asked {
+        Status::YourDecision
+    } else if assessing(t) {
+        Status::YourAssessment
+    } else if t.outdated {
+        Status::QuestionStale
+    } else if t.framed && !t.current {
+        Status::NewInput
+    } else if t.published && !t.verified {
+        Status::KnowledgeStale
+    } else {
+        match t.phase.filter(|&a| finished(a)) {
+            Some(phase) => Status::Work(phase),
+            None => {
+                if !t.owned {
+                    Status::NeedsOwner
+                } else if t.framed && (t.raised == Attention::Commander) {
+                    if t.commander {
+                        Status::YourAttention
+                    } else {
+                        Status::CommanderAttention
+                    }
+                } else if t.framed && (t.raised == Attention::Main) {
+                    Status::MainToResolve
+                } else {
+                    match t.phase {
+                        Some(phase_1) => Status::Work(phase_1),
+                        None => {
+                            if t.pending {
+                                Status::Awaiting
+                            } else {
+                                Status::Conversation
+                            }
+                        }
+                    }
+                }
+            }
         }
-    }
-    match thread.phase {
-        Some(phase) => Status::Work(phase),
-        None if thread.pending => Status::Awaiting,
-        None => Status::Conversation,
     }
 }
 
 /// Whether the conversation is counted among those that need the viewer.
-pub fn needs_me(thread: &Thread) -> bool {
-    let raised = match thread.raised {
-        Attention::Commander => true,
-        Attention::Owner | Attention::Main | Attention::None => false,
-    };
-    thread.asked || (thread.commander && thread.framed && raised) || assessing(thread)
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn needs_me(t: &Thread) -> bool {
+    (t.asked || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
 }
 
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn phase_label(x: Phase) -> String {
+    match x {
+        Phase::Ready => "Ready for pickup".to_owned(),
+        Phase::Running => "In progress".to_owned(),
+        Phase::Waiting => "Waiting on a condition".to_owned(),
+        Phase::Reported => "Needs consumer assessment".to_owned(),
+        Phase::Accepted => "Complete".to_owned(),
+        Phase::Cancelled => "Cancelled".to_owned(),
+    }
+}
+
+/// The name a standing is reported under.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn status_name(x: Status) -> String {
+    match x {
+        Status::YourDecision => "your_decision".to_owned(),
+        Status::YourAssessment => "your_assessment".to_owned(),
+        Status::QuestionStale => "question_stale".to_owned(),
+        Status::NewInput => "new_input".to_owned(),
+        Status::KnowledgeStale => "knowledge_stale".to_owned(),
+        Status::NeedsOwner => "needs_owner".to_owned(),
+        Status::YourAttention => "your_attention".to_owned(),
+        Status::CommanderAttention => "commander_attention".to_owned(),
+        Status::MainToResolve => "main_to_resolve".to_owned(),
+        Status::Work(_) => "work".to_owned(),
+        Status::Awaiting => "awaiting".to_owned(),
+        Status::Conversation => "conversation".to_owned(),
+    }
+}
+
+/// The words a standing is shown with; work the commander has spoken on is marked as work so its
+/// phase is not read as an answer to the message.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn status_label(spoken: bool, x: Status) -> String {
+    match x {
+        Status::YourDecision => "Your decision".to_owned(),
+        Status::YourAssessment => "Your assessment".to_owned(),
+        Status::QuestionStale => "Question needs updating".to_owned(),
+        Status::NewInput => "New input to consider".to_owned(),
+        Status::KnowledgeStale => "Knowledge needs review".to_owned(),
+        Status::NeedsOwner => "Needs an owner".to_owned(),
+        Status::YourAttention => "Your attention".to_owned(),
+        Status::CommanderAttention => "Commander attention".to_owned(),
+        Status::MainToResolve => "Main to resolve".to_owned(),
+        Status::Awaiting => "Awaiting a response".to_owned(),
+        Status::Conversation => "Conversation".to_owned(),
+        Status::Work(phase) => {
+            [(if spoken {
+                "Work · ".to_owned()
+            } else {
+                "".to_owned()
+            }), phase_label(phase)].concat()
+        }
+    }
+}
+
+/// How a message stands against what has been adopted and interpreted so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
@@ -230,12 +266,14 @@ pub enum Mark {
     Covered,
 }
 
-/// How a message stands against the counts of messages the adopted knowledge and the latest
-/// interpretation read; `index` is its place in its conversation from zero.
+/// `adopted` and `interpreted` count the messages the adopted knowledge and the latest
+/// interpretation read; `index` is the message's place in its conversation from zero.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark {
-    if adopted.is_some_and(|count| count <= index) {
+    if adopted.is_some_and(|x_1| (x_1 <= index)) {
         Mark::Uncovered
-    } else if interpreted.is_some_and(|count| count <= index) {
+    } else if interpreted.is_some_and(|x| (x <= index)) {
         Mark::Recent
     } else {
         Mark::Covered
@@ -243,10 +281,209 @@ pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark 
 }
 
 /// The order standing conditions are listed in; lower comes first.
-pub fn urgency(level: Level) -> u8 {
-    match level {
-        Level::Ok => 2,
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn urgency(x: Level) -> u64 {
+    match x {
         Level::Attention => 0,
         Level::Unknown => 1,
+        Level::Ok => 2,
     }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Phase {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Ready" => Self::Ready,
+            "Running" => Self::Running,
+            "Waiting" => Self::Waiting,
+            "Reported" => Self::Reported,
+            "Accepted" => Self::Accepted,
+            "Cancelled" => Self::Cancelled,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Ready => serde_json::json!(["Ready"]),
+            Self::Running => serde_json::json!(["Running"]),
+            Self::Waiting => serde_json::json!(["Waiting"]),
+            Self::Reported => serde_json::json!(["Reported"]),
+            Self::Accepted => serde_json::json!(["Accepted"]),
+            Self::Cancelled => serde_json::json!(["Cancelled"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Attention {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Owner" => Self::Owner,
+            "Main" => Self::Main,
+            "Commander" => Self::Commander,
+            "None" => Self::None,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Owner => serde_json::json!(["Owner"]),
+            Self::Main => serde_json::json!(["Main"]),
+            Self::Commander => serde_json::json!(["Commander"]),
+            Self::None => serde_json::json!(["None"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Level {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Ok" => Self::Ok,
+            "Attention" => Self::Attention,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Ok => serde_json::json!(["Ok"]),
+            Self::Attention => serde_json::json!(["Attention"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Work {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { task: crate::test_lean::Case::read(&value[0]), mission: crate::test_lean::Case::read(&value[1]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.task), crate::test_lean::Case::show(&self.mission)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Asking {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Answered" => Self::Answered,
+            "Superseded" => Self::Superseded,
+            "Stale" => Self::Stale,
+            "Waiting" => Self::Waiting,
+            "Yours" => Self::Yours,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Answered => serde_json::json!(["Answered"]),
+            Self::Superseded => serde_json::json!(["Superseded"]),
+            Self::Stale => serde_json::json!(["Stale"]),
+            Self::Waiting => serde_json::json!(["Waiting"]),
+            Self::Yours => serde_json::json!(["Yours"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Status {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "YourDecision" => Self::YourDecision,
+            "YourAssessment" => Self::YourAssessment,
+            "QuestionStale" => Self::QuestionStale,
+            "NewInput" => Self::NewInput,
+            "KnowledgeStale" => Self::KnowledgeStale,
+            "NeedsOwner" => Self::NeedsOwner,
+            "YourAttention" => Self::YourAttention,
+            "CommanderAttention" => Self::CommanderAttention,
+            "MainToResolve" => Self::MainToResolve,
+            "Work" => Self::Work(crate::test_lean::Case::read(&value[1])),
+            "Awaiting" => Self::Awaiting,
+            "Conversation" => Self::Conversation,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::YourDecision => serde_json::json!(["YourDecision"]),
+            Self::YourAssessment => serde_json::json!(["YourAssessment"]),
+            Self::QuestionStale => serde_json::json!(["QuestionStale"]),
+            Self::NewInput => serde_json::json!(["NewInput"]),
+            Self::KnowledgeStale => serde_json::json!(["KnowledgeStale"]),
+            Self::NeedsOwner => serde_json::json!(["NeedsOwner"]),
+            Self::YourAttention => serde_json::json!(["YourAttention"]),
+            Self::CommanderAttention => serde_json::json!(["CommanderAttention"]),
+            Self::MainToResolve => serde_json::json!(["MainToResolve"]),
+            Self::Work(a0) => serde_json::json!(["Work", crate::test_lean::Case::show(a0)]),
+            Self::Awaiting => serde_json::json!(["Awaiting"]),
+            Self::Conversation => serde_json::json!(["Conversation"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Thread {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { asked: crate::test_lean::Case::read(&value[0]), consumer: crate::test_lean::Case::read(&value[1]), outdated: crate::test_lean::Case::read(&value[2]), framed: crate::test_lean::Case::read(&value[3]), current: crate::test_lean::Case::read(&value[4]), raised: crate::test_lean::Case::read(&value[5]), published: crate::test_lean::Case::read(&value[6]), verified: crate::test_lean::Case::read(&value[7]), phase: crate::test_lean::Case::read(&value[8]), owned: crate::test_lean::Case::read(&value[9]), commander: crate::test_lean::Case::read(&value[10]), pending: crate::test_lean::Case::read(&value[11]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.asked), crate::test_lean::Case::show(&self.consumer), crate::test_lean::Case::show(&self.outdated), crate::test_lean::Case::show(&self.framed), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.raised), crate::test_lean::Case::show(&self.published), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.owned), crate::test_lean::Case::show(&self.commander), crate::test_lean::Case::show(&self.pending)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Mark {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Uncovered" => Self::Uncovered,
+            "Recent" => Self::Recent,
+            "Covered" => Self::Covered,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Uncovered => serde_json::json!(["Uncovered"]),
+            Self::Recent => serde_json::json!(["Recent"]),
+            Self::Covered => serde_json::json!(["Covered"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "finished" => finished(Case::read(&args[0])).show(),
+        "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
+        "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
+        "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
+        "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
+        "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
+        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "assessing" => assessing(&<Thread>::read(&args[0])).show(),
+        "status" => status(&<Thread>::read(&args[0])).show(),
+        "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
+        "phase_label" => phase_label(Case::read(&args[0])).show(),
+        "status_name" => status_name(Case::read(&args[0])).show(),
+        "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "urgency" => urgency(Case::read(&args[0])).show(),
+        _ => return None,
+    })
 }

@@ -1,4 +1,5 @@
 import Lean
+import Translate
 
 namespace AcDelivery
 
@@ -182,39 +183,28 @@ def facts (i r o e q : Bool) : Guard → Bool
 def readable : String :=
   "A new native attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
-def rustEnum (name : String) (variants : List String) : String :=
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
-  "#[serde(rename_all = \"snake_case\")]\npub enum " ++ name ++ " {\n" ++
-  String.join (variants.map fun v => "    " ++ v ++ ",\n") ++ "}\n\n"
+/-- The words an attempt is shown with: one left unresolved on a replaced route reads as stale. -/
+def label (phase : Phase) (current : Bool) : String := (shown phase current).label
+
+rust_module rules where
+  emit_type Availability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn canStart
+  emit_fn due
+  emit_type Phase "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Guard "#[allow(dead_code)]"
+  emit_facts Guard
+  emit_fn blocks
+  emit_fn shown
+  emit_fn Phase.label
+  emit_fn label
+  emit_type Note "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn note
+  emit_fn step
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
-  rustEnum "Availability" (availabilities.map Availability.name) ++
-  "pub fn can_start(availability: Availability) -> bool {\n    match availability {\n" ++
-  String.join (availabilities.map fun a => s!"        Availability::{a.name} => {canStart a},\n") ++
-  "    }\n}\n\n" ++
-  "/// Whether a conversation's unread input may be claimed: a non-automated author wrote some of it,\n/// or its oldest message has waited at least the conversation's hold.\npub fn due(hold_seconds: u64, age_seconds: u64, direct: bool) -> bool {\n    direct || hold_seconds <= age_seconds\n}\n\n" ++
-  rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
-  "#[derive(Default)]\npub struct Facts {\n" ++
-  String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
-  "#[rustfmt::skip]\npub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {\n    match (phase, current, received, conflict) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].map fun x =>
-    s!"        (Phase::{p.name}, {c}, {r}, {x}) => {blocks p c r x},\n") ++ "    }\n}\n\n" ++
-  "/// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.\n#[rustfmt::skip]\npub fn label(phase: Phase, current: bool) -> &'static str {\n    match (phase, current) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].map fun c =>
-    s!"        (Phase::{p.name}, {c}) => " ++ (Lean.Json.str (shown p c).label).compress ++ ",\n") ++ "    }\n}\n\n" ++
-  rustEnum "Note" (notes.map Note.name) ++
-  "/// What an attempt's reader is told beside its phase.\n#[rustfmt::skip]\npub fn note(phase: Phase, current: bool, received: bool) -> Note {\n    match (phase, current, received) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].map fun r =>
-    s!"        (Phase::{p.name}, {c}, {r}) => Note::{(note p c r).name},\n") ++ "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {\n" ++
-  "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {\n" ++
-  String.join (combinations.filterMap fun (p,a,i,r,o,e,q) =>
-    match step p a (facts i r o e q) with
-    | none => none
-    | some next => some s!"        (Phase::{p.name}, Action::{a.name}, {i}, {r}, {o}, {e}, {q}) => Some(Phase::{next.name}),\n") ++
-  "        _ => None,\n    }\n}\n"
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 def tlaSource : String :=

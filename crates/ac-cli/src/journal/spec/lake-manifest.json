@@ -1,6 +1,14 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [],
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "ac_translate",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../../../spec",
+   "copy": false,
+   "configFile": "lakefile.toml"}],
  "name": "ac_journal_contract",
  "lakeDir": ".lake",
  "fixedToolchain": false}

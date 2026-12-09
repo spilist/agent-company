@@ -1,4 +1,5 @@
 import Lean
+import Translate
 
 namespace AcPublication
 
@@ -77,10 +78,13 @@ theorem a_file_that_does_not_match_is_named_before_anything_else (file : Option 
     (covered : Bool) (unmatched : file ≠ some .matching) :
     reading false file covered = .unverified file := by simp [reading, unmatched]
 
+def File.word : File → String
+  | .missing => "missing" | .matching => "matching" | .different => "different"
+
 def Reading.label : Reading → String
   | .verified => "Current · verified"
   | .unverified file =>
-    "File " ++ (match file with | some f => f.name.toLower | none => "unavailable") ++ " · unverified"
+    "File " ++ (match file with | some f => f.word | none => "unavailable") ++ " · unverified"
   | .outdated => "Outdated · input or evidence changed"
   | .historical => "Historical · coverage unknown"
 
@@ -106,12 +110,6 @@ theorem an_unrecorded_selection_is_not_read_as_none_selected (ready : Bool) :
 theorem any_selected_critique_reads_as_an_unrecorded_selection_does (count : Nat) (ready : Bool) :
     critiqueLabel (some (count + 1)) ready = critiqueLabel none ready := by simp [critiqueLabel]
 
-def observed : List (Option File) := none :: files.map some
-
-def rustEnum (name : String) (variants : List String) : String :=
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum " ++ name ++ " {\n" ++
-  String.join (variants.map fun name => "    " ++ name ++ ",\n") ++ "}\n\n"
-
 def combinations : List (Bool × Bool × Bool × Bool × Bool × File) :=
   [false,true].flatMap fun c => [false,true].flatMap fun p => [false,true].flatMap fun m =>
   [false,true].flatMap fun a => [false,true].flatMap fun r => files.map fun f => (c,p,m,a,r,f)
@@ -121,23 +119,25 @@ def readable : String :=
   "| Current basis | Same previous | Coverage current | Authority valid | Review ready | File | Decision |\n|---|---|---|---|---|---|---|\n" ++
   String.join (combinations.map fun (c,p,m,a,r,f) => s!"| {c} | {p} | {m} | {a} | {r} | {f.name} | {(decide c p m a r f).name} |\n")
 
+/-- The words an adopted conclusion is shown with. -/
+def conclusionLabel (current : Bool) (file : Option File) (covered : Bool) : String :=
+  (reading current file covered).label
+
+rust_module rules where
+  emit_type File
+  emit_type Decision
+  emit_fn decide
+  emit_type Reading
+  emit_fn reading
+  emit_fn File.word
+  emit_fn Reading.label
+  emit_fn conclusionLabel
+  emit_fn proposalLabel
+  emit_fn critiqueLabel
+
 def rustSource : String :=
   "// Generated from journal/spec/Publication.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
-  rustEnum "File" (files.map File.name) ++ rustEnum "Decision" (decisions.map Decision.name) ++
-  "#[rustfmt::skip]\npub fn decide(current: bool, previous: bool, covered: bool, authorized: bool, reviewed: bool, file: File) -> Decision {\n    match (current, previous, covered, authorized, reviewed, file) {\n" ++
-  String.join (combinations.map fun (c,p,m,a,r,f) =>
-    s!"        ({c}, {p}, {m}, {a}, {r}, File::{f.name}) => Decision::{(decide c p m a r f).name},\n") ++ "    }\n}\n\n" ++
-  "/// How an adopted conclusion reads; `file` is `None` when the file could not be observed.\n#[rustfmt::skip]\npub fn reading(current: bool, file: Option<File>, covered: bool) -> &'static str {\n    match (current, file, covered) {\n" ++
-  String.join ([false,true].flatMap fun c => observed.flatMap fun f => [false,true].map fun b =>
-    s!"        ({c}, " ++ (match f with | some f => s!"Some(File::{f.name})" | none => "None") ++ s!", {b}) => " ++
-    (Lean.Json.str (reading c f b).label).compress ++ ",\n") ++ "    }\n}\n\n" ++
-  "/// A proposal is offered for adoption only on its current basis and with its required critique.\n#[rustfmt::skip]\npub fn proposal_label(current: bool, ready: bool) -> &'static str {\n    match (current, ready) {\n" ++
-  String.join ([false,true].flatMap fun c => [false,true].map fun r =>
-    s!"        ({c}, {r}) => " ++ (Lean.Json.str (proposalLabel c r)).compress ++ ",\n") ++ "    }\n}\n\n" ++
-  "/// `required` is the number of independent critiques the proposal selected, if it recorded one.\n#[rustfmt::skip]\npub fn critique_label(required: Option<u8>, ready: bool) -> &'static str {\n    match (required == Some(0), ready) {\n" ++
-  String.join ([some 0, none].flatMap fun q => [false,true].map fun r =>
-    s!"        ({q == some 0}, {r}) => " ++ (Lean.Json.str (critiqueLabel q r)).compress ++ ",\n") ++ "    }\n}\n"
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 def tlaSource : String :=

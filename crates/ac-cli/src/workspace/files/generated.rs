@@ -1,7 +1,8 @@
 // Generated from journal/spec/MachineFiles.lean.
 pub const RULES: &str = "File reads require authenticated access, an exposed entry, an allowed path, a handle confined to its original anchor, and a supported entry type.\n\n| Request at a stable observation | Permitted | Returns bytes |\n|---|---|---|\n| Request::Metadata | true | false |\n| Request::Content(ExpectedVersion::Absent) | false | false |\n| Request::Content(ExpectedVersion::Invalid) | false | false |\n| Request::Content(ExpectedVersion::Different) | false | false |\n| Request::Content(ExpectedVersion::Matching) | true | true |\n\n| Existing viewer state | Operation | Result |\n|---|---|---|\n| Absent | Activate | Reject |\n| Absent | Renew | Reject |\n| Absent | Close | Absent |\n| Reserved | Activate | Active |\n| Reserved | Renew | Reject |\n| Reserved | Close | Absent |\n| Active | Activate | Active |\n| Active | Renew | Active |\n| Active | Close | Absent |\n";
 
-#[derive(Debug, Clone, Copy)]
+/// Native credential and original-root descriptor adapters establish these facts.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
     pub authenticated: bool,
     pub exposed_root: bool,
@@ -19,6 +20,7 @@ pub enum Observation {
     Observed,
 }
 
+/// Token states describe metadata observations, not immutable-content proofs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpectedVersion {
@@ -35,6 +37,7 @@ pub enum Request {
     Content(ExpectedVersion),
 }
 
+/// Absent includes closed, expired and old-epoch identities; only reserve mints a fresh ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ViewState {
@@ -52,110 +55,197 @@ pub enum ViewAction {
 }
 
 #[rustfmt::skip]
-pub fn accessible(a: Access) -> bool {
-    match (a.authenticated, a.exposed_root, a.allowed_path, a.confined_handle, a.supported_entry) {
-        (false, false, false, false, false) => false,
-        (false, false, false, false, true) => false,
-        (false, false, false, true, false) => false,
-        (false, false, false, true, true) => false,
-        (false, false, true, false, false) => false,
-        (false, false, true, false, true) => false,
-        (false, false, true, true, false) => false,
-        (false, false, true, true, true) => false,
-        (false, true, false, false, false) => false,
-        (false, true, false, false, true) => false,
-        (false, true, false, true, false) => false,
-        (false, true, false, true, true) => false,
-        (false, true, true, false, false) => false,
-        (false, true, true, false, true) => false,
-        (false, true, true, true, false) => false,
-        (false, true, true, true, true) => false,
-        (true, false, false, false, false) => false,
-        (true, false, false, false, true) => false,
-        (true, false, false, true, false) => false,
-        (true, false, false, true, true) => false,
-        (true, false, true, false, false) => false,
-        (true, false, true, false, true) => false,
-        (true, false, true, true, false) => false,
-        (true, false, true, true, true) => false,
-        (true, true, false, false, false) => false,
-        (true, true, false, false, true) => false,
-        (true, true, false, true, false) => false,
-        (true, true, false, true, true) => false,
-        (true, true, true, false, false) => false,
-        (true, true, true, false, true) => false,
-        (true, true, true, true, false) => false,
-        (true, true, true, true, true) => true,
-    }
+#[allow(clippy::all, unused_parens)]
+pub fn accessible(a: &Access) -> bool {
+    (((a.authenticated && a.exposed_root) && a.allowed_path) && a.confined_handle) && a.supported_entry
 }
 
 #[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn observe(reachable: bool, present: bool, stable: bool) -> Observation {
-    match (reachable, present, stable) {
-        (false, false, false) => Observation::Unavailable,
-        (false, false, true) => Observation::Unavailable,
-        (false, true, false) => Observation::Unavailable,
-        (false, true, true) => Observation::Unavailable,
-        (true, false, false) => Observation::Missing,
-        (true, false, true) => Observation::Missing,
-        (true, true, false) => Observation::Changed,
-        (true, true, true) => Observation::Observed,
+    if !reachable {
+        Observation::Unavailable
+    } else if !present {
+        Observation::Missing
+    } else if !stable {
+        Observation::Changed
+    } else {
+        Observation::Observed
     }
 }
 
 #[rustfmt::skip]
-pub fn permitted(a: Access, o: Observation, r: Request) -> bool {
-    accessible(a) && match (o, r) {
-        (Observation::Unavailable, Request::Metadata) => false,
-        (Observation::Unavailable, Request::Content(ExpectedVersion::Absent)) => false,
-        (Observation::Unavailable, Request::Content(ExpectedVersion::Invalid)) => false,
-        (Observation::Unavailable, Request::Content(ExpectedVersion::Different)) => false,
-        (Observation::Unavailable, Request::Content(ExpectedVersion::Matching)) => false,
-        (Observation::Missing, Request::Metadata) => false,
-        (Observation::Missing, Request::Content(ExpectedVersion::Absent)) => false,
-        (Observation::Missing, Request::Content(ExpectedVersion::Invalid)) => false,
-        (Observation::Missing, Request::Content(ExpectedVersion::Different)) => false,
-        (Observation::Missing, Request::Content(ExpectedVersion::Matching)) => false,
-        (Observation::Changed, Request::Metadata) => false,
-        (Observation::Changed, Request::Content(ExpectedVersion::Absent)) => false,
-        (Observation::Changed, Request::Content(ExpectedVersion::Invalid)) => false,
-        (Observation::Changed, Request::Content(ExpectedVersion::Different)) => false,
-        (Observation::Changed, Request::Content(ExpectedVersion::Matching)) => false,
-        (Observation::Observed, Request::Metadata) => true,
-        (Observation::Observed, Request::Content(ExpectedVersion::Absent)) => false,
-        (Observation::Observed, Request::Content(ExpectedVersion::Invalid)) => false,
-        (Observation::Observed, Request::Content(ExpectedVersion::Different)) => false,
-        (Observation::Observed, Request::Content(ExpectedVersion::Matching)) => true,
+#[allow(clippy::all, unused_parens)]
+pub fn request_allowed(x: Request) -> bool {
+    match x {
+        Request::Metadata => true,
+        Request::Content(ExpectedVersion::Matching) => true,
+        Request::Content(_) => false,
     }
 }
 
-pub fn bytes_readable(a: Access, o: Observation, r: Request) -> bool {
-    match r {
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn permitted(a: &Access, o: Observation, r: Request) -> bool {
+    accessible(a) && ((o == Observation::Observed) && request_allowed(r))
+}
+
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn bytes_readable(a: &Access, o: Observation, x: Request) -> bool {
+    match x {
         Request::Metadata => false,
-        Request::Content(_) => permitted(a, o, r),
+        Request::Content(a_1) => permitted(a, o, Request::Content(a_1)),
     }
 }
 
+/// Existing-ID transitions are atomic; authentication and expiry remain adapter facts.
 #[rustfmt::skip]
-pub fn view_step(s: ViewState, a: ViewAction) -> Option<ViewState> {
-    match (s, a) {
-        (ViewState::Absent, ViewAction::Activate) => None,
-        (ViewState::Absent, ViewAction::Renew) => None,
-        (ViewState::Absent, ViewAction::Close) => Some(ViewState::Absent),
+#[allow(clippy::all, unused_parens)]
+pub fn view_step(x: ViewState, x_1: ViewAction) -> Option<ViewState> {
+    match (x, x_1) {
+        (_, ViewAction::Close) => Some(ViewState::Absent),
         (ViewState::Reserved, ViewAction::Activate) => Some(ViewState::Active),
-        (ViewState::Reserved, ViewAction::Renew) => None,
-        (ViewState::Reserved, ViewAction::Close) => Some(ViewState::Absent),
         (ViewState::Active, ViewAction::Activate) => Some(ViewState::Active),
         (ViewState::Active, ViewAction::Renew) => Some(ViewState::Active),
-        (ViewState::Active, ViewAction::Close) => Some(ViewState::Absent),
+        (_, _) => None,
     }
 }
 
 #[rustfmt::skip]
-pub fn view_authorizes(s: ViewState) -> bool {
-    match s {
-        ViewState::Absent => false,
-        ViewState::Reserved => false,
+#[allow(clippy::all, unused_parens)]
+pub fn view_authorizes(x: ViewState) -> bool {
+    match x {
         ViewState::Active => true,
+        _ => false,
     }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Access {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { authenticated: crate::test_lean::Case::read(&value[0]), exposed_root: crate::test_lean::Case::read(&value[1]), allowed_path: crate::test_lean::Case::read(&value[2]), confined_handle: crate::test_lean::Case::read(&value[3]), supported_entry: crate::test_lean::Case::read(&value[4]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.authenticated), crate::test_lean::Case::show(&self.exposed_root), crate::test_lean::Case::show(&self.allowed_path), crate::test_lean::Case::show(&self.confined_handle), crate::test_lean::Case::show(&self.supported_entry)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Observation {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unavailable" => Self::Unavailable,
+            "Missing" => Self::Missing,
+            "Changed" => Self::Changed,
+            "Observed" => Self::Observed,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unavailable => serde_json::json!(["Unavailable"]),
+            Self::Missing => serde_json::json!(["Missing"]),
+            Self::Changed => serde_json::json!(["Changed"]),
+            Self::Observed => serde_json::json!(["Observed"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for ExpectedVersion {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Absent" => Self::Absent,
+            "Invalid" => Self::Invalid,
+            "Different" => Self::Different,
+            "Matching" => Self::Matching,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Absent => serde_json::json!(["Absent"]),
+            Self::Invalid => serde_json::json!(["Invalid"]),
+            Self::Different => serde_json::json!(["Different"]),
+            Self::Matching => serde_json::json!(["Matching"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Request {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Metadata" => Self::Metadata,
+            "Content" => Self::Content(crate::test_lean::Case::read(&value[1])),
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Metadata => serde_json::json!(["Metadata"]),
+            Self::Content(a0) => serde_json::json!(["Content", crate::test_lean::Case::show(a0)]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for ViewState {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Absent" => Self::Absent,
+            "Reserved" => Self::Reserved,
+            "Active" => Self::Active,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Absent => serde_json::json!(["Absent"]),
+            Self::Reserved => serde_json::json!(["Reserved"]),
+            Self::Active => serde_json::json!(["Active"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for ViewAction {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Activate" => Self::Activate,
+            "Renew" => Self::Renew,
+            "Close" => Self::Close,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Activate => serde_json::json!(["Activate"]),
+            Self::Renew => serde_json::json!(["Renew"]),
+            Self::Close => serde_json::json!(["Close"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "accessible" => accessible(&<Access>::read(&args[0])).show(),
+        "observe" => observe(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "request_allowed" => request_allowed(Case::read(&args[0])).show(),
+        "permitted" => permitted(&<Access>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "bytes_readable" => bytes_readable(&<Access>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "view_step" => view_step(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "view_authorizes" => view_authorizes(Case::read(&args[0])).show(),
+        _ => return None,
+    })
 }

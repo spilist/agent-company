@@ -10,3 +10,7 @@ roots = ["Contract", "Emit", "Workspace", "Publication", "Delivery", "MachineFil
 [[lean_exe]]
 name = "journalspec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../spec"

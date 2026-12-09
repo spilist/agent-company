@@ -17,148 +17,180 @@ pub enum Decision {
 }
 
 #[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
 pub fn decide(current: bool, previous: bool, covered: bool, authorized: bool, reviewed: bool, file: File) -> Decision {
-    match (current, previous, covered, authorized, reviewed, file) {
-        (false, false, false, false, false, File::Missing) => Decision::Superseded,
-        (false, false, false, false, false, File::Matching) => Decision::Superseded,
-        (false, false, false, false, false, File::Different) => Decision::Superseded,
-        (false, false, false, false, true, File::Missing) => Decision::Superseded,
-        (false, false, false, false, true, File::Matching) => Decision::Superseded,
-        (false, false, false, false, true, File::Different) => Decision::Superseded,
-        (false, false, false, true, false, File::Missing) => Decision::Superseded,
-        (false, false, false, true, false, File::Matching) => Decision::Superseded,
-        (false, false, false, true, false, File::Different) => Decision::Superseded,
-        (false, false, false, true, true, File::Missing) => Decision::Superseded,
-        (false, false, false, true, true, File::Matching) => Decision::Superseded,
-        (false, false, false, true, true, File::Different) => Decision::Superseded,
-        (false, false, true, false, false, File::Missing) => Decision::Superseded,
-        (false, false, true, false, false, File::Matching) => Decision::Superseded,
-        (false, false, true, false, false, File::Different) => Decision::Superseded,
-        (false, false, true, false, true, File::Missing) => Decision::Superseded,
-        (false, false, true, false, true, File::Matching) => Decision::Superseded,
-        (false, false, true, false, true, File::Different) => Decision::Superseded,
-        (false, false, true, true, false, File::Missing) => Decision::Superseded,
-        (false, false, true, true, false, File::Matching) => Decision::Superseded,
-        (false, false, true, true, false, File::Different) => Decision::Superseded,
-        (false, false, true, true, true, File::Missing) => Decision::Superseded,
-        (false, false, true, true, true, File::Matching) => Decision::Superseded,
-        (false, false, true, true, true, File::Different) => Decision::Superseded,
-        (false, true, false, false, false, File::Missing) => Decision::Superseded,
-        (false, true, false, false, false, File::Matching) => Decision::Superseded,
-        (false, true, false, false, false, File::Different) => Decision::Superseded,
-        (false, true, false, false, true, File::Missing) => Decision::Superseded,
-        (false, true, false, false, true, File::Matching) => Decision::Superseded,
-        (false, true, false, false, true, File::Different) => Decision::Superseded,
-        (false, true, false, true, false, File::Missing) => Decision::Superseded,
-        (false, true, false, true, false, File::Matching) => Decision::Superseded,
-        (false, true, false, true, false, File::Different) => Decision::Superseded,
-        (false, true, false, true, true, File::Missing) => Decision::Superseded,
-        (false, true, false, true, true, File::Matching) => Decision::Superseded,
-        (false, true, false, true, true, File::Different) => Decision::Superseded,
-        (false, true, true, false, false, File::Missing) => Decision::Superseded,
-        (false, true, true, false, false, File::Matching) => Decision::Superseded,
-        (false, true, true, false, false, File::Different) => Decision::Superseded,
-        (false, true, true, false, true, File::Missing) => Decision::Superseded,
-        (false, true, true, false, true, File::Matching) => Decision::Superseded,
-        (false, true, true, false, true, File::Different) => Decision::Superseded,
-        (false, true, true, true, false, File::Missing) => Decision::Superseded,
-        (false, true, true, true, false, File::Matching) => Decision::Superseded,
-        (false, true, true, true, false, File::Different) => Decision::Superseded,
-        (false, true, true, true, true, File::Missing) => Decision::Superseded,
-        (false, true, true, true, true, File::Matching) => Decision::Superseded,
-        (false, true, true, true, true, File::Different) => Decision::Superseded,
-        (true, false, false, false, false, File::Missing) => Decision::Superseded,
-        (true, false, false, false, false, File::Matching) => Decision::Superseded,
-        (true, false, false, false, false, File::Different) => Decision::Superseded,
-        (true, false, false, false, true, File::Missing) => Decision::Superseded,
-        (true, false, false, false, true, File::Matching) => Decision::Superseded,
-        (true, false, false, false, true, File::Different) => Decision::Superseded,
-        (true, false, false, true, false, File::Missing) => Decision::Superseded,
-        (true, false, false, true, false, File::Matching) => Decision::Superseded,
-        (true, false, false, true, false, File::Different) => Decision::Superseded,
-        (true, false, false, true, true, File::Missing) => Decision::Superseded,
-        (true, false, false, true, true, File::Matching) => Decision::Superseded,
-        (true, false, false, true, true, File::Different) => Decision::Superseded,
-        (true, false, true, false, false, File::Missing) => Decision::Superseded,
-        (true, false, true, false, false, File::Matching) => Decision::Superseded,
-        (true, false, true, false, false, File::Different) => Decision::Superseded,
-        (true, false, true, false, true, File::Missing) => Decision::Superseded,
-        (true, false, true, false, true, File::Matching) => Decision::Superseded,
-        (true, false, true, false, true, File::Different) => Decision::Superseded,
-        (true, false, true, true, false, File::Missing) => Decision::Superseded,
-        (true, false, true, true, false, File::Matching) => Decision::Superseded,
-        (true, false, true, true, false, File::Different) => Decision::Superseded,
-        (true, false, true, true, true, File::Missing) => Decision::Superseded,
-        (true, false, true, true, true, File::Matching) => Decision::Superseded,
-        (true, false, true, true, true, File::Different) => Decision::Superseded,
-        (true, true, false, false, false, File::Missing) => Decision::Superseded,
-        (true, true, false, false, false, File::Matching) => Decision::Superseded,
-        (true, true, false, false, false, File::Different) => Decision::Superseded,
-        (true, true, false, false, true, File::Missing) => Decision::Superseded,
-        (true, true, false, false, true, File::Matching) => Decision::Superseded,
-        (true, true, false, false, true, File::Different) => Decision::Superseded,
-        (true, true, false, true, false, File::Missing) => Decision::Superseded,
-        (true, true, false, true, false, File::Matching) => Decision::Superseded,
-        (true, true, false, true, false, File::Different) => Decision::Superseded,
-        (true, true, false, true, true, File::Missing) => Decision::Superseded,
-        (true, true, false, true, true, File::Matching) => Decision::Superseded,
-        (true, true, false, true, true, File::Different) => Decision::Superseded,
-        (true, true, true, false, false, File::Missing) => Decision::Superseded,
-        (true, true, true, false, false, File::Matching) => Decision::Superseded,
-        (true, true, true, false, false, File::Different) => Decision::Superseded,
-        (true, true, true, false, true, File::Missing) => Decision::Superseded,
-        (true, true, true, false, true, File::Matching) => Decision::Superseded,
-        (true, true, true, false, true, File::Different) => Decision::Superseded,
-        (true, true, true, true, false, File::Missing) => Decision::Superseded,
-        (true, true, true, true, false, File::Matching) => Decision::Superseded,
-        (true, true, true, true, false, File::Different) => Decision::Superseded,
-        (true, true, true, true, true, File::Missing) => Decision::Write,
-        (true, true, true, true, true, File::Matching) => Decision::Adopt,
-        (true, true, true, true, true, File::Different) => Decision::Conflict,
+    if (((current && previous) && covered) && authorized) && reviewed {
+        match file {
+            File::Missing => Decision::Write,
+            File::Matching => Decision::Adopt,
+            File::Different => Decision::Conflict,
+        }
+    } else {
+        Decision::Superseded
     }
 }
 
-/// How an adopted conclusion reads; `file` is `None` when the file could not be observed.
+/// How an adopted conclusion reads: verified only while it is current, and otherwise by the first
+/// thing that stands against it: its file, then its basis, then coverage that was never recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Verified,
+    Unverified(Option<File>),
+    Outdated,
+    Historical,
+}
+
+/// `file` is `none` when the file could not be observed; `covered` says the adoption recorded
+/// the conversation it covered.
 #[rustfmt::skip]
-pub fn reading(current: bool, file: Option<File>, covered: bool) -> &'static str {
-    match (current, file, covered) {
-        (false, None, false) => "File unavailable · unverified",
-        (false, None, true) => "File unavailable · unverified",
-        (false, Some(File::Missing), false) => "File missing · unverified",
-        (false, Some(File::Missing), true) => "File missing · unverified",
-        (false, Some(File::Matching), false) => "Historical · coverage unknown",
-        (false, Some(File::Matching), true) => "Outdated · input or evidence changed",
-        (false, Some(File::Different), false) => "File different · unverified",
-        (false, Some(File::Different), true) => "File different · unverified",
-        (true, None, false) => "Current · verified",
-        (true, None, true) => "Current · verified",
-        (true, Some(File::Missing), false) => "Current · verified",
-        (true, Some(File::Missing), true) => "Current · verified",
-        (true, Some(File::Matching), false) => "Current · verified",
-        (true, Some(File::Matching), true) => "Current · verified",
-        (true, Some(File::Different), false) => "Current · verified",
-        (true, Some(File::Different), true) => "Current · verified",
+#[allow(clippy::all, unused_parens)]
+pub fn reading(current: bool, file: Option<File>, covered: bool) -> Reading {
+    if current {
+        Reading::Verified
+    } else if !(file == Some(File::Matching)) {
+        Reading::Unverified(file)
+    } else if covered {
+        Reading::Outdated
+    } else {
+        Reading::Historical
     }
+}
+
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn file_word(x: File) -> String {
+    match x {
+        File::Missing => "missing".to_owned(),
+        File::Matching => "matching".to_owned(),
+        File::Different => "different".to_owned(),
+    }
+}
+
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn reading_label(x: Reading) -> String {
+    match x {
+        Reading::Verified => "Current · verified".to_owned(),
+        Reading::Unverified(a) => {
+            [["File ".to_owned(), (match a {
+                Some(f) => file_word(f),
+                None => "unavailable".to_owned(),
+            })].concat(), " · unverified".to_owned()].concat()
+        }
+        Reading::Outdated => "Outdated · input or evidence changed".to_owned(),
+        Reading::Historical => "Historical · coverage unknown".to_owned(),
+    }
+}
+
+/// The words an adopted conclusion is shown with.
+#[rustfmt::skip]
+#[allow(clippy::all, unused_parens)]
+pub fn conclusion_label(current: bool, file: Option<File>, covered: bool) -> String {
+    reading_label(reading(current, file, covered))
 }
 
 /// A proposal is offered for adoption only on its current basis and with its required critique.
 #[rustfmt::skip]
-pub fn proposal_label(current: bool, ready: bool) -> &'static str {
-    match (current, ready) {
-        (false, false) => "Historical proposal",
-        (false, true) => "Historical proposal",
-        (true, false) => "Independent critique incomplete",
-        (true, true) => "Ready for adoption",
+#[allow(clippy::all, unused_parens)]
+pub fn proposal_label(current: bool, ready: bool) -> String {
+    if !current {
+        "Historical proposal".to_owned()
+    } else if ready {
+        "Ready for adoption".to_owned()
+    } else {
+        "Independent critique incomplete".to_owned()
     }
 }
 
 /// `required` is the number of independent critiques the proposal selected, if it recorded one.
 #[rustfmt::skip]
-pub fn critique_label(required: Option<u8>, ready: bool) -> &'static str {
-    match (required == Some(0), ready) {
-        (true, false) => "Independent critique not selected",
-        (true, true) => "Independent critique not selected",
-        (false, false) => "Required critique incomplete",
-        (false, true) => "Required critique recorded",
+#[allow(clippy::all, unused_parens)]
+pub fn critique_label(required: Option<u64>, ready: bool) -> String {
+    if required == Some(0) {
+        "Independent critique not selected".to_owned()
+    } else if ready {
+        "Required critique recorded".to_owned()
+    } else {
+        "Required critique incomplete".to_owned()
     }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for File {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Missing" => Self::Missing,
+            "Matching" => Self::Matching,
+            "Different" => Self::Different,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Missing => serde_json::json!(["Missing"]),
+            Self::Matching => serde_json::json!(["Matching"]),
+            Self::Different => serde_json::json!(["Different"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Decision {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Write" => Self::Write,
+            "Adopt" => Self::Adopt,
+            "Conflict" => Self::Conflict,
+            "Superseded" => Self::Superseded,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Write => serde_json::json!(["Write"]),
+            Self::Adopt => serde_json::json!(["Adopt"]),
+            Self::Conflict => serde_json::json!(["Conflict"]),
+            Self::Superseded => serde_json::json!(["Superseded"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Reading {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Verified" => Self::Verified,
+            "Unverified" => Self::Unverified(crate::test_lean::Case::read(&value[1])),
+            "Outdated" => Self::Outdated,
+            "Historical" => Self::Historical,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Verified => serde_json::json!(["Verified"]),
+            Self::Unverified(a0) => serde_json::json!(["Unverified", crate::test_lean::Case::show(a0)]),
+            Self::Outdated => serde_json::json!(["Outdated"]),
+            Self::Historical => serde_json::json!(["Historical"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "decide" => decide(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "reading" => reading(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "file_word" => file_word(Case::read(&args[0])).show(),
+        "reading_label" => reading_label(Case::read(&args[0])).show(),
+        "conclusion_label" => conclusion_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "proposal_label" => proposal_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "critique_label" => critique_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        _ => return None,
+    })
 }

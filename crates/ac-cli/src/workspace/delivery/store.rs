@@ -299,7 +299,7 @@ fn poll(
     let phase = generated::step(
         Phase::Pending,
         Action::Begin,
-        Facts {
+        &Facts {
             identity: identity(db, actor, &delivery),
             routed: routed(db, &delivery)?,
             ..Facts::default()
@@ -311,7 +311,7 @@ fn poll(
 }
 
 fn transition(db: &Connection, attempt: &Attempt, action: Action, facts: Facts) -> Result<Phase> {
-    let phase = generated::step(attempt.phase, action, facts).ok_or(
+    let phase = generated::step(attempt.phase, action, &facts).ok_or(
         "Delivery transition rejected; inspect identity, routing, state and recovery evidence",
     )?;
     db.execute(

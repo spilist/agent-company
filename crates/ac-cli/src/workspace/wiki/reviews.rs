@@ -93,7 +93,7 @@ pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
         }
     }
     Ok(generated::review_ready(
-        usize::from(critique.required),
+        u64::from(critique.required),
         count,
         blockers,
     ))

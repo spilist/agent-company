@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
-    let Some(capability) = request.command.action().capability() else {
+    let Some(capability) = generated::action_capability(request.command.action()) else {
         return Ok((request.actor == "commander").then_some(Authority::Commander));
     };
     authority::find(
@@ -76,7 +76,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     wiki::authority(db, request, &mut facts)?;
     super::lifecycle::authority(db, request, &mut facts)?;
     super::conversation::authority(db, request, &mut facts)?;
-    if !generated::allowed(request.command.action(), facts) {
+    if !generated::allowed(request.command.action(), &facts) {
         return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
     }
     let key = format!("ws-{}", request.key);

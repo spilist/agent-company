@@ -24,6 +24,15 @@ mod watch;
 mod wiki;
 
 #[cfg(test)]
+pub(crate) const TRANSLATED: &[(&str, crate::test_lean::Rule)] = &[
+    ("board", board::generated::rule),
+    ("delivery", delivery::generated::rule),
+    ("files", files::generated::rule),
+    ("wiki", wiki::generated::rule),
+    ("workspace", generated::rule),
+];
+
+#[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
 pub(crate) use delivery::mentions as delivery_mentions;
 pub(crate) use source_inventory::generated as origin;
