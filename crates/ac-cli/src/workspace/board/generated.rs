@@ -99,6 +99,58 @@ pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> As
     }
 }
 
+/// A question the viewer must decide: open, current and asked of the viewer.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decides(state: Asking) -> bool {
+    state == Asking::Yours
+}
+
+/// A question as the board lists it: its id, its conversation and how it reads to the viewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub question: String,
+    pub thread: String,
+    pub state: Asking,
+}
+
+/// The decisions level 0 lists first. `questions` come in the order they were asked, so the
+/// question that has waited longest is first.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decisions(questions: &[Asked]) -> Vec<Asked> {
+    questions.iter().filter(|&x| decides(x.state)).cloned().collect::<Vec<_>>()
+}
+
+/// Whether a conversation holds a decision for the viewer; this is the `asked` fact its standing
+/// and the count of what needs the viewer are read from.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn asks_viewer(thread: &str, questions: &[Asked]) -> bool {
+    (&(&decisions(questions)).iter().map(|x| x.thread.to_owned()).collect::<Vec<_>>()).iter().any(|candidate| *candidate == *thread)
+}
+
+/// The goal a question belongs to: the mission its conversation is about, or the mission of the
+/// task it is about.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn goal_of(target: &Option<String>, missions: &[String], journal: &[Work]) -> Option<String> {
+    match target {
+        Some(id) => {
+            if missions.iter().any(|candidate| *candidate == *id) {
+                Some(id.to_owned())
+            } else {
+                journal.iter().find_map(|work| (if *(&work.task) == *id {
+                    Some(work.mission.to_owned())
+                } else {
+                    None
+                }))
+            }
+        }
+        None => None,
+    }
+}
+
 /// A question nobody has settled: neither answered nor replaced by a later one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -235,6 +287,14 @@ pub fn status(t: &Thread) -> Status {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn needs_me(t: &Thread) -> bool {
     (t.asked || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
+}
+
+/// What needs the viewer without a question: an assessment that is theirs to give, or an
+/// interpretation that asks the commander to look.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn also_needs_me(t: &Thread) -> bool {
+    !t.asked && needs_me(t)
 }
 
 #[rustfmt::skip]
@@ -430,6 +490,17 @@ impl crate::test_lean::Case for Asking {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Asked {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { question: crate::test_lean::Case::read(&value[0]), thread: crate::test_lean::Case::read(&value[1]), state: crate::test_lean::Case::read(&value[2]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.question), crate::test_lean::Case::show(&self.thread), crate::test_lean::Case::show(&self.state)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -510,6 +581,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
         "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "decides" => decides(Case::read(&args[0])).show(),
+        "decisions" => decisions(&<Vec<Asked>>::read(&args[0])).show(),
+        "asks_viewer" => asks_viewer(&<String>::read(&args[0]), &<Vec<Asked>>::read(&args[1])).show(),
+        "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
@@ -518,6 +593,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
+        "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
         "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),

@@ -184,6 +184,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         })
         .collect();
     let delivery = super::delivery::project(&tx, session)?;
+    let decisions = super::board::decisions(&journal, &threads, &questions);
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
         &tx,
@@ -227,6 +228,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         commissions: super::lifecycle::all(&tx)?,
         frames,
         questions,
+        decisions,
         interpretations,
         goals,
         journal,

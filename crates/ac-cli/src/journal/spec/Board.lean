@@ -137,6 +137,64 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
       (answered = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
   cases answered <;> cases superseded <;> cases current <;> cases mine <;> decide
 
+/-- A question the viewer must decide: open, current and asked of the viewer. -/
+def decides (state : Asking) : Bool := state == .yours
+
+/-- A question as the board lists it: its id, its conversation and how it reads to the viewer. -/
+structure Asked where
+  question : String
+  thread : String
+  state : Asking
+
+/-- The decisions level 0 lists first. `questions` come in the order they were asked, so the
+question that has waited longest is first. -/
+def decisions (questions : List Asked) : List Asked := questions.filter (decides ·.state)
+
+/-- Whether a conversation holds a decision for the viewer; this is the `asked` fact its standing
+and the count of what needs the viewer are read from. -/
+def asksViewer (thread : String) (questions : List Asked) : Bool :=
+  ((decisions questions).map (·.thread)).contains thread
+
+/-- The goal a question belongs to: the mission its conversation is about, or the mission of the
+task it is about. -/
+def goalOf (target : Option String) (missions : List String) (journal : List Work) : Option String :=
+  match target with
+  | some id =>
+    if missions.contains id then some id
+    else journal.findSome? fun work => if work.task == id then some work.mission else none
+  | none => none
+
+theorem a_question_is_listed_exactly_when_it_is_open_current_and_asked_of_the_viewer
+    (questions : List Asked) (asked : Asked) (answered superseded current mine : Bool)
+    (read : asked.state = asking answered superseded current mine) :
+    asked ∈ decisions questions ↔
+      asked ∈ questions ∧ answered = false ∧ superseded = false ∧ current = true ∧ mine = true := by
+  simp [decisions, decides, read, only_the_respondent_of_a_current_open_question_is_asked]
+
+theorem a_stale_replaced_answered_or_anothers_question_is_not_a_decision (questions : List Asked)
+    (asked : Asked) (other : asked.state ≠ .yours) : asked ∉ decisions questions := by
+  simp [decisions, decides, other]
+
+theorem the_list_keeps_the_order_the_questions_were_asked_in (questions : List Asked) :
+    (decisions questions).Sublist questions := by simp [decisions]
+
+theorem a_conversation_asks_the_viewer_exactly_when_the_list_holds_one_of_its_questions
+    (thread : String) (questions : List Asked) :
+    asksViewer thread questions = true ↔ ∃ asked ∈ decisions questions, asked.thread = thread := by
+  simp [asksViewer]
+
+theorem a_question_about_a_goal_or_its_work_belongs_to_that_goal (id : String)
+    (missions : List String) (journal : List Work) (goal : String)
+    (found : goalOf (some id) missions journal = some goal) :
+    (goal = id ∧ id ∈ missions) ∨ ∃ work ∈ journal, work.task = id ∧ work.mission = goal := by
+  simp only [goalOf] at found
+  split at found
+  · next named => exact Or.inl ⟨by simpa using found.symm, by simpa using named⟩
+  · obtain ⟨work, recorded, about⟩ := List.exists_of_findSome?_eq_some found
+    split at about
+    · next named => exact Or.inr ⟨work, recorded, by simpa using named, by simpa using about⟩
+    · cases about
+
 /-- A question nobody has settled: neither answered nor replaced by a later one. -/
 def unsettled : Asking → Bool
   | .answered | .superseded => false
@@ -232,6 +290,17 @@ def status (t : Thread) : Status :=
 /-- Whether the conversation is counted among those that need the viewer. -/
 def needsMe (t : Thread) : Bool :=
   t.asked || (t.commander && t.framed && t.raised == .commander) || assessing t
+
+/-- What needs the viewer without a question: an assessment that is theirs to give, or an
+interpretation that asks the commander to look. -/
+def alsoNeedsMe (t : Thread) : Bool := !t.asked && needsMe t
+
+theorem what_needs_the_viewer_is_a_listed_decision_or_listed_beside_them (t : Thread)
+    (thread : String) (questions : List Asked) (fact : t.asked = asksViewer thread questions) :
+    needsMe t = true ↔
+      (∃ asked ∈ decisions questions, asked.thread = thread) ∨ alsoNeedsMe t = true := by
+  rw [← a_conversation_asks_the_viewer_exactly_when_the_list_holds_one_of_its_questions, ← fact]
+  cases asked : t.asked <;> simp [alsoNeedsMe, needsMe, asked]
 
 theorem a_decision_asked_of_the_viewer_comes_first (t : Thread) (asked : t.asked = true) :
     status t = .yourDecision := by simp [status, asked]
@@ -336,6 +405,11 @@ rust_module rules where
   emit_fn concerned
   emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn asking
+  emit_fn decides
+  emit_type Asked
+  emit_fn decisions
+  emit_fn asksViewer
+  emit_fn goalOf
   emit_fn unsettled
   emit_fn undecided
   emit_fn met
@@ -346,6 +420,7 @@ rust_module rules where
   emit_fn assessing
   emit_fn status
   emit_fn needsMe
+  emit_fn alsoNeedsMe
   emit_fn phaseLabel
   emit_fn workLabel
   emit_fn Status.name

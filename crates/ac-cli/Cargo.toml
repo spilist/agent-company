@@ -44,7 +44,7 @@ tempfile = "3.27"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal"] }
-tower-http = { version = "0.7.1", features = ["fs"] }
+tower-http = { version = "0.7.1", features = ["fs", "compression-gzip"] }
 getrandom = "0.4.3"
 ammonia = "4.2.6"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "json"] }

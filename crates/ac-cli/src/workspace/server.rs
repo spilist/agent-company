@@ -20,7 +20,7 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
-use tower_http::services::ServeDir;
+use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod drafts;
 pub(super) mod identity;
@@ -106,7 +106,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
     let api = Router::new()
-        .route("/state", get(snapshot))
+        .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
