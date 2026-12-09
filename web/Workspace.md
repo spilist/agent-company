@@ -105,10 +105,10 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
-The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and otherwise to main's conversation.
+The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
 `ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
-The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `no owner · waiting` when main has no conversation.
+The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
 A reporter that stays silent longer than `unknown_seconds` past its validity is one outage, and the workspace controller tells main once, under the name `controller`; the outage ends when the reporter has been back for `settle_seconds`.
 `ac workspace show` counts the occurrences of the last seven days under `occurrences`; `told_main` plus `untold` is the number nobody owned, and outages are counted apart.
 The report itself is delivered to no session.

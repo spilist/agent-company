@@ -31,7 +31,7 @@ Its pitfalls to avoid: lines that matched no kind went to a reject log that nobo
 
 ## Smaller alternative
 
-Considered: no run at all; a condition names an owner and a change is posted to that owner's conversation, and an ownerless one waits on the board and reaches main in a held batch.
+Considered: no run at all; a condition names an owner and a change is posted to that owner's conversation, and an ownerless one waits on the board without a notification.
 This is the first step of the recommendation, not a rejected design: it is built first and measured.
 It is not the whole answer because the commander decided that an ownerless event gets one run, and because three legacy conditions have no runbook and cost main an investigation each time.
 If the measured count of ownerless occurrences does not justify a provider run, the second step is not built and this alternative stays.
@@ -66,7 +66,7 @@ Build the decision and the record first, then the run only when its count and co
 
 Step one, no provider: the reporter's host decides and acts, because the checks and their owners live in its local file and a report carries neither an owner nor a command.
 A change to attention of a condition with an owner posts once per occurrence to the owner's conversation under an identity of its own, not the commander's.
-An ownerless occurrence is recorded and shown as waiting beside its condition, and reaches main as automated input, which starts a turn at once in a conversation without a hold and waits for the batch in one with a hold.
+An ownerless occurrence is recorded and shown as waiting beside its condition without notifying main.
 A reporter that goes quiet makes its conditions unknown; silence that lasts longer than a stated time is one outage of that reporter, not an occurrence of each condition, and the controller tells main once per outage under its own name, because a stopped reporter cannot.
 An occurrence ends only after its condition has been reported fine for a stated settle time, so a condition that flaps does not post each time.
 The same subject from two hosts is two conditions, as it is on the board.
@@ -88,7 +88,7 @@ The [review](<reviews/Duty Run.md>) of the first version blocked on the run's co
 
 On the installed workspace, a probe condition with an owner that turns to needs attention posts once to that owner's conversation while its reporter keeps reporting, and once again only after it was reported fine in between.
 A probe condition that flaps through unknown posts once.
-An ownerless probe occurrence appears as waiting beside its condition and reaches main once.
+An ownerless probe occurrence appears as waiting beside its condition without a comment to main, and is counted in the weekly total.
 A reporter stopped for longer than the stated time produces one outage and one post to main by the controller, and one stopped for less produces none.
 A condition that returns to attention inside the settle time posts nothing more.
 For step two: exactly one run starts for an ownerless occurrence; inside it a write outside scratch and a read of a credential path fail; a run that outlives its limit is stopped and raised once; a run that reports fixed while the condition stays at attention is raised once; main receives nothing for a run that reports fixed and the condition is fine.
