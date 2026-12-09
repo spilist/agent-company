@@ -9,13 +9,19 @@
   import Composer from '../../Composer.svelte';
   import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
   import { boards, type ImageRef } from '../../workspace.ts';
+  import { applyTheme, rememberedOverlord, type Theme } from '../../theme';
 
   const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Goals'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
   const visible = (id: string) => !only || only === id;
-  function focusArea(id: string) { only = id; history.replaceState({}, '', id ? `?only=${encodeURIComponent(id)}` : location.pathname); }
+  const asked = params.get('theme');
+  const theme: Theme = asked === 'light' || asked === 'dark' ? asked : 'system';
+  if (theme !== 'system') applyTheme(theme);
+  const withTheme = (query: string) => theme === 'system' ? query : `${query}${query ? '&' : '?'}theme=${theme}`;
+  const overlord = rememberedOverlord();
+  function focusArea(id: string) { only = id; history.replaceState({}, '', withTheme(id ? `?only=${encodeURIComponent(id)}` : '') || location.pathname); }
   const board = boards(ATLAS).find(b => b.key === 'session:atlas')!;
   const decision = ATLAS.threads.find(t => t.id === ATLAS_THREADS.decision)!;
   const outbox = atlasOutbox([ATLAS_DRAFT]);
@@ -35,7 +41,7 @@
   {#if !only}
     <header class="atlas-topbar">
       <div class="atlas-title"><strong>Agent Company Board Atlas</strong><span>Live board components on overlord's tokens, drawn from sample records</span></div>
-      <nav class="atlas-nav" aria-label="Atlas areas">{#each AREAS as [id, label] (id)}<a href={`?only=${id}`} onclick={e => { e.preventDefault(); focusArea(id); }}>{label}</a>{/each}<a class="atlas-home" href={resolve('/')}>← Board</a></nav>
+      <nav class="atlas-nav" aria-label="Atlas areas">{#each AREAS as [id, label] (id)}<a href={withTheme(`?only=${id}`)} onclick={e => { e.preventDefault(); focusArea(id); }}>{label}</a>{/each}{#each ['system', 'light', 'dark'] as mode (mode)}<a href={mode === 'system' ? location.pathname : `?theme=${mode}`} aria-current={theme === mode ? 'true' : undefined}>{mode === 'system' ? 'Auto' : mode}</a>{/each}{#if overlord}<a href={`${overlord}/design${theme === 'system' ? '' : `?theme=${theme}`}`}>Overlord atlas</a>{/if}<a class="atlas-home" href={resolve('/')}>← Board</a></nav>
     </header>
   {:else if !capture}<div class="atlas-solo-bar"><button type="button" onclick={() => focusArea('')}>← All areas</button><span>{only}</span></div>{/if}
   <main class="atlas-grid">

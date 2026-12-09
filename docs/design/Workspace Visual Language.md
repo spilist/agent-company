@@ -39,6 +39,7 @@ The lowest pair is 4.91 on the board in the dark mode and 4.53 on the specimen p
 A disabled control is drawn at overlord's 0.35 opacity and is outside that measure.
 
 `/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
+`?theme=light` or `?theme=dark` shows it in that mode from the address alone, as overlord's `/design?theme=` does, and each page links to the other: the board's remembers the overlord address its main page last saw, and overlord's reads the board address it was started with.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
 The structure and journal views take the same tokens through `web/render.mjs`.
 

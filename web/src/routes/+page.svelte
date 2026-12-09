@@ -6,14 +6,14 @@
   import Goals from '../Goals.svelte';
   import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
-  import { chooseTheme, nextTheme, storedTheme, type Theme } from '../theme';
+  import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { loadOverlordFonts } from '../fonts';
   import { actorName, addressOf, boards, parentTitle, targetKey, threadTitle, pressed, type Board, type Depth, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
-  $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; loadOverlordFonts(from); } });
+  $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
   let token = $state('');
   let connected = $state(false);
   let busy = $state(false);

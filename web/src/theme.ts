@@ -31,3 +31,14 @@ export function chooseTheme(theme: Theme): void {
   }
   applyTheme(theme);
 }
+
+const OVERLORD = 'ac.overlord';
+
+/** The address of overlord's pages, kept when the board page last saw it, so the specimen page can link to overlord's. */
+export function rememberOverlord(address: string): void {
+  try { localStorage.setItem(OVERLORD, address); } catch { /* The specimen page then shows no link. */ }
+}
+
+export function rememberedOverlord(): string {
+  try { return localStorage.getItem(OVERLORD) ?? ''; } catch { return ''; }
+}
