@@ -293,7 +293,7 @@ test('finished tasks retain their result when their conversation has no assigned
   } finally { await f.close(); }
 });
 
-test('registered provider identity is visible before a connector is observed', async ({ page }) => {
+test('registered provider identity is visible before its pane is observed', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();

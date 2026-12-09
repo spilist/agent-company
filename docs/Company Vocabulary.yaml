@@ -49,11 +49,11 @@ bindings:
   storage: ../crates/ac-cli/src/workspace/wiki/publication.rs
   contract: ../crates/ac-cli/src/workspace/wiki/Wiki Contract.md
 - concept: session
-  scope: Local delivery to a CLI open in a terminal pane with controller-owned uncertainty, routing fences and authenticated batch receipt; live qualification and installation evidence are tracked separately from SSH and main lifecycle.
+  scope: Local delivery typed once through overlord into the pane that runs a registered provider session, recorded before it is sent; installation evidence is tracked separately from other hosts and main lifecycle.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Delivery.lean
   generated_code: ../crates/ac-cli/src/workspace/delivery/generated.rs
   storage: ../crates/ac-cli/src/workspace/delivery/store.rs
-  adapter: ../crates/ac-cli/src/workspace/delivery/pane.rs
+  adapter: ../crates/ac-cli/src/workspace/delivery/overlord.rs
   verification: ../crates/ac-cli/src/workspace/command_test/delivery.rs
   contract: ../crates/ac-cli/src/workspace/delivery/Delivery Contract.md
 title: The company

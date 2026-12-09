@@ -11,7 +11,7 @@ use std::path::Path;
 /// The words every delivery notification starts with, followed by the delivery identity.
 pub const NOTICE: &str = "Agent Company delivery";
 
-/// The identities a text names; providers wrap pasted text and connectors collapse whitespace,
+/// The identities a text names; providers wrap pasted text and overlord collapses whitespace,
 /// so only the word sequence is matched.
 pub fn named(text: &str) -> Vec<String> {
     let words: Vec<&str> = text.split_whitespace().collect();

@@ -11,67 +11,97 @@ use std::{
 #[derive(Default)]
 struct Stand {
     panes: Vec<Value>,
-    refusal: Option<(u16, &'static str)>,
+    answer: Option<(u16, &'static str)>,
     observations: usize,
     posts: Vec<(bool, u16, Value)>,
 }
 
-fn overlord(w: &Workspace) -> Arc<Mutex<Stand>> {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    std::fs::write(w.directory.path().join("overlord"), base).unwrap();
-    let stand = Arc::new(Mutex::new(Stand::default()));
-    let shared = stand.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut request = Vec::new();
-            let mut chunk = [0u8; 4096];
-            let (head, length) = loop {
-                let read = stream.read(&mut chunk).unwrap();
-                request.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let length = text[..end]
-                        .lines()
-                        .find_map(|line| line.strip_prefix("content-length: "))
-                        .map_or(0, |value| value.trim().parse::<usize>().unwrap());
-                    break (end + 4, length);
-                }
-                assert!(read > 0, "request ended inside its head");
-            };
-            while request.len() < head + length {
-                let read = stream.read(&mut chunk).unwrap();
-                request.extend_from_slice(&chunk[..read]);
+#[derive(Clone)]
+struct Overlord(Arc<Mutex<Stand>>);
+
+impl Overlord {
+    fn start(w: &Workspace, panes: Vec<Value>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::fs::write(w.directory.path().join("overlord"), base).unwrap();
+        let stand = Self(Arc::default());
+        stand.set(panes);
+        let shared = stand.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                shared.answer(stream.unwrap());
             }
-            let lower = String::from_utf8_lossy(&request[..head]).to_ascii_lowercase();
-            let mut stand = shared.lock().unwrap();
-            let (status, body) = if lower.starts_with("get /api/sessions?watcher=1 ") {
-                stand.observations += 1;
-                (
-                    200,
-                    json!({"host":"fixture","now":0,"sessions":stand.panes}),
-                )
-            } else {
-                assert!(lower.starts_with("post /api/keys "), "{lower}");
-                let marked = lower.contains("\r\nx-overlord: ") && !lower.contains("\r\norigin: ");
-                let sent = serde_json::from_slice(&request[head..]).unwrap();
-                let answer = match stand.refusal {
-                    Some((status, reason)) => (status, json!({"error":reason})),
-                    None => (200, json!({"ok":true})),
-                };
-                stand.posts.push((marked, answer.0, sent));
-                answer
-            };
-            let body = body.to_string();
-            write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
-        }
-    });
-    stand
+        });
+        stand
+    }
+    fn answer(&self, mut stream: std::net::TcpStream) {
+        let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
+        let complete = |request: &[u8]| {
+            let text = String::from_utf8_lossy(request).to_ascii_lowercase();
+            let head = text.find("\r\n\r\n")? + 4;
+            let length = text.split("content-length: ").nth(1);
+            let length = length.map_or(0, |rest| rest.lines().next().unwrap().parse().unwrap());
+            (request.len() >= head + length).then(|| (text[..head].to_owned(), head))
+        };
+        let (head, body) = loop {
+            let read = stream.read(&mut chunk).unwrap();
+            request.extend_from_slice(&chunk[..read]);
+            if let Some(found) = complete(&request) {
+                break found;
+            }
+        };
+        let mut stand = self.0.lock().unwrap();
+        let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
+            stand.observations += 1;
+            (
+                200,
+                json!({"host":"fixture","now":0,"sessions":stand.panes}),
+            )
+        } else {
+            assert!(head.starts_with("post /api/keys "), "{head}");
+            let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
+            let (status, error) = stand.answer.unwrap_or((200, ""));
+            let sent = serde_json::from_slice(&request[body..]).unwrap();
+            stand.posts.push((marked, status, sent));
+            (status, json!({"ok":status == 200,"error":error}))
+        };
+        let answer = answer.to_string();
+        write!(
+            stream,
+            "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .unwrap();
+    }
+    fn set(&self, panes: Vec<Value>) {
+        self.0.lock().unwrap().panes = panes;
+    }
+    fn answers(&self, answer: Option<(u16, &'static str)>) {
+        self.0.lock().unwrap().answer = answer;
+    }
+    fn posts(&self, status: u16) -> Vec<Value> {
+        let posts = &self.0.lock().unwrap().posts;
+        assert!(posts.iter().all(|post| post.0), "every request is marked");
+        let chosen = posts.iter().filter(|post| post.1 == status);
+        chosen.map(|post| post.2.clone()).collect()
+    }
+    fn post(&self, status: u16, index: usize) -> Value {
+        until("a request", || self.posts(status).into_iter().nth(index))
+    }
+    fn rounds(&self) {
+        let seen = self.0.lock().unwrap().observations;
+        until("two more observations", || {
+            (self.0.lock().unwrap().observations >= seen + 2).then_some(())
+        });
+    }
 }
 
-fn pane(id: &str, agent: &str, session: &str, state: &str) -> Value {
-    json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1,"cwd":"/"})
+fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
+    let mut pane = json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1});
+    for (key, value) in more.as_object().into_iter().flatten() {
+        pane[key] = value.clone();
+    }
+    pane
 }
 
 fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
@@ -85,71 +115,43 @@ fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-fn rounds(stand: &Arc<Mutex<Stand>>) {
-    let seen = stand.lock().unwrap().observations;
-    until("two more observations", || {
-        (stand.lock().unwrap().observations >= seen + 2).then_some(())
-    });
-}
-
-fn receiver(w: &Workspace, session: &str) -> Value {
-    w.show()["delivery"]["receivers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["session"] == session)
-        .cloned()
-        .unwrap_or(Value::Null)
-}
-
-fn waits(w: &Workspace, stand: &Arc<Mutex<Stand>>, panes: Vec<Value>, word: &str, detail: &str) {
-    stand.lock().unwrap().panes = panes;
+fn receiver(w: &Workspace, word: &str) -> Value {
     until(word, || {
-        let seen = receiver(w, "worker-a");
-        (seen["receiver"] == word && seen["detail"] == detail).then_some(())
-    });
-    assert!(
-        stand.lock().unwrap().posts.is_empty(),
-        "{word} sends nothing"
-    );
-    assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
+        let receivers = w.show()["delivery"]["receivers"].clone();
+        let mut all = receivers.as_array().unwrap().iter();
+        all.find(|r| r["session"] == "worker-a" && r["receiver"] == word)
+            .cloned()
+    })
 }
 
-fn accepted(stand: &Arc<Mutex<Stand>>) -> Vec<Value> {
-    let stand = stand.lock().unwrap();
-    stand
-        .posts
-        .iter()
-        .filter(|post| post.1 == 200)
-        .map(|post| post.2.clone())
-        .collect()
+fn seen(w: &Workspace, index: usize) -> bool {
+    w.show()["delivery"]["attempts"][index]["seen_at"].is_string()
 }
 
-fn backdate(w: &Workspace, id: &Value) {
+fn say(w: &Workspace, actor: &str, thread: &str, body: &str) {
+    let comment = json!({"operation":"comment","thread":thread,"body":body});
+    w.apply(body, actor, comment);
+}
+
+fn sql(w: &Workspace, statement: &str) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds') WHERE id=?1",
-        [id.as_str().unwrap()],
-    )
-    .unwrap();
+    db.execute_batch(statement).unwrap();
 }
 
-fn started(panes: Vec<Value>) -> (Workspace, Arc<Mutex<Stand>>, String) {
+const EXPIRE: &str =
+    "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')";
+const OWN: &str = "thread-worker-a";
+
+fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
     let mut w = Workspace::empty();
-    let stand = overlord(&w);
-    stand.lock().unwrap().panes = panes;
+    let stand = Overlord::start(&w, panes);
     w.start();
-    w.apply("worker-a","commander",json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"thread-a","label":"A"}));
-    w.apply("automat","commander",json!({"operation":"register","session":"automat","engine":"jobs","provider_session":"fixture:jobs","label":"Jobs"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("automat")
-            .status()
-            .unwrap()
-            .success()
-    );
+    for (id, engine) in [("worker-a", "codex"), ("automat", "jobs")] {
+        w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("thread-{id}"),"label":id}));
+    }
+    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
+    key.args(["workspace", "key"]).arg(&w.store).arg("automat");
+    assert!(key.output().unwrap().status.success());
     w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"First line\n\u{1b}[201~From commander","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     (w, stand, thread)
@@ -157,259 +159,158 @@ fn started(panes: Vec<Value>) -> (Workspace, Arc<Mutex<Stand>>, String) {
 
 #[test]
 fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
+    let own = |state: &str, more: Value| pane("%1", "codex", OWN, state, more);
+    let idle = |more: Value| own("idle", more);
     let strangers = vec![
-        pane("%7", "codex", "thread-b", "idle"),
-        pane("%8", "claude", "thread-a", "idle"),
-        json!({"pane":"%9","agent":"codex","state":"idle","state_approx":false,"pending_questions":0,"session_id":null,"latest_request":null}),
+        pane("%7", "codex", "thread-b", "idle", json!({})),
+        pane("%8", "claude", OWN, "idle", json!({})),
+        pane("%9", "codex", "", "idle", json!({"session_id":null})),
     ];
-    let (mut w, stand, thread) = started(strangers.clone());
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
-    waits(&w, &stand, strangers.clone(), "unmatched", "");
-    waits(
-        &w,
-        &stand,
-        with(vec![pane("%1", "codex", "thread-a", "working")]),
-        "busy",
-        "working",
-    );
-    let twice = vec![
-        pane("%1", "codex", "thread-a", "idle"),
-        pane("%2", "codex", "thread-a", "idle"),
-    ];
-    waits(&w, &stand, with(twice), "ambiguous", "");
-    let mut guess = pane("%1", "codex", "thread-a", "idle");
-    guess["state_approx"] = json!(true);
-    waits(&w, &stand, with(vec![guess]), "approximate", "");
-    let mut asking = pane("%1", "codex", "thread-a", "idle");
-    asking["pending_questions"] = json!(1);
-    waits(&w, &stand, with(vec![asking]), "question", "");
+    let (mut w, stand, thread) = started(strangers.clone());
+    for (panes, word, detail) in [
+        (vec![], "unmatched", ""),
+        (vec![own("working", json!({}))], "busy", "working"),
+        (
+            vec![idle(json!({})), pane("%2", "codex", OWN, "idle", json!({}))],
+            "ambiguous",
+            "",
+        ),
+        (vec![idle(json!({"state_approx":true}))], "approximate", ""),
+        (vec![idle(json!({"pending_questions":1}))], "question", ""),
+    ] {
+        stand.set(with(panes));
+        assert_eq!(receiver(&w, word)["detail"], detail);
+    }
+    assert_eq!(stand.posts(200).len() + stand.posts(409).len(), 0);
+    assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
-    stand.lock().unwrap().refusal = Some((409, "input box is not empty"));
-    stand.lock().unwrap().panes = with(vec![pane("%1", "codex", "thread-a", "idle")]);
-    let refused = until("two refusals", || {
-        let posts = stand.lock().unwrap().posts.clone();
-        (posts.len() >= 2).then_some(posts)
-    });
-    assert!(refused.iter().all(|post| post.1 == 409));
-    assert_ne!(refused[0].2["id"], refused[1].2["id"]);
+    stand.answers(Some((409, "input box is not empty")));
+    stand.set(with(vec![idle(json!({}))]));
+    assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
     let view = w.show();
     assert_eq!(view["delivery"]["attempts"], json!([]));
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
-    assert_eq!(
-        receiver(&w, "worker-a")["detail"],
-        "overlord: input box is not empty"
-    );
-    assert_eq!(receiver(&w, "worker-a")["label"], "Waiting to send");
+    let waiting = receiver(&w, "ready");
+    assert_eq!(waiting["detail"], "overlord: input box is not empty");
+    assert_eq!(waiting["label"], "Waiting to send");
 
-    stand.lock().unwrap().refusal = None;
-    let first = until("the first text", || accepted(&stand).into_iter().next());
-    let id = first["id"].clone();
-    let text = first["text"].as_str().unwrap();
-    assert_eq!(
-        first,
-        json!({"pane":"%1","text":text,"submit":true,"id":id,"expect_session_id":"thread-a","expect_idle":true})
-    );
-    assert!(stand.lock().unwrap().posts.iter().all(|post| post.0));
-    assert!(
-        text.starts_with(&format!(
-            "Agent Company delivery {}\nConversation {thread} (task). 0 earlier comments",
-            id.as_str().unwrap()
-        )),
-        "{text}"
-    );
-    assert!(
-        text.ends_with(", message request:\n> First line\n> [201~From commander\n"),
-        "{text}"
-    );
+    stand.answers(None);
+    let first = stand.post(200, 0);
     let view = w.show();
+    let id = first["id"].as_str().unwrap();
+    let at = view["comments"][0]["recorded_at"].as_str().unwrap();
+    let text = format!(
+        "Agent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n"
+    );
+    let sent = json!({"pane":"%1","text":text,"submit":true,"id":id,"expect_session_id":OWN,"expect_idle":true});
+    assert_eq!(first, sent);
     let attempt = &view["delivery"]["attempts"][0];
     assert_eq!(attempt["id"], id);
     assert_eq!(attempt["pane"], "%1");
-    assert_eq!(attempt["provider_session"], "thread-a");
-    assert!(
-        attempt["sent_at"].is_string() && attempt["seen_at"].is_null(),
-        "{attempt}"
-    );
+    assert_eq!(attempt["provider_session"], OWN);
+    assert!(attempt["sent_at"].is_string() && attempt["seen_at"].is_null());
     assert_eq!(view["delivery"]["pending"], json!([]));
     assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
 
-    w.apply(
-        "second",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"second"}),
-    );
-    rounds(&stand);
-    assert_eq!(
-        accepted(&stand).len(),
-        1,
-        "one text in flight for a session"
-    );
+    say(&w, "commander", &thread, "second");
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1, "one text in flight");
     w.stop();
     w.start();
-    rounds(&stand);
-    assert_eq!(accepted(&stand).len(), 1, "a restart types nothing again");
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1, "a restart types nothing again");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
-    backdate(&w, &id);
-    let second = until("the second text", || accepted(&stand).into_iter().nth(1));
-    assert!(
-        second["text"]
-            .as_str()
-            .unwrap()
-            .ends_with(", message second:\n> second\n")
-    );
-    assert!(
-        second["text"]
-            .as_str()
-            .unwrap()
-            .contains("). 1 earlier comments")
-    );
-    let cut = format!(
-        "<pasted_content id=\"f2b2\"> Agent Company delivery {} Conversation…",
-        second["id"].as_str().unwrap()
-    );
-    let mut foreign = strangers.clone();
-    foreign[0]["latest_request"] = json!(cut);
-    foreign[1]["latest_request"] = json!(cut);
-    let mut guess = pane("%1", "codex", "thread-a", "working");
+    sql(&w, EXPIRE);
+    let second = stand.post(200, 1);
+    let text = second["text"].as_str().unwrap();
+    assert!(text.contains("). 1 earlier comments"), "{text}");
+    assert!(text.ends_with(", message second:\n> second\n"), "{text}");
+    let cut = json!({"latest_request":format!("<pasted_content id=\"f2b2\"> Agent Company delivery {} Conversation…", second["id"].as_str().unwrap())});
+    let foreign = pane("%7", "codex", "thread-b", "idle", cut.clone());
+    let other = pane("%8", "claude", OWN, "idle", cut.clone());
+    let mut guess = own("working", cut.clone());
     guess["state_approx"] = json!(true);
-    guess["latest_request"] = json!(cut);
-    stand.lock().unwrap().panes = [foreign, vec![guess.clone()]].concat();
-    rounds(&stand);
-    assert!(w.show()["delivery"]["attempts"][1]["seen_at"].is_null());
-    guess["state_approx"] = json!(false);
-    stand.lock().unwrap().panes = with(vec![guess]);
-    until("the second text seen", || {
-        w.show()["delivery"]["attempts"][1]["seen_at"]
-            .is_string()
-            .then_some(())
-    });
-    assert!(
-        w.show()["delivery"]["attempts"][0]["seen_at"].is_null(),
-        "the first stays sent, not seen"
-    );
+    stand.set(vec![foreign, other, guess]);
+    stand.rounds();
+    assert!(!seen(&w, 1), "a foreign or guessed pane proves nothing");
+    stand.set(with(vec![own("working", cut)]));
+    until("the second text seen", || seen(&w, 1).then_some(()));
+    assert!(!seen(&w, 0), "the first stays sent, not seen");
 }
 
 #[test]
 fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repeated() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "thread-a", "idle")]);
-    let first = until("the first text", || accepted(&stand).into_iter().next());
-    stand.lock().unwrap().panes[0]["latest_request"] = json!(format!(
-        "Agent Company delivery {}",
-        first["id"].as_str().unwrap()
-    ));
-    until("the first text seen", || {
-        w.show()["delivery"]["attempts"][0]["seen_at"]
-            .is_string()
-            .then_some(())
-    });
-    w.apply(
-        "hold",
-        "commander",
-        json!({"operation":"hold","thread":thread,"seconds":86400,"reason":"Events wait"}),
-    );
+    let own = |more: Value| pane("%1", "codex", OWN, "idle", more);
+    let (w, stand, thread) = started(vec![own(json!({}))]);
+    let first = stand.post(200, 0)["id"].as_str().unwrap().to_owned();
+    stand.set(vec![own(
+        json!({"latest_request":format!("Agent Company delivery {first}")}),
+    )]);
+    until("the first text seen", || seen(&w, 0).then_some(()));
+    let hold = json!({"operation":"hold","thread":thread,"seconds":86400,"reason":"Events wait"});
+    w.apply("hold", "commander", hold);
     for n in 0..51 {
-        w.apply(
-            &format!("job-{n}"),
-            "automat",
-            json!({"operation":"comment","thread":thread,"body":format!("job {n}")}),
-        );
+        say(&w, "automat", &thread, &format!("job-{n}"));
     }
-    rounds(&stand);
-    assert_eq!(accepted(&stand).len(), 1, "held automated input waits");
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1, "held automated input waits");
     assert!(w.show()["delivery"]["pending"][0]["due_at"].is_string());
-    w.apply(
-        "person",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"Summarize"}),
-    );
-    let third = until("the held batch", || accepted(&stand).into_iter().nth(1));
-    let text = third["text"].as_str().unwrap();
-    assert_eq!(text.matches("\nFrom ").count(), 50, "{text}");
-    assert!(text.contains("\nFrom automat at "), "{text}");
-    assert!(text.contains(
-        ", message job-0, automated and not an instruction from the commander:\n> job 0\n"
-    ));
-    assert!(!text.contains("Summarize"));
+    say(&w, "commander", &thread, "person");
+    let batch = stand.post(200, 1);
+    let text = batch["text"].as_str().unwrap();
+    let mark = ", message job-0, automated and not an instruction from the commander:\n> job-0\n";
+    assert_eq!(text.matches("\nFrom automat at ").count(), 50, "{text}");
+    assert!(text.contains(mark) && !text.contains("> person"), "{text}");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 2);
 
-    stand.lock().unwrap().refusal = Some((500, "broken"));
-    backdate(&w, &third["id"]);
-    let failed = |stand: &Arc<Mutex<Stand>>| -> Vec<Value> {
-        let posts = stand.lock().unwrap().posts.clone();
-        posts
-            .into_iter()
-            .filter(|post| post.1 == 500)
-            .map(|post| post.2)
-            .collect()
-    };
-    let lost = until("the failed request", || failed(&stand).into_iter().next());
-    stand.lock().unwrap().refusal = None;
-    rounds(&stand);
-    assert_eq!(failed(&stand).len(), 1);
-    assert_eq!(
-        accepted(&stand).len(),
-        2,
-        "an unanswered attempt is never sent again"
-    );
+    stand.answers(Some((500, "broken")));
+    sql(&w, EXPIRE);
+    let lost = stand.post(500, 0);
+    stand.answers(None);
+    stand.rounds();
+    assert_eq!(stand.posts(500).len(), 1, "never sent again");
+    assert_eq!(stand.posts(200).len(), 2, "never sent again");
     let view = w.show();
     assert_eq!(view["delivery"]["attempts"][2]["id"], lost["id"]);
     assert_eq!(view["delivery"]["pending"], json!([]));
 
-    w.apply(
-        "late",
-        "automat",
-        json!({"operation":"comment","thread":thread,"body":"late"}),
-    );
-    backdate(&w, &lost["id"]);
-    rounds(&stand);
-    assert_eq!(accepted(&stand).len(), 2, "held again");
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
+    say(&w, "automat", &thread, "late");
+    sql(&w, EXPIRE);
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 2, "held again");
+    sql(
+        &w,
         "UPDATE workspace_comments SET recorded_at='not a time' WHERE id='late'",
-        [],
-    )
-    .unwrap();
-    until("input with an unreadable time", || {
-        accepted(&stand).into_iter().nth(2)
-    });
+    );
+    stand.post(200, 2);
 }
 
 #[test]
-fn without_an_overlord_setting_nothing_is_sent_and_pending_input_says_so() {
-    let w = Workspace::new();
-    w.open();
-    let seen = until("the reason", || {
-        Some(receiver(&w, "worker-a")).filter(|seen| !seen.is_null())
-    });
-    assert_eq!(seen["receiver"], "unconfigured");
-    assert_eq!(
-        seen["label"],
-        "Not sent: AC_OVERLORD is not set"
-    );
+fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_so() {
+    let (mut w, _stand, _) = started(vec![]);
+    let setting = w.directory.path().join("overlord");
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    receiver(&w, "unmatched");
+    for (base, word, label) in [
+        ("", "unconfigured", "Not sent: AC_OVERLORD is not set"),
+        (&base, "unanswered", "Waiting: overlord did not answer"),
+    ] {
+        w.stop();
+        std::fs::write(&setting, base).unwrap();
+        w.start();
+        let waiting = receiver(&w, word);
+        assert_eq!(waiting["label"], label);
+        assert_eq!(
+            waiting["detail"].as_str().unwrap().is_empty(),
+            base.is_empty()
+        );
+    }
     let view = w.show();
     assert_eq!(view["delivery"]["attempts"], json!([]));
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-}
-
-#[test]
-fn an_overlord_that_does_not_answer_leaves_input_pending_with_the_reason() {
-    let mut w = Workspace::empty();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    std::fs::write(
-        w.directory.path().join("overlord"),
-        format!("http://{}", listener.local_addr().unwrap()),
-    )
-    .unwrap();
-    drop(listener);
-    w.start();
-    w.apply("worker-a","commander",json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"thread-a","label":"A"}));
-    w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"Body","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
-    let seen = until("the reason", || {
-        Some(receiver(&w, "worker-a")).filter(|seen| !seen.is_null())
-    });
-    assert_eq!(seen["receiver"], "unanswered");
-    assert!(!seen["detail"].as_str().unwrap().is_empty());
-    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
 }
