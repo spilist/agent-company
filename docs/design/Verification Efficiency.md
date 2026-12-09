@@ -31,7 +31,7 @@ This design introduces or changes no decision, transition or selection.
 ## Recommendation
 
 Reuse Lake artifacts on CI with the Lean toolchain and sources in the key, and leave freshness validation to Lake.
-Run the existing model groups concurrently with distinct metadata paths and unchanged broken-variant expectations.
+Run the existing model groups concurrently with distinct metadata and JVM temporary paths and unchanged broken-variant expectations.
 Set Cargo development debug information to line tables and report elapsed phase times with the system `time` command.
 The hosted cache service evicts entries under its storage limit; this does not create a shared slot cache.
 Reconsider concurrency if a hosted runner has insufficient memory or measured wall time regresses.

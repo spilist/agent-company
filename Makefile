@@ -19,7 +19,7 @@ SLOTSPEC := $(SLOT_SPEC_DIR)/.lake/build/bin/slotspec
 DUTY_SPEC_DIR := crates/ac-cli/src/workspace/duty/spec
 DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
 # TLC reads the generated rule modules from the library folder only when the model path is absolute.
-TLC = java -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
+TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
 .PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-browser company-view web-verify model-check test journal-view workspace-view
@@ -158,7 +158,8 @@ broken-models: .tools/lib/tla2tools.jar
 		name="$$(basename "$$config" .cfg)"; model="$${name%%-*}"; \
 		expected="$$(sed -n '1s/^\\\* violates //p' "$$config")"; \
 		[ -n "$$expected" ] || { echo "$$config: the first line must be '\* violates INVARIANT'." >&2; exit 1; }; \
-		if java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
+		mkdir -p "target/tlc-tmp-$$name"; \
+		if java -Djava.io.tmpdir="$(CURDIR)/target/tlc-tmp-$$name" -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
 		then echo "$$name: $$expected is violated, as its broken variant requires."; \
 		else echo "$$config: TLC did not report $$expected violated; the invariant no longer rejects this variant." >&2; exit 1; fi; \
 	done; done
