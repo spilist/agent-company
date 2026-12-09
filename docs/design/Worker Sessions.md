@@ -4,8 +4,7 @@ profile: design
 
 Work on a journal task starts today only when a person or main opens a terminal, starts an agent CLI and registers it by hand.
 The commander's picture, stated on 2026-12-09, is that ac starts tmux sessions automatically from a timer, each running a coding-agent CLI for as long as its work needs and spawning its own subagents, that what is said in a terminal is a thread of that terminal session, and that logic which already works in the legacy orchestration is ported and not discarded (conversation `036fee75-d4c8-4406-a018-c8bf51aee459`, event `31d7071d-c96d-4cb0-9e0f-b91244d71ae3`).
-The commander added that the design must use what overlord already provides instead of doing it again in ac.
-This note is therefore a port for main and the commander: each mechanism names the legacy line it comes from, what overlord already provides for it and what ac adds; it implements nothing, and it does not port the seat rest gates, the charter hash, job admission, self-landing or the main-watch feed.
+The commander added that the design must use what overlord already provides, so this note is a port for main and the commander: each mechanism names the legacy line it comes from, what overlord already provides for it and what ac adds; it implements nothing, and it does not port the seat rest gates, the charter hash, job admission, self-landing or the main-watch feed.
 
 ## Existing practice
 
@@ -28,7 +27,7 @@ Overlord was read at `2f38b7d` on its `ac` branch, and its answers below were al
 | `goal_watch.py:10-32`: finds the Codex rollout by working directory and prompt text | `session_id` of the pane | Nothing | Deleted. |
 | `goal_watch.py:52-57` logs a session idle past 1200 s that has commits; `seats/run.sh:223-251` kills a headless carrier after 1200 s without output; `bin/job.sh:109` ends a unit after 21600 s | `state` and `state_at` give how long a pane has been idle | `ac worker check` reports idle past 1200 s and age past 21600 s from the start record, and acts on neither | ac keeps no activity clock. The legacy never killed an interactive session without `done.md`, and a pane may hold uncommitted work. |
 | A start that leaves nothing: not handled | `GET /api/screen` reads the last lines of the pane | The check reports a start whose pane shows no agent session within its bound, with those lines | New; the lesson of the 32 starts. |
-| Kernel lock dropped at process exit ([slots](<Slots Less.md>)) | The pane is gone from `/api/sessions` | The pass releases the slot then | ac gave this up only for want of a process to observe. |
+| Kernel lock dropped at process exit ([slots](<Slots Less.md>)) | The pane is gone from `/api/sessions` | The pass releases the slot then, unless it holds uncommitted work, by the existing slot rule | ac gave this up only for want of a process to observe. |
 | `tool_policy.py:186-222`, `carrier_quota.py`, `design/carrier-policy.md:29-36`: ordered carriers per role, skipped until a recorded reset, never a guessed reset, unknown quota attempts | `GET /api/quotas`: per account and provider, windows with `remaining` and `resets_at`, refreshed by overlord | Step 3: one ordered list and the choice | The legacy quota reader and its state file are not ported; ac keeps no quota record, so no older success can clear a newer exhaustion. |
 
 ## Comparison
@@ -37,7 +36,7 @@ Overlord was read at `2f38b7d` on its `ac` branch, and its answers below were al
 |---|---|---|
 | ac decides and records; overlord creates the terminal, types the start line, reports the session, types the exit and closes the pane | The legacy loop with no tmux, listing, quota or activity code in ac; about 240 handwritten lines and one adapter method. Costs one typed line into an unguarded shell, and windows that join the tmux session of the first listed pane until overlord takes a session name. | A shell pane is listed with agent `shell`; `terminal-create` takes `request_id`, `kind`, `target` and `cwd`. |
 | ac runs `tmux new-session` itself, as the legacy does | The prompt stays one argv element and the session has a name. Repeats creation and closing that overlord has, against the commander's constraint. | `d663_common.py:54`. |
-| The [duty run](<Duty Run.md>)'s noninteractive `run` for every task | Confined and already designed. A single run cannot be typed into, opened from overlord or continued by a delivery, and it is bounded at twenty minutes. | The commander's picture names interactive sessions that run as long as needed. |
+| The [duty run](<Duty Run.md>)'s noninteractive `run` for every task | Confined and already designed. A single run cannot be typed into, opened from overlord or continued by a delivery, and it is bounded at twenty minutes; it stays what it is, for an ownerless occurrence, and shares only the adapter crate and the occurrence record with a worker session. | The commander's picture names interactive sessions that run as long as needed. |
 
 ## Smaller alternative
 
@@ -64,11 +63,9 @@ Adopt the first option, as `ac worker start`, `ac worker pass` and `ac worker ch
 - The adapter: one method, `interactive`, gives for a working directory and a prompt file the argv and the text that ends the CLI, and names overlord's quota provider; a started session's checkout is the slot tree and its kind is interactive by construction, both written in the start record and the registration label, so the starter asks neither `checkout` nor `session_kind`.
 - Registration: `start` reads `/api/sessions` for at most 90 seconds until the pane shows an agent with a certain session id, then registers the session with that id and its engine under the store's key as [administration](<Workspace Authority.md>), writes its credential and grants it `work`, citing the event above; the prompt tells the session where the credential will appear.
 - Pick: the session chooses from the list in its prompt and claims with `take`, which the workspace accepts from any session holding `work` when the conversation is routed to nobody (`workspace/operations.rs:51-73`, `threads.rs:124-132`).
-- End: as the table says; a slot with uncommitted work is not released and stays visible, by the existing slot rule.
 - The failure the legacy misses: `ac worker check` is one check in the host's [standing checks](<../../web/Workspace.md#show-standing-conditions>), so a start never observed, a pane gone without a report, an open question, and either bound become one condition and one [occurrence](<../../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that reaches main once; the cost is that a second failure inside an open occurrence changes the summary and posts nothing.
 - Schedule: one user timer every two minutes runs `ac worker pass`, which follows every started session and then starts at most one; the 15-minute timer is not kept because capacity and held slots bound the starts, and a pass that cannot reach overlord does nothing and says so.
 - Terminal thread: each pass imports the transcript of each session it started through `locate` and [`import`](<../../crates/ac-cli/src/conversations/Conversation Contract.md>), and the session's row on the board links to the archived conversation whose session is its `provider_session`, so the parent is the registered session and no record is added; subagent transcripts stay outside the adapters.
-- The duty run stays what it is, one confined noninteractive run for an ownerless occurrence; a worker session is interactive, works a journal task, and shares only the adapter crate and the occurrence record.
 
 Marks: V flag read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.4.28), L ran in the legacy; no interactive session was started, and opencode and `agy` are not installed and unverified.
 
