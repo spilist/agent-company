@@ -110,28 +110,23 @@ impl<A: Case, B: Case> Case for (A, B) {
 
 pub type Rule = fn(&str, &[Value]) -> Option<Value>;
 
-const TRANSLATED: [(&str, &[(&str, Rule)]); 1] = [("journal", crate::workspace::TRANSLATED)];
-
-#[test]
-fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    for (spec, modules) in TRANSLATED {
-        let rules: Vec<(String, Vec<Vec<Value>>)> = evaluate_args(spec, &["cases"], &());
-        let mut covered = std::collections::BTreeSet::new();
-        for (name, rows) in rules {
-            let (module, rule) = name.split_once("::").unwrap();
-            let run = modules.iter().find(|(known, _)| *known == module);
-            let run = run
-                .unwrap_or_else(|| panic!("{name}: no Rust module is listed"))
-                .1;
-            assert!(!rows.is_empty(), "{name}: no samples");
-            for row in rows {
-                let (expected, arguments) = row.split_last().unwrap();
-                let actual = run(rule, arguments);
-                assert_eq!(actual.as_ref(), Some(expected), "{name} {arguments:?}");
-            }
-            covered.insert(module.to_owned());
+pub fn compare(spec: &str, modules: &[(&str, Rule)]) {
+    let rules: Vec<(String, Vec<Vec<Value>>)> = evaluate_args(spec, &["cases"], &());
+    let mut covered = std::collections::BTreeSet::new();
+    for (name, rows) in rules {
+        let (module, rule) = name.split_once("::").unwrap();
+        let run = modules.iter().find(|(known, _)| *known == module);
+        let run = run
+            .unwrap_or_else(|| panic!("{name}: no Rust module is listed"))
+            .1;
+        assert!(!rows.is_empty(), "{name}: no samples");
+        for row in rows {
+            let (expected, arguments) = row.split_last().unwrap();
+            let actual = run(rule, arguments);
+            assert_eq!(actual.as_ref(), Some(expected), "{name} {arguments:?}");
         }
-        let listed = modules.iter().map(|(module, _)| (*module).to_owned());
-        assert_eq!(covered, listed.collect(), "{spec}");
+        covered.insert(module.to_owned());
     }
+    let listed = modules.iter().map(|(module, _)| (*module).to_owned());
+    assert_eq!(covered, listed.collect(), "{spec}");
 }

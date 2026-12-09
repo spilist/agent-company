@@ -23,14 +23,19 @@ mod upgrade;
 mod watch;
 mod wiki;
 
-#[cfg(test)]
-pub(crate) const TRANSLATED: &[(&str, crate::test_lean::Rule)] = &[
-    ("board", board::generated::rule),
-    ("delivery", delivery::generated::rule),
-    ("files", files::generated::rule),
-    ("wiki", wiki::generated::rule),
-    ("workspace", generated::rule),
-];
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare(
+        "journal",
+        &[
+            ("board", board::generated::rule),
+            ("delivery", delivery::generated::rule),
+            ("files", files::generated::rule),
+            ("wiki", wiki::generated::rule),
+            ("workspace", generated::rule),
+        ],
+    );
+}
 
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;

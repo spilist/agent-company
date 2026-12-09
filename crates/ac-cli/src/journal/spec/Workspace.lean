@@ -24,8 +24,6 @@ def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .cont
 def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent]
-def capabilities : List Capability := [.create, .work, .manage, .assess, .publish]
-
 def required : Action → List Guard
   | .register | .grant | .revoke | .commission | .revokeCommission | .attestSource => [.commander]
   | .bind => [.lifecycle, .enrolled]
@@ -163,9 +161,6 @@ theorem a_reading_past_its_validity_is_not_fresh (age valid : Nat) (late : valid
 theorem a_stale_reading_stays_stale_without_a_new_report (age later valid : Nat)
     (stale : fresh age valid = false) (after : age ≤ later) : fresh later valid = false := by
   simp [fresh] at *; omega
-
-def Capability.name : Capability → String
-  | .create => "Create" | .work => "Work" | .manage => "Manage" | .assess => "Assess" | .publish => "Publish"
 
 def Guard.capability : Guard → Option Capability
   | .create => some .create | .work => some .work | .manage => some .manage

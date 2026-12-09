@@ -7,8 +7,6 @@ inductive Availability where
   | idle | busy | question | unavailable
   deriving Repr, DecidableEq, BEq
 
-def availabilities : List Availability := [.idle, .busy, .question, .unavailable]
-
 def canStart (availability : Availability) : Bool := availability == .idle
 
 theorem only_observed_idle_can_start (availability : Availability) :
@@ -40,9 +38,6 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   simp [due] at *; rcases isDue with h | h
   · exact Or.inl h
   · exact Or.inr (by omega)
-
-def Availability.name : Availability → String
-  | .idle => "Idle" | .busy => "Busy" | .question => "Question" | .unavailable => "Unavailable"
 
 inductive Phase where
   | pending | uncertain | submitted | received | stale | retryable
@@ -137,8 +132,6 @@ inductive Note where
   | paused | unread | read | acknowledged | none
   deriving Repr, DecidableEq, BEq
 
-def notes : List Note := [.paused, .unread, .read, .acknowledged, .none]
-
 def note (phase : Phase) (current received : Bool) : Note :=
   if current && phase == .uncertain && !received then .paused
   else if current && phase == .submitted && !received then .unread
@@ -155,10 +148,6 @@ def Phase.label : Phase → String
   | .pending => "Delivery pending" | .uncertain => "Delivery uncertain"
   | .submitted => "Notification accepted" | .received => "Received by session"
   | .stale => "Stale route" | .retryable => "Retry authorized"
-
-def Note.name : Note → String
-  | .paused => "Paused" | .unread => "Unread" | .read => "Read"
-  | .acknowledged => "Acknowledged" | .none => "None"
 
 def Phase.name : Phase → String
   | .pending => "Pending" | .uncertain => "Uncertain" | .submitted => "Submitted"

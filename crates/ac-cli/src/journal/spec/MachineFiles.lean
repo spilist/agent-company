@@ -126,9 +126,6 @@ theorem close_then_renew :
     (viewStep .active .close).bind (fun s => viewStep s .renew) = none := by rfl
 theorem activation_progress : viewStep .reserved .activate = some .active := by rfl
 
-def bools : List Bool := [false, true]
-def accesses : List Access := bools.flatMap fun a => bools.flatMap fun e =>
-  bools.flatMap fun p => bools.flatMap fun h => bools.map fun s => ⟨a,e,p,h,s⟩
 def allAccess : Access := ⟨true,true,true,true,true⟩
 def observations : List Observation := [.unavailable, .missing, .changed, .observed]
 def versions : List ExpectedVersion := [.absent, .invalid, .different, .matching]
@@ -136,8 +133,6 @@ def requests : List Request := [.metadata] ++ versions.map Request.content
 def viewStates : List ViewState := [.absent, .reserved, .active]
 def viewActions : List ViewAction := [.activate, .renew, .close]
 
-def Observation.name : Observation → String
-  | .unavailable => "Unavailable" | .missing => "Missing" | .changed => "Changed" | .observed => "Observed"
 def ExpectedVersion.name : ExpectedVersion → String
   | .absent => "Absent" | .invalid => "Invalid" | .different => "Different" | .matching => "Matching"
 def Request.rust : Request → String

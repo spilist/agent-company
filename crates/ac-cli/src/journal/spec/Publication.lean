@@ -49,8 +49,6 @@ def File.name : File → String
   | .missing => "Missing" | .matching => "Matching" | .different => "Different"
 def Decision.name : Decision → String
   | .write => "Write" | .adopt => "Adopt" | .conflict => "Conflict" | .superseded => "Superseded"
-def decisions : List Decision := [.write, .adopt, .conflict, .superseded]
-
 /-- How an adopted conclusion reads: verified only while it is current, and otherwise by the first
 thing that stands against it: its file, then its basis, then coverage that was never recorded. -/
 inductive Reading where
