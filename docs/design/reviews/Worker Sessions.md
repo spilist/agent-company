@@ -1,0 +1,24 @@
+Independent review of the [worker sessions design](<../Worker Sessions.md>) at its design boundary.
+
+## Worker sessions
+
+Two fresh reviewers examined commit `4f7606c`, one for shape against the legacy's own evidence and one for facts against the code; both said adopt with changes.
+Fresh-Eye Satisfaction: parent-delegated.
+
+- The legacy loop mostly spun: finished sessions ran a median of 1.2 minutes and 232 of 257 opened no pull request. Act Before Ship: existing practice says so, and the start and end are ported while the schedule is not.
+- An untakeable list bought a session at every wake. Act Before Ship: a session that takes nothing has an exit path and makes that list ineligible until it changes; the list comparison was chosen over the seats' doubling rest because it needs no clock.
+- The note claimed that two requests to a peer start a worker on another host. Act Before Ship: deleted; each machine runs its own pass, since the slot, prompt and credential are files on the deciding host.
+- Capacity bounded only the host. Act Before Ship: no start while more than two reports await assessment.
+- Step 1 carried the check and the concurrency model. Act Before Ship: both move to step 2 with the timer.
+- Every pass read the workspace and imported transcripts. Act Before Ship: following reads slots and overlord's sessions only, a start is tried at most every 15 minutes or on a changed list, and the transcript is imported once at exit.
+- What main hears, and what long-lived means, were unstated. Act Before Ship: stated.
+- The legacy's three `--add-dir` were dropped, so a sandboxed worker could not commit in a slot. Act Before Ship: the argv adds the Git directory and scratch, and step 1 accepts only with a commit.
+- Typing and closing went by pane id alone, which restarts with the tmux server. Act Before Ship: pid, start time and working directory are recorded and must match.
+- A failed start was told from a dead one by the screen. Act Before Ship: a marker before the CLI and its exit status after; a retry first looks for the shell pane of the slot.
+- One typed line had no guard. Act Before Ship: one upstream request gives the create a session name and a command; step 1 types the line by hand with an explicit target and step 2 waits.
+- A taken task is never offered again, because only `assign` unroutes it. Act Before Ship: the check reports such a task for main, and the table row no longer overstates.
+- Authority was softened. Act Before Ship: the acting identity is named, the grant is scoped to the offered tasks and revoked at release, the check flags a grant no held slot accounts for, and the trust boundary is stated without a fix.
+- Trust dialogs could stop a first start. Act Before Ship: stated per CLI from help output, to be observed in step 1.
+- The state "registered and then died leaving its shell" was missing. Act Before Ship: named in the check.
+- Decided by main and no longer open: the narrower Claude Code mode, bounds reported and never acted on, and a new registered session per start.
+- Not verified by the author: the reviewer's figure of about 6.5 minutes from claim to report, and zero open pull requests, where two were open at the author's reading.
