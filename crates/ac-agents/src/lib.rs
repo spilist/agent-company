@@ -3,6 +3,7 @@ mod codex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::{ffi::OsString, path::PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -47,14 +48,53 @@ pub struct Lineage {
     pub base: std::result::Result<Option<Base>, String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    Prompt,
+    Start,
+    Resume,
+    Clear,
+    Compact,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Hook {
+    pub moment: Moment,
+    pub session: String,
+    pub turn: String,
+    pub prompt: Option<String>,
+    pub transcript: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub origin: &'static str,
+    pub text: String,
+}
+
+pub type Vars<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
+
+pub type Tail<'a> = dyn Fn() -> Option<Vec<Value>> + 'a;
+
 pub trait Agent: Sync {
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
     fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
+    fn hook(&self, pushed: &Value) -> Result<Option<Hook>>;
+    fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Result<PathBuf>;
+    fn checkout(&self, _: &Vars, _: &str) -> Option<String> {
+        None
+    }
+    fn session_kind(&self, vars: &Vars, session: &str, tail: &Tail) -> &'static str;
+    fn turns(&self, records: &[Value]) -> Vec<Turn>;
 }
 
 const AGENTS: [(&str, &dyn Agent); 2] = [("claude", &claude::Claude), ("codex", &codex::Codex)];
+
+pub fn ids() -> impl Iterator<Item = &'static str> {
+    AGENTS.iter().map(|(id, _)| *id)
+}
 
 pub fn agent(name: &str) -> Option<&'static dyn Agent> {
     AGENTS
@@ -86,9 +126,41 @@ pub fn record(record: &Value) -> Result<Decoded> {
     codex::Codex.decode(record)
 }
 
+fn pushed(event: &Value) -> Result<Option<Hook>> {
+    let moment = match (event["hook_event_name"].as_str(), event["source"].as_str()) {
+        (Some("UserPromptSubmit"), _) => Moment::Prompt,
+        (Some("SessionStart"), Some("startup")) => Moment::Start,
+        (Some("SessionStart"), Some("resume")) => Moment::Resume,
+        (Some("SessionStart"), Some("clear")) => Moment::Clear,
+        (Some("SessionStart"), Some("compact")) => Moment::Compact,
+        _ => return Ok(None),
+    };
+    let text = |key: &str| event[key].as_str().filter(|text| !text.is_empty());
+    let need = |key: &str| text(key).ok_or_else(|| format!("missing {key}"));
+    Ok(Some(Hook {
+        moment,
+        session: need("session_id")?.into(),
+        turn: event["turn_id"].as_str().unwrap_or_default().into(),
+        prompt: match moment {
+            Moment::Prompt => Some(need("prompt")?.into()),
+            _ => None,
+        },
+        transcript: text("transcript_path").map(str::to_owned),
+    }))
+}
+
+fn text(content: &[Value], kind: &str) -> String {
+    let parts = content.iter().filter(|part| part["type"] == kind);
+    let parts: Vec<&str> = parts.filter_map(|part| part["text"].as_str()).collect();
+    parts.join("\n")
+}
+
 fn required<'a>(object: &'a Value, name: &str) -> Result<&'a str> {
     object[name]
         .as_str()
         .filter(|text| !text.is_empty())
         .ok_or_else(|| format!("missing or empty {name}").into())
 }
+
+#[cfg(test)]
+mod tests;

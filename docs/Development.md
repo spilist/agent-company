@@ -158,7 +158,8 @@ The [qualification record](<design/Development Tool Qualification.md>) owns deli
 Codex and Claude Code sessions in this checkout share one context hook, configured in `.codex/hooks.json` and `.claude/settings.json`.
 It retains submitted prompt text in the local user state directory, reads recent inputs from the session's own provider source after compaction or resume, and gives a new session the latest other session captured in this checkout from either CLI.
 The entry commands resolve this checkout through Git or the Claude project directory and are not a hook installation for separate session directories or nested repositories.
-A generation lists the source files it was built from, so one built before the adapters moved to their own crate names files that no longer exist and reports stale until `make context-hook-build` runs.
+The entry files pass the agent's registry name to `ac conversations context-hook AGENT`, and the agent's adapter turns the CLI's event into the one shape the hook reads.
+A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `make context-hook-build` runs; rebuild every pinned generation after that revision.
 Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
 The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.

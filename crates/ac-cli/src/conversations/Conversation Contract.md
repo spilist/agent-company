@@ -24,7 +24,13 @@ The archive records no adapter with a snapshot or an event, so three registry fu
 `marks` asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` decodes an exact source record with the Codex adapter alone.
 A row that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
 Only adapters compiled into ac exist, so every record of a person comes from one, and [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) still decides what the marks mean.
-Finding a session's log, the adapter recorded with each snapshot, a noninteractive run, the hook event and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
+`hook` turns what a CLI's hook passed into one event: its moment (prompt, start, resume, clear or compact), the session, the CLI's turn identity when it has one, the prompt of a prompt moment, and the transcript path when the CLI supplies it; anything else the CLI reports is no event.
+`locate` answers the path of a session's append-only file, and an adapter reads its own home from its own environment variables through the lookup it is given, so the caller supplies no agent's home.
+`checkout` and `session_kind` answer, for a session captured earlier, the checkout it ran in and whether its agent records interactive use, headless use or neither; `session_kind` may ask the caller for the last records of the session's file.
+The pushed event carries neither: the [context hook](#context-hook-recovery) never asks the kind of the session that pushed it, the earlier rows it asks about were stored without one, and the checkout of the pushing session is the working directory that the entry script gives the hook process.
+`turns` answers the shown messages of the selected branch among the records it is given, oldest first, each with user, unknown or assistant origin, through the classifier `decode` uses but without the identity and time that only an archived event needs.
+Where the hook's earlier readers and the archive disagree, `turns` keeps the earlier rule: a Claude Code prompt queued while a turn ran is not shown, and an API error row or a Codex analysis-channel message can be the last assistant message.
+The adapter recorded with each snapshot, a noninteractive run and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
 
 ## Sources and reception
 
@@ -197,15 +203,17 @@ Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude
 
 ## Context hook recovery
 
-The optional `context-hook codex|claude` records submitted prompt text from either CLI in one separate local SQLite input log, including multiple submissions with the same turn ID.
+The optional `context-hook AGENT` records submitted prompt text from any CLI with a compiled-in [adapter](#agent-adapters) in one separate local SQLite input log, including multiple submissions with the same turn ID.
+The hook keeps the input log, the bounded read of a source, the comparison of at most 12 inputs, the choice of a predecessor and the printed text, and it reaches an agent only through the adapter's `hook`, `locate`, `checkout`, `session_kind` and `turns`.
 Each new row also records its provider, the checkout the hook ran in, the provider transcript path when the event supplies one, and the capture time.
 The log keeps its original `codex-inputs.sqlite3` name and columns so hook generations built before this change keep writing to it; their rows are Codex inputs with an unknown checkout, source and time.
 At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
 This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
 It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
-For Codex it resolves the active rollout from the thread state and checks that the source and its registered path did not change during the read, excluding harness and mixed-provenance text.
-For Claude Code it reads the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries and every row without a submitted-prompt mark are excluded; ancestry that leaves the inspected tail is not followed.
+The hook locates the source before and after the read and refuses it when the path or the file changed in between.
+The Codex adapter resolves the active rollout from the thread state and excludes harness and mixed-provenance text and the harness context blocks.
+The Claude Code adapter takes the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries and every row without a submitted-prompt mark are excluded; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
 When a session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
 It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin row or a terminal entry point.

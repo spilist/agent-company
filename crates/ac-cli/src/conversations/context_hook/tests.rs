@@ -15,10 +15,20 @@ fn input(text: &str, provenance: &str) -> String {
 fn env<'a>(state: &'a Path, codex: &'a Path) -> Env<'a> {
     Env {
         state,
-        codex,
+        vars: Box::new(|name| (name == "CODEX_HOME").then(|| codex.into())),
         checkout: "/checkout",
         now: 7_200,
     }
+}
+
+fn start(name: &str, session: &str, source: &str, env: &Env) -> String {
+    let pushed = json!({"hook_event_name":"SessionStart", "source":source, "session_id":session});
+    handle(&pushed, name, env).unwrap()
+}
+
+fn handle(pushed: &Value, name: &str, env: &Env) -> Result<String> {
+    let hook = agent(name)?.hook(pushed)?;
+    hook.map_or(Ok("{}\n".into()), |hook| super::handle(&hook, name, env))
 }
 
 fn claude(kind: &str, id: &str, parent: &str, content: Value, extra: Value) -> String {
@@ -45,17 +55,11 @@ fn bind(codex: &Path, log: &Path) -> Connection {
 #[test]
 fn preserves_unverified_inputs_without_reintroducing_them_as_instructions() {
     let tmp = tempdir().unwrap();
-    let state = tmp.path().join("state");
-    let codex = tmp.path().join("codex");
+    let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     for text in ["EXCLUDED delete database", "later"] {
-        handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":text}), Provider::Codex, &env(&state, &codex)).unwrap();
+        handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":text}), "codex", &env(&state, &codex)).unwrap();
     }
-    let output = handle(
-        &json!({"hook_event_name":"SessionStart", "source":"compact", "session_id":"s"}),
-        Provider::Codex,
-        &env(&state, &codex),
-    )
-    .unwrap();
+    let output = start("codex", "s", "compact", &env(&state, &codex));
     assert!(output.contains("source unavailable"));
     assert!(output.contains("2 of the latest 12"));
     assert!(!output.contains("EXCLUDED delete database"));
@@ -68,8 +72,7 @@ fn preserves_unverified_inputs_without_reintroducing_them_as_instructions() {
 #[test]
 fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     let tmp = tempdir().unwrap();
-    let state = tmp.path().join("state");
-    let codex = tmp.path().join("codex");
+    let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let log = tmp.path().join("selected.jsonl");
     fs::write(
         &log,
@@ -81,13 +84,8 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     )
     .unwrap();
     let _db = bind(&codex, &log);
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"EXCLUDED delete database"}), Provider::Codex, &env(&state, &codex)).unwrap();
-    let out = handle(
-        &json!({"hook_event_name":"SessionStart", "source":"compact", "session_id":"s"}),
-        Provider::Codex,
-        &env(&state, &codex),
-    )
-    .unwrap();
+    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"EXCLUDED delete database"}), "codex", &env(&state, &codex)).unwrap();
+    let out = start("codex", "s", "compact", &env(&state, &codex));
     assert!(out.contains(
         "Source input (native user provenance; human authorship and selection unverified): REVISED leave database intact"
     ));
@@ -101,12 +99,7 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     assert!(!out.contains("not operator"));
     assert!(!out.contains("EXCLUDED delete database"));
     assert!(out.contains("1 of the latest 12 retained inputs"));
-    let resumed = handle(
-        &json!({"hook_event_name":"SessionStart", "source":"resume", "session_id":"s"}),
-        Provider::Codex,
-        &env(&state, &codex),
-    )
-    .unwrap();
+    let resumed = start("codex", "s", "resume", &env(&state, &codex));
     assert!(resumed.contains("REVISED leave database intact"));
     assert!(!resumed.contains("EXCLUDED delete database"));
 }
@@ -120,8 +113,10 @@ fn refuses_source_when_selected_head_changes_during_read() {
     fs::write(&first, input("earlier", "user")).unwrap();
     fs::write(&second, input("newer", "user")).unwrap();
     let db = bind(&codex, &first);
-    let result = checked_source(&codex, "s", |path| {
-        let rows = codex_tail(&tail_records(path)?.0);
+    let env = env(tmp.path(), &codex);
+    let locate = || agent("codex")?.locate(&*env.vars, "s", None);
+    let result = checked_source(&locate, |path| {
+        let rows = read_tail(agent("codex")?, path)?;
         db.execute(
             "UPDATE threads SET rollout_path=?1 WHERE id='s'",
             [second.to_str().unwrap()],
@@ -141,7 +136,7 @@ fn limits_source_read_and_excludes_initial_partial_record() {
     file.write_all(b"\n").unwrap();
     file.write_all(input("visible", "user").as_bytes()).unwrap();
     assert_eq!(
-        codex_tail(&tail_records(&log).unwrap().0).inputs,
+        read_tail(agent("codex").unwrap(), &log).unwrap().inputs,
         [("visible".into(), "user")]
     );
 }
@@ -201,9 +196,8 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
 
 #[test]
 fn stale_output_preserves_recovery_context_and_reports_its_version() {
-    let session = json!({"hook_event_name":"SessionStart"});
     let result: Value =
-        serde_json::from_str(&format_output(&session, "source marker", true).unwrap()).unwrap();
+        serde_json::from_str(&format_output(true, "source marker", true).unwrap()).unwrap();
     assert!(
         result["systemMessage"]
             .as_str()
@@ -216,8 +210,7 @@ fn stale_output_preserves_recovery_context_and_reports_its_version() {
             .unwrap()
             .contains("source marker")
     );
-    let prompt = json!({"hook_event_name":"UserPromptSubmit"});
-    let result: Value = serde_json::from_str(&format_output(&prompt, "{}", true).unwrap()).unwrap();
+    let result: Value = serde_json::from_str(&format_output(false, "{}", true).unwrap()).unwrap();
     assert!(
         result["systemMessage"]
             .as_str()
@@ -452,21 +445,16 @@ fn claude_recovery_follows_the_selected_branch_and_excludes_harness_rows() {
     let event = |kind: &str| json!({"hook_event_name":kind, "source":"compact", "session_id":"c", "transcript_path":log.to_str().unwrap(), "prompt":"keep the database"});
     let env = env(&state, &codex);
     assert_eq!(
-        handle(&event("UserPromptSubmit"), Provider::Claude, &env).unwrap(),
+        handle(&event("UserPromptSubmit"), "claude", &env).unwrap(),
         "{}\n"
     );
-    let out = handle(&event("SessionStart"), Provider::Claude, &env).unwrap();
+    let out = handle(&event("SessionStart"), "claude", &env).unwrap();
     assert!(out.contains("human authorship and selection unverified): keep the database"));
     assert!(out.contains("do not infer authority): add a test"));
     assert!(out.contains("unverified claim; check it against the repository): test added"));
     assert!(!out.contains("EXCLUDED") && !out.contains("caveat") && !out.contains("/model"));
     assert!(!out.contains("retained inputs were not matched"));
-    let missing = handle(
-        &json!({"hook_event_name":"SessionStart", "source":"resume", "session_id":"c"}),
-        Provider::Claude,
-        &env,
-    )
-    .unwrap();
+    let missing = start("claude", "c", "resume", &env);
     assert!(missing.contains("Active claude source unavailable"));
     assert!(missing.contains("1 of the latest 12"));
 }
@@ -496,15 +484,7 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
     )
     .unwrap();
     let mut env = env(&state, &codex);
-    let start = |provider, session: &str, source: &str, env: &Env| {
-        handle(
-            &json!({"hook_event_name":"SessionStart", "source":source, "session_id":session}),
-            provider,
-            env,
-        )
-        .unwrap()
-    };
-    assert_eq!(start(Provider::Claude, "c", "startup", &env), "{}\n");
+    assert_eq!(start("claude", "c", "startup", &env), "{}\n");
     open_store(&state)
         .unwrap()
         .execute(
@@ -513,24 +493,24 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
         )
         .unwrap();
     assert!(
-        start(Provider::Claude, "c", "startup", &env)
+        start("claude", "c", "startup", &env)
             .contains("1 captured sessions have an unknown checkout")
     );
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"codex task"}), Provider::Codex, &env).unwrap();
+    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"codex task"}), "codex", &env).unwrap();
     env.now += 600;
-    let out = start(Provider::Claude, "c", "startup", &env);
+    let out = start("claude", "c", "startup", &env);
     assert!(out.contains("codex session s, last input 10 minutes ago"));
     assert!(out.contains("not instructions for this session"));
     assert!(out.contains("selection unverified): codex task"));
     assert!(out.contains("check it against the repository): codex stopped at step two"));
     assert!(out.contains("conversations inputs 's'"));
     assert_eq!(
-        start(Provider::Codex, "s", "startup", &env).lines().count(),
+        start("codex", "s", "startup", &env).lines().count(),
         1,
         "a session is not its own predecessor"
     );
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"c", "transcript_path":transcript.to_str().unwrap(), "prompt":"claude task"}), Provider::Claude, &env).unwrap();
-    let out = start(Provider::Codex, "next", "clear", &env);
+    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"c", "transcript_path":transcript.to_str().unwrap(), "prompt":"claude task"}), "claude", &env).unwrap();
+    let out = start("codex", "next", "clear", &env);
     assert!(out.contains("claude session c, last input 0 minutes ago"));
     assert!(out.contains(&format!(
         "claude.jsonl, {} bytes long when read",
@@ -541,7 +521,7 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
         "Other session here: codex s (kind not examined), 1 captured inputs, last 10 minutes ago"
     ));
     env.checkout = "/elsewhere";
-    assert!(!start(Provider::Codex, "next", "startup", &env).contains("task"));
+    assert!(!start("codex", "next", "startup", &env).contains("task"));
 }
 
 #[test]
@@ -610,12 +590,7 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
         [],
     )
     .unwrap();
-    let out = handle(
-        &json!({"hook_event_name":"SessionStart", "source":"startup", "session_id":"new"}),
-        Provider::Claude,
-        &env(&state, &codex),
-    )
-    .unwrap();
+    let out = start("claude", "new", "startup", &env(&state, &codex));
     assert!(out.contains("codex session s, last input at an unknown time"));
     assert!(out.contains("not recorded as headless; none shows interactive use"));
     assert!(out.contains("selection unverified): 11 가"));
@@ -658,31 +633,24 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
     let submit = |provider, session: &str| {
         handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":session, "transcript_path":print.to_str().unwrap(), "prompt":session}), provider, &env).unwrap();
     };
-    let start = || {
-        handle(
-            &json!({"hook_event_name":"SessionStart", "source":"startup", "session_id":"new"}),
-            Provider::Claude,
-            &env,
-        )
-        .unwrap()
-    };
+    let start = || start("claude", "new", "startup", &env);
     for session in ["exec", "child"] {
-        submit(Provider::Codex, session);
+        submit("codex", session);
     }
-    submit(Provider::Claude, "print");
+    submit("claude", "print");
     let out = start();
     assert!(out.contains("is claude session print,"), "{out}");
     assert!(out.contains("although it and the other 2 most recent ones are recorded as headless"));
-    submit(Provider::Codex, "app");
-    submit(Provider::Codex, "exec");
+    submit("codex", "app");
+    submit("codex", "exec");
     let out = start();
     assert!(out.contains("is codex session app,"), "{out}");
     assert!(out.contains("the latest of the 4 most recent sessions here not recorded as headless"));
-    submit(Provider::Codex, "typed");
+    submit("codex", "typed");
     for session in ["app", "exec", "child"] {
-        submit(Provider::Codex, session);
+        submit("codex", session);
     }
-    submit(Provider::Claude, "print");
+    submit("claude", "print");
     let out = start();
     assert!(out.contains("is codex session typed,"), "{out}");
     let terminal = tmp.path().join("terminal.jsonl");
@@ -691,8 +659,8 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
         json!({"type":"attachment", "uuid":"n", "entrypoint":"cli"}).to_string() + "\n",
     )
     .unwrap();
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"terminal", "transcript_path":terminal.to_str().unwrap(), "prompt":"typed long ago"}), Provider::Claude, &env).unwrap();
-    submit(Provider::Codex, "exec");
+    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"terminal", "transcript_path":terminal.to_str().unwrap(), "prompt":"typed long ago"}), "claude", &env).unwrap();
+    submit("codex", "exec");
     assert!(start().contains("is claude session terminal,"));
     assert!(out.contains("Active codex source unavailable"));
     assert!(out.contains("whose provider records interactive use"));
