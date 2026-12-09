@@ -3,16 +3,18 @@
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
   import { inputStatus, written } from './input-status.ts';
-  import { actorName, frameOf, threadTitle, type Board, type Depth, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { data, board, depth, selected, open, compose, outbox, upload, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef> } = $props();
+  import { actorName, contextOf, frameOf, threadTitle, type Board, type Depth, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
+  let { data, board, depth, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; depth: Depth; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
   let composing = $state(false);
   let moved = false;
   const context = $derived(`board.${board.key}`);
-  const kept = (thread: string) => outbox.items.filter(item => item.context === `thread.${thread}`).length;
-  const drafting = $derived(composing || outbox.items.some(item => item.context === context));
-  function startNote() { composing = !drafting; compose(board); if (composing) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
+  const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
+  const holding = $derived(outbox.items.some(item => contextOf(item.command) === context));
+  const drafting = $derived(composing || holding);
+  // The input stays open while the board holds something written; the button then leads to it.
+  function startNote() { composing = holding || !drafting; compose(board); if (composing) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};
@@ -63,7 +65,7 @@
 <section class="board" class:overview={depth === 'overview'} aria-label={`${board.title} whiteboard`} data-board={board.key}>
   <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div><button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting} onclick={startNote}>＋ New post-it</button></div>
   <div class="board-line"><span>{board.threads.length} {board.threads.length === 1 ? 'conversation' : 'conversations'}</span></div>
-  {#if drafting}<div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = false} /></div>{/if}
+  {#if drafting}<div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = false} /></div>{/if}
   <div class="notes" style:height={depth === 'overview' ? 'auto' : `${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}
@@ -94,7 +96,7 @@
         </button>
       </article>
     {/each}
-    {#if !board.threads.length}<button class="empty-board" onclick={startNote}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
+    {#if !board.threads.length && !drafting}<button class="empty-board" onclick={startNote}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
   </div>
 </section>
 
@@ -108,5 +110,6 @@
   h3 { flex-shrink: 0; margin: 4px 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: #1c1c1c; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.summary { margin: 4px 0; font-size: 12px; line-height: 1.45; color: #555; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.affected { margin: 3px 0; font-size: 12px; color: #7a4a00; }.next { margin: 5px 0 0; font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: 11px; font-weight: 700; }.note-foot { display: flex; width: 100%; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 6px; font-size: 12px; color: #777; }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty-board { width: 100%; min-height: 120px; border: 1px dashed #ccc; background: #fff; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 12px; color: #666; font-size: 13px; text-align: left; }.empty-board strong { color: #1c1c1c; }.empty-action { margin-top: 4px; color: #1a4fa0; }
   .overview { width: 340px; }.overview .notes { display: grid; gap: 8px; padding-bottom: 4px; }.overview .note { position: static; width: 100%; min-height: 100px; height: auto !important; }.overview .note-content { height: auto; overflow: visible; }.overview h3 { font-size: 13px; }
+  @media (max-width: 650px), (pointer: coarse) { .add { min-height: 44px; } }
   @media (max-width: 650px) { .board { width: 100%; }.notes { display: grid; gap: 10px; height: auto !important; padding-bottom: 4px; }.note { position: static; width: 100%; min-height: 130px; height: auto !important; }.grip { display: none; }.overview .note { min-height: 100px; height: auto !important; } }
 </style>

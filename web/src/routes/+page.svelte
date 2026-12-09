@@ -5,7 +5,7 @@
   import Conditions from '../Conditions.svelte';
   import Goals from '../Goals.svelte';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace, type Written } from '../workspace.ts';
+  import { actorName, boards, parentTitle, targetKey, threadTitle, pressed, type Board, type Depth, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -22,8 +22,12 @@
   let search = $state('');
   let mine = $state(false);
   let pending = $state<SavedSubmission | null>(null);
-  let written = $state<Written[]>([]);
-  let writer = $state('');
+  let written = $state<Draft[]>([]);
+  let draftEpoch = 0;
+  const holds = new Set<() => Promise<boolean>>();
+  const settling = new Set<Promise<boolean>>();
+  // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
+  function settle(change: () => Promise<boolean>) { const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
   let alone = false;
   let refused = false;
@@ -47,9 +51,20 @@
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
     get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; },
-    write(context, command, images) { written.push({ key: crypto.randomUUID(), context, command, images }); },
-    revise(key, body) { const item = written.find(w => w.key === key); if (item && outbox.locked !== key) item.command.body = body; },
-    remove(key) { if (outbox.locked !== key) written = written.filter(w => w.key !== key); },
+    write: command => settle(async () => { const kept = await draft(crypto.randomUUID(), 0, command); if (kept) written.push(kept); return !!kept; }),
+    revise: (id, body) => settle(async () => {
+      const item = written.find(w => w.id === id);
+      if (!item || outbox.locked === id) return false;
+      const kept = item.command.body === body ? item : await draft(id, item.revision, { ...$state.snapshot(item.command), body });
+      if (kept) written = written.map(w => w.id === id ? kept : w);
+      return !!kept;
+    }),
+    remove: id => settle(async () => {
+      const item = written.find(w => w.id === id);
+      if (!item || outbox.locked === id || !await draft(id, item.revision)) return false;
+      written = written.filter(w => w.id !== id); return true;
+    }),
+    hold(save) { holds.add(save); return () => { holds.delete(save); }; },
     sendAll,
   };
   const allBoards = $derived(data ? boards(data, target) : []);
@@ -66,23 +81,33 @@
     try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
     catch { error = 'A saved submission could not be decoded. Its original record is retained.'; return null; }
   }
-  const kept = (actor: string) => `ac.written.actor.${actor}`;
-  function loadWritten(actor: string): Written[] {
-    const saved = localStorage.getItem(kept(actor));
-    try { return JSON.parse(saved ?? '[]'); }
-    catch { localStorage.setItem(`ac.written.unreadable.${actor}`, saved!); error = 'Written messages could not be decoded. Their original record is retained.'; return []; }
+  // Keeps a draft with the workspace, or removes it when no command is given; a refusal is said and the current drafts are read again.
+  async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
+    error = '';
+    try {
+      const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
+      const result = await response.json();
+      ++draftEpoch;
+      if (response.ok) return result;
+      error = result.error ?? 'The written message could not be kept.'; void refresh();
+    } catch (cause) { error = `The written message was not kept; it is still in its input. ${cause instanceof Error ? cause.message : String(cause)}`; }
+    return null;
   }
-  // One send for everything written, in the order written; a refused message stays written and the rest still leave.
+  // One send for everything written, in the order written, after every open edit is saved; a refused message stays written and the rest still leave.
   async function sendAll() {
-    if (sending || !written.length) return;
-    sending = true; alone = written.length === 1;
-    try { for (const item of $state.snapshot(written)) { refused = false; if (!await send(item.command, item.key) && !refused) break; } }
-    finally { sending = false; alone = false; }
+    if (sending) return;
+    sending = true;
+    try {
+      for (const save of holds) if (!await save()) return;
+      await Promise.all(settling);
+      alone = written.length === 1;
+      for (const item of $state.snapshot(written)) { refused = false; if (!await send(item.command, item.id) && !refused) break; }
+    } finally { sending = false; alone = false; }
   }
   async function refresh() {
     if (!token || refreshing) return;
     refreshing = true; refreshAfterCommit = false;
-    const observationEpoch = commitEpoch;
+    const observationEpoch = commitEpoch; const drafted = draftEpoch;
     const controller = new AbortController(); observation = controller;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}`, ...(data && tag ? { 'If-None-Match': tag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
@@ -92,7 +117,8 @@
       const snapshot: Workspace = unchanged || await response.json();
       if (controller.signal.aborted) return;
       tag = response.headers.get('ETag') ?? '';
-      if (needsLogin || snapshot.actor !== data?.actor) { pending = loadPending(snapshot.actor); written = loadWritten(snapshot.actor); writer = snapshot.actor; }
+      if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
       data = snapshot; connected = true; needsLogin = false; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (cause) {
@@ -116,7 +142,7 @@
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (blocked || !data) return false;
-    pending = { input: { key, command }, actor: data.actor, draft: null, opens: alone && command.operation === 'discuss', previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    pending = { input: { key, command }, actor: data.actor, opens: alone && command.operation === 'discuss', previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
     return await retry();
   }
@@ -133,8 +159,7 @@
         if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { rejectedCurrent = true; refused = true; pending = null; await refresh(); } }
         throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
       }
-      if (writer === submission.actor) written = written.filter(w => w.key !== submission.input.key);
-      else localStorage.setItem(kept(submission.actor), JSON.stringify(loadWritten(submission.actor).filter(w => w.key !== submission.input.key)));
+      if (data?.actor === submission.actor) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
       if (current() && submission.opens) selected = result.result.thread;
       submission.committed = true;
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
@@ -190,13 +215,10 @@
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     const back = () => { landing = here(); };
-    const shared = (e: StorageEvent) => { if (writer && e.key === kept(writer)) written = loadWritten(writer); };
-    window.addEventListener('storage', shared);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('storage', shared); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ depth })); });
-  $effect(() => { const saved = JSON.stringify(written); if (writer && saved !== (localStorage.getItem(kept(writer)) ?? '[]')) localStorage.setItem(kept(writer), saved); });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (!data || landing || address === location.pathname || (lost && !place.length)) return;
@@ -208,14 +230,22 @@
     const observer = new ResizeObserver(update); observer.observe(element); update();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workspace-top'); };
   });
+  // An on-screen keyboard that overlays the page shrinks only the visual viewport: fixed panes end where it ends.
+  $effect(() => {
+    const view = window.visualViewport; if (!view) return;
+    const update = () => { const style = document.documentElement.style; style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`); };
+    view.addEventListener('resize', update); view.addEventListener('scroll', update); update();
+    return () => { view.removeEventListener('resize', update); view.removeEventListener('scroll', update); };
+  });
 
 </script>
 
 <svelte:head><title>Company in conversation · AC</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
+  if (e.defaultPrevented) return;
   if (e.key === 'Escape') { close(); showCompany = false; }
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void sendAll(); }
+  if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
   <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; target = { kind: 'main' }; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}<span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
@@ -232,7 +262,7 @@
       <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-      <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {outbox} {upload} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
+      <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
 
     </main>
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
@@ -270,6 +300,7 @@
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: 22px; margin: 6px 0; }.welcome-copy { color: #666; font-size: 13px; }.connect { display: flex; gap: 8px; align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }
   .company-panel { position: fixed; right: 12px; top: calc(var(--workspace-top, 48px) + 8px); width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--workspace-top, 48px) - 20px); overflow: auto; z-index: 26; border: 1px solid #bbb; border-radius: 6px; background: #fff; box-shadow: 0 4px 18px #0002; padding: 12px 16px; }.company-panel h2 { font-size: 17px; margin: 0; }.company-panel h3 { font-size: 14px; margin: 14px 0 4px; }.company-panel p, .company-panel details { font-size: 13px; overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; border: 0; padding: 0 4px; background: none; font-size: 18px; }
   .notice { width: 100%; padding: 6px 10px; background: #fdf3e3; color: #7a4a00; border: 1px solid #dfc79e; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: 12px; flex-shrink: 0; }
+  @media (max-width: 650px) { .connection .send-written { display: none; } }
   .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
   @media (max-width: 650px) { .topbar { padding: 4px 12px; }.workspace { padding: 8px 12px 24px; }.toolbar { gap: 5px; }.search { width: 100%; margin: 4px 0 0; }.search input { width: 100%; font-size: 16px; }.canvas { gap: 12px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; }.connection { min-width: 0; }.connection > span:not(.dot) { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 </style>

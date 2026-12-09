@@ -37,7 +37,7 @@ test('saved boards and the conversation remain readable around a notice and the 
     await expect(page.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.fill('Unconfirmed input with attachment');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     const notice = page.getByRole('status').filter({ hasText: 'no confirmed receipt' }); await expect(notice).toBeVisible();
     await expect.poll(async () => {
       const a = await pane.boundingBox(); const n = await notice.boundingBox(); const input = await pane.getByRole('form', { name: 'Message composer' }).boundingBox(); const body = await pane.locator('.pane-body').boundingBox();
@@ -78,7 +78,7 @@ test('the pane and its controls stay reachable with eight saved attachments on a
     await page.reload(); await expect(page.getByRole('button', { name: 'Remove attached image' })).toHaveCount(8);
     await page.setViewportSize({ width: 390, height: 400 });
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const body = pane.locator('.pane-body'); const dock = pane.getByRole('form', { name: 'Message composer' });
     await expect.poll(async () => {

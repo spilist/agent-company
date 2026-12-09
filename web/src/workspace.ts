@@ -1,3 +1,4 @@
+import { keyAction } from './compose.generated.ts';
 import type { Basis, Journal, Task } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
@@ -20,6 +21,7 @@ export interface Board { key: string; target: Target; title: string; threads: Th
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
+  drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];
   main_conversation?: string | null;
@@ -28,10 +30,15 @@ export interface Condition { session: string; subject: string; level: 'ok' | 'at
 export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }
 export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; hook?: boolean; messages: { id: string; digest: string; corrects?: number }[]; sent_at: string; seen_at: string | null; problem?: string }
 export interface Submission { key: string; command: Record<string, unknown> }
-/** A message the page holds until it is sent: `context` is the conversation or board it was written in. */
-export interface Written { key: string; context: string; command: Record<string, unknown> & { body: string }; images: ImageRef[] }
-export interface Outbox { items: Written[]; locked: string | null; sending: boolean; online: boolean; write(context: string, command: Written['command'], images: ImageRef[]): void; revise(key: string, body: string): void; remove(key: string): void; sendAll(): Promise<void> }
-export interface SavedSubmission { input: Submission; actor: string; draft: string | null; committed?: boolean; previousComment?: string | null; opens?: boolean }
+/** Written text its author has not sent, kept by the workspace for that author alone; posting `command` under `id` sends it. */
+export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[] }; written_at: string; revised_at: string }
+/** The conversation or board a draft was written in. */
+export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}` : `board.${targetKey(command.target!)}`;
+/** What a key press in a text input asks for. */
+export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
+/** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it. */
+export interface Outbox { items: Draft[]; locked: string | null; sending: boolean; online: boolean; write(command: Draft['command']): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(): Promise<void> }
+export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; opens?: boolean }
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };
 }

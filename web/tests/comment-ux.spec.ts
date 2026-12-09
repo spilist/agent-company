@@ -1,129 +1,177 @@
-import { test, expect, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { test, expect } from '@playwright/test';
+import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
-const widths = [['phone', 390, 844], ['desktop', 1280, 800]] as const;
-const pane = (page: Page) => page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-const open = (page: Page, title: string) => page.getByRole('button', { name: `Open conversation: ${title}`, exact: true }).click();
-const kept = (page: Page) => page.getByRole('group', { name: 'Written message', exact: true });
+for (const [name, width, height, touch] of sizes) test.describe(name, () => {
+  test.use({ viewport: { width, height }, hasTouch: touch });
 
-async function started(page: Page, width: number, height: number) {
-  const f = new Fixture();
-  await f.start();
-  await page.setViewportSize({ width, height });
-  for (const body of ['Alpha plan', 'Beta plan']) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-  await f.connect(page);
-  return f;
-}
-
-for (const [name, width, height] of widths) {
-  test(`the input sits at the bottom of its conversation and a board has only its new post-it input at ${name} width`, async ({ page }, info) => {
-    const f = await started(page, width, height);
-    try {
-      await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox')).toHaveCount(1);
-      await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
-      const board = page.getByRole('region', { name: 'Main whiteboard', exact: true });
-      const fresh = await f.fresh(page);
-      expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
-      await expect(fresh.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
-      await page.screenshot({ path: info.outputPath(`board-${name}.png`) });
-      await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
-      await expect(fresh).toBeHidden();
-
-      await open(page, 'Alpha plan');
-      const form = pane(page).getByRole('form', { name: 'Message composer', exact: true });
-      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(1);
-      await expect.poll(async () => {
-        const p = (await pane(page).boundingBox())!; const c = (await form.boundingBox())!; const b = (await pane(page).locator('.pane-body').boundingBox())!;
-        return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
-      }).toBe(true);
-      for (const view of ['Knowledge', 'Work & evidence', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
-      await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
-    } finally { await f.close(); }
-  });
-
-  test(`messages written on several post-its stay written, can be changed, survive reload and leave together by one send or shortcut at ${name} width`, async ({ page }, info) => {
-    const f = await started(page, width, height);
+  test('messages written on several post-its are kept by the workspace, show and change in a second browser, and leave together', async ({ page, browser }, info) => {
+    test.setTimeout(60000);
+    const f = await started(page);
+    const other = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
     try {
       const posted = f.show().comments.length;
       await open(page, 'Alpha plan');
-      const message = pane(page).getByRole('textbox', { name: 'Message', exact: true });
-      await message.fill('Alpha note');
-      await message.press('Control+Enter');
+      await message(page).fill('Alpha note');
+      await message(page).press('Control+Enter');
       await expect(kept(page)).toContainText('Written; not sent');
       await expect(kept(page)).toContainText('Alpha note');
-      await expect(message).toHaveValue('');
-      await message.fill('Alpha extra');
-      await message.press('Meta+Enter');
+      await expect(message(page)).toHaveValue('');
+      await message(page).fill('Alpha extra');
+      await message(page).press('Meta+Enter');
       await expect(kept(page)).toHaveCount(2);
+      await kept(page).nth(1).getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(kept(page)).toHaveCount(1);
+      await pane(page).getByRole('button', { name: 'Undo delete', exact: true }).click();
+      await expect(kept(page).nth(1)).toContainText('Alpha extra');
+      await expect(pane(page).getByRole('button', { name: 'Undo delete', exact: true })).toHaveCount(0);
       await kept(page).nth(1).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(kept(page)).toHaveCount(1);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
       await open(page, 'Beta plan');
-      await message.fill('Beta nite');
+      await message(page).fill('Beta nite');
       await pane(page).getByRole('button', { name: 'Write', exact: true }).click();
       await kept(page).getByRole('button', { name: 'Edit', exact: true }).click();
       await pane(page).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note');
       await kept(page).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(page)).toContainText('Beta note');
-      await page.screenshot({ path: info.outputPath(`written-${name}.png`) });
+      await expect(send(page), 'the button says how much it sends and where from').toHaveText('Send all (2)1 on other post-its');
+      await message(page).fill('typed');
+      await expect(send(page)).toHaveText('Write and send all (3)1 on other post-its');
+      await message(page).fill('');
+      await shot(page, info, `${name}-written-and-buttons`);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
       const fresh = await f.fresh(page);
       await fresh.getByRole('textbox', { name: 'New post-it', exact: true }).fill('Gamma plan');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toContainText('Gamma plan');
-      expect(f.show().comments.length, 'nothing has left the page').toBe(posted);
+      const view = f.show();
+      expect(view.comments.length, 'nothing has been sent').toBe(posted);
+      expect(view.drafts!.map(d => d.command.body)).toEqual(['Alpha note', 'Beta note', 'Gamma plan']);
+      expect(view.threads.map(t => t.coverage.count), 'a draft is no message of its conversation').toEqual([1, 1]);
 
-      await page.reload();
-      const send = page.getByRole('button', { name: 'Send 3 written', exact: true });
-      await expect(send).toBeVisible();
-      await expect(page.locator('[data-thread] .kept')).toHaveText(['1 written; not sent', '1 written; not sent']);
-      await expect(page.getByRole('form', { name: 'New post-it composer', exact: true })).toContainText('Gamma plan');
-      await page.screenshot({ path: info.outputPath(`before-send-${name}.png`), fullPage: true });
-      await page.locator('body').press('Control+Shift+Enter');
-      await expect(send).toBeHidden();
-      await expect(kept(page)).toHaveCount(0);
-      await expect.poll(() => f.show().comments.slice(posted).map(c => c.body)).toEqual(['Alpha note', 'Beta note', 'Gamma plan']);
+      const second = await other.newPage();
+      await f.connect(second);
+      await expect(second.locator('[data-thread] .kept')).toHaveText(['1 written; not sent', '1 written; not sent']);
+      await expect(second.getByRole('form', { name: 'New post-it composer', exact: true })).toContainText('Gamma plan');
+      await shot(second, info, `${name}-second-browser-board`);
+      await open(second, 'Beta plan');
+      await kept(second).getByRole('button', { name: 'Edit', exact: true }).click();
+      await pane(second).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note, finished on the other device');
+      await kept(second).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(kept(second)).toContainText('Beta note, finished on the other device');
+      await open(page, 'Beta plan');
+      await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+
+      const header = page.getByRole('button', { name: 'Send 3 written', exact: true });
+      if (touch) await expect(header, 'a phone keeps one send control: the one in the input').toHaveCount(0); else await expect(header).toBeVisible();
+      await shot(page, info, `${name}-board-written-counts`);
+      await send(second).click();
+      await expect(kept(second)).toHaveCount(0);
+      await expect.poll(() => f.show().comments.slice(posted).map(c => c.body)).toEqual(['Alpha note', 'Beta note, finished on the other device', 'Gamma plan']);
+      expect(f.show().drafts).toEqual([]);
+      await expect(page.locator('[data-thread] .kept'), 'what the other browser sent is no longer written here').toHaveCount(0);
       const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
       expect(f.show().comments.find(c => c.body === 'Alpha note')!.thread).toBe(alpha);
       await expect(page.getByRole('button', { name: 'Open conversation: Gamma plan', exact: true })).toBeVisible();
 
       await open(page, 'Alpha plan');
-      await message.fill('Alpha last');
-      await message.press('Control+Shift+Enter');
-      await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha last');
+      await expect(send(page)).toBeDisabled();
+      await expect(send(page)).toHaveText('Send');
+      await message(page).fill('Alpha held');
+      await message(page).press('Control+Enter');
+      await message(page).fill('Alpha last');
+      await message(page).press('Control+Shift+Enter');
+      await expect.poll(() => f.show().comments.slice(-2).map(c => c.body)).toEqual(['Alpha held', 'Alpha last']);
       await expect(kept(page)).toHaveCount(0);
-      await message.fill('Alpha held');
-      await message.press('Control+Enter');
-      await page.getByRole('button', { name: 'Send 1 written', exact: true }).click();
-      await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha held');
+      await message(page).fill('Alpha page key');
+      await message(page).press('Control+Enter');
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+      await page.locator('body').press('Control+Shift+Enter');
+      await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha page key');
+    } finally { await other.close(); await f.close(); }
+  });
+
+  test('an open edit is sent as edited, every save key saves a sent message and Escape leaves the edit, not the conversation', async ({ page }) => {
+    const f = await started(page);
+    try {
+      const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!;
+      const beta = f.show().comments.find(c => c.body === 'Beta plan')!;
+      await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta.thread, body: 'Beta held for later' });
+      await open(page, 'Alpha plan');
+      const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
+      await own.getByRole('button', { name: 'Edit', exact: true }).click();
+      const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
+      await editor.fill('Alpha plan, dropped');
+      await editor.press('Escape');
+      await expect(editor).toHaveCount(0);
+      await expect(pane(page), 'Escape left the edit only').toBeVisible();
+      await expect(own.locator('.prose').first()).toHaveText('Alpha plan');
+      await own.getByRole('button', { name: 'Edit', exact: true }).click();
+      await editor.fill('Alpha plan, saved by the send key');
+      await editor.press('Control+Shift+Enter');
+      await expect(own.locator('.prose').first()).toHaveText('Alpha plan, saved by the send key');
+      await expect.poll(() => f.show().comments.find(c => c.id === alpha.id)!.body).toBe('Alpha plan, saved by the send key');
+      expect(f.show().drafts!.map(d => d.id), 'saving an edit sends nothing written elsewhere').toEqual(['held-in-beta']);
+
+      await message(page).fill('Alpha nite');
+      await message(page).press('Control+Enter');
+      await kept(page).getByRole('button', { name: 'Edit', exact: true }).click();
+      const revision = pane(page).getByRole('textbox', { name: 'Edit written message', exact: true });
+      await revision.fill('Dropped by Escape');
+      await revision.press('Escape');
+      await expect(revision).toHaveCount(0);
+      await expect(pane(page)).toBeVisible();
+      await expect(kept(page)).toContainText('Alpha nite');
+      await kept(page).getByRole('button', { name: 'Edit', exact: true }).click();
+      await revision.fill('  ');
+      await expect(kept(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      await revision.press('Control+Enter');
+      await expect(revision, 'an emptied edit stays open').toBeVisible();
+      await expect(page.getByRole('status'), 'and nothing is asked of the workspace').toHaveCount(0);
+      expect(f.show().drafts!.map(d => d.command.body), 'and deletes nothing').toEqual(['Beta held for later', 'Alpha nite']);
+      await revision.fill('Alpha note, edited and not yet saved');
+      await send(page).click();
+      await expect.poll(() => f.show().comments.slice(-2).map(c => c.body), 'the edited text left, not the saved one').toEqual(['Beta held for later', 'Alpha note, edited and not yet saved']);
+      expect(f.show().drafts).toEqual([]);
     } finally { await f.close(); }
   });
 
-  test(`a sent message is corrected in place by its author alone and its receiver is owed the correction at ${name} width`, async ({ page }, info) => {
-    const f = await started(page, width, height);
+  test('a sent message is corrected in place by its author alone and its receiver is owed the correction', async ({ page }, info) => {
+    const f = await started(page);
     try {
       const original = f.show().comments.find(c => c.body === 'Alpha plan')!;
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'An agent reply' });
-      await f.apply('fixture-codex', { operation: 'acknowledge', thread: original.thread, comment: original.id });
+      await f.read('fixture-codex', original);
       await open(page, 'Alpha plan');
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
       await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
       await expect(pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      const amends: unknown[] = [];
+      page.on('request', request => { if (request.url().endsWith('/api/commands')) amends.push(request.postDataJSON()); });
       await own.getByRole('button', { name: 'Edit', exact: true }).click();
       const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
       await expect(editor).toHaveValue('Alpha plan');
+      await editor.fill('   ');
+      await expect(own.getByRole('button', { name: 'Save edit', exact: true })).toBeDisabled();
+      await editor.press('Control+Enter');
+      await expect(editor, 'a blank edit stays open').toBeVisible();
+      await editor.fill('Alpha plan');
+      await own.getByRole('button', { name: 'Save edit', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+      expect(amends, 'neither a blank nor an unchanged text is sent').toEqual([]);
+      await own.getByRole('button', { name: 'Edit', exact: true }).click();
       await editor.fill('Alpha plan, corrected');
       await editor.press('Control+Enter');
       await expect(own.locator('.prose').first()).toHaveText('Alpha plan, corrected');
+      expect(amends).toHaveLength(1);
       await expect(own.getByText('Edited', { exact: true })).toBeVisible();
       await expect(own.getByText('Alpha plan', { exact: true })).toBeHidden();
       await own.getByText('Original · edited').click();
       await expect(own.getByText('Alpha plan', { exact: true })).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`edited-${name}.png`) });
+      await shot(page, info, `${name}-edited-with-original`);
 
       const view = f.show(); const now = view.comments.find(c => c.id === original.id)!;
       expect(now.body).toBe('Alpha plan, corrected');
@@ -131,7 +179,9 @@ for (const [name, width, height] of widths) {
       expect(now.source).toEqual(original.source);
       expect(now.acknowledged_by, 'the receiver holds the earlier text').toEqual([]);
       expect(view.delivery.pending.filter(p => p.thread === original.thread)).toEqual([{ thread: original.thread, session: 'fixture-codex', count: 1 }]);
-      await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Not sent: AC_OVERLORD is not set');
+      const status = pane(page).getByLabel('Latest input delivery');
+      await expect(status, 'the workspace delivers; only the author sends').toContainText('Not delivered: AC_OVERLORD is not set');
+      await expect(status).not.toContainText(/not sent/i);
       await expect(page.getByRole('button', { name: 'Open conversation: Alpha plan, corrected', exact: true })).toBeVisible();
 
       await expect(f.apply('fixture-codex', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Taken over' })).rejects.toThrow();
@@ -141,4 +191,84 @@ for (const [name, width, height] of widths) {
       await expect(own.getByText('Edited', { exact: true })).toBeVisible();
     } finally { await f.close(); }
   });
-}
+});
+
+test('a key that ends an input-method composition writes and sends nothing, in an input and page-wide', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const posted = f.show().comments.length;
+    await open(page, 'Alpha plan');
+    await message(page).fill('한글 조합 중');
+    const composing = (el: Element, [shift, legacy]: boolean[]) => { const e = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, shiftKey: shift, isComposing: !legacy, bubbles: true, cancelable: true }); if (legacy) Object.defineProperty(e, 'keyCode', { value: 229 }); return el.dispatchEvent(e); };
+    for (const legacy of [false, true]) for (const shift of [false, true]) expect(await message(page).evaluate(composing, [shift, legacy]), 'the key is left to the input method').toBe(true);
+    await expect(kept(page)).toHaveCount(0);
+    await expect(message(page)).toHaveValue('한글 조합 중');
+    await message(page).press('Control+Enter');
+    await expect(kept(page)).toHaveCount(1);
+    for (const legacy of [false, true]) expect(await page.locator('body').evaluate(composing, [true, legacy])).toBe(true);
+    await page.waitForTimeout(500);
+    expect(f.show().comments.length, 'nothing was sent while composing').toBe(posted);
+    expect(f.show().drafts).toHaveLength(1);
+    await page.locator('body').press('Control+Shift+Enter');
+    await expect.poll(() => f.show().comments.at(-1)!.body).toBe('한글 조합 중');
+  } finally { await f.close(); }
+});
+
+test('a refused message stays written while the rest leave, and text that cannot be kept stays in its input', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const posted = f.show().comments.length;
+    const thread = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
+    for (const body of ['First', 'Second', 'Third']) await f.keep('commander', `draft-${body}`, 0, { operation: 'comment', thread, body });
+    await open(page, 'Alpha plan');
+    await expect(kept(page)).toHaveCount(3);
+    await page.route('**/api/commands', route => route.request().postDataJSON().key === 'draft-First' ? route.fulfill({ status: 409, json: { error: 'Refused for the test.' } }) : route.continue());
+    await send(page).click();
+    await expect.poll(() => f.show().comments.slice(posted).map(c => c.body)).toEqual(['Second', 'Third']);
+    await expect(kept(page)).toHaveCount(1);
+    await expect(kept(page)).toContainText('First');
+    expect(f.show().drafts!.map(d => d.id)).toEqual(['draft-First']);
+
+    await page.route('**/api/drafts/**', route => route.abort('failed'));
+    await message(page).fill('Typed while the workspace is away');
+    await pane(page).getByRole('button', { name: 'Write', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The written message was not kept; it is still in its input.' })).toBeVisible();
+    await expect(message(page)).toHaveValue('Typed while the workspace is away');
+    await expect(kept(page)).toHaveCount(1);
+  } finally { await f.close(); }
+});
+
+test('a draft kept elsewhere by the same identity appears without a reload, and another identity\'s draft never does', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const thread = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
+    await f.keep('fixture-codex', 'theirs', 0, { operation: 'comment', thread, body: 'An agent draft' });
+    await f.keep('commander', 'mine', 0, { operation: 'comment', thread, body: 'Mine, from the phone' });
+    await expect(page.locator('[data-thread] .kept')).toHaveText(['1 written; not sent']);
+    await open(page, 'Alpha plan');
+    await expect(kept(page)).toHaveCount(1);
+    await expect(kept(page)).toContainText('Mine, from the phone');
+    await expect(page.getByText('An agent draft')).toHaveCount(0);
+    expect(f.show().drafts!.map(d => d.id)).toEqual(['mine']);
+    await f.keep('commander', 'mine', 1, { operation: 'comment', thread, body: 'Mine, changed under the page' });
+    await kept(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The draft changed elsewhere' }), 'a stale change is refused and said').toBeVisible();
+    await expect(kept(page)).toContainText('Mine, changed under the page');
+  } finally { await f.close(); }
+});
+
+test('a message that answers a question offers no edit', async ({ page }) => {
+  const f = await started(page, ['Alpha plan']);
+  try {
+    const thread = f.show().comments[0].thread;
+    await f.enroll();
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('commander', { operation: 'answer', thread, question: asked.key, basis: asked.result.response_basis, body: 'The whole first use' });
+    await open(page, 'Alpha plan');
+    const mine = pane(page).getByRole('article', { name: 'Message from You', exact: true });
+    await expect(mine).toHaveCount(2);
+    await expect(mine.filter({ hasText: 'Alpha plan' }).getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    await expect(mine.filter({ hasText: 'The whole first use' }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    expect(await onScreen(page, message(page))).toBe(true);
+  } finally { await f.close(); }
+});

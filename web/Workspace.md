@@ -20,12 +20,19 @@ The initial Main whiteboard is available without creating a goal or supplying ta
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a board has only **New post-it**, which opens an input inside that board.
 No input floats over the page.
 Writing and sending are two steps.
-**Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: it stays in this browser, shown where it was written and counted on its post-it, survives reload, and can be edited or deleted until it is sent.
-The send button of any input, **Send N written** in the header, or Ctrl/⌘+Shift+Enter anywhere on the page sends everything written, on every post-it, in the order written; in an input that key first keeps the text being typed.
+**Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: the workspace holds it as a draft of the connected identity, outside the message record, so it shows where it was written and is counted on its post-it in every browser of that identity, and it can be edited there or deleted until it is sent.
+A deletion offers **Undo delete** once, and a change made in another browser since the draft was read is refused and said instead of overwritten.
+The send button of an input says what it will do, **Send**, **Write and send all (N)** or **Send all (N)**, with the number written on other post-its beneath it, and is off while nothing is typed and nothing is written.
+It, **Send N written** in the header at desktop width, and Ctrl/⌘+Shift+Enter anywhere on the page send everything written, on every post-it, in the order written; an open edit of a written message is saved first, and in an input that key first keeps the text being typed.
 A message the workspace refuses stays written with the reason shown, and the others still leave.
-Written text lives only in the browser that wrote it, per connected identity; another device does not show it.
+When the workspace cannot be reached, Write keeps nothing: the text stays in its input, which each browser remembers, and the page says so.
+A key that ends an input-method composition writes and sends nothing.
+The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
 A new post-it sent by itself opens its conversation.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
+In that editor every save key saves the edit and sends nothing else, Escape leaves the edit and not the conversation, a blank or unchanged text is not sent, and a message that answers a question offers no edit.
+A conversation opens at its latest message and scrolls to a message just sent; written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
+On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
 Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
@@ -62,7 +69,7 @@ The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines c
 ## Deliver input through overlord
 
 The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
-Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is sent and pending input reads "Not sent: AC_OVERLORD is not set".
+Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
 Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
@@ -71,15 +78,15 @@ Anything else leaves the input pending, and the page and `delivery.receivers` in
 The typed text is the message: the line `Agent Company delivery ID`, the conversation, then each unread message with its author, time and id above its quoted body, at most fifty messages and 12 KiB.
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
-The page shows a message as written and not sent while only the page holds it, then as written with no receiver, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
+The page says send only of what the author does and deliver only of what the workspace does: a message reads "Written; not sent" while it is its author's draft, and once sent it is posted and reads as posted with no receiver, waiting to be delivered with the reason, delivered and not yet seen, or seen; a text that stays "Delivered; not yet seen" may not have arrived, so its sender or a person posts again.
 The commander's input also reaches a Claude Code session inside a running turn, through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>): the session must have started in a checkout whose `.claude/settings.json` carries the two hooks and whose `make context-hook-build` has run, and the controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; the page says when the channel is off.
 `/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
 Upgrade in this order:
 
 1. Run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists; the upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
-2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not sent".
-3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation, what must not be typed: whatever stays unread is typed once its receiver is ready.
+2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not delivered".
+3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation and the digest of the text that was read, what must not be typed: whatever stays unread is typed once its receiver is ready.
 4. Add the overlord check below to the host's standing checks; it is required, because an unreachable overlord otherwise shows only beside pending input.
 5. Set `AC_OVERLORD`, restart `agent-company-workspace`, and reload every open workspace page.
 6. Delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.
@@ -173,7 +180,7 @@ Without `AC_COMMANDER_LOGIN`, the browser capability remains required in additio
 ## Recovery
 
 A disconnected page shows its last observed state and refreshes on reconnect or return from suspension.
-An unconfirmed write remains in the browser's saved submissions, and its message stays written and locked until the receipt is known; retry sends the same payload and key.
+An unconfirmed write remains in the browser's saved submissions until its receipt is known; retry sends the same payload and key, and the draft it sent leaves the written list when the workspace recorded it.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.
 
@@ -220,7 +227,7 @@ Selecting a board or conversation changes the address, so reload, a sent link an
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.
-The zoom depth and open evidence sections survive refresh; pending write payloads, written messages and the draft in each input survive reload.
+The zoom depth and open evidence sections survive refresh; pending write payloads and the text typed in each input survive reload in that browser, and written messages come from the workspace.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.
