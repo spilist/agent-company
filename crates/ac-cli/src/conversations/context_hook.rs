@@ -156,10 +156,11 @@ fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
     let session = hook.session.as_str();
     let source = hook.transcript.as_deref();
-    let db = open_store(env.state)?;
+    let db = || open_store(env.state);
     match hook.moment {
+        Moment::Other => Ok("{}\n".into()),
         Moment::Prompt => {
-            db.execute(
+            db()?.execute(
                 "INSERT INTO input_event(session, turn, text, provider, checkout, source, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     session,
@@ -173,12 +174,12 @@ fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
             )?;
             Ok("{}\n".into())
         }
-        Moment::Start | Moment::Clear => handoff(&db, env, session),
+        Moment::Start | Moment::Clear => handoff(&db()?, env, session),
         Moment::Resume | Moment::Compact => {
             let mut out = String::from(
                 "After compaction or resume: restore the active task from user inputs and workspace evidence before asking the user to repeat it. ",
             );
-            recover(&db, env, name, session, source, &mut out)?;
+            recover(&db()?, env, name, session, source, &mut out)?;
             Ok(out)
         }
     }

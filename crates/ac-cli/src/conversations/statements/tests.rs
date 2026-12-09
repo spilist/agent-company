@@ -287,7 +287,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
 }
 
 #[test]
-fn a_stored_row_is_read_by_its_recorded_adapter_and_without_one_only_by_an_adapter_that_owns_it() {
+fn a_row_no_adapter_owns_is_never_a_person_or_a_source() {
     let directory = tempfile::tempdir().unwrap();
     let (store, log) = (directory.path().join("store"), directory.path().join("log"));
     let mut unowned = shape("typed", "unowned", 2, "no session on this row");
@@ -303,40 +303,55 @@ fn a_stored_row_is_read_by_its_recorded_adapter_and_without_one_only_by_an_adapt
             .statements;
         found.into_iter().map(|one| one.event).collect::<Vec<_>>()
     };
+    assert_eq!(sent(Sender::Person), ["owned"]);
+    assert_eq!(sent(Sender::Unknown), ["unowned"]);
     let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = |event: &str| crate::journal::Source {
-        session: SESSION.into(),
-        event: event.into(),
-        snapshot: receipt[0].snapshot.clone(),
-    };
     let cite = |event: &str| {
-        crate::journal::intent::preserved(&journal, &store, &source(event)).map(|found| found.0.id)
+        let (session, snapshot) = (SESSION.into(), receipt[0].snapshot.clone());
+        let source = crate::journal::Source {
+            session,
+            event: event.into(),
+            snapshot,
+        };
+        crate::journal::intent::preserved(&journal, &store, &source).map(|found| found.0.id)
     };
-    let exact =
-        |event: &str| crate::journal::intent::streaming_event(&journal, &store, &source(event));
-    assert_eq!(sent(Sender::Person), ["owned", "unowned"]);
-    assert_eq!(cite("unowned").unwrap(), "unowned");
-    assert_eq!(exact("unowned").unwrap().id, "unowned");
-    let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
+    assert_eq!(cite("owned").unwrap(), "owned");
+    assert!(cite("unowned").is_err());
+}
+
+#[test]
+fn a_recorded_adapter_reads_its_own_record_back_and_another_adapter_does_not() {
+    let root = tempfile::tempdir().unwrap();
+    let log = root.path().join("transcript.jsonl");
+    let row = shape("typed", "owned", 1, "a session on this row");
+    fs::write(&log, row.to_string() + "\n").unwrap();
+    let import = || import("claude", root.path(), std::slice::from_ref(&log)).unwrap();
+    let snapshot = import().remove(0).snapshot;
+    let person = || {
+        let found = statements(root.path(), root.path(), SESSION, Sender::Person).unwrap();
+        found.statements.len()
+    };
+    let journal = rusqlite::Connection::open_in_memory().unwrap();
+    let source = crate::journal::Source {
+        session: SESSION.into(),
+        event: "owned".into(),
+        snapshot,
+    };
+    let exact = || crate::journal::intent::streaming_event(&journal, root.path(), &source);
+    let archive = rusqlite::Connection::open(root.path().join("conversations.sqlite3")).unwrap();
     let agent = || {
         let recorded = |row: &rusqlite::Row| row.get::<_, Option<String>>(0);
         archive.query_row("SELECT agent FROM snapshots", [], recorded)
     };
     assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    archive
-        .execute("UPDATE snapshots SET agent = NULL", [])
-        .unwrap();
-    assert_eq!(sent(Sender::Person), ["owned"]);
-    assert_eq!(sent(Sender::Unknown), ["unowned"]);
-    assert_eq!(cite("owned").unwrap(), "owned");
-    assert!(cite("unowned").is_err());
-    assert!(exact("owned").is_err());
+    assert_eq!((person(), exact().unwrap().id.as_str()), (1, "owned"));
     let before = "ALTER TABLE snapshots DROP COLUMN agent";
     archive.execute(before, []).unwrap();
-    assert_eq!(sent(Sender::Person), ["owned"]);
-    assert!(cite("unowned").is_err());
-    let again = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!(again[0].stored, "known");
+    assert!(person() == 1 && exact().is_err());
+    assert_eq!(import()[0].stored, "known");
     assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    assert_eq!(sent(Sender::Person), ["owned", "unowned"]);
+    assert!(exact().is_ok());
+    let other = "UPDATE snapshots SET agent = 'codex'";
+    archive.execute(other, []).unwrap();
+    assert!(person() == 0 && exact().is_err());
 }

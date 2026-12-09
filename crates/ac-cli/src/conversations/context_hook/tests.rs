@@ -669,3 +669,5 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
     assert!(out.contains("Other session here: codex exec (headless), 3 captured inputs"));
     assert!(!out.contains("codex app ("));
 }
+
+mod base_output;

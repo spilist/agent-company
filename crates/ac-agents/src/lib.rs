@@ -55,6 +55,7 @@ pub enum Moment {
     Resume,
     Clear,
     Compact,
+    Other,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,9 +107,8 @@ pub fn agent(name: &str) -> Option<&'static dyn Agent> {
 }
 
 fn owner(recorded: Option<&str>, event: &Event) -> Option<&'static Named> {
-    let owns = |(id, agent): &&Named| match recorded {
-        Some(name) => *id == name,
-        None => agent.owns(&event.record["payload"]),
+    let owns = |(id, agent): &&Named| {
+        recorded.is_none_or(|name| *id == name) && agent.owns(&event.record["payload"])
     };
     AGENTS.iter().find(owns)
 }
@@ -140,18 +140,21 @@ fn pushed(event: &Value) -> Result<Option<Hook>> {
         (Some("SessionStart"), Some("resume")) => Moment::Resume,
         (Some("SessionStart"), Some("clear")) => Moment::Clear,
         (Some("SessionStart"), Some("compact")) => Moment::Compact,
+        (Some("SessionStart"), _) => Moment::Other,
         _ => return Ok(None),
     };
     let text = |key: &str| event[key].as_str().filter(|text| !text.is_empty());
-    let need = |key: &str| text(key).ok_or_else(|| format!("missing {key}"));
+    let session = match (moment, text("session_id")) {
+        (_, Some(session)) => session,
+        (Moment::Other, None) => "",
+        _ => return Err("missing session_id".into()),
+    };
+    let prompt = text("prompt").filter(|_| moment == Moment::Prompt);
     Ok(Some(Hook {
         moment,
-        session: need("session_id")?.into(),
+        session: session.into(),
         turn: event["turn_id"].as_str().unwrap_or_default().into(),
-        prompt: match moment {
-            Moment::Prompt => Some(need("prompt")?.into()),
-            _ => None,
-        },
+        prompt: prompt.map(str::to_owned),
         transcript: text("transcript_path").map(str::to_owned),
     }))
 }
