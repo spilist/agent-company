@@ -202,7 +202,7 @@ def Action.fields : Action → List (String × String)
   | .assess => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("verdict", "crate::journal::Verdict"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
-  | .acknowledge => [("thread", "String"), ("comment", "String")]
+  | .acknowledge => [("thread", "String"), ("comment", "String"), ("digest", "String")]
   | .propose => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("markdown", "String"), ("critique", "super::wiki::Critique")]
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
   | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]

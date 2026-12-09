@@ -6,6 +6,7 @@ import Provider
 import SourceOrigin
 import Board
 import Worker
+import Compose
 import Lean
 open AcJournal Lean
 
@@ -19,6 +20,8 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
   ("crates/ac-cli/src/workspace/worker/generated.rs", AcWorker.rustSource),
+  ("crates/ac-cli/src/workspace/drafts/generated.rs", AcCompose.rustSource),
+  ("web/src/compose.generated.ts", AcCompose.tsSource),
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
 
@@ -42,7 +45,7 @@ def main (args : List String) : IO UInt32 := do
     return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("compose", AcCompose.rules)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases | provider-eval"

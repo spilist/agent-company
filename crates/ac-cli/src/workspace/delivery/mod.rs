@@ -11,6 +11,6 @@ pub use hook::{ask, hand};
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
 pub use overlord::host;
-pub use store::{Watch, chosen, project, tick};
+pub use store::{Watch, chosen, held, project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;

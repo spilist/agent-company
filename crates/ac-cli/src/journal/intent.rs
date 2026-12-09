@@ -7,6 +7,9 @@ use std::path::Path;
 
 type Context = (Event, Vec<Event>, Vec<Event>);
 
+/// A workspace source names one text: a message as first sent, or one amendment of a message.
+const NATIVE: &str = "SELECT id,source,digest FROM workspace_comments UNION ALL SELECT id,source,digest FROM workspace_amendments";
+
 // The attestation path must not materialize an entire conversation under the writer lock.
 // Larger snapshots are explicitly unavailable until a separately qualified streaming path exists.
 pub fn bounded_event(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Event> {
@@ -29,7 +32,7 @@ fn verified_event(
     }
     let (event, agent): (Event, Option<String>) = if source.session == "ac.workspace" {
         let (encoded, digest): (Option<String>, String) = db.query_row(
-            "SELECT CASE WHEN octet_length(source) <= ?2 THEN source END, digest FROM workspace_comments WHERE id = ?1",
+            &format!("SELECT CASE WHEN octet_length(source) <= ?2 THEN source END, digest FROM ({NATIVE}) WHERE id = ?1"),
             rusqlite::params![source.event, EVENT_LIMIT], |row| Ok((row.get(0)?, row.get(1)?)))?;
         let encoded = encoded.ok_or("Source event exceeds the attestation limit")?;
         if digest != source.snapshot || storage::digest(encoded.as_bytes()) != digest {
@@ -92,7 +95,7 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
     }
     if source.session == "ac.workspace" {
         let (encoded, digest): (String, String) = db.query_row(
-            "SELECT source, digest FROM workspace_comments WHERE id = ?1",
+            &format!("SELECT source, digest FROM ({NATIVE}) WHERE id = ?1"),
             [&source.event],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;

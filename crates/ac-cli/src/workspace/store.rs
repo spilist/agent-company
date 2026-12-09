@@ -46,6 +46,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;
+    super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let result = operations::execute(&tx, root, request, &at)?;
     let receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
@@ -83,6 +84,9 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         load_session(&tx, id)?;
     }
     let mut journal = journal::store::show_in(&tx, root, None)?;
+    for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
+        revision.amended = super::amendments::later(&tx, &revision.source)?;
+    }
     let sessions = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
@@ -228,6 +232,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         comments,
         wiki,
         delivery,
+        drafts: super::drafts::all(&tx, viewer)?,
         conditions,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,

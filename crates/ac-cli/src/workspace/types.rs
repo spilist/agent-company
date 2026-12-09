@@ -265,6 +265,8 @@ pub struct View {
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
+    /// What the viewer wrote and has not sent; nobody else is shown it.
+    pub drafts: Vec<super::drafts::Draft>,
     pub conditions: Vec<Condition>,
     pub occurrences: super::duty::Count,
     /// Where an occurrence without an owner, and a reporter's outage, are raised.

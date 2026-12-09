@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, images, store, threads},
+    workspace::{Result, amendments, images, store, threads},
 };
 use rusqlite::{Connection, params};
 use std::{
@@ -21,8 +21,6 @@ const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
-const MESSAGES: &str =
-    "(SELECT value FROM workspace_deliveries d, json_each(d.document,'$.messages') WHERE d.id=?2)";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -112,8 +110,13 @@ impl Unread {
             .get::<_, Option<i64>>(8)?
             .and_then(|n| u64::try_from(n).ok());
         let latest: Option<String> = r.get(9)?;
-        let latest: Option<(u64, String, String, String)> =
-            latest.and_then(|json| serde_json::from_str(&json).ok());
+        // A latest amendment that cannot be read fails the claim; the original is not typed in its place.
+        let latest: Option<(u64, String, String, String)> = latest
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, e.into())
+            })?;
         let version = latest.as_ref().map_or(0, |amended| amended.0);
         let correction = generated::correction(held, version);
         let (body, digest, amended) = match latest {
@@ -313,11 +316,40 @@ pub(super) fn claim(
     Ok(Some((id, text)))
 }
 
+/// The number of the text `session` is recorded as holding of a message, if any.
+pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
+    use rusqlite::OptionalExtension;
+    let held: Option<i64> = db
+        .query_row(
+            "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
+            params![session, comment],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(held.map(u64::try_from).transpose()?)
+}
+
 fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
     let tx = db.transaction()?;
-    // A refused correction gives the receiver back the text it held; a refused message, nothing.
-    tx.execute(&format!("UPDATE workspace_acknowledgements SET amendment=(SELECT json_extract(value,'$.corrects') FROM {MESSAGES} WHERE json_extract(value,'$.id')=comment) WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM {MESSAGES} WHERE json_extract(value,'$.corrects') IS NOT NULL)"), params![session, id])?;
-    tx.execute(&format!("DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM {MESSAGES} WHERE json_extract(value,'$.corrects') IS NULL)"), params![session, id])?;
+    let refused: Delivery = journal::store::load(
+        &tx,
+        "SELECT document FROM workspace_deliveries WHERE id=?1",
+        id,
+    )?;
+    for message in &refused.messages {
+        let gave = amendments::version(&tx, &message.id, &message.digest)?;
+        let now = held(&tx, session, &message.id)?;
+        match generated::restored(now, gave, message.corrects) {
+            Some(holds) => tx.execute(
+                "UPDATE workspace_acknowledgements SET amendment=?3 WHERE session=?1 AND comment=?2",
+                params![session, message.id, i64::try_from(holds)?],
+            )?,
+            None => tx.execute(
+                "DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
+                params![session, message.id],
+            )?,
+        };
+    }
     tx.execute("DELETE FROM workspace_deliveries WHERE id=?1", [id])?;
     Ok(tx.commit()?)
 }

@@ -124,6 +124,10 @@ pub struct MissionRevision {
     pub after: Vec<Event>,
     pub actor: String,
     pub recorded_at: String,
+    /// The later text of the cited workspace message, when its author amended it after the text
+    /// this revision cites. A view fills it; it is never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amended: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

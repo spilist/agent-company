@@ -243,7 +243,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(json!({"thread":thread,"comment":request.key}))
         }
-        Command::Acknowledge { thread, comment } => {
+        Command::Acknowledge {
+            thread,
+            comment,
+            digest,
+        } => {
             if !session {
                 return Err("Only registered participants record delivery acknowledgements".into());
             }
@@ -255,8 +259,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if !exists {
                 return Err("Acknowledgement must identify a message in this conversation".into());
             }
-            let held = i64::try_from(super::amendments::version(db, comment)?)?;
-            db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",params![request.actor,comment,at,held])?;
+            let read = super::amendments::version(db, comment, digest)?;
+            let held = super::delivery::held(db, &request.actor, comment)?;
+            let holds = i64::try_from(super::delivery::generated::acknowledged(held, read))?;
+            db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",params![request.actor,comment,at,holds])?;
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {

@@ -1,0 +1,14 @@
+// Generated from journal/spec/Compose.lean.
+export const keyActions = ['nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'write', 'nothing', 'send', 'nothing'] as const;
+export type KeyAction = typeof keyActions[number];
+/** What a key press in a text input asks for: `enter` is the Enter key, `modifier` Ctrl or ⌘. */
+export function keyAction(enter: boolean, modifier: boolean, shift: boolean, composing: boolean): KeyAction {
+  return keyActions[Number(enter) * 8 + Number(modifier) * 4 + Number(shift) * 2 + Number(composing)]!;
+}
+export const amendings = ['accepted', 'unchanged', 'blank', 'blank', 'answer', 'answer', 'answer', 'answer'] as const;
+export type Amending = typeof amendings[number];
+/** Whether a sent message takes a new text: never an answer, a blank text or the text it has. */
+export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {
+  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;
+}
+export const draftLimit = 200;

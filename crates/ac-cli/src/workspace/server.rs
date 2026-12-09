@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderValue, Request as HttpRequest, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -109,6 +109,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/state", get(snapshot))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
+        .route("/drafts/{id}", put(draft_keep).delete(draft_remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/wiki/{id}", get(document))
         .route(
@@ -398,6 +399,35 @@ async fn command(
         )
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct Kept {
+    revision: u64,
+    command: super::types::Command,
+}
+#[derive(Deserialize)]
+struct Read {
+    revision: u64,
+}
+
+async fn draft_keep(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(kept): Json<Kept>,
+) -> ApiResult {
+    blocking(move || super::drafts::keep(&app.root, &actor.0, &id, kept.revision, kept.command))
+        .await
+}
+
+async fn draft_remove(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Query(read): Query<Read>,
+) -> ApiResult {
+    blocking(move || super::drafts::remove(&app.root, &actor.0, &id, read.revision)).await
 }
 
 async fn hook_claim(

@@ -220,7 +220,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         } => {
             nonblank(reason, "Interpretation rationale")?;
             journal::intent::preserved(db, root, source)?;
-            let in_thread = source.session == "ac.workspace" && db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND digest=?3)",params![source.event,thread,source.snapshot],|r|r.get::<_,bool>(0))?;
+            let in_thread = source.session == "ac.workspace" && db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND digest=?3) OR EXISTS(SELECT 1 FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE a.id=?1 AND c.thread=?2 AND a.digest=?3)",params![source.event,thread,source.snapshot],|r|r.get::<_,bool>(0))?;
             let origin = operations::decision_authority(db, request)?
                 .ok_or("Missing interpretation authority")?;
             if !in_thread && authority::source(db, &origin)?.as_ref() != Some(source) {

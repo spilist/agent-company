@@ -225,7 +225,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     let waiting = receiver(&w, "ready");
     assert_eq!(waiting["detail"], "overlord: input box is not empty");
-    assert_eq!(waiting["label"], "Waiting to send");
+    assert_eq!(waiting["label"], "Waiting to deliver");
 
     stand.answers(None);
     let first = stand.post(200, 0);
@@ -340,7 +340,7 @@ fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_
     drop(closed);
     receiver(&w, "unmatched");
     for (base, word, label) in [
-        ("", "unconfigured", "Not sent: AC_OVERLORD is not set"),
+        ("", "unconfigured", "Not delivered: AC_OVERLORD is not set"),
         (&base, "unanswered", "Waiting: overlord did not answer"),
     ] {
         w.stop();
