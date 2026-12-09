@@ -166,6 +166,7 @@ The [user-service template](../deploy/agent-company-workspace.service) reads `AC
 Point its release symlink at a directory containing `ac` and `workspace/`; set `AC_ASSETS` to that release's workspace directory and use a loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin shown by Tailscale, without a slash or repository path.
 Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.
+Set `AC_REPOSITORY` in the same file to the checkout whose documents the **Main links** page lists, such as `/home/USER/codes/agent-company`; a release's assets sit outside any checkout, so without it the page lists no documents and says so, and a value without a `docs` folder keeps the service from starting.
 Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
 The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device, a direct loopback visit or a browser on the machine that runs the service.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.

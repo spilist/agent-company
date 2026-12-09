@@ -60,7 +60,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());
     }
-    super::links::locate(&assets);
+    super::links::locate(&assets)?;
     let _writer = storage::writer_lock(root)?;
     store::initialize(root)?;
     super::credentials::key(root, None)?;

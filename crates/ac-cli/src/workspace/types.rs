@@ -275,6 +275,8 @@ pub struct View {
     pub boards: super::board::Boards,
     /// Every main address, listed from what exists.
     pub links: Vec<super::links::Link>,
+    /// The repository whose documents `links` lists, or none when the server knows no checkout.
+    pub repository: Option<String>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

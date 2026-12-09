@@ -239,6 +239,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         goals,
         boards,
         links,
+        repository: super::links::repository(),
         journal,
         sessions,
         threads,

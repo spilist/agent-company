@@ -41,6 +41,7 @@ export const ATLAS: Workspace = {
     { mission: 'atlas-goal-new', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
     { mission: 'atlas-goal-done', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
   ],
+  repository: '/',
   links: [{ group: 'Whiteboards', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
   boards: { no_area: { goals: 3, threads: 4 }, list: [
     { key: 'mission:atlas-goal', kind: 'goal', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
