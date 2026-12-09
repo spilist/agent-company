@@ -123,7 +123,11 @@ A piece of work ends with what it left behind removed: its slot released, its br
 Nothing this repository does may grow a disk without a bound that it enforces itself.
 Tests use temporary directories that are removed when they end.
 Work that needs its own copy of a repository, such as a review, a probe or an implementation, claims a [work slot](<../crates/ac-cli/src/slots/Slot Contract.md>) with `ac slot claim` and releases it when done; it does not copy the repository or add a worktree elsewhere.
+A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
+A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
+In a slot, `make web-share` links each installed web package of the main checkout instead of installing them again.
+Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
 Conversation imports keep [one copy of each provider log](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>) and append only its new bytes, so the archive grows with the logs and not with the number of imports; a rewritten log adds one more copy.

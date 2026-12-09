@@ -22,18 +22,11 @@ def main (args : List String) : IO UInt32 := do
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept parsed.getArr?
     let results ← IO.ofExcept (cases.mapM fun item => do
-      let slots ← (← item.getObjValAs? (Array Json) "slots").mapM fun slot => do
-        match ← (← slot.getArr?).toList.mapM (·.getBool?) with
-        | [held, lapsed, same] => pure (held, lapsed, same)
-        | _ => throw "a slot is three flags"
-      let deadline ← item.getObjValAs? Nat "deadline"
-      let now ← item.getObjValAs? Nat "now"
+      let held ← item.getObjValAs? (List Bool) "held"
+      let megabytes ← item.getObjValAs? Nat "megabytes"
       let amount ← item.getObjValAs? Nat "amount"
-      return Json.mkObj [("choose", toJson (choose slots.toList)),
-        ("lapsed", toJson (lapsed deadline now)),
-        ("renewed", toJson (renewed deadline now amount)),
-        ("count", toJson (validCount amount)), ("hours", toJson (validHours amount)),
-        ("overgrown", toJson (overgrown deadline amount))])
+      return Json.mkObj [("choose", toJson (choose held)), ("count", toJson (validCount amount)),
+        ("overgrown", toJson (overgrown megabytes amount))])
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | _ =>

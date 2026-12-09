@@ -4,7 +4,6 @@
 570 crates/ac-cli/src/conversations/sources.rs
 559 crates/ac-cli/src/conversations/spec/Containers.lean
 526 crates/ac-cli/src/conversations/tests.rs
-514 crates/ac-cli/src/slots/mod.rs
 1225 crates/ac-cli/src/workspace/command_test.rs
 743 crates/ac-cli/src/workspace/command_test/delivery.rs
 527 crates/ac-cli/src/workspace/files/mod.rs
