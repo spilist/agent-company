@@ -28,6 +28,8 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
         "journal",
         &[
+            ("journal", crate::journal::generated::rule),
+            ("origin", source_inventory::generated::rule),
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
             ("files", files::generated::rule),
@@ -40,7 +42,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
 pub(crate) use delivery::mentions as delivery_mentions;
-pub(crate) use source_inventory::generated as origin;
+pub(crate) use source_inventory::{attribute_all, generated as origin};
 use std::{
     fs,
     io::Write,

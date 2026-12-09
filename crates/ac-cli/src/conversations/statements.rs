@@ -1,6 +1,6 @@
 use super::{Event, Result, claude, codex, reader::history, view::fenced};
 use crate::workspace::{
-    delivery_mentions,
+    attribute_all, delivery_mentions,
     origin::{self, Sender},
 };
 use serde::Serialize;
@@ -70,7 +70,7 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
             }
         })
         .collect();
-    let statements = origin::attribute_all(&rows)
+    let statements = attribute_all(&rows)
         .into_iter()
         .zip(events)
         .zip(texts)

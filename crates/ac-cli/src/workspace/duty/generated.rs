@@ -1,149 +1,9 @@
 // Generated from workspace/duty/spec/Duty.lean.
 pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
-pub const DEFAULT_UNKNOWN_SECONDS: u64 = 900;
-pub const MAXIMUM_UNKNOWN_SECONDS: u64 = 86400;
-pub const DEFAULT_SETTLE_SECONDS: u64 = 300;
-pub const MAXIMUM_SETTLE_SECONDS: u64 = 86400;
-pub const COUNT_DAYS: u64 = 7;
-pub const KEPT_DAYS: u64 = 35;
-pub const KEPT_ROWS: u64 = 2000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Seen {
-    Ok,
-    Attention,
-    Unknown,
-    Silent,
-    Absent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cause {
-    Attention,
-    Unknown,
-}
-
-impl Cause {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Attention => "attention",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-    None,
-    Begin(Cause),
-    Finish,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Telling {
-    Nothing,
-    Owner,
-    Main,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    Owner,
-    Main,
-    Waiting,
-}
-
-pub fn valid_settle_seconds(seconds: u64) -> bool {
-    seconds <= MAXIMUM_SETTLE_SECONDS
-}
-
-/// Fine has settled once it has been reported for the stated time.
-pub fn settling(age_seconds: u64, limit_seconds: u64) -> bool {
-    limit_seconds <= age_seconds
-}
 
 /// Whether the record keeps an ended occurrence of this age and rank among the newest.
 pub fn kept(age_days: u64, rank: u64) -> bool {
-    age_days <= KEPT_DAYS && rank < KEPT_ROWS
-}
-
-pub fn valid_unknown_seconds(seconds: u64) -> bool {
-    (1..=MAXIMUM_UNKNOWN_SECONDS).contains(&seconds)
-}
-
-/// Unknown has lasted once it is older than the stated time.
-pub fn lasting(age_seconds: u64, limit_seconds: u64) -> bool {
-    limit_seconds < age_seconds
-}
-
-/// What one sight of a condition does to its occurrence.
-#[rustfmt::skip]
-pub fn change(active: bool, seen: Seen, lasted: bool, settled: bool) -> Change {
-    match (active, seen, lasted, settled) {
-        (false, Seen::Ok, false, false) => Change::None,
-        (false, Seen::Ok, false, true) => Change::None,
-        (false, Seen::Ok, true, false) => Change::None,
-        (false, Seen::Ok, true, true) => Change::None,
-        (false, Seen::Attention, false, false) => Change::Begin(Cause::Attention),
-        (false, Seen::Attention, false, true) => Change::Begin(Cause::Attention),
-        (false, Seen::Attention, true, false) => Change::Begin(Cause::Attention),
-        (false, Seen::Attention, true, true) => Change::Begin(Cause::Attention),
-        (false, Seen::Unknown, false, false) => Change::None,
-        (false, Seen::Unknown, false, true) => Change::None,
-        (false, Seen::Unknown, true, false) => Change::Begin(Cause::Unknown),
-        (false, Seen::Unknown, true, true) => Change::Begin(Cause::Unknown),
-        (false, Seen::Silent, false, false) => Change::None,
-        (false, Seen::Silent, false, true) => Change::None,
-        (false, Seen::Silent, true, false) => Change::None,
-        (false, Seen::Silent, true, true) => Change::None,
-        (false, Seen::Absent, false, false) => Change::None,
-        (false, Seen::Absent, false, true) => Change::None,
-        (false, Seen::Absent, true, false) => Change::None,
-        (false, Seen::Absent, true, true) => Change::None,
-        (true, Seen::Ok, false, false) => Change::None,
-        (true, Seen::Ok, false, true) => Change::Finish,
-        (true, Seen::Ok, true, false) => Change::None,
-        (true, Seen::Ok, true, true) => Change::Finish,
-        (true, Seen::Attention, false, false) => Change::None,
-        (true, Seen::Attention, false, true) => Change::None,
-        (true, Seen::Attention, true, false) => Change::None,
-        (true, Seen::Attention, true, true) => Change::None,
-        (true, Seen::Unknown, false, false) => Change::None,
-        (true, Seen::Unknown, false, true) => Change::None,
-        (true, Seen::Unknown, true, false) => Change::None,
-        (true, Seen::Unknown, true, true) => Change::None,
-        (true, Seen::Silent, false, false) => Change::None,
-        (true, Seen::Silent, false, true) => Change::None,
-        (true, Seen::Silent, true, false) => Change::None,
-        (true, Seen::Silent, true, true) => Change::None,
-        (true, Seen::Absent, false, false) => Change::Finish,
-        (true, Seen::Absent, false, true) => Change::Finish,
-        (true, Seen::Absent, true, false) => Change::Finish,
-        (true, Seen::Absent, true, true) => Change::Finish,
-    }
-}
-
-/// What the controller's sight of a reporter does to that reporter's outage.
-#[rustfmt::skip]
-pub fn outage(active: bool, silent: bool, lasted: bool, settled: bool) -> Change {
-    match (active, silent, lasted, settled) {
-        (false, false, false, false) => Change::None,
-        (false, false, false, true) => Change::None,
-        (false, false, true, false) => Change::None,
-        (false, false, true, true) => Change::None,
-        (false, true, false, false) => Change::None,
-        (false, true, false, true) => Change::None,
-        (false, true, true, false) => Change::Begin(Cause::Unknown),
-        (false, true, true, true) => Change::Begin(Cause::Unknown),
-        (true, false, false, false) => Change::None,
-        (true, false, false, true) => Change::Finish,
-        (true, false, true, false) => Change::None,
-        (true, false, true, true) => Change::Finish,
-        (true, true, false, false) => Change::None,
-        (true, true, false, true) => Change::None,
-        (true, true, true, false) => Change::None,
-        (true, true, true, true) => Change::None,
-    }
+    age_days <= kept_days() && rank < kept_rows()
 }
 
 /// The key of the one post about an occurrence: its number, then its author.
@@ -190,64 +50,352 @@ pub fn hidden(character: char) -> bool {
     )
 }
 
-/// Whether the session a check names owns its occurrences.
+/// How long a condition may stay unknown before that is an occurrence, when its reporter states
+/// no time of its own.
 #[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn default_unknown_seconds() -> u64 {
+    900
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn maximum_unknown_seconds() -> u64 {
+    86400
+}
+
+/// How long a condition must have been reported fine before its occurrence ends, when its
+/// reporter states no time of its own.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn default_settle_seconds() -> u64 {
+    300
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn maximum_settle_seconds() -> u64 {
+    86400
+}
+
+/// The count that is read covers this many days, and the record keeps more than that.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn count_days() -> u64 {
+    7
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn kept_days() -> u64 {
+    35
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn kept_rows() -> u64 {
+    2000
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn valid_unknown_seconds(seconds: u64) -> bool {
+    (1 <= seconds) && (seconds <= maximum_unknown_seconds())
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn valid_settle_seconds(seconds: u64) -> bool {
+    seconds <= maximum_settle_seconds()
+}
+
+/// Fine has settled once it has been reported for the stated time.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn settling(age: u64, limit: u64) -> bool {
+    limit <= age
+}
+
+/// Unknown has lasted once it is older than the stated time.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn lasting(age: u64, limit: u64) -> bool {
+    limit < age
+}
+
+/// What the controller sees of a standing condition: its reported level, `silent` when its
+/// reporter has gone quiet, or `absent` once its reporter no longer names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    Ok,
+    Attention,
+    Unknown,
+    Silent,
+    Absent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    Attention,
+    Unknown,
+}
+
+/// The name a cause is stored under.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn cause_stored(x: Cause) -> String {
+    match x {
+        Cause::Attention => "attention".to_owned(),
+        Cause::Unknown => "unknown".to_owned(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    None,
+    Begin(Cause),
+    Finish,
+}
+
+/// What one sight of a condition does to its occurrence. An occurrence begins when a condition
+/// with none is seen at attention, or has stayed unknown longer than the stated time. It ends when
+/// the condition has been reported fine for the settle time, or is no longer reported at all. A
+/// reporter that went quiet neither begins nor ends it: that is the reporter's outage.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn change(active: bool, seen: Seen, lasted: bool, settled: bool) -> Change {
+    match (active, seen) {
+        (false, Seen::Attention) => Change::Begin(Cause::Attention),
+        (false, Seen::Unknown) => {
+            if lasted {
+                Change::Begin(Cause::Unknown)
+            } else {
+                Change::None
+            }
+        }
+        (true, Seen::Ok) => {
+            if settled {
+                Change::Finish
+            } else {
+                Change::None
+            }
+        }
+        (true, Seen::Absent) => Change::Finish,
+        (_, _) => Change::None,
+    }
+}
+
+/// A reporter's outage is an occurrence of the reporter itself: it begins when the reporter has
+/// been silent longer than the stated time and ends when it reports again.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn outage(active: bool, silent: bool, lasted: bool, settled: bool) -> Change {
+    change(active, if silent {
+        Seen::Unknown
+    } else {
+        Seen::Ok
+    }, lasted, settled)
+}
+
+/// Whether an occurrence has an owner: the session its reporter's check file names, unless that
+/// session is unknown to the workspace, is gone, or is main.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn owner(named: bool, known: bool, gone: bool, main: bool) -> bool {
-    match (named, known, gone, main) {
-        (false, false, false, false) => false,
-        (false, false, false, true) => false,
-        (false, false, true, false) => false,
-        (false, false, true, true) => false,
-        (false, true, false, false) => false,
-        (false, true, false, true) => false,
-        (false, true, true, false) => false,
-        (false, true, true, true) => false,
-        (true, false, false, false) => false,
-        (true, false, false, true) => false,
-        (true, false, true, false) => false,
-        (true, false, true, true) => false,
-        (true, true, false, false) => true,
-        (true, true, false, true) => false,
-        (true, true, true, false) => false,
-        (true, true, true, true) => false,
-    }
+    ((named && known) && !gone) && !main
 }
 
-/// Whom the reporter tells about an occurrence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Telling {
+    Nothing,
+    Owner,
+    Main,
+}
+
+/// What the reporter does about an occurrence: tell its owner, tell main when it has none, and
+/// nothing once it has been told or has ended.
 #[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn tell(active: bool, told: bool, owned: bool) -> Telling {
-    match (active, told, owned) {
-        (false, false, false) => Telling::Nothing,
-        (false, false, true) => Telling::Nothing,
-        (false, true, false) => Telling::Nothing,
-        (false, true, true) => Telling::Nothing,
-        (true, false, false) => Telling::Main,
-        (true, false, true) => Telling::Owner,
-        (true, true, false) => Telling::Nothing,
-        (true, true, true) => Telling::Nothing,
+    if !active || told {
+        Telling::Nothing
+    } else if owned {
+        Telling::Owner
+    } else {
+        Telling::Main
     }
 }
 
-/// Where an open occurrence stands.
+/// Where an open occurrence stands: an owner was told, main was told, or nobody yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    Owner,
+    Main,
+    Waiting,
+}
+
+/// Where an open occurrence stands, from whether its post exists and whether that post went to
+/// a conversation whose target is main. A post anywhere else went to an owner.
 #[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn placed(told: bool, to_main: bool) -> Placement {
-    match (told, to_main) {
-        (false, false) => Placement::Waiting,
-        (false, true) => Placement::Waiting,
-        (true, false) => Placement::Owner,
-        (true, true) => Placement::Main,
+    if !told {
+        Placement::Waiting
+    } else if to_main {
+        Placement::Main
+    } else {
+        Placement::Owner
     }
 }
 
 /// What the board says beside an open occurrence; an owner's name follows the owner label.
 #[rustfmt::skip]
-pub fn label(outage: bool, placement: Placement) -> &'static str {
-    match (outage, placement) {
-        (false, Placement::Owner) => "told",
-        (false, Placement::Main) => "no owner · raised to main",
-        (false, Placement::Waiting) => "no owner · waiting",
-        (true, Placement::Owner) => "told",
-        (true, Placement::Main) => "reporter silent · raised to main",
-        (true, Placement::Waiting) => "reporter silent · waiting",
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn label(is_outage: bool, x: Placement) -> String {
+    match x {
+        Placement::Owner => "told".to_owned(),
+        Placement::Main => {
+            if is_outage {
+                "reporter silent · raised to main".to_owned()
+            } else {
+                "no owner · raised to main".to_owned()
+            }
+        }
+        Placement::Waiting => {
+            if is_outage {
+                "reporter silent · waiting".to_owned()
+            } else {
+                "no owner · waiting".to_owned()
+            }
+        }
     }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Seen {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Ok" => Self::Ok,
+            "Attention" => Self::Attention,
+            "Unknown" => Self::Unknown,
+            "Silent" => Self::Silent,
+            "Absent" => Self::Absent,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Ok => serde_json::json!(["Ok"]),
+            Self::Attention => serde_json::json!(["Attention"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Silent => serde_json::json!(["Silent"]),
+            Self::Absent => serde_json::json!(["Absent"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Cause {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Attention" => Self::Attention,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Attention => serde_json::json!(["Attention"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Change {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "None" => Self::None,
+            "Begin" => Self::Begin(crate::test_lean::Case::read(&value[1])),
+            "Finish" => Self::Finish,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::None => serde_json::json!(["None"]),
+            Self::Begin(a0) => serde_json::json!(["Begin", crate::test_lean::Case::show(a0)]),
+            Self::Finish => serde_json::json!(["Finish"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Telling {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Nothing" => Self::Nothing,
+            "Owner" => Self::Owner,
+            "Main" => Self::Main,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Nothing => serde_json::json!(["Nothing"]),
+            Self::Owner => serde_json::json!(["Owner"]),
+            Self::Main => serde_json::json!(["Main"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Placement {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Owner" => Self::Owner,
+            "Main" => Self::Main,
+            "Waiting" => Self::Waiting,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Owner => serde_json::json!(["Owner"]),
+            Self::Main => serde_json::json!(["Main"]),
+            Self::Waiting => serde_json::json!(["Waiting"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "default_unknown_seconds" => default_unknown_seconds().show(),
+        "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
+        "default_settle_seconds" => default_settle_seconds().show(),
+        "maximum_settle_seconds" => maximum_settle_seconds().show(),
+        "count_days" => count_days().show(),
+        "kept_days" => kept_days().show(),
+        "kept_rows" => kept_rows().show(),
+        "valid_unknown_seconds" => valid_unknown_seconds(Case::read(&args[0])).show(),
+        "valid_settle_seconds" => valid_settle_seconds(Case::read(&args[0])).show(),
+        "settling" => settling(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "lasting" => lasting(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cause_stored" => cause_stored(Case::read(&args[0])).show(),
+        "change" => change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "outage" => outage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "owner" => owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "placed" => placed(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "label" => label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        _ => return None,
+    })
 }

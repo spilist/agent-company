@@ -1,6 +1,6 @@
 use super::{
     Result,
-    generated::{self, Action, Facts},
+    generated::{self, Action, Facts, State},
     types::*,
 };
 
@@ -72,7 +72,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
         }),
         evidence: has_evidence,
     };
-    let transition = generated::transition(
+    let transition = transition(
         task.state,
         action,
         expected.revision,
@@ -197,8 +197,30 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
     Ok(())
 }
 
+struct Transition {
+    state: State,
+    clear_owner: bool,
+}
+
+fn transition(
+    state: State,
+    action: Action,
+    revision: u64,
+    generation: u64,
+    facts: Facts,
+) -> Result<Transition> {
+    let matching = generated::tokens_match(&state, revision, generation);
+    if let Some(refused) = generated::refusal(&state, action, matching, &facts) {
+        return Err(generated::refusal_message(refused, action).into());
+    }
+    Ok(Transition {
+        state: generated::advance(&state, action).ok_or("The task has no next state.")?,
+        clear_owner: generated::action_rule(action).clear_owner,
+    })
+}
+
 pub fn adopt_mission_revision(task: &mut Task, revision: u64, actor: &str, at: &str) -> Result<()> {
-    let next = generated::transition(
+    let next = transition(
         task.state,
         Action::Revise,
         task.state.revision,

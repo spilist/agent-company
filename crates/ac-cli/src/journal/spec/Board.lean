@@ -277,7 +277,6 @@ theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
 rust_module rules where
-  emit_foreign Phase as Phase
   emit_foreign Raised as Attention
   emit_foreign Level as Level
   emit_fn finished

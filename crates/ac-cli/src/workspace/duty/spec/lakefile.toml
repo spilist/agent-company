@@ -10,3 +10,7 @@ roots = ["Duty"]
 [[lean_exe]]
 name = "dutyspec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../spec"

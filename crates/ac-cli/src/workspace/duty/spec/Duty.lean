@@ -32,8 +32,9 @@ def Seen.name : Seen → String
   | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown" | .silent => "Silent" | .absent => "Absent"
 def Cause.name : Cause → String
   | .attention => "Attention" | .unknown => "Unknown"
-def Change.rust : Change → String
-  | .none => "Change::None" | .begin cause => s!"Change::Begin(Cause::{cause.name})" | .finish => "Change::Finish"
+/-- The name a cause is stored under. -/
+def Cause.stored : Cause → String
+  | .attention => "attention" | .unknown => "unknown"
 def Change.tla : Change → String
   | .none => "none" | .begin _ => "begin" | .finish => "finish"
 def Telling.name : Telling → String
@@ -411,39 +412,8 @@ theorem ordinary_text_is_not_hidden : hidden 0x41 = false ∧ hidden 0x20 = fals
 def readable : String :=
   "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells main once when there is no owner, and tells nobody about an occurrence that was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
 
-def rustBool (value : Bool) : String := if value then "true" else "false"
-
 def rustSource : String :=
-  "// Generated from workspace/duty/spec/Duty.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n" ++
-  s!"pub const DEFAULT_UNKNOWN_SECONDS: u64 = {defaultUnknownSeconds};\n" ++
-  s!"pub const MAXIMUM_UNKNOWN_SECONDS: u64 = {maximumUnknownSeconds};\n" ++
-  s!"pub const DEFAULT_SETTLE_SECONDS: u64 = {defaultSettleSeconds};\n" ++
-  s!"pub const MAXIMUM_SETTLE_SECONDS: u64 = {maximumSettleSeconds};\n" ++
-  s!"pub const COUNT_DAYS: u64 = {countDays};\npub const KEPT_DAYS: u64 = {keptDays};\npub const KEPT_ROWS: u64 = {keptRows};\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Seen {\n" ++
-  String.join (seens.map fun s => "    " ++ s.name ++ ",\n") ++ "}\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Cause {\n    Attention,\n    Unknown,\n}\n\n" ++
-  "impl Cause {\n    pub fn name(self) -> &'static str {\n        match self {\n" ++
-  "            Self::Attention => \"attention\",\n            Self::Unknown => \"unknown\",\n        }\n    }\n}\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Change {\n    None,\n    Begin(Cause),\n    Finish,\n}\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Telling {\n    Nothing,\n    Owner,\n    Main,\n}\n\n" ++
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Placement {\n    Owner,\n    Main,\n    Waiting,\n}\n\n" ++
-  "pub fn valid_settle_seconds(seconds: u64) -> bool {\n    seconds <= MAXIMUM_SETTLE_SECONDS\n}\n\n" ++
-  "/// Fine has settled once it has been reported for the stated time.\npub fn settling(age_seconds: u64, limit_seconds: u64) -> bool {\n    limit_seconds <= age_seconds\n}\n\n" ++
-  "/// Whether the record keeps an ended occurrence of this age and rank among the newest.\npub fn kept(age_days: u64, rank: u64) -> bool {\n    age_days <= KEPT_DAYS && rank < KEPT_ROWS\n}\n\n" ++
-  "pub fn valid_unknown_seconds(seconds: u64) -> bool {\n    (1..=MAXIMUM_UNKNOWN_SECONDS).contains(&seconds)\n}\n\n" ++
-  "/// Unknown has lasted once it is older than the stated time.\npub fn lasting(age_seconds: u64, limit_seconds: u64) -> bool {\n    limit_seconds < age_seconds\n}\n\n" ++
-  "/// What one sight of a condition does to its occurrence.\n#[rustfmt::skip]\npub fn change(active: bool, seen: Seen, lasted: bool, settled: bool) -> Change {\n" ++
-  "    match (active, seen, lasted, settled) {\n" ++
-  String.join (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
-    s!"        ({rustBool a}, Seen::{s.name}, {rustBool l}, {rustBool d}) => {(change a s l d).rust},\n") ++
-  "    }\n}\n\n" ++
-  "/// What the controller's sight of a reporter does to that reporter's outage.\n#[rustfmt::skip]\npub fn outage(active: bool, silent: bool, lasted: bool, settled: bool) -> Change {\n" ++
-  "    match (active, silent, lasted, settled) {\n" ++
-  String.join (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
-    s!"        ({rustBool a}, {rustBool s}, {rustBool l}, {rustBool d}) => {(outage a s l d).rust},\n") ++
-  "    }\n}\n\n" ++
+  "/// Whether the record keeps an ended occurrence of this age and rank among the newest.\npub fn kept(age_days: u64, rank: u64) -> bool {\n    age_days <= kept_days() && rank < kept_rows()\n}\n\n" ++
   "/// The key of the one post about an occurrence: its number, then its author.\npub fn duty_key(number: u64, author: &str) -> String {\n    format!(" ++
   (Lean.Json.str (String.ofList keyPrefix ++ "{number}-{author}")).compress ++ ")\n}\n\n" ++
   "/// Whether an actor may use a request key: any key outside the reserved prefix, and inside it\n/// only the key of its own post.\npub fn key_allowed(actor: &str, key: &str) -> bool {\n" ++
@@ -452,27 +422,7 @@ def rustSource : String :=
   "        let digits = rest.chars().take_while(char::is_ascii_digit).count();\n" ++
   "        digits > 0 && rest[digits..].strip_prefix('-') == Some(actor)\n    })\n}\n\n" ++
   "/// Whether a character is not shown and can reorder or hide what follows.\n#[rustfmt::skip]\npub fn hidden(character: char) -> bool {\n    matches!(character as u32,\n" ++
-  String.intercalate "\n" (hiddenRanges.map fun (low, high) => s!"        | {low}..={high}") ++ "\n    )\n}\n\n" ++
-  "/// Whether the session a check names owns its occurrences.\n#[rustfmt::skip]\npub fn owner(named: bool, known: bool, gone: bool, main: bool) -> bool {\n" ++
-  "    match (named, known, gone, main) {\n" ++
-  String.join (bools.flatMap fun n => bools.flatMap fun k => bools.flatMap fun g => bools.map fun m =>
-    s!"        ({rustBool n}, {rustBool k}, {rustBool g}, {rustBool m}) => {rustBool (owner n k g m)},\n") ++
-  "    }\n}\n\n" ++
-  "/// Whom the reporter tells about an occurrence.\n#[rustfmt::skip]\npub fn tell(active: bool, told: bool, owned: bool) -> Telling {\n" ++
-  "    match (active, told, owned) {\n" ++
-  String.join (bools.flatMap fun a => bools.flatMap fun t => bools.map fun o =>
-    s!"        ({rustBool a}, {rustBool t}, {rustBool o}) => Telling::{(tell a t o).name},\n") ++
-  "    }\n}\n\n" ++
-  "/// Where an open occurrence stands.\n#[rustfmt::skip]\npub fn placed(told: bool, to_main: bool) -> Placement {\n" ++
-  "    match (told, to_main) {\n" ++
-  String.join (bools.flatMap fun t => bools.map fun m =>
-    s!"        ({rustBool t}, {rustBool m}) => Placement::{(placed t m).name},\n") ++
-  "    }\n}\n\n" ++
-  "/// What the board says beside an open occurrence; an owner's name follows the owner label.\n#[rustfmt::skip]\npub fn label(outage: bool, placement: Placement) -> &'static str {\n" ++
-  "    match (outage, placement) {\n" ++
-  String.join (bools.flatMap fun o => [Placement.owner, .main, .waiting].map fun p =>
-    s!"        ({rustBool o}, Placement::{p.name}) => {(Lean.Json.str (label o p)).compress},\n") ++
-  "    }\n}\n"
+  String.intercalate "\n" (hiddenRanges.map fun (low, high) => s!"        | {low}..={high}") ++ "\n    )\n}\n\n"
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 

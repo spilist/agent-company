@@ -60,6 +60,3 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod model_tests;

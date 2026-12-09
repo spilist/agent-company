@@ -50,11 +50,11 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !(1..=86400).contains(valid_seconds) {
         return Err("Readings are valid for 1 to 86400 seconds".into());
     }
-    let unknown = unknown_seconds.unwrap_or(duty::DEFAULT_UNKNOWN_SECONDS);
+    let unknown = unknown_seconds.unwrap_or(duty::default_unknown_seconds());
     if !duty::valid_unknown_seconds(unknown) {
         return Err("Unknown becomes an occurrence after 1 to 86400 seconds".into());
     }
-    let settle = settle_seconds.unwrap_or(duty::DEFAULT_SETTLE_SECONDS);
+    let settle = settle_seconds.unwrap_or(duty::default_settle_seconds());
     if !duty::valid_settle_seconds(settle) {
         return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
     }

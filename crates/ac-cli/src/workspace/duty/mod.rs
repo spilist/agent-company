@@ -1,4 +1,9 @@
 pub mod generated;
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("workspace/duty", &[("duty", generated::rule)]);
+}
+
 #[cfg(test)]
 mod model_tests;
 
@@ -216,7 +221,7 @@ pub fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
             Change::Begin(cause) => {
                 db.execute(
                     "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at) VALUES (?1,?2,?3,?4,?5)",
-                    params![kind, sight.source, sight.subject, cause.name(), sight.began_at.as_deref().unwrap_or(at)],
+                    params![kind, sight.source, sight.subject, generated::cause_stored(cause), sight.began_at.as_deref().unwrap_or(at)],
                 )?;
                 let id = db.last_insert_rowid();
                 let author = if sight.outage {
@@ -306,8 +311,8 @@ pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
                         let label = generated::label(kind == "outage", placement);
                         let (placement, state) = match placement {
                             Placement::Owner => ("owner", format!("{label} {}", row.get::<_, String>(6)?)),
-                            Placement::Main => ("main", label.into()),
-                            Placement::Waiting => ("waiting", label.into()),
+                            Placement::Main => ("main", label),
+                            Placement::Waiting => ("waiting", label),
                         };
                         Ok(Occurrence {
                             id: row.get(0)?,
@@ -333,14 +338,14 @@ pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
 
 pub fn count(db: &Connection) -> Result<Count> {
     let mut count = Count {
-        days: generated::COUNT_DAYS,
-        kept_days: generated::KEPT_DAYS,
-        kept_rows: generated::KEPT_ROWS,
+        days: generated::count_days(),
+        kept_days: generated::kept_days(),
+        kept_rows: generated::kept_rows(),
         ..Count::default()
     };
     let rows: Vec<(bool, bool, bool, bool)> = db
         .prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?
-        .query_map([i64::try_from(generated::COUNT_DAYS)?], |row| {
+        .query_map([i64::try_from(generated::count_days())?], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<rusqlite::Result<_>>()?;

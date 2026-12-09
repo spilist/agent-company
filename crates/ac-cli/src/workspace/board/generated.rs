@@ -293,32 +293,6 @@ pub fn urgency(x: Level) -> u64 {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Phase {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Ready" => Self::Ready,
-            "Running" => Self::Running,
-            "Waiting" => Self::Waiting,
-            "Reported" => Self::Reported,
-            "Accepted" => Self::Accepted,
-            "Cancelled" => Self::Cancelled,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Ready => serde_json::json!(["Ready"]),
-            Self::Running => serde_json::json!(["Running"]),
-            Self::Waiting => serde_json::json!(["Waiting"]),
-            Self::Reported => serde_json::json!(["Reported"]),
-            Self::Accepted => serde_json::json!(["Accepted"]),
-            Self::Cancelled => serde_json::json!(["Cancelled"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 impl crate::test_lean::Case for Attention {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
