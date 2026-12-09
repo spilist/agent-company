@@ -68,6 +68,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let _writer = storage::writer_lock(root)?;
     store::initialize(root)?;
     super::credentials::key(root, None)?;
+    super::credentials::key(root, Some("controller"))?;
     let state = Arc::new(App {
         root: root.canonicalize()?,
         origin: origin.into(),

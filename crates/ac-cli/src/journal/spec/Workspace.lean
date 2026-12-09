@@ -9,7 +9,7 @@ inductive Action where
   deriving Repr, DecidableEq
 
 inductive Guard where
-  | authenticated | commander | session | participant | create | work | manage | assess
+  | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
   | lifecycle | enrolled | respondent
   deriving Repr, DecidableEq
@@ -21,11 +21,12 @@ inductive Capability where
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe]
-def guards : List Guard := [.authenticated, .commander, .session, .participant, .create, .work,
+def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent]
 def required : Action → List Guard
-  | .register | .grant | .revoke | .commission | .revokeCommission | .attestSource => [.commander]
+  | .register | .grant | .revoke => [.administrator]
+  | .commission | .revokeCommission | .attestSource => [.commander]
   | .bind => [.lifecycle, .enrolled]
   | .frame | .question => [.manage, .basis, .covered, .previous]
   | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
@@ -44,6 +45,8 @@ def required : Action → List Guard
 
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
+
+def assignmentAuthority (administrator manage : Bool) : Bool := administrator || manage
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
@@ -93,11 +96,11 @@ theorem revoked_grant_denied (actor scope capability : Bool) : granted actor sco
 theorem grant_requires_scope (actor capability revoked : Bool) : granted actor false capability revoked = false := by
   simp [granted]
 
-theorem grant_changes_require_commander (facts : Guard → Bool)
-    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .commander = true := by
+theorem grant_changes_require_administrator (facts : Guard → Bool)
+    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by
   cases h with
-  | inl h => exact successful_checks_required .grant facts h .commander (by simp [required])
-  | inr h => exact successful_checks_required .revoke facts h .commander (by simp [required])
+  | inl h => exact successful_checks_required .grant facts h .administrator (by simp [required])
+  | inr h => exact successful_checks_required .revoke facts h .administrator (by simp [required])
 
 theorem publication_requires_current_covered_authorized_reviewed_proposal (facts : Guard → Bool)
     (h : allowed .publish facts = true) :
@@ -145,7 +148,7 @@ def Action.name : Action → String
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .observe => "Observe"
 
 def Guard.name : Guard → String
-  | .authenticated => "authenticated" | .commander => "commander" | .session => "session"
+  | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
   | .participant => "participant" | .create => "create" | .work => "work" | .manage => "manage"
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
@@ -234,7 +237,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
+  "\nThe commander or administrator changes grants; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
@@ -308,6 +311,7 @@ rust_module rules where
   emit_fn Guard.capability
   emit_fn Action.capability
   emit_fn allowed
+  emit_fn assignmentAuthority
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible

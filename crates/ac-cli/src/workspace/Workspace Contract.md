@@ -14,7 +14,7 @@ A completed receipt records a historical effect, not authorization for a new eff
 Its concise value guidance identifies current snapshot bases, preserved source and receipt identities without requiring a checkout or source-code search.
 Unknown operations fail; descriptions neither grant authority nor claim a complete JSON Schema for nested review objects.
 
-The commander credential remains in `commander.key`.
+The commander credential remains in `commander.key`. The server provisions a separate `controller.key` for worker administration; its authenticated actor is `controller`, which can register sessions, change grants and assign conversations, but cannot issue commissions.
 `ac workspace key STORE [SESSION]` explicitly bootstraps a private credential for the commander or an already registered session.
 Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.
 Credentials do not appear in request documents, receipts, URLs or server logs.

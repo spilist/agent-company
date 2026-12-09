@@ -48,6 +48,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     let target = target_key(db, request)?;
     let session = store::load_session(db, &request.actor).is_ok();
     let commander = request.actor == "commander";
+    let administrator = commander || request.actor == "controller";
     let assigned: Option<String> = if let Some(thread) = request.command.thread() {
         db.query_row(
             "SELECT session FROM workspace_threads WHERE id=?1",
@@ -61,13 +62,18 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Ok(authority::find(db, &request.actor, target.as_deref(), capability)?.is_some())
     };
     let mut facts = Facts {
-        authenticated: commander || session,
+        authenticated: administrator || session,
         commander,
+        administrator,
         session,
         participant: commander || session,
         create: has(Capability::Create)?,
         work: has(Capability::Work)?,
-        manage: has(Capability::Manage)?,
+        manage: if matches!(request.command, Command::Assign { .. }) {
+            generated::assignment_authority(administrator, has(Capability::Manage)?)
+        } else {
+            has(Capability::Manage)?
+        },
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
         routed: assigned.as_deref().is_none_or(|id| id == request.actor),

@@ -73,6 +73,20 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         listed("shell", "running", facts)
     };
 
+    let args = [
+        "start",
+        w.store.to_str().unwrap(),
+        &w.endpoint,
+        "bad-window",
+        TASK,
+        "codex",
+        "bad",
+    ];
+    assert_eq!(
+        worker(&w, "", &args).output().unwrap().status.code(),
+        Some(2)
+    );
+
     let unfit = [
         vec![shell(&slot(1), json!({"pane":"%6"}))],
         vec![shell("/elsewhere", json!({}))],
@@ -160,6 +174,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let scope = json!({"kind":"target","key":format!("task:{TASK}")});
     assert_eq!(view["grants"][0]["scope"], scope);
     assert_eq!(view["grants"][0]["capabilities"], json!(["work"]));
+    assert_eq!(view["grants"][0]["issuer"], "controller");
+    assert_eq!(view["threads"][0]["session"], "w5");
 
     w.apply(
         "take",
@@ -242,4 +258,9 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     stands(vec![], "released");
     assert!(w.show()["grants"][0]["revoked_at"].is_string());
     assert!(!w.credential("w5").exists() && !Path::new(&files).exists());
+    assert_eq!(
+        start(&w, "w5"),
+        Some(2),
+        "a registered name cannot be reused"
+    );
 }

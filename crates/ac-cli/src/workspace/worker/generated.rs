@@ -1,4 +1,11 @@
 // Generated from journal/spec/Worker.lean.
+/// A name already registered or holding a credential is never reused.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn name_available(registered: bool, credential: bool) -> bool {
+    !registered && !credential
+}
+
 /// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 /// whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
 /// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
@@ -214,6 +221,7 @@ impl crate::test_lean::Case for Act {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "name_available" => name_available(Case::read(&args[0]), Case::read(&args[1])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
         "standing_says" => standing_says(Case::read(&args[0])).show(),

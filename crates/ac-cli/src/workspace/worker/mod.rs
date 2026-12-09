@@ -23,7 +23,7 @@ without uncommitted work. enter is the typed line: it runs AGENT once, only in t
 with a terminal program's environment, and writes its exit status.
 STORE is the workspace store whose key administers; ENDPOINT includes /agent-company.
 Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at;
-a failed start keeps its slot.";
+a start that cannot create a window releases its slot.";
 
 const KEPT: [&str; 11] = [
     "PATH",
@@ -81,7 +81,16 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
     let (base, store) = (base()?, fs::canonicalize(store)?);
-    let view = client::json_call(endpoint, &store.join("commander.key"), "state", None)?;
+    let view = client::json_call(endpoint, &store.join("controller.key"), "state", None)?;
+    if !generated::name_available(
+        named(&view["sessions"], "id", &json!(name)).is_some(),
+        credentials::path(&store, Some(name))?.exists(),
+    ) {
+        return Err(format!(
+            "Worker name {name} was already registered or has a credential; choose a new name"
+        )
+        .into());
+    }
     source(&view, &json!(task))?;
     let claim = slots::claim(Path::new("."), name, "HEAD")?;
     let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
@@ -104,7 +113,13 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
     let mut record = json!({"task":task,"agent":agent,"request":request});
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
     save(&record)?;
-    let pane = overlord::create(&base, &request, target, &cwd)?;
+    let pane = match overlord::create(&base, &request, target, &cwd) {
+        Ok(pane) => pane,
+        Err(error) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
+            return Err(error);
+        }
+    };
     let listed = overlord::sessions(&base)?;
     let mut shells = listed
         .iter()
@@ -126,7 +141,7 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
 
 fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
-    let (base, admin) = (base()?, store.join("commander.key"));
+    let (base, admin) = (base()?, store.join("controller.key"));
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
     let (status, marked) = (mark("status"), mark("exit").is_some());
     let child = mark("agent").filter(|_| status.is_none());
@@ -149,7 +164,7 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
         marked,
-        registered: grant.is_some(),
+        registered: credentials::path(store, Some(name))?.exists() && grant.is_some(),
         certain: certain.is_some(),
         exited: status.is_some(),
         taken: did("sorties", "owner"),
@@ -170,12 +185,24 @@ fn pass(store: &Path, endpoint: &str, name: &str) -> Result<Value> {
                 "register",
                 json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
             )?;
-            credentials::key(store, Some(name))?;
             let scope = json!({"kind":"target","key":format!("task:{}", record["task"].as_str().unwrap_or_default())});
             apply(
                 "grant",
                 json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
             )?;
+            let thread = view["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| t["target"] == json!({"kind":"task","id":record["task"]}))
+                .ok_or("The task has no conversation")?;
+            if thread["session"] != json!(name) {
+                apply(
+                    "assign",
+                    json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task"}),
+                )?;
+            }
+            credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {
             let agent = ac_agents::agent(record["agent"].as_str().unwrap_or_default());

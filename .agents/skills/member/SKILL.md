@@ -4,7 +4,7 @@ description: Carry out one task of the company as a worker session in this check
 ---
 
 Use this when a starting line tells this session to carry out a task, or a condition of a goal, as a member of the company.
-The line, or `.worker/prompt.txt` in the checkout's tree, where the paths below start, gives `AC` (the `ac` to run), `ENDPOINT`, `KEY` (your credential file) and `TASK`; without a credential, say so in the terminal and stop.
+The line, or `.worker/prompt.txt` in the checkout's tree, where the paths below start, gives `AC` (the `ac` to run), `ENDPOINT`, `KEY` (your credential file) and `TASK`; if the prompt asks you to wait for a credential, wait at most two minutes; if it is still absent, say so in the terminal and stop. Without a credential, say so in the terminal and stop.
 [AGENTS.md](../../../AGENTS.md) owns how to work here and the [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) how this session was started and will be closed; this page adds only the order.
 
 ## Orient

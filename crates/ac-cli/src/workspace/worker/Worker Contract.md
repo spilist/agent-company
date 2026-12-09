@@ -11,7 +11,7 @@ A session that stays `unseen` is at a dialog or has no session yet, and overlord
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
-Requests are made with the store's key as commander until the [administration identity](<../../../../../docs/design/Workspace Authority.md>) exists.
+Requests for worker administration use the store's controller key.
 
 ## Observed
 
@@ -34,3 +34,5 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 ## Open
 
 The timer, the offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
+
+A worker name is single-use: start refuses a name already registered, before claiming a slot. A failed window creation releases its claim. Once a pass identifies the session, it registers and grants the worker, assigns the task conversation, and only then creates the credential, so the worker can take its task immediately. The member waits at most two minutes for the credential. Worker administration uses the separate controller key and records controller as grant issuer; the commander alone retains commission authority.
