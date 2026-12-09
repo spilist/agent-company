@@ -193,7 +193,11 @@ Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.
 The Vite configuration owns the `/agent-company` base path and generated script CSP hashes.
 The UI polls one consistent projection every three seconds while visible and keeps boards and conversations in stable identity order.
-The active selection and open evidence sections survive refresh; pending write payloads and drafts survive reload.
+A board's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `main` or the target's kind and id, such as `task:ID`; level 0 and the Main board share `/agent-company/`.
+Selecting a board or conversation changes the address, so reload, a sent link and the browser's back keep the place.
+A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
+The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
+The zoom depth and open evidence sections survive refresh; pending write payloads and drafts survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.

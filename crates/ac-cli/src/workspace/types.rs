@@ -48,13 +48,14 @@ pub enum Target {
 }
 impl Target {
     pub fn key(&self) -> String {
-        match self {
-            Self::Task { id } => format!("task:{id}"),
-            Self::Mission { id } => format!("mission:{id}"),
-            Self::Session { id } => format!("session:{id}"),
-            Self::Main => "main".into(),
-            Self::Document { id, .. } => format!("document:{id}"),
-        }
+        let (kind, id) = match self {
+            Self::Task { id } => ("task", Some(id)),
+            Self::Mission { id } => ("mission", Some(id)),
+            Self::Session { id } => ("session", Some(id)),
+            Self::Main => ("main", None),
+            Self::Document { id, .. } => ("document", Some(id)),
+        };
+        super::board::generated::board(kind, &id.cloned())
     }
 }
 

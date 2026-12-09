@@ -27,6 +27,7 @@ pub struct Interpretation {
 pub struct ThreadView {
     #[serde(flatten)]
     pub thread: Thread,
+    pub board: String,
     pub status: Status,
     pub interpretation: Option<Interpretation>,
 }
@@ -194,6 +195,7 @@ pub fn threads(
                 .iter()
                 .any(|c| c.thread == thread.id && c.actor == "commander");
             Ok(ThreadView {
+                board: thread.target.key(),
                 status: Status {
                     state: generated::status_name(status),
                     label: generated::status_label(spoken, status),

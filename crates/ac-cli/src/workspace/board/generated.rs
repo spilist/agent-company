@@ -351,6 +351,16 @@ pub fn urgency(x: Level) -> u64 {
     }
 }
 
+/// The board a thread's address names: its target's kind, then the target's id when it has one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn board(kind: &str, id: &Option<String>) -> String {
+    match id {
+        Some(id_1) => [[kind.to_owned(), ":".to_owned()].concat(), id_1.to_owned()].concat(),
+        None => kind.to_owned(),
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Attention {
@@ -524,6 +534,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
+        "board" => board(&<String>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         _ => return None,
     })
 }

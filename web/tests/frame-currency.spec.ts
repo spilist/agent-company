@@ -9,7 +9,7 @@ const refreshed = '2026-12-06T02:44:00.000Z';
 
 function observation() {
   const basis = { context_revision: 1, coverage: { count: 1, digest: 'unchanged-source', last_message: 'request' }, previous: null, task: null, mission_revision: null };
-  const thread: Thread = { id: 'conversation', target: { kind: 'main' }, revision: 1, generation: 1, session: 'owner', route_role: 'main', coverage: basis.coverage, basis, status: { state: 'main_to_resolve', label: 'Main to resolve', needs_me: false }, interpretation: { frame: 'frame', current: true } };
+  const thread: Thread = { id: 'conversation', target: { kind: 'main' }, board: 'main', revision: 1, generation: 1, session: 'owner', route_role: 'main', coverage: basis.coverage, basis, status: { state: 'main_to_resolve', label: 'Main to resolve', needs_me: false }, interpretation: { frame: 'frame', current: true } };
   const frame: Frame = { id: 'frame', thread: thread.id, actor: 'owner', basis: structuredClone(basis), title: 'Assess the result', summary: 'Technical assessment is pending.', next: 'The consumer assesses the report.', attention: 'main', links: [{ kind: 'task', id: 'work' }], evidence: [], recorded_at: framed };
   const entry = (object: string, recorded_at: string) => ({ sequence: 1, request: { key: 'record', actor: 'consumer', command: {} }, receipt: { object, recorded_at } });
   const data: Workspace = { schema: 'ac.workspace.v3', actor: 'owner', sessions: [], grants: [], commissions: [], questions: [], interpretations: [], frames: [frame], threads: [thread], goals: [{ mission: 'goal', title: 'Goal', closed: false, met: 0, dropped: 0, untouched: false, work: [{ task: 'work', title: 'Work', judge: 'consumer', phase: 'reported', label: 'Needs consumer assessment', standing: 'Awaiting judgement', undecided: false }] }], comments: [], wiki: { proposals: [], publications: [] }, delivery: { attempts: [], receivers: [], pending: [] }, journal: {
@@ -32,7 +32,7 @@ test('the board and conversation follow the reported currency of an interpretati
     if (path === 'api/state') await route.fulfill({ json: data });
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) { commands.push(path); await route.fulfill({ status: 405 }); }
-    else await route.fulfill({ path: resolve('dist/workspace', path || 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('read-only-browser-test');

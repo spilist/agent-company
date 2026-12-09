@@ -111,10 +111,20 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .route("/identity", get(identity))
+        .route(
+            "/{*other}",
+            axum::routing::any(|| async { StatusCode::NOT_FOUND }),
+        )
         .with_state(state);
+    let index = std::fs::read(assets.join("index.html"))?;
     let app = Router::new()
         .nest("/agent-company/api", api)
-        .nest_service("/agent-company", ServeDir::new(assets))
+        .nest_service(
+            "/agent-company",
+            ServeDir::new(&assets).fallback(get(move |headers: axum::http::HeaderMap| {
+                page(index.clone(), headers)
+            })),
+        )
         .layer(middleware::from_fn(headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -290,6 +300,17 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
         headers.insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
+    let accept = headers
+        .get("accept")
+        .and_then(|accept| accept.to_str().ok());
+    if accept.is_some_and(|accept| accept.contains("text/html")) {
+        axum::response::Html(index).into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
 }
 
 async fn snapshot(

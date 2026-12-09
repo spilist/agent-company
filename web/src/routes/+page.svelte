@@ -23,6 +23,8 @@
   let search = $state('');
   let mine = $state(false);
   let pending = $state<SavedSubmission | null>(null);
+  let landing = $state<string[] | null>(null);
+  let lost = $state(false);
   let showCompany = $state(false);
   let needsLogin = $state(false);
   let rejected = false;
@@ -33,8 +35,11 @@
   let commitEpoch = 0;
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
-  const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
+  const root = resolve('/');
+  const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
+  const place = $derived(selectedThread ? [selectedThread.board, selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
+  const address = $derived(root + place.map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/'));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
   const allBoards = $derived(data ? boards(data, target) : []);
@@ -146,16 +151,33 @@
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
   function visit(destination: Target) { target = destination; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
   function focusGoal(id: string) { visit({ kind: 'mission', id }); }
+  function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
+  function arrive([board, id]: string[]) {
+    const thread = data!.threads.find(t => t.id === id);
+    const found = boards(data!).find(b => b.key === (board ?? 'main'));
+    lost = id ? !thread : !found;
+    if (thread) open(thread.id);
+    else if (board && found && !id) visit(found.target);
+    else { selected = ''; target = { kind: 'main' }; }
+    if (!lost) history.replaceState(history.state, '', address);
+  }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    landing = here();
+    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    const back = () => { landing = here(); };
+    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
+    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
-  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ selected, target, depth })); });
+  $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ depth })); });
+  $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
+  $effect(() => {
+    if (!data || landing || address === location.pathname || (lost && !place.length)) return;
+    lost = false; history.pushState(history.state, '', address);
+  });
   $effect(() => {
     const element = dock; if (!element) return;
     const update = () => document.documentElement.style.setProperty('--workspace-dock', `${element.offsetHeight}px`);
@@ -176,6 +198,7 @@
   {#if data}
     <div hidden={needsLogin}>
     <main class="workspace">
+      {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       <Goals {data} focus={focusGoal} {open} />
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
