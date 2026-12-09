@@ -3,7 +3,7 @@ Independent review of the [extension structure](<../Extension Structure.md>) des
 ## Extension structure
 
 Two fresh reviewers examined commit `1683717`; both accepted it with changes.
-Fresh-Eye Satisfaction: parent-delegated for both.
+Fresh-Eye Satisfaction: both reviews were run by independent agents spawned by main, given the note and not main's conclusions, one on facts and one on architecture.
 The operations officer decided the dispositions below and the author revised the note to them; the author saw the dispositions and not the reviewers' full reports.
 
 - The note had no stated principles, so each choice argued for itself. Act Before Ship: seven principles open the note and the boundary table is placed by the sixth.
