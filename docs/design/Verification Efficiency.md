@@ -19,6 +19,20 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 | Share one Cargo target directory across slots | Reuses more artifacts, but slot cleanup and concurrent builds would share ownership and the hook assumes a local target. | Slot release owns its ignored files and the context hook reads `target/debug/ac`. |
 | Keep the existing serial pipeline | Adds no scheduling or cache machinery, but repeats the measured costs. | The warm run still spent two minutes in TLC under contention. |
 
+## Hosted measurement
+
+The private-repository runner has two vCPUs and left them idle during wait-bound tests, so the hosted workflow runs Rust tests with eight threads and Playwright with four workers, while local runs keep their defaults.
+
+| Step (seconds) | Before, main run 48209939361 | After, PR 60 run 48231153183 |
+|---|---|---|
+| Cache restores | 64 | 63 |
+| Bootstrap | 78 | 59 |
+| Lean | 47 (sources changed, partial cache) | 18 |
+| TLC models | 111 | 98 |
+| Rust tests | 104 | 52 |
+| Playwright | 196 | 65 |
+| Whole job | 10m49s | 6m34s |
+
 ## Smaller alternative
 
 Considered timing alone.
