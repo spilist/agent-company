@@ -117,3 +117,48 @@ pub fn decide(current: bool, previous: bool, covered: bool, authorized: bool, re
         (true, true, true, true, true, File::Different) => Decision::Conflict,
     }
 }
+
+/// How an adopted conclusion reads; `file` is `None` when the file could not be observed.
+#[rustfmt::skip]
+pub fn reading(current: bool, file: Option<File>, covered: bool) -> &'static str {
+    match (current, file, covered) {
+        (false, None, false) => "File unavailable · unverified",
+        (false, None, true) => "File unavailable · unverified",
+        (false, Some(File::Missing), false) => "File missing · unverified",
+        (false, Some(File::Missing), true) => "File missing · unverified",
+        (false, Some(File::Matching), false) => "Historical · coverage unknown",
+        (false, Some(File::Matching), true) => "Outdated · input or evidence changed",
+        (false, Some(File::Different), false) => "File different · unverified",
+        (false, Some(File::Different), true) => "File different · unverified",
+        (true, None, false) => "Current · verified",
+        (true, None, true) => "Current · verified",
+        (true, Some(File::Missing), false) => "Current · verified",
+        (true, Some(File::Missing), true) => "Current · verified",
+        (true, Some(File::Matching), false) => "Current · verified",
+        (true, Some(File::Matching), true) => "Current · verified",
+        (true, Some(File::Different), false) => "Current · verified",
+        (true, Some(File::Different), true) => "Current · verified",
+    }
+}
+
+/// A proposal is offered for adoption only on its current basis and with its required critique.
+#[rustfmt::skip]
+pub fn proposal_label(current: bool, ready: bool) -> &'static str {
+    match (current, ready) {
+        (false, false) => "Historical proposal",
+        (false, true) => "Historical proposal",
+        (true, false) => "Independent critique incomplete",
+        (true, true) => "Ready for adoption",
+    }
+}
+
+/// `required` is the number of independent critiques the proposal selected, if it recorded one.
+#[rustfmt::skip]
+pub fn critique_label(required: Option<u8>, ready: bool) -> &'static str {
+    match (required == Some(0), ready) {
+        (true, false) => "Independent critique not selected",
+        (true, true) => "Independent critique not selected",
+        (false, false) => "Required critique incomplete",
+        (false, true) => "Required critique recorded",
+    }
+}

@@ -3,7 +3,7 @@
   let { proposal }: { proposal: Proposal | undefined } = $props();
 </script>
 {#if proposal}
-  <p class="muted">{proposal.critique?.required === 0 ? 'Independent critique not selected' : proposal.review_ready ? 'Required critique recorded' : 'Required critique incomplete'} · {proposal.critique?.reason ?? 'Legacy coverage unknown'}</p>
+  <p class="muted">{proposal.critique_status} · {proposal.critique?.reason ?? 'Legacy coverage unknown'}</p>
   {#each proposal.reviews as critique}
     <details><summary>{critique.lens} · delivered {critique.verdict} · {critique.complete ? 'complete' : 'incomplete'} · {critique.available ? 'available' : 'unavailable'}</summary>
       <p>Context: <code>{critique.context}</code> · recorded by {critique.recorder}</p><p>{critique.provenance}</p><p>Unread scope: {critique.unread}</p>

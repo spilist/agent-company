@@ -24,6 +24,7 @@ The Goals line lists goals that still have unfinished work; goals whose every ta
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
+The server reports each conversation's standing, whether its interpretation is still current, and each question's, message's and delivery attempt's reading for the connected identity; the page shows them without deriving them.
 **Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.

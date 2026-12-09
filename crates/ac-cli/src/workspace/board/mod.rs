@@ -1,0 +1,246 @@
+pub(super) mod generated;
+#[cfg(test)]
+mod model_tests;
+
+use super::{Result, delivery, types::*, wiki::Wiki};
+use crate::journal::Journal;
+use generated::Asking;
+use rusqlite::Connection;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+
+/// A conversation's standing for the one looking at it.
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub state: &'static str,
+    pub label: &'static str,
+    pub needs_me: bool,
+}
+
+/// The interpretation a conversation is read by, and whether it still stands.
+#[derive(Debug, Serialize)]
+pub struct Interpretation {
+    pub frame: String,
+    pub current: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ThreadView {
+    #[serde(flatten)]
+    pub thread: Thread,
+    pub status: Status,
+    pub interpretation: Option<Interpretation>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Goal {
+    pub mission: String,
+    pub title: String,
+    pub closed: bool,
+}
+
+/// Reads each distinct time once for a snapshot.
+struct Times<'a> {
+    db: &'a Connection,
+    read: HashMap<String, Option<u64>>,
+}
+
+impl Times<'_> {
+    fn millis(&mut self, time: &str) -> Result<Option<u64>> {
+        if let Some(known) = self.read.get(time) {
+            return Ok(*known);
+        }
+        let value: Option<i64> = self.db.query_row(
+            "SELECT CAST(ROUND((julianday(?1)-2440587.5)*86400000.0) AS INTEGER)",
+            [time],
+            |row| row.get(0),
+        )?;
+        let value = value.and_then(|value| u64::try_from(value).ok());
+        self.read.insert(time.to_owned(), value);
+        Ok(value)
+    }
+}
+
+fn object(target: &Target) -> Option<&str> {
+    match target {
+        Target::Task { id } | Target::Mission { id } => Some(id),
+        Target::Session { .. } | Target::Main | Target::Document { .. } => None,
+    }
+}
+
+fn interpretation(
+    times: &mut Times,
+    thread: &Thread,
+    sources: &Sources,
+) -> Result<Option<Interpretation>> {
+    let Some(frame) = sources.frames.iter().rev().find(|f| f.thread == thread.id) else {
+        return Ok(None);
+    };
+    let links: Vec<&str> = frame.links.iter().filter_map(object).collect();
+    let interpretations: Vec<(&str, &str)> = sources
+        .interpretations
+        .iter()
+        .filter_map(|i| Some((i["thread"].as_str()?, i["object"].as_str()?)))
+        .collect();
+    let journal: Vec<(&str, &str)> = sources
+        .journal
+        .tasks
+        .iter()
+        .map(|task| (task.id.as_str(), task.mission.as_str()))
+        .collect();
+    let objects = generated::concerned(
+        &generated::named(&thread.id, object(&thread.target), &links, &interpretations),
+        &journal,
+    );
+    let mut entries = vec![];
+    for entry in &sources.journal.entries {
+        if objects.contains(&entry.receipt.object) {
+            entries.push(times.millis(&entry.receipt.recorded_at)?);
+        }
+    }
+    Ok(Some(Interpretation {
+        frame: frame.id.clone(),
+        current: generated::frame_current(
+            frame.basis == thread.basis,
+            times.millis(&frame.recorded_at)?,
+            &entries,
+        ),
+    }))
+}
+
+pub struct Sources<'a> {
+    pub actor: Option<&'a str>,
+    pub journal: &'a Journal,
+    pub frames: &'a [Frame],
+    pub interpretations: &'a [Value],
+    pub questions: &'a [QuestionView],
+    pub comments: &'a [Comment],
+    pub wiki: &'a Wiki,
+    pub delivery: &'a delivery::Projection,
+}
+
+pub fn threads(
+    db: &Connection,
+    threads: Vec<Thread>,
+    sources: &Sources,
+) -> Result<Vec<ThreadView>> {
+    let mut times = Times {
+        db,
+        read: HashMap::new(),
+    };
+    threads
+        .into_iter()
+        .map(|thread| {
+            let interpretation = interpretation(&mut times, &thread, sources)?;
+            let frame = interpretation
+                .as_ref()
+                .and_then(|i| sources.frames.iter().find(|f| f.id == i.frame));
+            let task = match &thread.target {
+                Target::Task { id } => sources.journal.tasks.iter().find(|t| t.id == *id),
+                _ => None,
+            };
+            let asks = |state| {
+                sources
+                    .questions
+                    .iter()
+                    .any(|q| q.question.thread == thread.id && q.state == state)
+            };
+            let adopted = sources
+                .wiki
+                .publications
+                .iter()
+                .find(|p| p.publication.thread == thread.id && p.head);
+            let facts = generated::Thread {
+                asked: asks(Asking::Yours),
+                consumer: task
+                    .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
+                outdated: asks(Asking::Stale),
+                framed: frame.is_some(),
+                current: interpretation.as_ref().is_some_and(|i| i.current),
+                raised: frame.map_or(Attention::None, |f| f.attention.clone()),
+                published: adopted.is_some(),
+                verified: adopted.is_some_and(|p| p.current),
+                phase: task.map(|t| t.state.phase),
+                owned: thread.session.is_some(),
+                commander: sources.actor == Some("commander"),
+                pending: sources
+                    .delivery
+                    .pending
+                    .iter()
+                    .any(|p| p.thread == thread.id),
+            };
+            let status = generated::status(&facts);
+            let spoken = sources
+                .comments
+                .iter()
+                .any(|c| c.thread == thread.id && c.actor == "commander");
+            Ok(ThreadView {
+                status: Status {
+                    state: status.name(),
+                    label: status.label(spoken),
+                    needs_me: generated::needs_me(&facts),
+                },
+                interpretation,
+                thread,
+            })
+        })
+        .collect()
+}
+
+pub fn goals(journal: &Journal) -> Vec<Goal> {
+    journal
+        .missions
+        .iter()
+        .map(|mission| {
+            let work: Vec<_> = journal
+                .tasks
+                .iter()
+                .filter(|task| task.mission == mission.id)
+                .map(|task| task.state.phase)
+                .collect();
+            Goal {
+                mission: mission.id.clone(),
+                title: mission.current().title.clone(),
+                closed: generated::goal_closed(&work),
+            }
+        })
+        .collect()
+}
+
+/// The words each task's phase is shown with, by task.
+pub fn phases(journal: &Journal) -> BTreeMap<String, &'static str> {
+    journal
+        .tasks
+        .iter()
+        .map(|task| (task.id.clone(), generated::phase_label(task.state.phase)))
+        .collect()
+}
+
+/// Marks each message against what its conversation's adopted knowledge and latest interpretation read.
+pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
+    let mut places = HashMap::<String, u64>::new();
+    for comment in comments {
+        let adopted = wiki
+            .publications
+            .iter()
+            .find(|p| p.publication.thread == comment.thread && p.head)
+            .map(|p| p.publication.basis.as_ref().map_or(0, |b| b.coverage.count));
+        let interpreted = frames
+            .iter()
+            .rev()
+            .find(|f| f.thread == comment.thread)
+            .map(|f| f.basis.coverage.count);
+        let place = places.entry(comment.thread.clone()).or_insert(0);
+        comment.mark = generated::mark(adopted, interpreted, *place);
+        *place += 1;
+    }
+}
+
+pub fn order(conditions: &mut [Condition]) {
+    conditions.sort_by(|a, b| {
+        generated::urgency(a.level)
+            .cmp(&generated::urgency(b.level))
+            .then_with(|| a.subject.cmp(&b.subject))
+    });
+}

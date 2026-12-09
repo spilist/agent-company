@@ -30,11 +30,16 @@ fn load(db: &Connection, id: &str) -> Result<Attempt> {
     )?;
     let delivery: Delivery = serde_json::from_str(&row.0)?;
     let received: i64 = db.query_row("SELECT COUNT(*) FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM json_each(?2,'$.messages'))",params![delivery.session,row.0],|r|r.get(0))?;
+    let current = routed(db, &delivery)?;
+    let messages_received = usize::try_from(received)? == delivery.messages.len();
+    let phase: Phase = serde_json::from_value(json!(row.1))?;
     Ok(Attempt {
-        current: routed(db, &delivery)?,
-        messages_received: usize::try_from(received)? == delivery.messages.len(),
+        label: generated::label(phase, current),
+        note: generated::note(phase, current, messages_received),
+        current,
+        messages_received,
         delivery,
-        phase: serde_json::from_value(json!(row.1))?,
+        phase,
         native_id: row.2,
         submitted_at: row.3,
         received_at: row.4,

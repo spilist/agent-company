@@ -71,7 +71,8 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     Ok(receipt)
 }
 
-pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
+/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
+pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -108,6 +109,7 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
                 },
                 acknowledged_by: vec![],
                 images: vec![],
+                mark: super::board::generated::Mark::Covered,
             },
             row.get::<_, String>(7)?,
         ))
@@ -122,26 +124,6 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
             .query_map([&comment.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         comments.push(comment);
     }
-    if session.is_some() {
-        journal.tasks.retain(|task| {
-            threads
-                .iter()
-                .any(|t| matches!(&t.target,Target::Task{id} if id == &task.id))
-        });
-        journal.missions.retain(|mission| {
-            journal.tasks.iter().any(|t| t.mission == mission.id)
-                || threads
-                    .iter()
-                    .any(|t| matches!(&t.target,Target::Mission{id} if id == &mission.id))
-        });
-        journal.entries.retain(|entry| {
-            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-                || journal
-                    .missions
-                    .iter()
-                    .any(|m| m.id == entry.receipt.object)
-        });
-    }
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -153,34 +135,77 @@ pub fn show(root: &Path, session: Option<&str>) -> Result<View> {
         "SELECT document FROM workspace_interpretations ORDER BY sequence",
         [],
     )?;
-    let questions = super::conversation::questions(&tx, &threads)?;
+    let questions = super::conversation::questions(&tx, &threads, viewer)?;
     let mut conditions = super::readings::all(&tx)?;
     super::duty::attach(&tx, &mut conditions)?;
+    super::board::order(&mut conditions);
+    let frames: Vec<Frame> = frames
+        .into_iter()
+        .filter(|f| threads.iter().any(|t| t.id == f.thread))
+        .collect();
+    let interpretations: Vec<Value> = interpretations
+        .into_iter()
+        .filter(|i| {
+            session.is_none()
+                || threads
+                    .iter()
+                    .any(|t| i["thread"] == t.id || i["object"] == t.id)
+        })
+        .collect();
+    let delivery = super::delivery::project(&tx, session)?;
+    super::board::mark(&mut comments, &frames, &wiki);
+    let threads = super::board::threads(
+        &tx,
+        threads,
+        &super::board::Sources {
+            actor: viewer,
+            journal: &journal,
+            frames: &frames,
+            interpretations: &interpretations,
+            questions: &questions,
+            comments: &comments,
+            wiki: &wiki,
+            delivery: &delivery,
+        },
+    )?;
+    let mut goals = super::board::goals(&journal);
+    if session.is_some() {
+        journal.tasks.retain(|task| {
+            threads
+                .iter()
+                .any(|t| matches!(&t.thread.target,Target::Task{id} if id == &task.id))
+        });
+        journal.missions.retain(|mission| {
+            journal.tasks.iter().any(|t| t.mission == mission.id)
+                || threads
+                    .iter()
+                    .any(|t| matches!(&t.thread.target,Target::Mission{id} if id == &mission.id))
+        });
+        journal.entries.retain(|entry| {
+            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
+                || journal
+                    .missions
+                    .iter()
+                    .any(|m| m.id == entry.receipt.object)
+        });
+    }
+    goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     Ok(View {
         schema: "ac.workspace.v3",
-        actor: None,
+        actor: viewer.map(Into::into),
         grants: super::authority::grants(&tx)?,
         commissions: super::lifecycle::all(&tx)?,
-        frames: frames
-            .into_iter()
-            .filter(|f| threads.iter().any(|t| t.id == f.thread))
-            .collect(),
+        frames,
         questions,
-        interpretations: interpretations
-            .into_iter()
-            .filter(|i| {
-                session.is_none()
-                    || threads
-                        .iter()
-                        .any(|t| i["thread"] == t.id || i["object"] == t.id)
-            })
-            .collect(),
+        interpretations,
+        goals,
+        task_labels: super::board::phases(&journal),
         journal,
         sessions,
         threads,
         comments,
         wiki,
-        delivery: super::delivery::project(&tx, session)?,
+        delivery,
         conditions,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,

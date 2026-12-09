@@ -1,4 +1,5 @@
 mod authority;
+mod board;
 mod client;
 mod conversation;
 mod credentials;
@@ -147,7 +148,7 @@ pub fn run(args: &[String]) -> Result<()> {
             Path::new(root),
             &serde_json::from_slice(&fs::read(file)?)?,
         )?)?,
-        ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None)?)?)?,
+        ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None, None)?)?)?,
         ["source-inventory", root, tail @ ..] if tail.len() <= 1 => print(
             &source_inventory::read(Path::new(root), tail.first().copied())?,
         )?,

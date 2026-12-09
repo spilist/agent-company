@@ -7,7 +7,7 @@
   import Composer from '../Composer.svelte';
   import FilePane from '../FilePane.svelte';
   import { FilesClient, fileSelection, type FileRef } from '../files.ts';
-  import { actorName, needsAttention, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -45,15 +45,14 @@
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
   const allBoards = $derived(data ? boards(data, target) : []);
-  const attentionCount = $derived(data?.threads.filter(t => needsAttention(data!, t)).length ?? 0);
+  const attentionCount = $derived(data?.threads.filter(t => t.status.needs_me).length ?? 0);
   const visible = $derived(allBoards.map(board => ({ ...board, threads: board.threads.filter(t => {
-    if (mine && !needsAttention(data!, t)) return false;
+    if (mine && !t.status.needs_me) return false;
     const query = search.trim().toLowerCase();
     return !query || `${board.title} ${threadTitle(data!, t)} ${data!.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`.toLowerCase().includes(query);
   }) })).filter(b => b.threads.length || (!search && !mine && (b.key === 'main' || b.key === targetKey(target)))));
   const omitted = $derived((data?.threads.length ?? 0) - visible.reduce((n, b) => n + b.threads.length, 0));
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
-  const goals = $derived.by(() => { const missions = data?.journal.missions ?? []; const tasks = data?.journal.tasks ?? []; const closed = missions.filter(m => { const own = tasks.filter(t => t.mission === m.id); return own.length > 0 && own.every(t => t.state.phase === 'accepted' || t.state.phase === 'cancelled'); }); return { open: missions.filter(m => !closed.includes(m)), closed }; });
   const mainObservation = $derived(data?.delivery.connectors.find(c => c.session === main?.session));
 
   function loadPending(actor: string): SavedSubmission | null {
@@ -199,7 +198,7 @@
   {#if data}
     <div hidden={needsLogin}>
     <main class="workspace">
-      <section class="goals" aria-label="Goals and commitments"><strong>Goals</strong><div class="goal-list">{#if !data.journal.missions.length}<p>Your first goal can start with a message to main.</p>{:else if !goals.open.length}<p>No goal has unfinished work.</p>{/if}{#each goals.open as mission (mission.id)}<button onclick={() => focusGoal(mission.id)}>{mission.revisions.at(-1)?.title}<span>↗</span></button>{/each}{#if goals.closed.length}<details class="goals-closed"><summary>{goals.closed.length} finished or cancelled</summary>{#each goals.closed as mission (mission.id)}<button onclick={() => focusGoal(mission.id)}>{mission.revisions.at(-1)?.title}<span>↗</span></button>{/each}</details>{/if}</div></section>
+      <section class="goals" aria-label="Goals and commitments"><strong>Goals</strong><div class="goal-list">{#if !data.goals.length}<p>Your first goal can start with a message to main.</p>{:else if data.goals.every(g => g.closed)}<p>No goal has unfinished work.</p>{/if}{#each data.goals as goal (goal.mission)}{#if !goal.closed}<button onclick={() => focusGoal(goal.mission)}>{goal.title}<span>↗</span></button>{/if}{/each}{#if data.goals.some(g => g.closed)}<details class="goals-closed"><summary>{data.goals.filter(g => g.closed).length} finished or cancelled</summary>{#each data.goals as goal (goal.mission)}{#if goal.closed}<button onclick={() => focusGoal(goal.mission)}>{goal.title}<span>↗</span></button>{/if}{/each}</details>{/if}</div></section>
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
       <div class="toolbar"><button onclick={() => openFile({ root: '', path: '' })}>Files</button><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>

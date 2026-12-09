@@ -135,6 +135,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
                 .iter()
                 .all(|p| p["basis"].is_null() && p["current"] == false)
         );
+        assert_eq!(view["comments"][0]["mark"], "uncovered");
         let thread = view["threads"]
             .as_array()
             .unwrap()

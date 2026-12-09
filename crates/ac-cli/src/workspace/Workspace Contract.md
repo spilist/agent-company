@@ -102,6 +102,21 @@ All prior requirements, reports and assessments remain readable.
 
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
 It includes existing journal tasks even if no workspace route was recorded.
+The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
+`inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
+Each conversation carries its `status`: a `state`, a `label` and whether it `needs_me`.
+`state` is one of `your_decision`, `your_assessment`, `question_stale`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`.
+Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
+Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.
+An interpretation stops being current when the conversation's basis changes or a journal entry about what it concerns is recorded at or after it; a time that cannot be read never establishes currency.
+It concerns its conversation's target, its links and the goals and work that conversation was interpreted into, with each such task's mission and each such mission's tasks.
+`goals` lists each mission as closed once it has work and all of it is accepted or cancelled, and `task_labels` gives the words for each task's phase.
+Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
+Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
+Each delivery attempt carries its `label` and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.
+Each proposal carries its `status` and `critique_status`, and each adopted conclusion its `status`; [Publication.lean](<../journal/spec/Publication.lean>) holds them.
+`conditions` are listed with what needs attention first, then unknown, then fine; within a level they follow the byte order of the subject, and equal subjects keep source order.
+`admin-show` has no viewer, so nothing in it is the reader's.
 `inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]` filters assignments and waits up to 60 seconds for ready work or unacknowledged input from another actor.
 `source-inventory STORE [KIND:ROWID]` is a trusted filesystem-owner, read-only migration preflight for grant and commission source references; follow `next_cursor` through both tables.
 Each page examines at most 33 rowid-ordered rows, returns at most 32, and bounds individual document and reference sizes; oversized or missing references remain unknown and do not block later rows.
