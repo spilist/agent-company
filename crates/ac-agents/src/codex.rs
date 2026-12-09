@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -17,7 +17,28 @@ struct HistoryPosition {
     end_byte_offset: u64,
 }
 
+const INTERACTIVE: &str = "codex --no-daemon --no-alt-screen -a never -s workspace-write -c sandbox_workspace_write.network_access=true -c";
+const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
+
 impl Agent for Codex {
+    fn interactive(&self, tree: &Path, writable: &[PathBuf], prompt: &Path) -> super::Start {
+        let mut argv: Vec<OsString> = INTERACTIVE.split(' ').map(Into::into).collect();
+        argv.push(TITLE.into());
+        for directory in writable {
+            argv.extend(["--add-dir".into(), directory.into()]);
+        }
+        argv.push(super::told(prompt));
+        super::Start {
+            cwd: tree.parent().unwrap_or(tree).into(),
+            argv,
+            env: &["CODEX_HOME"],
+        }
+    }
+
+    fn exit(&self) -> &'static str {
+        "/exit"
+    }
+
     fn decode(&self, record: &Value) -> Result<Decoded> {
         let session = (record["type"] == "session_meta")
             .then(|| required(&record["payload"], "id").map(str::to_owned))

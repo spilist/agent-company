@@ -97,3 +97,30 @@ fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
     assert_eq!((compact.moment, compact.prompt), (Moment::Compact, None));
     assert_eq!(compact.transcript.as_deref(), Some("/log"));
 }
+
+#[test]
+fn an_interactive_start_never_asks_and_adds_only_what_its_sandbox_needs() {
+    let start = |name: &str| {
+        let adapter = agent(name).unwrap();
+        let start = adapter.interactive("/slot/tree".as_ref(), &["/git".into()], "/p".as_ref());
+        let argv: Vec<_> = start
+            .argv
+            .iter()
+            .map(|part| part.to_str().unwrap())
+            .collect();
+        (start.cwd, argv.join(" "), adapter.exit())
+    };
+    let (cwd, argv, exit) = start("claude");
+    assert_eq!((cwd, exit), ("/slot/tree".into(), "/exit"));
+    assert_eq!(
+        argv,
+        "claude --permission-mode dontAsk Read the file /p and do what it says."
+    );
+    let (cwd, argv, _) = start("codex");
+    assert_eq!(cwd, std::path::PathBuf::from("/slot"));
+    assert!(argv.starts_with("codex --no-daemon --no-alt-screen -a never -s workspace-write "));
+    assert!(
+        argv.ends_with("--add-dir /git Read the file /p and do what it says."),
+        "{argv}"
+    );
+}

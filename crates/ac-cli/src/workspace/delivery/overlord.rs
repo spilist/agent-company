@@ -11,6 +11,16 @@ pub struct Pane {
     pub pending_questions: u64,
     pub session_id: Option<String>,
     pub latest_request: Option<String>,
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub pid: u64,
+    #[serde(default)]
+    pub started: Option<u64>,
+    #[serde(default)]
+    pub cwd: String,
+    #[serde(default)]
+    pub task: Value,
 }
 
 #[derive(Deserialize)]
@@ -47,19 +57,49 @@ pub fn host(base: &str) -> Result<String> {
         .into())
 }
 
-pub fn keys(base: &str, pane: &str, session: &str, id: &str, text: &str) -> Result<Option<String>> {
+fn post(base: &str, route: &str, body: Value) -> Result<std::result::Result<Value, String>> {
     let mut response = agent(10)
-        .post(format!("{base}/api/keys"))
+        .post(format!("{base}/api/{route}"))
         .header("x-overlord", "ac")
-        .send_json(json!({"pane":pane,"text":text,"submit":true,"id":id,"expect_session_id":session,"expect_idle":true}))?;
+        .send_json(body)?;
     let status = response.status();
-    if status.is_success() {
-        return Ok(None);
-    }
     let body: Value = response.body_mut().read_json().unwrap_or_default();
+    if status.is_success() {
+        return Ok(Ok(body));
+    }
     let error = body["error"].as_str().unwrap_or("no reason given");
     if status.as_u16() == 409 {
-        return Ok(Some(format!("overlord: {error}")));
+        return Ok(Err(format!("overlord: {error}")));
     }
     Err(format!("overlord answered {status}: {error}").into())
+}
+
+pub fn keys(
+    base: &str,
+    pane: &str,
+    session: Option<&str>,
+    id: &str,
+    text: &str,
+) -> Result<Option<String>> {
+    let mut body = json!({"pane":pane,"text":text,"submit":true,"id":id});
+    if let Some(session) = session {
+        body["expect_session_id"] = json!(session);
+        body["expect_idle"] = json!(true);
+    }
+    Ok(post(base, "keys", body)?.err())
+}
+
+pub fn create(base: &str, request: &str, target: &str, cwd: &str) -> Result<String> {
+    let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
+    let answer = post(base, "terminal-create", body)??;
+    Ok(answer["pane"]
+        .as_str()
+        .ok_or("overlord named no pane")?
+        .into())
+}
+
+pub fn close(base: &str, pane: &str) -> Result<()> {
+    post(base, "keys", json!({"pane":pane,"key":"C-b"}))??;
+    post(base, "keys", json!({"pane":pane,"text":"x"}))??;
+    Ok(())
 }

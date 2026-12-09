@@ -1,0 +1,222 @@
+// Generated from journal/spec/Worker.lean.
+/// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
+/// whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
+/// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
+/// is recorded; `certain`: the pane shows an agent with an exact session id; `exited`: the exit status
+/// is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
+/// ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub gone: bool,
+    pub matching: bool,
+    pub marked: bool,
+    pub registered: bool,
+    pub certain: bool,
+    pub exited: bool,
+    pub taken: bool,
+    pub reported: bool,
+    pub rested: bool,
+    pub dirty: bool,
+}
+
+/// Where a session stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    Released,
+    LeftWork,
+    Vanished,
+    Foreign,
+    Owing,
+    Ended,
+    Died,
+    Seen,
+    Unseen,
+    Finished,
+    Finishing,
+    Quit,
+    Stalled,
+    Working,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn stand(f: &Facts) -> Standing {
+    if f.gone {
+        if !f.marked {
+            Standing::Vanished
+        } else if f.dirty {
+            Standing::LeftWork
+        } else {
+            Standing::Released
+        }
+    } else if !f.matching {
+        Standing::Foreign
+    } else if f.marked {
+        if f.taken && !f.reported {
+            Standing::Owing
+        } else {
+            Standing::Ended
+        }
+    } else if !f.registered {
+        if f.exited {
+            Standing::Died
+        } else if f.certain {
+            Standing::Seen
+        } else {
+            Standing::Unseen
+        }
+    } else if f.reported || (f.rested && !f.taken) {
+        if f.exited || f.rested {
+            Standing::Finished
+        } else {
+            Standing::Finishing
+        }
+    } else if f.exited {
+        Standing::Quit
+    } else if f.rested {
+        Standing::Stalled
+    } else {
+        Standing::Working
+    }
+}
+
+/// What one pass does; `exit` types the exit text and marks it once typed, and `look` does nothing
+/// and fails so that a person looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    Wait,
+    Register,
+    Exit,
+    Close,
+    Release,
+    Look,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn standing_act(x: Standing) -> Act {
+    match x {
+        Standing::Released => Act::Release,
+        Standing::Ended => Act::Close,
+        Standing::Seen => Act::Register,
+        Standing::Finished => Act::Exit,
+        Standing::Unseen => Act::Wait,
+        Standing::Finishing => Act::Wait,
+        Standing::Working => Act::Wait,
+        _ => Act::Look,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn standing_says(x: Standing) -> String {
+    match x {
+        Standing::Released => "Ended: the pane is gone and the slot is released".to_owned(),
+        Standing::LeftWork => "Look: the session ended and its slot holds uncommitted work".to_owned(),
+        Standing::Vanished => "Look: the pane is gone and no exit was typed".to_owned(),
+        Standing::Foreign => "Look: the pane is no longer in the recorded directory".to_owned(),
+        Standing::Owing => "Look: the exit was typed while taken work is unreported".to_owned(),
+        Standing::Ended => "Ended: closing the pane".to_owned(),
+        Standing::Died => "Look: the agent exited before it was registered".to_owned(),
+        Standing::Seen => "Registering the session overlord reports".to_owned(),
+        Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
+        Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
+        Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
+        Standing::Quit => "Look: the agent exited without a report".to_owned(),
+        Standing::Stalled => "Look: the agent rests with taken work unreported".to_owned(),
+        Standing::Working => "Waiting: the agent is working".to_owned(),
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Facts {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.gone), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.registered), crate::test_lean::Case::show(&self.certain), crate::test_lean::Case::show(&self.exited), crate::test_lean::Case::show(&self.taken), crate::test_lean::Case::show(&self.reported), crate::test_lean::Case::show(&self.rested), crate::test_lean::Case::show(&self.dirty)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Standing {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Released" => Self::Released,
+            "LeftWork" => Self::LeftWork,
+            "Vanished" => Self::Vanished,
+            "Foreign" => Self::Foreign,
+            "Owing" => Self::Owing,
+            "Ended" => Self::Ended,
+            "Died" => Self::Died,
+            "Seen" => Self::Seen,
+            "Unseen" => Self::Unseen,
+            "Finished" => Self::Finished,
+            "Finishing" => Self::Finishing,
+            "Quit" => Self::Quit,
+            "Stalled" => Self::Stalled,
+            "Working" => Self::Working,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Released => serde_json::json!(["Released"]),
+            Self::LeftWork => serde_json::json!(["LeftWork"]),
+            Self::Vanished => serde_json::json!(["Vanished"]),
+            Self::Foreign => serde_json::json!(["Foreign"]),
+            Self::Owing => serde_json::json!(["Owing"]),
+            Self::Ended => serde_json::json!(["Ended"]),
+            Self::Died => serde_json::json!(["Died"]),
+            Self::Seen => serde_json::json!(["Seen"]),
+            Self::Unseen => serde_json::json!(["Unseen"]),
+            Self::Finished => serde_json::json!(["Finished"]),
+            Self::Finishing => serde_json::json!(["Finishing"]),
+            Self::Quit => serde_json::json!(["Quit"]),
+            Self::Stalled => serde_json::json!(["Stalled"]),
+            Self::Working => serde_json::json!(["Working"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Act {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Wait" => Self::Wait,
+            "Register" => Self::Register,
+            "Exit" => Self::Exit,
+            "Close" => Self::Close,
+            "Release" => Self::Release,
+            "Look" => Self::Look,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Wait => serde_json::json!(["Wait"]),
+            Self::Register => serde_json::json!(["Register"]),
+            Self::Exit => serde_json::json!(["Exit"]),
+            Self::Close => serde_json::json!(["Close"]),
+            Self::Release => serde_json::json!(["Release"]),
+            Self::Look => serde_json::json!(["Look"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "standing_act" => standing_act(Case::read(&args[0])).show(),
+        "standing_says" => standing_says(Case::read(&args[0])).show(),
+        _ => return None,
+    })
+}

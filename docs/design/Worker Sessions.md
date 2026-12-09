@@ -62,7 +62,7 @@ Adopt the first option as `ac worker start`, `enter`, `pass` and `check`, with o
 - `enter` fails closed, since overlord's `id` and request receipts die with its daemon: it refuses unless `$TMUX_PANE` is the recorded pane, creates an `entered` mark with its own pid exclusively and refuses when one exists, changes to the slot tree, exports nothing from the store, runs the CLI as its child and writes the exit status; no mark means the line never ran, a mark with a dead pid and no status means it died, and before a second create ac looks for a shell pane whose `cwd` is the slot tree.
 - The CLI is a child and not `exec`ed because the exit status matters more than being the pane's own process: overlord finds a built-in agent three levels below the pane's process and an external one two (`src/procs.rs:112-128`, `src/ext/agent.rs:94-104`), and the pass reads the pane's last lines through `GET /api/screen`, which a full-screen CLI erases on exit, so Codex runs inline.
 - Registration: `start` reads `/api/sessions` for at most 90 seconds until the pane shows an agent with a certain session id, then registers it, writes its credential and grants it `work` on the offered tasks only; its checkout is the slot tree and its kind interactive by construction, written in the start record, so neither `checkout` nor `session_kind` is asked.
-- Authority: register and grant are [administration](<Workspace Authority.md>) under the store's key, and each request names one registered identity per host as the acting session; a new registered session per start is accepted.
+- Authority: register and grant are [administration](<Workspace Authority.md>) under the store's key; until the administration identity exists the requests are made as commander and name no acting session, and a new registered session per start is accepted.
 - Trust boundary: a worker runs as the same user with no permission prompts and can read the store's key, so these rules bound mistakes and not a hostile worker; a separate user or a sandbox that hides the store is the only real fix and is not in these steps.
 - Re-offer: only `assign` unroutes a conversation, so a rejected or revised task stays routed to its ended worker until main assigns it again, and the check reports it.
 - The pass: every two minutes it reads the held worker slots and `/api/sessions`, and exits before reading the workspace when no worker slot is held and no start is due.
@@ -79,9 +79,14 @@ Marks: V read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.
 
 | Step | What is usable after it | Expected lines |
 |---|---|---|
-| 1 | By hand: `ac worker start TASK` starts one session for one named task in a slot and `ac worker pass` follows it to a report, closes it and releases the slot | rust 150, lean 30, rust-test 50, docs 30 |
+| 1 | By hand: `ac worker start TASK` starts one session for one named task in a slot and `ac worker pass` follows it to a report, closes it and releases the slot | rust 150, lean 30, rust-test 50, docs 30; measured rust 377, lean 112, rust-test 290, docs 32 |
 | 2 | The timer, the offered list, both capacity rules, the untaken-list rule, the check with its occurrence, and the import at exit | rust 100, lean 50, tla 60, rust-test 50, deploy 15, web 10 |
 | 3 | An ordered list `AC_WORKER_AGENTS`; an agent whose account has a window with nothing remaining is skipped until its `resets_at`, and an absent or failed reading is attempted | rust 30, lean 15 |
+
+Step 1 is built as the [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) states, and what it observed corrects this note in three places.
+Overlord lists the agent's pid and start time while an agent runs in a pane, so the recorded shell facts match only before and after it, and `enter` records its child's pid for the time between.
+Codex keeps a worktree's own Git directory read-only when it starts in the tree, so it starts in the slot directory with that directory and the common `objects`, `refs` and `logs` added, and the common Git directory is not added whole.
+Claude Code stops at a trust dialog for an added folder outside the checkout, and overlord shows no question for it, so nothing is added and the worker's files live in a self-ignoring folder inside the tree; its start is unobserved and its tool permissions are the commander's to decide.
 
 Handwritten Rust is about 280 lines against the legacy's 195, of which the listing, the claim file and the transcript binding, 58 lines, are deleted by reuse; the models and tests have no legacy counterpart.
 The assumption most likely to change this is that overlord reports a certain session id within 90 seconds for an agent that `ac worker enter` runs as its child; if not, registration moves to the next pass and the prompt waits for the credential.

@@ -340,7 +340,13 @@ fn serve(
     if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, true))
         && let Some((id, text)) = claim(db, root, &session, known)?
     {
-        match overlord::keys(base, &pane.pane, &session.provider_session, &id, &text) {
+        match overlord::keys(
+            base,
+            &pane.pane,
+            Some(&session.provider_session),
+            &id,
+            &text,
+        ) {
             Ok(None) => {}
             Ok(Some(refusal)) => {
                 undo(db, &session.id, &id)?;

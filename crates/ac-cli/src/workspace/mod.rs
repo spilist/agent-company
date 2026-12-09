@@ -21,6 +21,7 @@ mod types;
 mod upgrade;
 mod watch;
 mod wiki;
+pub mod worker;
 
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
@@ -32,6 +33,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
             ("wiki", wiki::generated::rule),
+            ("worker", worker::generated::rule),
             ("workspace", generated::rule),
         ],
     );

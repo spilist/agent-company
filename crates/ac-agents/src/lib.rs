@@ -3,7 +3,11 @@ mod codex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, ffi::OsString, path::PathBuf};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -82,7 +86,21 @@ pub struct Located {
     pub kind: Option<&'static str>,
 }
 
+/// How to start an agent CLI for one prompt in a slot: where to run it, its arguments, and the
+/// names of the environment variables it needs beyond a terminal program's.
+pub struct Start {
+    pub cwd: PathBuf,
+    pub argv: Vec<OsString>,
+    pub env: &'static [&'static str],
+}
+
+fn told(prompt: &Path) -> OsString {
+    format!("Read the file {} and do what it says.", prompt.display()).into()
+}
+
 pub trait Agent: Sync {
+    fn interactive(&self, tree: &Path, writable: &[PathBuf], prompt: &Path) -> Start;
+    fn exit(&self) -> &'static str;
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
