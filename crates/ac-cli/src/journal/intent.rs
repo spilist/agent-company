@@ -76,7 +76,8 @@ fn verified_event(
         }
         original
     };
-    if !conversations::citable(&event) || event.id != source.event {
+    let native = source.session == "ac.workspace" && event.role == "user";
+    if !(native || conversations::citable(&event)) || event.id != source.event {
         return Err("Source must identify a preserved user-role event".into());
     }
     Ok(event)

@@ -21,7 +21,8 @@ The crate exposes the trait, the registry and the record types and keeps each ad
 `lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.
 `owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
 The archive records no adapter with a snapshot or an event, so three registry functions decide for stored rows exactly as the readers did before they moved.
-`marks` asks the adapters in order which one owns the row, and the Codex adapter takes every row that the Claude Code adapter does not own; `citable` holds the journal's source rule; `record` decodes an exact source record with the Codex adapter alone.
+`marks` asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` decodes an exact source record with the Codex adapter alone.
+A row that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
 Only adapters compiled into ac exist, so every record of a person comes from one, and [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) still decides what the marks mean.
 Finding a session's log, the adapter recorded with each snapshot, a noninteractive run, the hook event and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
 

@@ -285,3 +285,36 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         [&unknown[..], &["late-repeat"]].concat()
     );
 }
+
+#[test]
+fn a_row_no_adapter_owns_is_never_a_person_or_a_source() {
+    let directory = tempfile::tempdir().unwrap();
+    let (store, log) = (directory.path().join("store"), directory.path().join("log"));
+    let mut unowned = shape("typed", "unowned", 2, "no session on this row");
+    unowned.as_object_mut().unwrap().remove("sessionId");
+    let rows = [shape("typed", "owned", 1, "a session on this row"), unowned];
+    let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
+    fs::write(&log, lines).unwrap();
+    let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
+    assert_eq!(receipt[0].inserted, 2);
+    let sent = |sender| {
+        let found = statements(&store, &store, SESSION, sender)
+            .unwrap()
+            .statements;
+        found.into_iter().map(|one| one.event).collect::<Vec<_>>()
+    };
+    assert_eq!(sent(Sender::Person), ["owned"]);
+    assert_eq!(sent(Sender::Unknown), ["unowned"]);
+    let journal = rusqlite::Connection::open_in_memory().unwrap();
+    let cite = |event: &str| {
+        let (session, snapshot) = (SESSION.into(), receipt[0].snapshot.clone());
+        let source = crate::journal::Source {
+            session,
+            event: event.into(),
+            snapshot,
+        };
+        crate::journal::intent::preserved(&journal, &store, &source).map(|found| found.0.id)
+    };
+    assert_eq!(cite("owned").unwrap(), "owned");
+    assert!(cite("unowned").is_err());
+}

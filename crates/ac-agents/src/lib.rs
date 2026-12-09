@@ -63,16 +63,23 @@ pub fn agent(name: &str) -> Option<&'static dyn Agent> {
         .map(|(_, agent)| *agent)
 }
 
+fn owner(event: &Event) -> Option<&'static dyn Agent> {
+    let owns = |(_, agent): &&(&str, &'static dyn Agent)| agent.owns(&event.record["payload"]);
+    AGENTS.iter().find(owns).map(|(_, agent)| *agent)
+}
+
 pub fn marks(event: &Event) -> Marks {
-    let row = &event.record["payload"];
-    let owner = AGENTS.iter().find(|(_, agent)| agent.owns(row));
-    owner.map(|(_, agent)| agent.marks(row)).unwrap_or_default()
+    owner(event).map_or_else(Marks::default, |agent| {
+        agent.marks(&event.record["payload"])
+    })
 }
 
 /// Whether journal admission may cite the event as a person's source. Codex events keep the
-/// role-only rule until their origin migration; a Claude Code event needs a recorded human origin.
+/// role-only rule until their origin migration; a Claude Code event needs a recorded human origin;
+/// an event no adapter owns is never a source.
 pub fn citable(event: &Event) -> bool {
-    event.role == "user" && (event.origin == "user" || claude::row(event).is_none())
+    let owned = event.role == "user" && owner(event).is_some();
+    owned && (event.origin == "user" || claude::row(event).is_none())
 }
 
 pub fn record(record: &Value) -> Result<Decoded> {

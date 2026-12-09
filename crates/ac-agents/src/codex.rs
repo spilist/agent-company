@@ -26,8 +26,10 @@ impl Agent for Codex {
         })
     }
 
-    fn owns(&self, _: &Value) -> bool {
-        true
+    fn owns(&self, row: &Value) -> bool {
+        let kind = row["type"].as_str();
+        matches!(kind, Some("message" | "function_call" | "custom_tool_call"))
+            && required(row, "id").is_ok()
     }
 
     /// Mixed provenance records both a person and automation.
