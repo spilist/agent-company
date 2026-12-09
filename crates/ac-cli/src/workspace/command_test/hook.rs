@@ -34,6 +34,13 @@ fn quiet(w: &Workspace, name: &str, more: Value, why: &str) {
     assert_eq!(said(hook(w, name, more)), "", "{why}");
 }
 
+fn off(w: &Workspace, reason: &str) {
+    let note = format!("working · Mid-turn channel is off: {reason}");
+    until(reason, || {
+        (receiver(w, "busy")["detail"] == note).then_some(())
+    });
+}
+
 fn claim(w: &Workspace, actor: &str, session: &str) -> Value {
     let key = std::fs::read_to_string(w.credential(actor)).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -140,15 +147,12 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let rested = later() == later();
     assert!(rested, "a handed attempt is not watched for");
 
+    say(&w, "commander", &thread, "fourth");
     w.stop();
     std::fs::remove_dir_all(w.directory.path().join("run")).unwrap();
     std::fs::write(w.directory.path().join("run"), "").unwrap();
     w.start();
-    say(&w, "commander", &thread, "fourth");
-    let off = "working · Mid-turn channel is off: the controller has no writable runtime directory";
-    until("the channel off", || {
-        (receiver(&w, "busy")["detail"] == off).then_some(())
-    });
+    off(&w, "the controller has no writable runtime directory");
 }
 
 #[test]

@@ -386,7 +386,7 @@ fn serve(
             }
         }
     }
-    let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook') AND json_extract(document,'$.provider_session')=?2)", params![session.id, session.provider_session], |r| r.get(0))?;
+    let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook'))", [&session.id], |r| r.get(0))?;
     let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
     let said = [detail, off].into_iter().filter(|part| !part.is_empty());
     note(db, &session.id, known, said.collect::<Vec<_>>().join(" · "))
