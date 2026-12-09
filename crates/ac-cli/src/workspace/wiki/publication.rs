@@ -47,7 +47,12 @@ fn recover_in(tx: &Connection, root: &Path, key: &str) -> Result<Option<String>>
         return Ok(Some(problem.unwrap_or(state)));
     }
     let publication: Publication = serde_json::from_str(&encoded)?;
-    let valid = current(tx, &publication.thread, publication.basis.as_ref())?;
+    let valid = current(
+        tx,
+        &publication.thread,
+        publication.basis.as_ref(),
+        super::standing(publication.progress),
+    )?;
     let previous = publication
         .basis
         .as_ref()

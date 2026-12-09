@@ -12,7 +12,7 @@
 <section class="wiki" aria-label="Wiki conclusions">
   {#if head}
     <article class="publication" aria-label="Published conclusion">
-      <p class="status" class:warning={!head.current}>{head.status}</p>
+      <p class="status" class:warning={!head.current}>{head.status}{#if head.progress}{" · the accepted task settles it"}{/if}</p>
       <h3>{head.title}</h3>
       {#if head.html}<div class="markdown">{@html head.html}</div>{:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
       {#if head.problem}<p role="alert">{head.problem}</p>{/if}

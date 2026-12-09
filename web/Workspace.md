@@ -252,7 +252,8 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
-Task conclusions require the accepted result first, and the proposal records why independent critique is or is not selected.
+A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.
+The proposal records why independent critique is or is not selected.
 Publication requires an active scoped grant and the exact current message prefix; accepting a report does not publish knowledge automatically.
 Required independent reviews and parent finding dispositions must be recorded before adoption.
 **Download Markdown** returns the verified file, which is also directly readable under `STORE/wiki`.

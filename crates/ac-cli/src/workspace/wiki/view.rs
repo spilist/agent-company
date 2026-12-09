@@ -33,7 +33,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         [],
     )? {
         if threads.iter().any(|t| t.id == proposal.thread) {
-            let current = current(db, &proposal.thread, proposal.basis.as_ref())?
+            let standing = super::standing(proposal.progress);
+            let current = current(db, &proposal.thread, proposal.basis.as_ref(), standing)?
                 && super::covered(db, &proposal.thread, proposal.basis.as_ref())?
                 && proposal
                     .basis
@@ -44,7 +45,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 current,
                 html: render(&proposal.content)?,
                 review_ready,
-                status: generated::proposal_label(current, review_ready),
+                status: generated::proposal_label(standing, current, review_ready),
                 critique_status: generated::critique_label(
                     proposal.critique.as_ref().map(|c| u64::from(c.required)),
                     review_ready,
@@ -89,12 +90,22 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let is_head = head(db, &publication.thread)?.as_deref() == Some(&publication.id);
             let is_current = is_head
                 && observation == "matching"
-                && current(db, &publication.thread, publication.basis.as_ref())?
+                && current(
+                    db,
+                    &publication.thread,
+                    publication.basis.as_ref(),
+                    super::standing(publication.progress),
+                )?
                 && super::covered(db, &publication.thread, publication.basis.as_ref())?
                 && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
             publications.push(PublicationView {
                 current: is_current,
-                status: generated::conclusion_label(is_current, file, publication.basis.is_some()),
+                status: generated::conclusion_label(
+                    super::standing(publication.progress),
+                    is_current,
+                    file,
+                    publication.basis.is_some(),
+                ),
                 head: is_head,
                 state,
                 resolved_at,
