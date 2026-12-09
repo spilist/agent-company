@@ -30,7 +30,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: verify-${{ runner.os }}-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
+          key: verify-${{ runner.os }}-noinc-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
           restore-keys: verify-${{ runner.os }}-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
