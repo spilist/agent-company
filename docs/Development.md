@@ -164,7 +164,6 @@ A Claude Code prompt that a person queued while a turn ran is shown as a source 
 A Claude Code API error row is no longer shown as the last assistant message.
 A Codex analysis-channel or analysis-phase message is no longer shown as the last assistant message.
 A Claude Code sidechain row among the main thread's ancestors is no longer shown.
-The handoff also no longer waits on a busy Codex thread database when it asks a session's kind, and reports that kind as unknown instead.
 A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `make context-hook-build` runs; rebuild every pinned generation after that revision.
 Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.

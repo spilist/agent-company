@@ -62,7 +62,7 @@ impl Agent for Codex {
     }
 
     fn session_kind(&self, vars: &Vars, session: &str, _: &super::Tail) -> &'static str {
-        match thread(vars, "source", session, 0).as_deref() {
+        match thread(vars, "source", session, 5).as_deref() {
             Ok("cli") => "interactive",
             Ok(source) if source == "exec" || source.starts_with('{') => "headless",
             _ => "unknown",
