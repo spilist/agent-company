@@ -18,7 +18,7 @@ use std::{
 
 pub use ac_agents::Event;
 pub(crate) use ac_agents::{citable, record as decode_record};
-pub(crate) use reader::exact_index;
+pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Statement, statements};
@@ -31,6 +31,8 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub struct Source {
     pub snapshot: String,
     pub line: i64,
+    #[serde(skip)]
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,9 +77,9 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook AGENT\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
-const HELP: &str = "Preserve Codex and Claude Code messages and read their selected or historical context.
+const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
 
   import        Archive explicit logs of AGENT and print snapshot receipts; leave the selected
                 head unchanged. An agent whose logs record no lineage has no selection, so views
@@ -90,13 +92,13 @@ const HELP: &str = "Preserve Codex and Claude Code messages and read their selec
                 source log; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
                 time, event identity and full original text, and nothing else.
-  context-hook  Read a Codex or Claude Code hook event from stdin; preserve the input, or recover
+  context-hook  Read the hook event of AGENT's CLI from stdin; preserve the input, or recover
                 recent inputs after compaction, resume or a new session in the same checkout.
   inputs        Read captured input history in pages; selected-lineage membership is unknown.
   input         Read one captured input in character-offset chunks, without inferring membership.
 
-AGENT names the adapter that decodes the logs. STORE is a persistent directory outside the source
-checkout. SESSION is the provider's thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
+AGENT names the adapter that reads the CLI's logs and hook events, one of: {AGENTS}. STORE is a
+persistent directory outside the source checkout. SESSION is the provider's thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
 Read HEAD_LOG from the agent's authoritative thread state, then supply every referenced
 ancestor. Filenames and import order do not select the live conversation.
 Use none for the first EXPECTED_HEAD; otherwise use head from the previous selection
@@ -111,7 +113,7 @@ named delivery when no delivery table can be read are unknown.
 text in a fence longer than any backtick run in it; --json prints an array of time, event and text.
 Without a delivery table one line on stderr says so. The provider's record of a person is not
 proof of one: text another program types into a terminal is recorded as a person's and returned
-as a person's, which in Codex sessions from before deliveries existed includes agent briefs.
+as a person's, which in sessions from before deliveries existed includes agent briefs.
 The read covers what was imported; import the transcript again to include later messages.
 
 Each source log is stored once, as a container that imports only append to; a snapshot is a
@@ -139,6 +141,10 @@ Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
 repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
 
+fn agents() -> String {
+    ac_agents::ids().collect::<Vec<_>>().join(", ")
+}
+
 pub fn run(args: &[String]) -> Result<bool> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
@@ -146,12 +152,12 @@ pub fn run(args: &[String]) -> Result<bool> {
         | [
             "import" | "select" | "show" | "history" | "export" | "statements" | "migrate-sources",
             "--help" | "-h",
-        ] => println!("{USAGE}\n\n{HELP}"),
+        ] => println!("{USAGE}\n\n{}", HELP.replace("{AGENTS}", &agents())),
         ["import", agent, root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             deliver_receipt(&import(agent, Path::new(root), &paths)?)?;
         }
-        [old @ ("import-codex" | "import-claude"), root, paths @ ..] if !paths.is_empty() => {
+        [old, root, paths @ ..] if old.starts_with("import-") && !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             deliver_receipt(&import(&old[7..], Path::new(root), &paths)?)?;
         }
@@ -179,10 +185,10 @@ pub fn run(args: &[String]) -> Result<bool> {
             let expected = (*expected != "none").then_some(*expected);
             deliver_receipt(&select(agent, Path::new(root), expected, &paths)?)?;
         }
-        ["select-codex", root, expected, paths @ ..] if !paths.is_empty() => {
+        [old, root, expected, paths @ ..] if old.starts_with("select-") && !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let expected = (*expected != "none").then_some(*expected);
-            deliver_receipt(&select("codex", Path::new(root), expected, &paths)?)?;
+            deliver_receipt(&select(&old[7..], Path::new(root), expected, &paths)?)?;
         }
         [action @ ("show" | "history"), root, session, tail @ ..] if tail.len() <= 1 => {
             let around = tail.first().copied();

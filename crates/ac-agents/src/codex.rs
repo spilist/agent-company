@@ -1,7 +1,11 @@
-use super::{Agent, Base, Decoded, Event, Lineage, Marks, Result, required};
+use super::{Agent, Base, Decoded, Event, Lineage, Marks, Result, Turn, Vars, required};
+use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 pub struct Codex;
 
@@ -48,6 +52,57 @@ impl Agent for Codex {
             base: base(first).map_err(|error| error.to_string()),
         }
     }
+
+    fn locate(&self, vars: &Vars, session: &str, _: Option<&str>) -> Result<PathBuf> {
+        Ok(thread(vars, "rollout_path", session, 3)?.into())
+    }
+
+    fn checkout(&self, vars: &Vars, session: &str) -> Option<String> {
+        thread(vars, "cwd", session, 3).ok()
+    }
+
+    fn session_kind(&self, vars: &Vars, session: &str, _: &super::Tail) -> &'static str {
+        match thread(vars, "source", session, 5).as_deref() {
+            Ok("cli") => "interactive",
+            Ok(source) if source == "exec" || source.starts_with('{') => "headless",
+            _ => "unknown",
+        }
+    }
+
+    fn turns(&self, records: &[Value]) -> Vec<Turn> {
+        let turn = |record: &Value| {
+            let (kind, role, origin, content) = message(record).ok()??;
+            let part = if role == "assistant" {
+                "output_text"
+            } else {
+                "input_text"
+            };
+            let text = super::text(&content, part);
+            let harness = [
+                "<environment_context>",
+                "<permissions instructions>",
+                "<collaboration>",
+            ];
+            let shown = kind == "message"
+                && !text.is_empty()
+                && !matches!(origin, "harness" | "mixed")
+                && (role == "assistant" || !harness.iter().any(|prefix| text.starts_with(prefix)));
+            shown.then_some(Turn { origin, text })
+        };
+        records.iter().filter_map(turn).collect()
+    }
+}
+
+fn thread(vars: &Vars, column: &str, session: &str, wait: u64) -> Result<String> {
+    let home = match vars("CODEX_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => PathBuf::from(vars("HOME").ok_or("HOME is unavailable")?).join(".codex"),
+    };
+    let state = home.join("state_5.sqlite");
+    let threads = Connection::open_with_flags(state, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    threads.busy_timeout(Duration::from_secs(wait))?;
+    let query = format!("SELECT {column} FROM threads WHERE id = ?1");
+    Ok(threads.query_row(&query, [session], |row| row.get(0))?)
 }
 
 fn base(first: Option<&Value>) -> Result<Option<Base>> {
@@ -77,13 +132,15 @@ fn rollout_id(path: &str, session: &str) -> Option<String> {
     (owner == session && !rollout.is_empty()).then(|| rollout.to_owned())
 }
 
-fn decode(record: &Value) -> Result<Option<Event>> {
+type Message<'a> = (&'static str, &'a str, &'static str, Vec<Value>);
+
+fn message(record: &Value) -> Result<Option<Message<'_>>> {
     if record["type"] != "response_item" {
         return Ok(None);
     }
     let payload = &record["payload"];
     let kind = payload["type"].as_str().unwrap_or_default();
-    let (kind, role, origin, content) = if kind == "message"
+    if kind == "message"
         && matches!(payload["role"].as_str(), Some("user" | "assistant"))
         && payload["channel"] != "analysis"
         && payload["phase"] != "analysis"
@@ -92,12 +149,12 @@ fn decode(record: &Value) -> Result<Option<Event>> {
             .as_array()
             .ok_or("message content must be an array")?
             .clone();
-        (
+        Ok(Some((
             "message",
             required(payload, "role")?,
             origin(payload),
             content,
-        )
+        )))
     } else if matches!(kind, "function_call" | "custom_tool_call")
         && matches!(
             payload["name"].as_str(),
@@ -109,15 +166,22 @@ fn decode(record: &Value) -> Result<Option<Event>> {
             .or_else(|| payload.get("input"))
             .and_then(Value::as_str)
             .ok_or("question call must contain its original arguments")?;
-        (
+        Ok(Some((
             "question",
             "assistant",
             "assistant",
             vec![json!({"type": "question", "text": args})],
-        )
+        )))
     } else {
+        Ok(None)
+    }
+}
+
+fn decode(record: &Value) -> Result<Option<Event>> {
+    let Some((kind, role, origin, content)) = message(record)? else {
         return Ok(None);
     };
+    let payload = &record["payload"];
     Ok(Some(Event {
         id: required(payload, "id")?.into(),
         timestamp: required(record, "timestamp")?.into(),

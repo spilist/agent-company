@@ -1,13 +1,11 @@
-use super::{Agent, Decoded, Event, Lineage, Marks, Result, required};
+use super::{Agent, Decoded, Event, Lineage, Marks, Result, Tail, Turn, Vars, required};
 use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 pub struct Claude;
-
-/// The original row of an event this adapter archived.
-pub(super) fn row(event: &Event) -> Option<&Value> {
-    let row = &event.record["payload"];
-    Claude.owns(row).then_some(row)
-}
 
 impl Agent for Claude {
     fn decode(&self, record: &Value) -> Result<Decoded> {
@@ -48,42 +46,95 @@ impl Agent for Claude {
             base: Err("this source records no selectable lineage".into()),
         }
     }
+
+    fn locate(&self, _: &Vars, _: &str, transcript: Option<&str>) -> Result<PathBuf> {
+        Ok(transcript.ok_or("missing transcript_path")?.into())
+    }
+
+    /// Notifications can fill the tail after the person's last prompt; the terminal entry point
+    /// still shows how the session was started.
+    fn session_kind(&self, _: &Vars, _: &str, tail: &Tail) -> &'static str {
+        let Some(tail) = tail() else {
+            return "unknown";
+        };
+        let terminal = |row: &Value| {
+            row["isSidechain"] != true
+                && (row["origin"]["kind"] == "human" || row["entrypoint"] == "cli")
+        };
+        if tail.iter().any(terminal) {
+            "interactive"
+        } else if self
+            .turns(&tail)
+            .iter()
+            .all(|turn| turn.origin == "assistant")
+        {
+            "unknown"
+        } else {
+            "headless"
+        }
+    }
+
+    /// Follows parent links from the last main-thread record, so rewound branches are excluded.
+    /// Records whose ancestry leaves the given records are not reached.
+    fn turns(&self, records: &[Value]) -> Vec<Turn> {
+        let by_id: HashMap<&str, &Value> = records
+            .iter()
+            .filter_map(|row| Some((row["uuid"].as_str()?, row)))
+            .collect();
+        let mut next = records
+            .iter()
+            .rev()
+            .find(|row| row["uuid"].is_string() && row["isSidechain"] != true);
+        let mut seen = HashSet::new();
+        let mut turns = Vec::new();
+        while let Some(row) = next {
+            if !seen.insert(row["uuid"].as_str()) {
+                break;
+            }
+            next = row["parentUuid"]
+                .as_str()
+                .or_else(|| row["logicalParentUuid"].as_str())
+                .and_then(|id| by_id.get(id).copied());
+            if let Ok(Some(("message", _, origin, content))) = message(row) {
+                let text = super::text(&content, "text");
+                if !text.is_empty() {
+                    turns.push(Turn { origin, text });
+                }
+            }
+        }
+        turns.reverse();
+        turns
+    }
 }
 
+type Message = (&'static str, bool, &'static str, Vec<Value>);
+
 /// A prompt sent while a turn ran; the CLI writes it as an attachment row, not a user row.
-fn queued(record: &Value) -> Result<Option<Event>> {
+fn queued(record: &Value) -> Option<Message> {
     let attachment = &record["attachment"];
     let content = match &attachment["prompt"] {
         Value::String(text) => vec![json!({"type": "text", "text": text})],
         Value::Array(blocks) => blocks.clone(),
-        _ => return Ok(None),
+        _ => return None,
     };
     if attachment["type"] != "queued_command"
         || attachment["commandMode"] != "prompt"
         || attachment["isMeta"] == true
         || record["isSidechain"] == true
     {
-        return Ok(None);
+        return None;
     }
     let origin = if attachment["origin"]["kind"] == "human" {
         "user"
     } else {
         "unknown"
     };
-    Ok(Some(Event {
-        id: required(record, "uuid")?.into(),
-        timestamp: required(record, "timestamp")?.into(),
-        kind: "message".into(),
-        role: "user".into(),
-        origin: origin.into(),
-        content,
-        record: json!({"timestamp": record["timestamp"], "payload": record}),
-    }))
+    Some(("message", false, origin, content))
 }
 
-fn decode(record: &Value) -> Result<Option<Event>> {
+fn message(record: &Value) -> Result<Option<Message>> {
     if record["type"] == "attachment" {
-        return queued(record);
+        return Ok(queued(record));
     }
     let assistant = record["type"] == "assistant";
     if !(assistant || record["type"] == "user") || record["isSidechain"] == true {
@@ -98,7 +149,7 @@ fn decode(record: &Value) -> Result<Option<Event>> {
     if record["isApiErrorMessage"] == true {
         return Ok(None);
     }
-    let (kind, origin, content) = if !assistant {
+    if !assistant {
         // Tool results travel as user-role rows; like Codex tool outputs they are not messages.
         if blocks.iter().all(|block| block["type"] == "tool_result") {
             return Ok(None);
@@ -117,7 +168,7 @@ fn decode(record: &Value) -> Result<Option<Event>> {
         } else {
             "unknown"
         };
-        ("message", origin, blocks)
+        Ok(Some(("message", false, origin, blocks)))
     } else if has("text") {
         let visible = blocks
             .iter()
@@ -129,18 +180,25 @@ fn decode(record: &Value) -> Result<Option<Event>> {
             })
             .cloned()
             .collect();
-        ("message", "assistant", visible)
+        Ok(Some(("message", true, "assistant", visible)))
     } else if let Some(question) = blocks
         .iter()
         .find(|block| block["type"] == "tool_use" && block["name"] == "AskUserQuestion")
     {
         let text = serde_json::to_string(&question["input"])?;
-        (
+        Ok(Some((
             "question",
+            true,
             "assistant",
             vec![json!({"type": "question", "text": text})],
-        )
+        )))
     } else {
+        Ok(None)
+    }
+}
+
+fn decode(record: &Value) -> Result<Option<Event>> {
+    let Some((kind, assistant, origin, content)) = message(record)? else {
         return Ok(None);
     };
     Ok(Some(Event {

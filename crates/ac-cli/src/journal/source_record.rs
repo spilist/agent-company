@@ -12,6 +12,7 @@ pub fn verify(
     session: &str,
     target: i64,
     limit: Option<u64>,
+    agent: Option<&str>,
 ) -> Result<Event> {
     if target <= 0 {
         return Err("Invalid source line".into());
@@ -44,7 +45,7 @@ pub fn verify(
                 if !metadata_verified && line <= 64 {
                     let meta: Value = serde_json::from_slice(&metadata)?;
                     if let Ok(Some(found)) =
-                        conversations::decode_record(&meta).map(|decoded| decoded.session)
+                        conversations::decode_record(agent, &meta).map(|decoded| decoded.session)
                     {
                         if found != session {
                             return Err("Source session identity does not match".into());
@@ -65,7 +66,7 @@ pub fn verify(
         return Err("Source session identity unavailable within the first 64 records".into());
     }
     let record: Value = serde_json::from_slice(&event)?;
-    conversations::decode_record(&record)?
+    conversations::decode_record(agent, &record)?
         .event
         .ok_or_else(|| "Source line is not a preserved event".into())
 }

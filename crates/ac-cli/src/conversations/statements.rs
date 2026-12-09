@@ -33,19 +33,24 @@ pub struct Found {
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
 pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
     let conversation = history(root, session, None)?;
-    let events: Vec<&Event> = conversation
-        .entries
-        .iter()
-        .map(|entry| &entry.event)
-        .filter(|event| event.role == "user" && event.kind == "message")
-        .collect();
+    let user = |entry: &&super::Entry| entry.event.role == "user" && entry.event.kind == "message";
+    let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
+    let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
-    let rows: Vec<origin::Row> = events
+    let rows: Vec<origin::Row> = entries
         .iter()
         .zip(mentions)
-        .map(|(event, mentions)| {
-            let marks = ac_agents::marks(event);
+        .map(|(entry, mentions)| {
+            let read =
+                |source: &super::Source| ac_agents::marks(source.agent.as_deref(), &entry.event);
+            let owned = |marks: &ac_agents::Marks| *marks != Default::default();
+            let marks = entry
+                .sources
+                .iter()
+                .map(read)
+                .find(owned)
+                .unwrap_or_default();
             origin::Row {
                 person: marks.person,
                 marked: origin::marked(

@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::{fs::File, io::Read, path::Path};
 
 pub struct Snapshot {
+    pub agent: String,
     pub path: String,
     pub digest: String,
     pub bytes: Vec<u8>,
@@ -85,6 +86,7 @@ impl Snapshot {
             .ok_or_else(|| format!("the {name} log has no complete session identity record"))?;
         let path = path.canonicalize()?.to_string_lossy().into_owned();
         Ok(Self {
+            agent: name.into(),
             lineage: agent.lineage(&path, &session, first.as_ref()),
             path,
             digest: digest(&bytes),

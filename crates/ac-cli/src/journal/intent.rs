@@ -27,7 +27,7 @@ fn verified_event(
     if source.snapshot.len() != 64 || !source.snapshot.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Source snapshot must be its SHA-256 digest".into());
     }
-    let event: Event = if source.session == "ac.workspace" {
+    let (event, agent): (Event, Option<String>) = if source.session == "ac.workspace" {
         let (encoded, digest): (Option<String>, String) = db.query_row(
             "SELECT CASE WHEN octet_length(source) <= ?2 THEN source END, digest FROM workspace_comments WHERE id = ?1",
             rusqlite::params![source.event, EVENT_LIMIT], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -35,7 +35,7 @@ fn verified_event(
         if digest != source.snapshot || storage::digest(encoded.as_bytes()) != digest {
             return Err("Native request source must match its preserved digest".into());
         }
-        serde_json::from_str(&encoded)?
+        (serde_json::from_str(&encoded)?, None)
     } else {
         let mut archive = storage::read_database(&root.join("conversations.sqlite3"))?;
         let transaction = archive.transaction()?;
@@ -67,17 +67,20 @@ fn verified_event(
             rusqlite::params![sequence,EVENT_LIMIT], |row| row.get(0))?;
         let indexed: Event =
             serde_json::from_str(&encoded.ok_or("Source event exceeds the attestation limit")?)?;
+        let agent = conversations::snapshot_agent(&transaction, &source.snapshot)?;
         drop(transaction);
         drop(archive);
+        let (snapshot, session) = (&source.snapshot, &source.session);
         let original =
-            super::source_record::verify(root, &source.snapshot, &source.session, line, limit)?;
+            super::source_record::verify(root, snapshot, session, line, limit, agent.as_deref())?;
         if original != indexed {
             return Err("Indexed event does not match its preserved source record".into());
         }
-        original
+        (original, agent)
     };
     let native = source.session == "ac.workspace" && event.role == "user";
-    if !(native || conversations::citable(&event)) || event.id != source.event {
+    let citable = conversations::citable(agent.as_deref(), &event);
+    if !(native || citable) || event.id != source.event {
         return Err("Source must identify a preserved user-role event".into());
     }
     Ok(event)
@@ -113,30 +116,29 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
         .entries
         .into_iter()
         .filter_map(|entry| {
-            entry
-                .sources
-                .iter()
-                .find(|s| s.snapshot == source.snapshot)
-                .map(|s| s.line)
-                .map(|line| (line, entry.event))
+            let cited = |s: conversations::Source| (s.snapshot == source.snapshot).then_some(s);
+            let cited = entry.sources.into_iter().find_map(cited)?;
+            Some((cited.line, cited.agent, entry.event))
         })
         .collect();
-    events.sort_by_key(|(line, _)| *line);
+    events.sort_by_key(|(line, ..)| *line);
     let index = events
         .iter()
-        .position(|(_, event)| event.id == source.event && conversations::citable(event))
+        .position(|(_, agent, event)| {
+            event.id == source.event && conversations::citable(agent.as_deref(), event)
+        })
         .ok_or("The source must identify a preserved user event in the specified snapshot.")?;
     events.truncate(index + 3);
     let after = events
         .split_off(index + 1)
         .into_iter()
-        .map(|(_, event)| event)
+        .map(|(.., event)| event)
         .collect();
-    let original = events.pop().ok_or("Preserved source disappeared")?.1;
+    let original = events.pop().ok_or("Preserved source disappeared")?.2;
     let before = events
         .into_iter()
         .skip(index.saturating_sub(2))
-        .map(|(_, event)| event)
+        .map(|(.., event)| event)
         .collect();
     Ok((original, before, after))
 }
