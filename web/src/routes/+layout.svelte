@@ -14,15 +14,15 @@
   :global(textarea), :global(.prose) { font-family: var(--sans); }
   :global(::placeholder) { color: var(--dim); opacity: 1; }
   :global(label) { display: grid; gap: var(--g1); font-size: var(--fs-ui); color: var(--fg-muted); }
-  :global(a) { color: var(--work); }
+  :global(a) { color: var(--fg); text-decoration: underline; }
   :global(summary) { list-style: none; }
   :global(summary::-webkit-details-marker) { display: none; }
   :global(summary::before) { content: '▸ '; color: var(--dim); }
   :global(details[open] > summary::before) { content: '▾ '; }
-  :global(:focus-visible) { outline: 2px solid var(--work); outline-offset: 2px; }
+  :global(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
   :global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--prose); }
   :global(.muted) { color: var(--dim); font-size: var(--fs-ui); line-height: 1.5; }
-  :global(.primary) { background: var(--accent-bg); color: var(--accent-fg); }
-  :global(.primary:hover) { background: var(--accent-bg-press); }
+  :global(.primary) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }
+  :global(.primary:hover) { background: var(--surface-hi); }
   :global(code) { font-family: var(--mono); overflow-wrap: anywhere; }
 </style>
