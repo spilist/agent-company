@@ -173,6 +173,46 @@ theorem a_question_about_a_goal_or_its_work_belongs_to_that_goal (id : String)
     · next named => exact Or.inr ⟨work, recorded, by simpa using named, by simpa using about⟩
     · cases about
 
+/-- The board a conversation is drawn on: its goal's, or `none` for the board of everything else
+(main, sessions and documents). -/
+def boardOf (goal : Option String) : Option String := goal
+
+theorem a_conversation_is_on_its_goals_board_and_otherwise_on_the_board_of_everything_else
+    (goal : Option String) (id : String) :
+    (boardOf goal = some id ↔ goal = some id) ∧ (boardOf goal = none ↔ goal = none) := by
+  simp [boardOf]
+
+/-- The area a goal belongs to, from the areas that goals name; a goal that names none, and
+every conversation outside a goal, has no area, and nothing guesses one. -/
+def areaOf (goal : Option String) (claims : List (String × String)) : Option String :=
+  match goal with
+  | some id => claims.findSome? fun pair => if pair.1 == id then some pair.2 else none
+  | none => none
+
+theorem a_conversation_outside_a_goal_has_no_area (claims : List (String × String)) :
+    areaOf none claims = none := by simp [areaOf]
+
+theorem no_area_is_found_where_no_goal_names_one (goal : Option String) :
+    areaOf goal [] = none := by cases goal <;> simp [areaOf]
+
+/-- How one completion condition is drawn: from its task's phase and whether a question leaves it
+undecided. Lines inside one task share its mark, as the task is the unit that is judged. -/
+inductive Square where
+  | met | unmet | undecided | dropped
+  deriving Repr, DecidableEq
+
+def conditionSquare (phase : Phase) (undecided : Bool) : Square :=
+  if undecided then .undecided
+  else match phase with
+    | .accepted => .met
+    | .cancelled => .dropped
+    | _ => .unmet
+
+theorem a_condition_is_met_only_when_its_task_is_accepted_and_nothing_is_undecided
+    (phase : Phase) (undecided : Bool) :
+    conditionSquare phase undecided = .met ↔ phase = .accepted ∧ undecided = false := by
+  cases phase <;> cases undecided <;> simp [conditionSquare]
+
 /-- A question nobody has settled: neither answered nor replaced by a later one. -/
 def unsettled : Asking → Bool
   | .answered | .superseded => false
@@ -386,6 +426,10 @@ rust_module rules where
   emit_fn asking
   emit_fn decides
   emit_fn goalOf
+  emit_fn boardOf
+  emit_fn areaOf
+  emit_type Square "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn conditionSquare
   emit_fn unsettled
   emit_fn undecided
   emit_fn met

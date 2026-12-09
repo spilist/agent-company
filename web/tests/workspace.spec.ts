@@ -33,7 +33,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
   page.on('pageerror', e => errors.push(e.message));
   try {
     await f.start(); await f.connect(page);
-    await expect(page.getByRole('region', { name: 'Main whiteboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     for (const name of ['Title','Acceptance criteria','Assigned session','Named consumer']) await expect(page.getByRole('textbox', { name, exact: true })).toHaveCount(0);
     await expect(page.getByRole('combobox')).toHaveCount(0);
     const original = '  Make first use work. <script>window.injected=true</script>\nKeep my words.  ';
@@ -61,8 +61,9 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     expect(f.show().journal.tasks[0].id).toBe(task.result.object);
     expect(f.show().journal.missions[0].revisions[0].source).toEqual(source);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    const board = page.getByRole('region', { name: 'Main whiteboard', exact: true });
+    const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
     await expect(board.locator('[data-thread]')).toHaveCount(2);
+    await f.zoom(page);
     const note = board.locator(`[data-thread="${thread}"]`);
     const handle = note.getByRole('button', { name: /^Move / });
     const start = (await handle.boundingBox())!;
@@ -71,9 +72,6 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     const arranged = await note.getAttribute('style');
     await page.reload();
     await expect(page.locator(`[data-thread="${thread}"]`)).toHaveAttribute('style', arranged!);
-    await page.getByRole('button', { name: 'Overview', exact: true }).click();
-    await expect(page.locator('.note .summary')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Working', exact: true }).click();
     await expect(page.locator('.note .summary').first()).toBeVisible();
     for (const width of [1440,390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -115,7 +113,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
-    await expect(page.getByText(/^Updated /)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
     await expect((await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true })).toHaveValue('');
@@ -198,7 +196,7 @@ test('a shared question exposes every affected identity and context from the ove
     await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: `fixture-v${i}`, anchor: `Retained context for responsibility ${i}.` })), supersedes: null });
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('One shared choice affects 100 related responsibilities.')).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await f.zoom(page);
     await expect(page.getByText('Shared choice · 100 affected · inspect ↗')).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Affected responsibilities · 100', { exact: true }).click();
@@ -206,12 +204,9 @@ test('a shared question exposes every affected identity and context from the ove
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Observed version: fixture-v99', { exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Retained context for responsibility 99.', { exact: true })).toBeVisible();
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Open synthetic-responsibility-99 board ↗', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'synthetic-responsibility-99 whiteboard', exact: true })).toBeVisible();
-    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('reserved choice');
-    await expect(page.getByText('Showing 1 of 2 conversations · 1 hidden by this view.', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Show everything', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
-    await page.getByRole('button', { name: 'Work & evidence', exact: true }).click();
+    await page.getByText('Delivery', { exact: true }).click();
     await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
     await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not delivered: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
@@ -237,7 +232,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
     if (switchContext) {
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-      await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
+      await page.getByRole('link', { name: /^Open conversation: Make first use/ }).click();
       await expect(leaving).toContainText('The submitted message.');
       await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
@@ -293,11 +288,14 @@ test('finished tasks retain their result when their conversation has no assigned
     for (const { task, phase } of cases) {
       expect(f.thread(task).session).toBeNull();
       const status = phase === 'accepted' ? 'Complete' : phase === 'cancelled' ? 'Cancelled' : 'Needs an owner';
+      await f.zoom(page, phase);
       await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
+      await page.getByRole('link', { name: '← Company', exact: true }).click();
     }
+    await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
-    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByRole('button', { name: 'Work & evidence' }).click();
+    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.close(); }
 });
@@ -348,7 +346,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const page = await known.newPage();
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await f.say(page, 'Signed in by tailnet identity.');
     await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
@@ -360,33 +358,29 @@ test('the configured tailnet identity opens the workspace without an access key,
     const visitor = await other.newPage();
     await visitor.goto(`${f.origin}/agent-company/`);
     await expect(visitor.getByLabel('Access key', { exact: true })).toBeVisible();
-    await expect(visitor.getByRole('button', { name: 'New post-it on Main', exact: true })).toHaveCount(0);
+    await expect(visitor.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
     await other.close();
   } finally { await f.close(); }
 });
 
-test('standing conditions show what needs attention above the boards and turn unknown when their source goes quiet', async ({ page }) => {
+test('standing checks belong to the whiteboard of their area, flag it when something needs attention and turn unknown when their source goes quiet', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
+    const plot = page.getByRole('region', { name: "The company's work whiteboard", exact: true });
+    await expect(plot).toContainText('No goal names this area yet.');
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
+    await expect(plot.getByRole('img', { name: 'Needs attention', exact: true })).toBeVisible();
+    await expect(plot).toContainText('▲ 1 of 2 checks: deployment');
+    await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
+    await plot.getByRole('link', { name: "The company's work", exact: true }).click();
     const strip = page.getByRole('region', { name: 'Standing conditions' });
-    const heading = page.getByRole('heading', { name: 'Conversations', exact: true });
-    await expect(strip.locator('[data-count="attention"]')).toHaveText('▲ 1 needs attention: deployment');
-    await expect(strip.locator('[data-count="ok"]')).toHaveText('1 fine');
-    await expect(strip.locator('[data-level="attention"]')).toBeHidden();
-    const top = (await heading.boundingBox())!.y;
-    await strip.locator('summary').click();
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
     await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('nobody notified · waiting · since');
     await expect(strip.locator('[data-level="ok"] [data-duty]')).toHaveCount(0);
-    await strip.locator('summary').click();
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 1, readings: [{ subject: 'main branch', level: 'ok', summary: '' }, { subject: 'runner', level: 'unknown', summary: '' }, { subject: 'queue', level: 'attention', summary: 'three pull requests wait' }] });
-    await expect(strip.locator('[data-count="unknown"]')).toHaveText('? 3 unknown: main branch, queue, runner');
-    await expect(strip.locator('[data-count="attention"]')).toHaveCount(0);
-    expect((await heading.boundingBox())!.y).toBe(top);
-    await strip.locator('summary').click();
+    await expect(strip.locator('[data-level="unknown"]')).toHaveCount(3);
+    await expect(strip.locator('[data-level="attention"]')).toHaveCount(0);
     await expect(strip.locator('[data-level="unknown"]').first()).toContainText('No report since');
     await expect(strip.locator('[data-level="unknown"]').nth(1)).toContainText('last reported as needing attention');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -405,7 +399,7 @@ test('An open conversation links to the pane of its receiver in overlord with th
     await f.connect(page);
     const thread = await f.say(page);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(page).toHaveURL(`${f.origin}/agent-company/main/${thread}`);
+    await expect(page).toHaveURL(`${f.origin}/agent-company/other/${thread}`);
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
@@ -420,6 +414,6 @@ test('An open conversation links to the pane of its receiver in overlord with th
     await expect(page.getByText('Fixture pane')).toBeVisible();
     await page.goBack();
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
-    await expect(page).toHaveURL(`${f.origin}/agent-company/main/${thread}`);
+    await expect(page).toHaveURL(`${f.origin}/agent-company/other/${thread}`);
   } finally { await f.close(); }
 });

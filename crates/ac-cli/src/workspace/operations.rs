@@ -439,7 +439,7 @@ pub(super) fn append_comment(
     append_with_images(db, request, thread, body, &[], at)
 }
 
-fn append_with_images(
+pub(super) fn append_with_images(
     db: &Connection,
     request: &Request,
     thread: &str,

@@ -3,8 +3,8 @@
   import MessageImage from './MessageImage.svelte';
   import { tick } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, pressed, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { data, thread, send, disabled, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { data, thread, send, disabled, upload, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   const comments = $derived(data.comments.filter(c => c.thread === thread.id));
   let editing = $state('');
   let revision = $state('');
@@ -25,7 +25,7 @@
   $effect(() => { if (comments.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work and its original source are under Work & evidence.</p>{/if}
+  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each comments as message (message.id)}
     {@const question = data.questions.find(q => q.id === message.id)}
     <article class="message" class:human={message.actor === 'commander'} class:uncovered={message.mark === 'uncovered'} aria-label={`Message from ${actorName(data, message.actor)}`}>
@@ -38,14 +38,14 @@
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
-      {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} />{/if}
+      {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
       <details><summary>Source & receipt</summary><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></details>
     </article>
   {/each}
 </section>
 <style>
-  .message { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: 8px; }.uncovered { border-left: 3px dashed var(--fg-muted); padding-left: 8px; }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: 6px 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: 6px; }
+  .message { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: 8px; }.uncovered { border-left: 3px solid var(--line-strong); padding-left: 8px; }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: 6px 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: 6px; }
   .edited { color: var(--fg-muted); font-weight: 600; }.edit { margin-left: auto; background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 4px; }.amend textarea { min-height: 72px; font-size: var(--fs-read); margin: 4px 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: 1px 8px; }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: 8px; margin: 2px 0 4px; }
   @media (max-width: 650px) { .amend textarea { font-size: var(--fs-input); } }
   @media (max-width: 650px), (pointer: coarse) { .edit, .acts button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); }.original summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); } }

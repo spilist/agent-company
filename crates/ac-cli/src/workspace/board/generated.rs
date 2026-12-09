@@ -128,6 +128,56 @@ pub fn goal_of(target: &Option<String>, missions: &[String], journal: &[Work]) -
     }
 }
 
+/// The board a conversation is drawn on: its goal's, or `none` for the board of everything else
+/// (main, sessions and documents).
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn board_of(goal: &Option<String>) -> Option<String> {
+    goal.to_owned()
+}
+
+/// The area a goal belongs to, from the areas that goals name; a goal that names none, and
+/// every conversation outside a goal, has no area, and nothing guesses one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn area_of(goal: &Option<String>, claims: &[(String, String)]) -> Option<String> {
+    match goal {
+        Some(id) => {
+            claims.iter().find_map(|pair| (if *(&pair.0) == *id {
+                Some(pair.1.to_owned())
+            } else {
+                None
+            }))
+        }
+        None => None,
+    }
+}
+
+/// How one completion condition is drawn: from its task's phase and whether a question leaves it
+/// undecided. Lines inside one task share its mark, as the task is the unit that is judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Square {
+    Met,
+    Unmet,
+    Undecided,
+    Dropped,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn condition_square(phase: Phase, undecided: bool) -> Square {
+    if undecided {
+        Square::Undecided
+    } else {
+        match phase {
+            Phase::Accepted => Square::Met,
+            Phase::Cancelled => Square::Dropped,
+            _ => Square::Unmet,
+        }
+    }
+}
+
 /// A question nobody has settled: neither answered nor replaced by a later one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -468,6 +518,28 @@ impl crate::test_lean::Case for Asking {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Square {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Met" => Self::Met,
+            "Unmet" => Self::Unmet,
+            "Undecided" => Self::Undecided,
+            "Dropped" => Self::Dropped,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Met => serde_json::json!(["Met"]),
+            Self::Unmet => serde_json::json!(["Unmet"]),
+            Self::Undecided => serde_json::json!(["Undecided"]),
+            Self::Dropped => serde_json::json!(["Dropped"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -550,6 +622,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
+        "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),
+        "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
+        "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),

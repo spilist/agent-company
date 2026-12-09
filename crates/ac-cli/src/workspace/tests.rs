@@ -98,3 +98,18 @@ fn a_check_summary_loses_characters_that_hide_or_reorder_text() {
     let output = "\n pro\u{2028}bi\u{202e}ng\u{200b} now\u{2029}\nsecond\n";
     assert_eq!(super::watch::summary(output.as_bytes()), "probing now");
 }
+
+#[test]
+fn a_tasks_numbered_requirements_are_its_conditions_and_a_task_without_any_is_one_condition_titled_as_it_is()
+ {
+    use super::board::conditions_of;
+    assert_eq!(
+        conditions_of(
+            "Title",
+            "Read first.\n1. One\n   continued here\n2. Two\n10. Ten"
+        ),
+        ["One continued here", "Two", "Ten"]
+    );
+    assert_eq!(conditions_of("Title", "No numbered line."), ["Title"]);
+    assert_eq!(conditions_of("Title", "1.not a condition"), ["Title"]);
+}

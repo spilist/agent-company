@@ -17,7 +17,7 @@ The browser keeps the capability for its tab; Disconnect clears it while retaini
 Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
-An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a board has only **New post-it**, which opens an input inside that board.
+An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.
 Writing and sending are two steps.
 **Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: the workspace holds it as a draft of the connected identity, outside the message record, so it shows where it was written and is counted on its post-it in every browser of that identity, and it can be edited there or deleted until it is sent.
@@ -39,15 +39,14 @@ A conversation opens at its latest message and scrolls to a message just sent; w
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
-Several conversations can share the same parent; goals, documents, sessions and main each have their own whiteboard.
-The Goals line lists goals that still have unfinished work; goals whose every task is accepted or cancelled fold into one count that opens to them.
+The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. Level 0 is the stage with every whiteboard drawn as a rectangle: one for each goal, one for each area of [Areas.yaml](<../docs/Areas.yaml>) and one for everything else, which holds main, sessions and documents. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/mission:ID`, `/agent-company/area:ID` or `/agent-company/other`: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the decisions, the whiteboards, a **Recent** view of conversations by their last words, and the **Main links** page, which the server lists from the boards, the repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
-**Overview** and **Working** set how much each post-it shows, not where you are; opening a conversation retains the surrounding board and its arrangement.
+A post-it shows its title and the first line of the last thing said, who said it and when; opening a conversation retains the surrounding board and its arrangement. A conversation with work shows one line of it above its messages, the work's state and its latest report, which opens to the report, its evidence and the last assessment; there is no separate work tab.
 Search states its omitted scope.
-The page starts with **Decisions**: every question that waits for the connected identity, the one that has waited longest first, each with its text, its choices as buttons, how long it has waited, the goal it belongs to or else its board, and a link to the post-it it was asked in.
+The sidebar starts with **Decisions**: every question that waits for the connected identity, the one that has waited longest first, each with its text, its choices as buttons, how long it has waited, the goal it belongs to or else its board, and a link to the post-it it was asked in.
 A written answer is given in the post-it, so a question without choices shows **Answer in the conversation** in their place.
 A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
 One tap answers and cannot be withdrawn.
@@ -132,7 +131,7 @@ Each command prints at most one summary line and exits 0 when nothing needs atte
 ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 ```
 
-The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
+The company's-work whiteboard shows what needs attention and what is unknown among the checks and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
 The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
@@ -236,9 +235,11 @@ The page asks overlord nothing itself.
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.
 The Vite configuration owns the `/agent-company` base path and generated script CSP hashes.
 The UI polls one consistent projection every three seconds while visible and keeps boards and conversations in stable identity order.
-A board's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `main` or the target's kind and id, such as `task:ID`; level 0 and the Main board share `/agent-company/`.
-Selecting a board or conversation changes the address, so reload, a sent link and the browser's back keep the place.
-A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
+A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `mission:ID`, `area:ID` or `other`; level 0 is `/agent-company/`.
+Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
+A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
+The tab is titled "Agent Company" with a favicon of overlord's family, which gains overlord's red dot while a decision waits; the colour-mode button is in the sidebar's bottom row, as overlord's buttons are. Notifications are not touched here: overlord sends web-push (`src/push.rs`, `web/src/push.ts`, a service worker and a favicon dot), and ac would need the same subscription kept per device, a sender in its server for the events that raise a decision or need the commander, and a service worker served at its address, all behind overlord's own key handling.
+The page shows no time of its last update; it says so only when the connection is lost, and until the first answer about who is looking it draws an empty frame, so the access-key form appears only when the tailnet identity is not recognised.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.
 The zoom depth and open evidence sections survive refresh; pending write payloads and the text typed in each input survive reload in that browser, and written messages come from the workspace.

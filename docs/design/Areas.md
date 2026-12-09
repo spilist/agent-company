@@ -48,7 +48,7 @@ Dropped because he asked for disjoint areas, and the legacy's first lists withou
 | A goal names exactly one area that the list holds, and work takes its goal's area | Lean | | |
 | Which area an item belongs to: the first question, in the list's order, that is answered yes | Handwritten | The answer is a judgement about meaning by main or the commander, not a function of records. | None; a wrong placement is corrected by revising the goal. |
 
-Neither is built; the first row is for the step that lets a goal carry its area.
+The first row is half built: [Whiteboards](Whiteboards.md) reads goal and area pairs through Lean's `areaOf` and finds none, so every goal and conversation counts as having no area; the step that lets a goal carry its area, a field on a mission revision, is still the commander's to decide.
 
 ## Recommendation
 

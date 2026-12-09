@@ -12,22 +12,21 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     const f = await started(page);
     try {
       await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox')).toHaveCount(1);
-      await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
-      const board = page.getByRole('region', { name: 'Main whiteboard', exact: true });
+      await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
+      const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
       await expect(note).toBeFocused();
-      expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThan(Math.min(width, 534) - 60);
-      await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+      expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
+      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh).toBeHidden();
       await f.fresh(page);
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
-      await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).focus();
-      await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
+      await page.getByRole('link', { name: 'Agent Company', exact: true }).focus();
+      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
       await expect(note, 'and the button leads to it').toBeFocused();
 
@@ -41,8 +40,8 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
         const p = await box(pane(page)); const c = await box(form); const b = await box(pane(page).locator('.pane-body'));
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
       }).toBe(true);
-      expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 560) - 30);
-      for (const view of ['Knowledge', 'Work & evidence', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
+      expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 520) - 30);
+      for (const view of ['Knowledge', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
       await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
     } finally { await f.close(); }
   });
@@ -92,7 +91,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await f.apply('commander', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Alpha plan, amended' });
       await page.reload();
       await open(page, 'Alpha plan, amended');
-      const sized: [string, Locator][] = [['New post-it', page.getByRole('button', { name: 'New post-it on Main', exact: true })], ['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
+      const sized: [string, Locator][] = [['New post-it', page.getByRole('button', { name: 'New post-it on Everything else', exact: true })], ['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
       const button = (label: string) => pane(page).getByRole('button', { name: label, exact: true });
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
       const attached = pane(page).locator('.thumb img');
@@ -127,17 +126,16 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   });
 });
 
-test('an empty board shows its invitation or its open input, never both', async ({ page }) => {
+test('an empty board shows its open input or none, and the button toggles it', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
-    const invitation = page.getByRole('button', { name: /No conversations yet/ });
-    await expect(invitation).toBeVisible();
-    await invitation.click();
+    const add = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
+    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
+    await add.click();
     await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
-    await expect(invitation).toHaveCount(0);
-    await page.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
-    await expect(invitation).toBeVisible();
+    await add.click();
+    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
   } finally { await f.close(); }
 });
 
