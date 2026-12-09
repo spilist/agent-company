@@ -4,11 +4,11 @@
   import Plots from '../Plots.svelte';
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
+  import Decisions from '../Decisions.svelte';
   import Links from '../Links.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
-  import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, placeOf, pressed, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
@@ -29,6 +29,8 @@
   $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
   $effect(() => { updateFavicon((data?.decisions?.length ?? 0) > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
+  let wide = $state(true);
+  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => wide = query.matches; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false);
   let menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
@@ -259,12 +261,13 @@
   {/if}
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    <Sidebar {data} {root} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    <Sidebar {data} {root} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}
+        {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} />{/if}
         {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
         <Plots {data} {root} {open} zoom={zoomTo} {outbox} {upload} {loadImage} />
       {:else}
