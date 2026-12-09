@@ -115,7 +115,10 @@ struct Area {
 const READINGS_AREA: &str = "company";
 
 fn areas() -> Vec<(String, String)> {
-    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/Areas.yaml"));
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/Areas.yaml"
+    ));
     serde_saphyr::from_str::<Areas>(source)
         .map(|areas| areas.areas.into_iter().map(|a| (a.id, a.name)).collect())
         .unwrap_or_default()
@@ -128,11 +131,11 @@ pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
         let digits = line.chars().take_while(char::is_ascii_digit).count();
         if digits > 0 && line[digits..].starts_with(". ") {
             found.push(line[digits + 2..].trim().to_owned());
-        } else if let Some(last) = found.last_mut() {
-            if !line.trim().is_empty() {
-                last.push(' ');
-                last.push_str(line.trim());
-            }
+        } else if let Some(last) = found.last_mut()
+            && !line.trim().is_empty()
+        {
+            last.push(' ');
+            last.push_str(line.trim());
         }
     }
     if found.is_empty() {
@@ -152,9 +155,8 @@ pub fn boards(
 ) -> Boards {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    let goal_of = |view: &ThreadView| {
-        generated::goal_of(&object(&view.thread.target), &missions, &works)
-    };
+    let goal_of =
+        |view: &ThreadView| generated::goal_of(&object(&view.thread.target), &missions, &works);
     let claims: Vec<(String, String)> = vec![];
     let goal_boards = |closed: bool| -> Vec<Whiteboard> {
         goals
@@ -184,7 +186,11 @@ pub fn boards(
             kind: "area",
             title: name,
             threads: vec![],
-            goals: goals.iter().filter(owned).map(|g| g.mission.clone()).collect(),
+            goals: goals
+                .iter()
+                .filter(owned)
+                .map(|g| g.mission.clone())
+                .collect(),
             readings: if id == READINGS_AREA {
                 readings.iter().map(|r| r.subject.clone()).collect()
             } else {

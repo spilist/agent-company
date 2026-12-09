@@ -160,13 +160,14 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
             "other"
         ]
     );
-    let on = |key: &str| {
-        list.iter().find(|b| b["key"] == key).unwrap()["threads"].clone()
-    };
+    let on = |key: &str| list.iter().find(|b| b["key"] == key).unwrap()["threads"].clone();
     assert_eq!(on(&format!("mission:{mission}")), json!([task]));
     assert_eq!(on("other"), json!([main, plain]));
     assert_eq!(on("area:board"), json!([]));
-    let placed: usize = list.iter().map(|b| b["threads"].as_array().unwrap().len()).sum();
+    let placed: usize = list
+        .iter()
+        .map(|b| b["threads"].as_array().unwrap().len())
+        .sum();
     assert_eq!(placed, view["threads"].as_array().unwrap().len());
     assert_eq!(view["boards"]["no_area"], json!({"goals":1,"threads":3}));
     assert_eq!(list[3]["readings"], json!([]));
