@@ -97,7 +97,7 @@
   .phone-frame { width: 390px; max-width: 100%; height: 500px; display: flex; flex-direction: column; border-radius: 20px; border: 1px solid var(--line-strong); background: var(--bg); overflow: hidden; }.phone-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }
   .controls .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g3); }.toggle.on { background: var(--on); }
   .chip { font-size: var(--fs-meta); line-height: 15px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-l); color: var(--fg-muted); }.chip.need { color: var(--need); border-color: var(--need); font-weight: 600; }.tag { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }
-  .state-work, .state-need, .state-err, .state-done { font-size: var(--fs-ui); font-weight: 600; }.state-work { color: var(--work); }.state-need { color: var(--need); }.state-err { color: var(--err); }.state-done { color: var(--ind-work); }
+  .state-work, .state-need, .state-err, .state-done { font-size: var(--fs-ui); font-weight: 600; }.state-work { color: var(--fg); text-decoration: underline; }.state-need { color: var(--need); }.state-err { color: var(--err); }.state-done { color: var(--fg-muted); }
   .banner { margin: 0; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }.problem { margin: 0; color: var(--err); }
   @media (max-width: 650px) { .atlas-page { padding: 12px 12px 48px; }.atlas-topbar { margin-top: -12px; }.frame { padding: 12px; }.frame.narrow { width: 100%; } }
 </style>

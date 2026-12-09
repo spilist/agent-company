@@ -98,7 +98,7 @@
   :global(html) { scroll-padding-top:24px }
   :global(body) { margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:var(--fs-read);line-height:1.65 }
   :global(a) { color:inherit;text-underline-offset:4px }
-  :global(a:focus-visible),:global(summary:focus-visible) { outline:3px solid var(--work);outline-offset:5px }
+  :global(a:focus-visible),:global(summary:focus-visible) { outline:3px solid var(--fg);outline-offset:5px }
   :global(p) { margin:0 0 12px;overflow-wrap:anywhere }
   :global(h1),:global(h2),:global(h3),:global(h4) { line-height:1.2;font-weight:500 }
   :global(h2) { font-size:30px;margin:12px 0 }
@@ -132,7 +132,7 @@
   .task-top { display:flex;justify-content:space-between;gap:16px;align-items:center;font-size:var(--fs-meta) }
   .status { padding:3px 10px;border-radius:30px;border:1px solid var(--line-strong);background:var(--surface) }
   .status.reported,.status.waiting { border-color:var(--need);background:var(--need-bg);color:var(--need) }
-  .status.accepted { background:var(--row);border-color:var(--ind-work);color:var(--ind-work) }
+  .status.accepted { background:var(--row);border-color:var(--fg-muted);color:var(--fg) }
   .status.cancelled { color:var(--dim);background:var(--row) }
   .requirements { font-size:14px;color:var(--fg-muted);white-space:pre-wrap }
   .facts { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:24px 0 }
@@ -141,7 +141,7 @@
   dd { margin:3px 0 12px;font-size:var(--fs-ui);overflow-wrap:anywhere }
   .report,.assessment { border-top:1px solid var(--line);padding-top:18px;margin-top:18px;font-size:var(--fs-body) }
   .report>.eyebrow,.assessment>.eyebrow { display:block;margin-bottom:12px }
-  .assessment { border-color:var(--ind-work) }
+  .assessment { border-color:var(--fg-muted) }
   .evidence { padding:0 0 0 18px;font-size:var(--fs-ui) }
   .evidence li { margin:12px 0 }
   .evidence p { margin:0 0 4px }

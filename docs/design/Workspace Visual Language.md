@@ -4,42 +4,45 @@ The restraint of the earlier passes stays as a rule about ink: ink goes to data,
 ## Overlord's tokens
 
 On 2026-12-09 the commander said "스타일 자체는 오버로드 UI 스타일로" and asked that overlord's design atlas and design system be used on the board too, so that ac feels like one product with overlord and not like something else that suddenly appears.
-That replaces the white background of the dashboard he asked for on 2026-12-08, which the two sections after this one record; overlord is dark only, so the board is dark.
+That replaces the white background of the dashboard he asked for on 2026-12-08, which the two sections after this one record.
+On 2026-12-09 he asked for a light mode beside the dark one, for fewer colours, and for overlord's font by its URL; the board and overlord then both have the two modes, and this section records how the board does.
 The [end picture](<End Picture.md>) places this as its step 5.
 
-Every colour, type size, radius and control height of the page comes from `web/src/tokens.css`, which names the overlord commit it was copied from, and no component writes a colour of its own.
-The first block of that file is the `:root` block of overlord's `web/src/app.css` unchanged, with the `--mono` stack of its `/ext/theme.css`, which is the one overlord gives a page that does not load its font files.
-The second block names values that overlord writes as literals in its sheets, such as the selected row, the prose ink and the type sizes, each with the rule it was read from.
-Overlord's Inconsolata files are not copied here, so on a device without that font the labels show in the device's own monospace face; this is the one visible difference from overlord and is the commander's to decide.
+Every colour, type size, radius and control height of the page comes from `web/src/tokens.css`, and no component writes a colour of its own.
+The file holds overlord's ladder of cool-slate greys (hue 250) in its dark values, and the light mode inverts that ladder.
+The mode follows the device's `prefers-color-scheme` until a person chooses one with the button beside the connection line, which cycles Auto, Light and Dark and keeps the choice in this browser; a script in the page head applies it before the first paint, so a chosen mode does not flash.
+The second block of the file names values that overlord writes as literals in its sheets, such as the selected row, the prose ink and the type sizes, each with the rule it was read from.
 Paddings, margins and widths stay written in the components, because overlord has no variables for them.
 
 Labels, buttons and records use `--mono` as overlord's lists and dialogs do, and text a person wrote uses the sans face and ink of overlord's Markdown view.
 A button is a borderless `--surface` shape, the send action is `--accent-bg`, an input has a `--line-strong` border on `--bg`, and a post-it is a `--row` card with a hairline.
 A board's heading is a `--row` band, as a machine's heading is in overlord's list.
 
-Colour states one of these and nothing else, and each also has a word or a shape:
+Overlord's Inconsolata is not copied here: when the server is told overlord's address (`AC_OVERLORD_PAGE`) the page loads `/vendor/inconsolata-3.5.1/Regular.woff2` and `Bold.woff2` from it by `FontFace` (`web/src/fonts.ts`), and the server's `font-src` is `'self'` and that one origin.
+Overlord answers with a cross-origin header to the origin of its configured board (`OVERLORD_BOARD`) for those two files only.
+When the font does not arrive, the text shows in the device's own monospace face of `--mono`.
+
+Colour is reduced to three meanings, and each also has a word or a shape; everything else is a step of grey ink and surface:
 
 | Meaning | Token | Also shown by |
 | --- | --- | --- |
-| A person must act: a post-it that needs the reader, their decision, work waiting for a judgement, an aged interpretation | `--need` on `--need-bg` | A left bar, a bold status, the words |
+| A person must look: a post-it that needs the reader, their decision, work waiting for a judgement, an aged interpretation | `--need` on `--need-bg` | A left bar, a bold status, the words |
 | Something is wrong: a condition at attention, a refused write | `--err` | ▲ and the words |
-| Link, selection, text written and not sent, input not yet covered | `--work`, `--ind-check` for the bar | Underline, outline, a dashed frame, the words |
-| Done, in the journal view | `--ind-work` | The word |
-| Everything else | `--fg`, `--fg-muted`, `--dim` | |
+| The main action, the send button | `--accent-bg` with `--accent-fg` | The word |
+| Everything else, including links, selection, text written and not sent, input not yet covered and done work | `--fg`, `--fg-muted`, `--dim` | A link is the ink with an underline, a selection an outline, text not sent a dashed frame, done the word |
 
-A post-it that needs the reader was red before and is amber now, because overlord marks a pane that needs its person with `--need` and keeps `--err` for failure.
+The earlier link, emphasis and indicator colours (`--work`, `--ind-check`, `--ind-work`, `--err-bg`, `--err-fg`, `--accent-strong` and the shortcut green) are gone.
+A post-it that needs the reader is amber and not red, because overlord marks a pane that needs its person with `--need` and keeps `--err` for failure.
 
-Contrast was measured in Chromium on 2026-12-10 for every visible text of the specimen page and the empty board against the surface under it, by the WCAG formula on the rendered sRGB values.
-The lowest pairs are `--dim` on `--sel` at 4.53, on `--need-bg` at 4.76, on `--row` at 4.91 and on `--bg` at 5.21; `--work` on `--surface` is 6.16, `--err` on `--bg` 6.58, `--ind-work` on `--bg` 7.03, `--need` on `--need-bg` 8.73 and `--fg` on `--bg` 15.21.
-No pair is below 4.5, and `--dim` is not used on `--surface`, where it would be.
+Contrast was measured in Chromium on 2026-12-10 for every visible text of the board and of the specimen page, in each mode at 390 by 664 and 1280 by 800, against the surface under it, by the WCAG formula on the rendered sRGB values.
+The lowest pair is 4.91 on the board in the dark mode and 4.53 on the specimen page, 6.15 and 5.52 in the light mode; none is below 4.5.
 A disabled control is drawn at overlord's 0.35 opacity and is outside that measure.
-The state colours differ from each other by at least 0.166 in OKLab distance, except `--work` and `--ind-check` at 0.092, which mean the same thing.
 
 `/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
 The structure and journal views take the same tokens through `web/render.mjs`.
 
-The page was compared with overlord's `/design`, built from that commit and served as static files, at 390 by 664, 390 by 844 with touch and 1280 by 800 by the author only; the commander has not yet judged it on a phone.
+The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by the author only, in both modes; the commander has not yet judged it on a phone.
 
 ## Reference and result
 

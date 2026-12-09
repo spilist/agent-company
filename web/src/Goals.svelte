@@ -26,7 +26,7 @@
   p { margin: 0; color: var(--dim); }
   button { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; width: 100%; max-width: 534px; border-radius: 0; background: none; padding: 3px 0; text-align: left; overflow-wrap: anywhere; }
   button:hover { background: var(--row); }
-  .goal { margin-top: 4px; color: var(--work); }
+  .goal { margin-top: 4px; color: var(--fg); text-decoration: underline; }
   .tally, .work span { color: var(--dim); }
   .tally { white-space: nowrap; }
   .work { padding-left: 14px; }
