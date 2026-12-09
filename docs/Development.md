@@ -3,6 +3,8 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 ## Setup
 
+To use ac in another repository without changing ac, follow the [installation draft](Installation.md) instead; it needs neither Lean nor Java.
+
 Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum, Linux `flock` and Java 11 or newer available:
 
 ```sh
