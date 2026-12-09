@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addressOf, parentTitle, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  import { addressOf, keyOfTarget, parentTitle, placeOf, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
   let { data, root, send, disabled, open, visit, at }: { data: Workspace; root: string; send: Submit; disabled: boolean; open: (thread: string) => void; visit: (target: Target) => void; at?: number } = $props();
   let clock = $state(Date.now());
   let changed = $state<{ thread: string; place: number } | null>(null);
@@ -25,24 +25,24 @@
 </script>
 
 {#snippet refused()}
-  <p class="changed" role="status">This question changed; {#if lost}<a href={addressOf(root, lost.target, lost.id)} onclick={e => inside(e, () => { open(lost.id); changed = null; })}>open the conversation</a>{:else}open the conversation{/if}</p>
+  <p class="changed" role="status">This question changed; {#if lost}<a href={addressOf(root, placeOf(data, lost), lost.id)} onclick={e => inside(e, () => { open(lost.id); changed = null; })}>open the conversation</a>{:else}open the conversation{/if}</p>
 {/snippet}
 
 <section class="decisions" aria-label="Decisions waiting for you">
   <p class="head"><strong>Decisions</strong>{#if cards.length}<span class="count">{cards.length} waiting for you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
   {#each cards as { question, thread, goal }, place (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
-    {@const post = addressOf(root, thread.target, thread.id)}
+    {@const post = addressOf(root, placeOf(data, thread), thread.id)}
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       <p class="prose ask">{question.body}</p>
       <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}</div>
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time><span>{goal ? 'Goal' : 'Board'} <a href={addressOf(root, board)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={post} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)} ↗</a></p>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time><span>{goal ? 'Goal' : 'Board'} <a href={addressOf(root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={post} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}
   {#each also as thread (thread.id)}
-    <a class="also" data-also={thread.id} href={addressOf(root, thread.target, thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)} ↗</span></a>
+    <a class="also" data-also={thread.id} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)} ↗</span></a>
   {/each}
 </section>
 
@@ -54,10 +54,10 @@
   .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--need); background: var(--row); display: grid; gap: var(--g3); min-width: 0; }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
-  .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg-muted); max-width: 100%; overflow-wrap: anywhere; }
+  .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
-  time { color: var(--need); font-weight: 600; white-space: nowrap; }
+  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
   .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }

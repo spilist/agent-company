@@ -35,12 +35,21 @@ export const ATLAS: Workspace = {
   decisions: [{ question: 'atlas-comment-5', thread: 'atlas-decision', goal: 'atlas-goal' }],
   goals: [
     { mission: 'atlas-goal', title: 'First use works', closed: false, met: 1, dropped: 0, untouched: false, work: [
-      { task: 'atlas-task-1', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false },
-      { task: 'atlas-task-2', title: 'Decide the scope of the repair', judge: 'commander', phase: 'reported', label: 'Reported', standing: 'Reported · waiting for your judgement', undecided: true },
-      { task: 'atlas-task-3', title: 'Keep the failed caller', judge: 'atlas-judge', phase: 'accepted', label: 'Accepted', standing: 'Accepted', undecided: false }] },
-    { mission: 'atlas-goal-new', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false }] },
+      { task: 'atlas-task-1', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] },
+      { task: 'atlas-task-2', title: 'Decide the scope of the repair', judge: 'commander', phase: 'reported', label: 'Reported', standing: 'Reported · waiting for your judgement', undecided: true, conditions: [{ text: 'The first line of what is asked', square: 'undecided' }] },
+      { task: 'atlas-task-3', title: 'Keep the failed caller', judge: 'atlas-judge', phase: 'accepted', label: 'Accepted', standing: 'Accepted', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'met' }] }] },
+    { mission: 'atlas-goal-new', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
     { mission: 'atlas-goal-done', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
   ],
+  links: [{ group: 'Whiteboards', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
+  boards: { no_area: { goals: 3, threads: 4 }, list: [
+    { key: 'mission:atlas-goal', kind: 'goal', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
+    { key: 'mission:atlas-goal-new', kind: 'goal', title: 'The board reads as one product with overlord', threads: [], goals: [], readings: [] },
+    { key: 'area:company', kind: 'area', title: "The company's work", threads: [], goals: [], readings: ['deployment', 'runner', 'main branch', 'disk'] },
+    { key: 'area:board', kind: 'area', title: 'The board', threads: [], goals: [], readings: [] },
+    { key: 'other', kind: 'other', title: 'Everything else', threads: ['atlas-plain', 'atlas-done'], goals: [], readings: [] },
+    { key: 'mission:atlas-goal-done', kind: 'goal', title: 'Addresses survive reload', threads: [], goals: [], readings: [] },
+  ] },
   delivery: { attempts: [{ id: 'atlas-attempt', thread: 'atlas-decision', session: 'atlas-owner', provider_session: 'atlas-owner', generation: 0, messages: [{ id: 'atlas-comment-6', digest: 'atlas' }], sent_at: at(6), seen_at: null }], receivers: [], pending: [] },
   conditions: [
     condition('deployment', 'attention', 'waiting 70 minutes', { id: 1, kind: 'condition', cause: 'attention', began_at: at(1), placement: 'owner', state: 'told owner on atlas', told: 'atlas-owner' }),

@@ -22,7 +22,7 @@
   :global(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
   :global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--prose); }
   :global(.muted) { color: var(--dim); font-size: var(--fs-ui); line-height: 1.5; }
-  :global(.primary) { background: var(--accent-bg); color: var(--accent-fg); }
-  :global(.primary:hover) { background: var(--accent-bg-press); }
+  :global(.primary) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }
+  :global(.primary:hover) { background: var(--surface-hi); }
   :global(code) { font-family: var(--mono); overflow-wrap: anywhere; }
 </style>

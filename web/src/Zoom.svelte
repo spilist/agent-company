@@ -1,0 +1,62 @@
+<script lang="ts">
+  import Squares from './Squares.svelte';
+  import Conditions from './Conditions.svelte';
+  import WhiteboardView from './Whiteboard.svelte';
+  import { actorName, boardOf, addressOf, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  let { data, root, board, up, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; compose: (board: import('./workspace.ts').Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
+  const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
+  const drawn = $derived(boardOf(data, board.key));
+  const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
+  // What the goal's work last produced: its newest reports and the wiki pages its conversations published.
+  const products = $derived.by(() => {
+    const tasks = new Set(goal?.work.map(w => w.task));
+    const reports = data.journal.tasks.filter(t => tasks.has(t.id)).flatMap(t => t.reports.map(r => ({ at: r.recorded_at, kind: 'Report', title: t.revisions.at(-1)!.title, text: r.summary, thread: threadOf(t.id)?.id })));
+    const pages = data.wiki.publications.filter(p => p.head && board.threads.includes(p.thread)).map(p => ({ at: p.prepared_at, kind: 'Wiki', title: p.title, text: p.path, thread: p.thread }));
+    return [...reports, ...pages].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
+  });
+  const ago = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+</script>
+
+<section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
+  <p class="up"><a href={root} onclick={e => inside(e, up)}>← Company</a></p>
+  <h1>{board.title}</h1>
+  {#if goal}
+    <h2>Completion conditions</h2>
+    <p class="all"><Squares squares={goal.work.flatMap(w => w.conditions.map(c => c.square))} /></p>
+    {#each goal.work as work (work.task)}
+      <div class="work" data-phase={work.phase}>
+        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{work.title}</b></button><span>{work.standing} · {threadOf(work.task)?.session ? `${actorName(data, threadOf(work.task)!.session)} works` : 'no owner yet'} · judge {actorName(data, work.judge)}</span></p>
+        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
+      </div>
+    {/each}
+    {#if products.length}
+      <h2>Recent</h2>
+      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
+    {/if}
+  {/if}
+  {#if board.kind === 'area'}
+    <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
+    {#if board.readings.length}<h2>Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
+  {/if}
+  {#if drawn}<h2>Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
+</section>
+
+<style>
+  .zoom { padding: 4px 0 24px; max-width: 980px; }
+  .up { margin: 6px 0; }
+  h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
+  h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+  .all { margin: 0 0 8px; }
+  .work { margin: 8px 0 12px; }
+  .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
+  .doing span { color: var(--dim); font-size: var(--fs-ui); }
+  .doing-open { background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
+  .conds { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .conds li { display: grid; grid-template-columns: 1.4em 1fr; gap: 6px; align-items: baseline; }
+  .conds li span:last-child { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .products { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .products li { overflow-wrap: anywhere; }
+  .products span { display: block; color: var(--dim); font-size: var(--fs-ui); max-height: 3em; overflow: hidden; }
+  .canvas { padding: 6px 0; }
+</style>

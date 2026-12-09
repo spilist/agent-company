@@ -13,16 +13,18 @@ export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
-export interface Goal { mission: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean }[] }
+export interface Goal { mission: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[] }[] }
+export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
+/** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
+export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; title: string; threads: string[]; goals: string[]; readings: string[] }
 export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
-export type Depth = 'overview' | 'working';
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
-  threads: Thread[]; goals: Goal[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
+  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];
@@ -56,8 +58,8 @@ export function terminalLink(data: Workspace, thread: Thread, from: string): str
   const shown = data.panes?.[thread.id];
   return data.overlord && shown ? `${data.overlord}/t/${encodeURIComponent(shown.host)}/${encodeURIComponent(shown.pane.replace(/^%/, ''))}?from=${encodeURIComponent(from)}` : undefined;
 }
-/** The address of a board, or of a conversation on its board, under the page's root. */
-export const addressOf = (root: string, target: Target, thread?: string) => root + (thread ? [targetKey(target), thread] : target.kind === 'main' ? [] : [targetKey(target)]).map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/');
+/** The address of a whiteboard, or of a conversation on it, under the page's root. */
+export const addressOf = (root: string, key: string, thread?: string) => root + [key, ...(thread ? [thread] : [])].map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/');
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
 export function threadTitle(data: Workspace, thread: Thread): string {
   const frame = frameOf(data, thread);
@@ -78,6 +80,13 @@ export interface RecordedReview { id: string; proposal: string; recorder: string
 export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string }
 export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null }
 
+/** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
+export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
+  const last = data.comments.filter(c => c.thread === thread.id).at(-1);
+  return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
+}
+/** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
+export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 export function frameOf(data: Workspace, thread: Thread): Frame | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
 export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Workspace, target: Target): string {
@@ -87,18 +96,16 @@ export function parentTitle(data: Workspace, target: Target): string {
   if (target.kind === 'session') return actorName(data, target.id);
   return target.id;
 }
-export function boards(data: Workspace, selectedTarget?: Target): Board[] {
-  const items = new Map<string, Board>([['main', { key: 'main', target: { kind: 'main' }, title: 'Main', threads: [] }]]);
-  for (const thread of data.threads) {
-    const key = targetKey(thread.target);
-    if (!items.has(key)) items.set(key, { key, target: thread.target, title: parentTitle(data, thread.target), threads: [] });
-    items.get(key)!.threads.push(thread);
-  }
-  for (const mission of data.journal.missions) {
-    const target: Target = { kind: 'mission', id: mission.id };
-    const key = targetKey(target);
-    if (!items.has(key)) items.set(key, { key, target, title: parentTitle(data, target), threads: [] });
-  }
-  if (selectedTarget && !items.has(targetKey(selectedTarget))) items.set(targetKey(selectedTarget), { key: targetKey(selectedTarget), target: selectedTarget, title: parentTitle(data, selectedTarget), threads: [] });
-  return [...items.values()];
+/** The key of the whiteboard a conversation is on. */
+export const placeOf = (data: Workspace, thread: Thread) => data.boards.list.find(b => b.threads.includes(thread.id))?.key ?? 'other';
+/** The key of the whiteboard that draws a target: a goal's, or the one for everything else. */
+export function keyOfTarget(data: Workspace, target: Target): string {
+  const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
+  return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
+}
+/** What a post-it written on a whiteboard is about: its goal, or main; an area has no target. */
+export const targetOf = (board: Whiteboard): Target | null => board.kind === 'goal' ? { kind: 'mission', id: board.key.slice('mission:'.length) } : board.kind === 'other' ? { kind: 'main' } : null;
+export function boardOf(data: Workspace, key: string): Board | undefined {
+  const found = data.boards.list.find(b => b.key === key); const target = found && targetOf(found);
+  return found && target ? { key, target, title: found.title, threads: found.threads.flatMap(id => data.threads.filter(t => t.id === id)) } : undefined;
 }
