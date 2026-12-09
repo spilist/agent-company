@@ -111,7 +111,7 @@ The repository keeps four shell scripts and Rust replaces none of them, because 
 `.githooks/pre-commit` stays shell because git runs it on a fresh clone before any binary exists and its only logic is mapping one `git diff` status to an exit code.
 `.githooks/test-pre-commit` stays shell because it drives `git` and `make` in a scratch repository, and a Rust version would be longer.
 `.codex/context-hook.sh` stays shell because it verifies the `ac` generation it launches, so the verifier cannot live inside that binary.
-`.codex/build-context-hook.sh` stays shell because its manifests are read back by the launcher's `sha256sum -c`, and porting its locking, hashing, symlink swap and pruning to Rust costs more lines than the 54 it removes.
+`.codex/build-context-hook.sh` stays shell because its manifests are read back by the launcher's `sha256sum -c`, and porting its locking, hashing, symlink swap and pruning to Rust costs more lines than the 52 it removes.
 Makefile recipes with the most logic are `broken-models`, `test`, `doctor` and `hooks`; moving `broken-models` or `test` would need Java and Lean process handling in Rust for more lines than the shell loops, so they stay.
 
 ## Working
@@ -133,6 +133,8 @@ A clean tree is also the normal state of work waiting for review, so confirm wit
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
 In a slot, `make web-share` links each installed web package of the main checkout instead of installing them again.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
+In a slot, `make tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
+Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `make verify` replaces the main checkout's hook with its branch's, and the hook build and `make doctor` refuse it.
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
 Conversation imports keep [one copy of each provider log](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>) and append only its new bytes, so the archive grows with the logs and not with the number of imports; a rewritten log adds one more copy.
@@ -167,7 +169,8 @@ A Claude Code sidechain row among the main thread's ancestors is no longer shown
 A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `make context-hook-build` runs; rebuild every pinned generation after that revision.
 Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
-The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
+A build keeps the three newest generations, turns each older one into a link to the selected generation so that a path a session cites keeps running, and removes all but the thirty newest of those links.
+The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
 A build keeps the three newest generations and turns each older one into a link to the selected one, so a path cited in recovery text still runs; links older than seven days are removed.

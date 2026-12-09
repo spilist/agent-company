@@ -15,7 +15,16 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
   hash_check() { shasum -a 256 -c "$1" >/dev/null 2>&1; }
 fi
-if [ -z "$name" ] || [ ! -x "$generation/ac-context" ] || ! hash_check "$generation/binary.manifest"; then
+# The executable is hashed once per generation: a marker records the size, time and inode it and its
+# manifest had when the hash last matched, and any difference hashes again.
+binary_verified() {
+  stamp=$(stat -c '%s %y %i' "$generation/ac-context" "$generation/binary.manifest" 2>/dev/null) ||
+    stamp=$(stat -f '%z %m %i' "$generation/ac-context" "$generation/binary.manifest" 2>/dev/null) || stamp=
+  [ -n "$stamp" ] && [ "$name $stamp" = "$(cat .tools/context-verified 2>/dev/null)" ] && return 0
+  hash_check "$generation/binary.manifest" || return 1
+  [ -z "$stamp" ] || printf '%s\n' "$name $stamp" > .tools/context-verified 2>/dev/null || :
+}
+if [ -z "$name" ] || [ ! -x "$generation/ac-context" ] || ! binary_verified; then
   printf '%s\n' '{"systemMessage":"Agent Company context hook is unavailable or its executable failed verification; this input may not be captured. Run make context-hook-build to restore it."}'
   exit 0
 fi

@@ -43,12 +43,10 @@ ln -s "context-generations/${generation##*/}" "$tmp"
 mv -Tf "$tmp" .tools/context-current
 # In-flight hooks finish within seconds, and sessions cite a generation's path in recovery text.
 # Keep the three newest generations; an older one becomes a link to the selected one, so a cited
-# path still runs, and links older than a week are removed.
-selected=${generation##*/}
+# path still runs, and all but the thirty newest links are removed.
 ls -1dt .tools/context-generations/gen.* | while IFS= read -r old; do
-  [ -L "$old" ] && { ln -sfn "$selected" "$old"; continue; }
+  [ -L "$old" ] && { links=$((${links:-0} + 1)); [ "$links" -le 30 ] || rm "$old"; continue; }
   kept=$((${kept:-0} + 1))
   [ "$kept" -le 3 ] && continue
-  chmod -R u+w "$old" && rm -r "$old" && ln -s "$selected" "$old" || echo "Old hook generation $old was not removed." >&2
+  chmod -R u+w "$old" && rm -r "$old" && ln -s ../context-current "$old" || echo "Old hook generation $old was not removed." >&2
 done
-find .tools/context-generations -mindepth 1 -maxdepth 1 -type l -name 'gen.*' -mtime +7 -exec rm {} + || :
