@@ -84,6 +84,12 @@ fn generated_question_goal_message_and_condition_readings_match_lean() {
             works.push(vec![first, second]);
         }
     }
+    works.push(vec![Phase::Accepted, Phase::Running, Phase::Cancelled]);
+    works.push(vec![Phase::Accepted, Phase::Cancelled, Phase::Accepted]);
+    for phase in PHASES {
+        cases.push(json!({"rule":"phase","phase":phase}));
+        results.push(json!(generated::phase_label(phase)));
+    }
     for work in works {
         cases.push(json!({"rule":"goal","work":work}));
         results.push(json!(generated::goal_closed(&work)));
@@ -105,7 +111,10 @@ fn generated_question_goal_message_and_condition_readings_match_lean() {
 
 #[test]
 fn generated_interpretation_currency_matches_lean_around_equal_later_and_unreadable_times() {
-    let entries: [&[Option<u64>]; 8] = [
+    let entries: [&[Option<u64>]; 11] = [
+        &[Some(6), Some(4)],
+        &[None, Some(4)],
+        &[Some(4), Some(5), Some(3)],
         &[],
         &[Some(4)],
         &[Some(5)],
@@ -122,6 +131,45 @@ fn generated_interpretation_currency_matches_lean_around_equal_later_and_unreada
             for entries in entries {
                 cases.push(json!({"rule":"frame","basis":basis,"frame":frame,"entries":entries}));
                 results.push(json!(generated::frame_current(basis, frame, entries)));
+            }
+        }
+    }
+    assert_eq!(results, lean(&cases));
+}
+
+#[test]
+fn generated_concern_matches_lean_for_links_targets_interpretations_and_unrelated_work() {
+    let journal = [
+        ("task-a", "goal-a"),
+        ("task-b", "goal-a"),
+        ("task-c", "goal-c"),
+    ];
+    let interpretations = [
+        ("here", "goal-c"),
+        ("sibling", "task-a"),
+        ("here", "task-b"),
+    ];
+    let mut cases = vec![];
+    let mut results = vec![];
+    for target in [None, Some("task-a"), Some("goal-a"), Some("elsewhere")] {
+        for links in [
+            &[][..],
+            &["task-c"],
+            &["goal-a", "task-c"],
+            &["task-a", "task-a"],
+        ] {
+            for interpretations in [
+                &interpretations[..0],
+                &interpretations[..2],
+                &interpretations[1..],
+            ] {
+                for journal in [&journal[..0], &journal[..], &journal[2..]] {
+                    cases.push(json!({"rule":"concerned","thread":"here","target":target,"links":links,"interpretations":interpretations,"journal":journal}));
+                    results.push(json!(generated::concerned(
+                        &generated::named("here", target, links, interpretations),
+                        journal
+                    )));
+                }
             }
         }
     }

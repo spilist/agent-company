@@ -137,6 +137,41 @@ pub struct Thread {
     pub pending: bool,
 }
 
+/// The words a task's phase is shown with.
+#[rustfmt::skip]
+pub fn phase_label(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Ready => "Ready for pickup",
+        Phase::Running => "In progress",
+        Phase::Waiting => "Waiting on a condition",
+        Phase::Reported => "Needs consumer assessment",
+        Phase::Accepted => "Complete",
+        Phase::Cancelled => "Cancelled",
+    }
+}
+
+/// What an interpretation names: its conversation's target, its links, and what that conversation
+/// was interpreted into; `interpretations` pairs a conversation with what was made from it.
+#[rustfmt::skip]
+pub fn named(thread: &str, target: Option<&str>, links: &[&str], interpretations: &[(&str, &str)]) -> Vec<String> {
+    target.into_iter()
+        .chain(links.iter().copied())
+        .chain(interpretations.iter().filter(|(of, _)| *of == thread).map(|(_, object)| *object))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What an interpretation concerns: what it names, each named task's mission, and each named
+/// mission's tasks; `journal` pairs each task with its mission.
+#[rustfmt::skip]
+pub fn concerned(names: &[String], journal: &[(&str, &str)]) -> Vec<String> {
+    let touched = |id: &str| names.iter().any(|name| name == id);
+    names.iter().cloned()
+        .chain(journal.iter().filter(|(task, mission)| touched(task) || touched(mission))
+            .flat_map(|(task, mission)| [(*task).to_owned(), (*mission).to_owned()]))
+        .collect()
+}
+
 fn assessing(thread: &Thread) -> bool {
     thread.phase == Some(Phase::Reported) && thread.consumer
 }
@@ -163,15 +198,13 @@ pub fn status(thread: &Thread) -> Status {
     if !thread.owned {
         return Status::NeedsOwner;
     }
-    if thread.framed && matches!(thread.raised, Attention::Commander) {
-        return if thread.commander {
-            Status::YourAttention
-        } else {
-            Status::CommanderAttention
-        };
-    }
-    if thread.framed && matches!(thread.raised, Attention::Main) {
-        return Status::MainToResolve;
+    if thread.framed {
+        match thread.raised {
+            Attention::Commander if thread.commander => return Status::YourAttention,
+            Attention::Commander => return Status::CommanderAttention,
+            Attention::Main => return Status::MainToResolve,
+            Attention::Owner | Attention::None => (),
+        }
     }
     match thread.phase {
         Some(phase) => Status::Work(phase),
@@ -182,9 +215,11 @@ pub fn status(thread: &Thread) -> Status {
 
 /// Whether the conversation is counted among those that need the viewer.
 pub fn needs_me(thread: &Thread) -> bool {
-    thread.asked
-        || (thread.commander && thread.framed && matches!(thread.raised, Attention::Commander))
-        || assessing(thread)
+    let raised = match thread.raised {
+        Attention::Commander => true,
+        Attention::Owner | Attention::Main | Attention::None => false,
+    };
+    thread.asked || (thread.commander && thread.framed && raised) || assessing(thread)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

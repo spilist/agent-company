@@ -293,34 +293,93 @@ fn concurrent_bindings_have_one_winner_and_replay_does_not_advance_its_generatio
     assert_eq!(w.show()["commissions"][0]["generation"], 2);
 }
 
+fn inbox(w: &Workspace, session: &str) -> Value {
+    super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "inbox"])
+            .arg(&w.endpoint)
+            .arg(w.credential(session))
+            .arg(session)
+            .output()
+            .unwrap(),
+    )
+}
+fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
+    view[list]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item[key] == id)
+        .unwrap()
+}
+fn cancel(w: &Workspace, key: &str, task: &str) {
+    w.apply(key,"commander",json!({"operation":"cancel","task":task,"expected":thread(w,task)["basis"]["task"]["expected"],"reason":"The work is no longer needed."}));
+}
+fn current(w: &Workspace, id: &str) -> Value {
+    thread(w, id)["interpretation"].clone()
+}
+
 #[test]
 fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_its_viewer() {
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
+    assert_eq!(thread(&w, &main)["interpretation"], Value::Null);
+    assert_eq!(thread(&w, &task)["status"]["label"], "Ready for pickup");
+    let plain = w.apply("plain","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A conversation nobody has interpreted.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(thread(&w, &plain)["status"]["state"], "awaiting");
     w.apply("frame", "worker-a", frame(&w, &main));
-    let before = thread(&w, &main);
-    assert_eq!(
-        before["interpretation"],
-        json!({"frame":"frame","current":true})
-    );
+    assert_eq!(current(&w, &main), json!({"frame":"frame","current":true}));
+    assert_eq!(thread(&w, &main)["status"]["state"], "awaiting");
     assert_eq!(
         w.show()["goals"],
         json!([{"mission":mission,"title":"First use works","closed":false}])
     );
-    w.apply("cancel","commander",json!({"operation":"cancel","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"reason":"The interpreted work is no longer needed."}));
+    w.apply(
+        "more",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"One more constraint."}),
+    );
+    assert_eq!(current(&w, &main), json!({"frame":"frame","current":false}));
+    w.apply("frame-again", "worker-a", frame(&w, &main));
+    assert_eq!(
+        current(&w, &main),
+        json!({"frame":"frame-again","current":true})
+    );
+
+    let side = w.apply("side","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A second conversation that only links the goal.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let other = w.apply("other","commander",json!({"operation":"open","title":"Unrelated work","body":"Unrelated request","requirements":"Stay apart.","session":null,"consumer":"commander"}))["result"]["object"].as_str().unwrap().to_owned();
+    let mut linked = frame(&w, &side);
+    linked["links"] = json!([{"kind":"mission","id":mission}]);
+    w.apply("frame-side", "worker-a", linked);
+    w.apply("frame-other", "worker-a", frame(&w, &other));
+    let direct = thread(&w, &other);
+    assert_eq!(direct["interpretation"]["current"], true);
+    assert_eq!(direct["status"]["label"], "Work · Ready for pickup");
+    cancel(&w, "cancel-other", &other);
+    assert_eq!(thread(&w, &other)["basis"], direct["basis"]);
+    assert_eq!(current(&w, &other)["current"], false);
+    assert_eq!(current(&w, &side)["current"], true);
+    assert_eq!(current(&w, &main)["current"], true);
+
+    let before = thread(&w, &main);
+    cancel(&w, "cancel", &task);
     let after = thread(&w, &main);
     assert_eq!(after["basis"], before["basis"]);
     assert_eq!(
         after["interpretation"],
-        json!({"frame":"frame","current":false})
+        json!({"frame":"frame-again","current":false})
     );
     assert_eq!(
         after["status"],
         json!({"state":"new_input","label":"New input to consider","needs_me":false})
     );
-    assert_eq!(w.show()["goals"][0]["closed"], true);
+    assert_eq!(current(&w, &side)["current"], false);
+    let view = w.show();
+    assert_eq!(found(&view, "goals", "mission", &mission)["closed"], true);
     assert_eq!(thread(&w, &task)["status"]["label"], "Cancelled");
+    assert_eq!(view["task_labels"][&task], "Cancelled");
+
     w.apply("ask", "worker-a", question(&w, &main, "commander"));
     let view = w.show();
     assert_eq!(view["questions"][0]["state"], "yours");
@@ -328,6 +387,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
         thread(&w, &main)["status"],
         json!({"state":"your_decision","label":"Your decision","needs_me":true})
     );
+    assert_eq!(inbox(&w, "worker-a")["questions"][0]["state"], "waiting");
     let marks: Vec<_> = view["comments"]
         .as_array()
         .unwrap()
@@ -335,8 +395,67 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
         .filter(|c| c["thread"] == main.as_str())
         .map(|c| c["mark"].clone())
         .collect();
-    assert_eq!(
-        marks,
-        json!(["covered", "recent"]).as_array().unwrap().clone()
+    assert_eq!(marks, [json!("covered"), json!("covered"), json!("recent")]);
+    w.apply(
+        "later",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"The choice has changed."}),
     );
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    assert_eq!(thread(&w, &main)["status"]["state"], "question_stale");
+    w.apply("revoke","commander",json!({"operation":"revoke_commission","commission":"commission","reason":"The standing receiver is gone."}));
+    assert_eq!(thread(&w, &plain)["session"], Value::Null);
+    assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
+}
+
+#[test]
+fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let routed = |key: &str, session: &str| {
+        let mut command = work(&w, &main, &mission);
+        command["session"] = json!(session);
+        w.apply(key, "worker-a", command)["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let mine = routed("mine", "worker-a");
+    let theirs = routed("theirs", "worker-b");
+    w.apply("frame", "worker-a", frame(&w, &main));
+    cancel(&w, "cancel-mine", &mine);
+    w.apply("frame-again", "worker-a", frame(&w, &main));
+    w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
+    let narrowed = inbox(&w, "worker-a");
+    assert!(
+        narrowed["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != theirs.as_str())
+    );
+    for actor in ["worker-a", "commander"] {
+        let whole = super::success(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "show"])
+                .arg(&w.endpoint)
+                .arg(w.credential(actor))
+                .output()
+                .unwrap(),
+        );
+        let here = found(&whole, "threads", "id", &main);
+        assert_eq!(
+            here["interpretation"],
+            json!({"frame":"frame-again","current":false})
+        );
+        assert_eq!(found(&whole, "goals", "mission", &mission)["closed"], false);
+        if actor == "worker-a" {
+            assert_eq!(found(&narrowed, "threads", "id", &main), here);
+            assert_eq!(narrowed["goals"], whole["goals"]);
+        }
+    }
 }

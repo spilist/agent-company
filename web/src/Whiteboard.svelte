@@ -70,7 +70,7 @@
       {@const shortTitle = depth !== 'overview' && continuation && titlePrefix.length < title.length ? `${titlePrefix}…` : title}
       {@const preview = continuation ? `…${normalized.slice(titlePrefix.length)}` : recent?.body}
       {@const item = layout[thread.id]}
-      {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && !q.answer && !q.superseded_by && q.affects.length)}
+      {@const sharedQuestion = data.questions.find(q => q.thread === thread.id && q.state !== 'answered' && q.state !== 'superseded' && q.affects.length)}
       <article class="note" class:chosen={selected === thread.id} class:needs-attention={thread.status.needs_me} data-thread={thread.id} data-kind={board.target.kind} style:left={`${item.x}px`} style:top={`${item.y}px`} style:height={`${item.height}px`}>
         <div class="note-top"><span class="status">{thread.status.label}</span>{#if depth !== 'overview'}<button class="grip" aria-label={`Move ${threadTitle(data, thread)}`} onpointerdown={e => begin(e, thread.id, index)} onpointermove={move} onpointerup={() => drag = null} onpointercancel={() => drag = null} onclick={() => { if (moved) { moved = false; return; } positions[thread.id] = { x: item.x === 0 ? 246 : 0, y: item.y }; }}>⠿</button>{/if}</div>
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>

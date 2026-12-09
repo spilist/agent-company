@@ -439,12 +439,32 @@ fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_
     w.reject("unknown-worker", "unknown", take.clone());
     w.apply("pickup", "worker-a", take.clone());
     w.apply("pickup", "worker-a", take);
+    assert_eq!(
+        w.show()["threads"][0]["status"]["label"],
+        "Work · In progress"
+    );
     w.apply(
         "seen",
         "worker-a",
         json!({"operation":"acknowledge","thread":"ws-request-task","comment":"request"}),
     );
     w.apply("report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","summary":"Preserved and recovered.","evidence":[{"reference":"workspace:request","observation":"Original bytes match."}]}));
+    assert_eq!(
+        w.show()["threads"][0]["status"],
+        json!({"state":"your_assessment","label":"Your assessment","needs_me":true})
+    );
+    let owner = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-a"))
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        owner["threads"][0]["status"],
+        json!({"state":"work","label":"Work · Needs consumer assessment","needs_me":false})
+    );
     let assessment = json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"I recovered the original.","evidence":[{"reference":"workspace:request","observation":"Read the preserved original."}]});
     w.reject("self-accept", "worker-a", assessment.clone());
     w.apply("accept", "commander", assessment);
@@ -621,6 +641,8 @@ fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work()
     let view = w.show();
     let published = &view["wiki"]["publications"][0];
     assert_eq!(published["current"], true);
+    assert_eq!(published["status"], "Current · verified");
+    assert_eq!(view["threads"][0]["status"]["label"], "Work · Complete");
     let html = published["html"].as_str().unwrap();
     assert!(!html.contains("script") && !html.contains("javascript:") && !html.contains("<img"));
     assert_eq!(view["wiki"]["publications"].as_array().unwrap().len(), 1);
@@ -631,7 +653,20 @@ fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work()
         "different"
     );
     assert_eq!(changed["wiki"]["publications"][0]["current"], false);
+    assert_eq!(
+        changed["wiki"]["publications"][0]["status"],
+        "File different · unverified"
+    );
+    assert_eq!(changed["threads"][0]["status"]["state"], "knowledge_stale");
     std::fs::write(&path, original).unwrap();
+    w.apply("after-adoption","commander",json!({"operation":"comment","thread":"ws-request-task","body":"Input the adopted knowledge has not read."}));
+    let marks: Vec<_> = w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["mark"].clone())
+        .collect();
+    assert_eq!(marks, [json!("covered"), json!("uncovered")]);
     w.apply("reopen", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Reconsider","requirements":"New evidence","consumer":"commander","reason":"The operating condition changed."}));
     assert_eq!(w.show()["wiki"]["publications"][0]["current"], false);
 }
@@ -895,6 +930,20 @@ fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
         "worker-b",
         600,
         json!([{"subject":"main branch","level":"attention","summary":"another view"}]),
+    );
+    let listed: Vec<_> = w.show()["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["level"].clone(), c["subject"].clone()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (json!("attention"), json!("deployment")),
+            (json!("attention"), json!("main branch")),
+            (json!("ok"), json!("main branch"))
+        ]
     );
     let shown = |source: &str, subject: &str| {
         w.show()["conditions"]

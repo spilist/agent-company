@@ -12,7 +12,7 @@ function observation() {
   const thread: Thread = { id: 'conversation', target: { kind: 'main' }, revision: 1, generation: 1, session: 'owner', route_role: 'main', coverage: basis.coverage, basis, status: { state: 'main_to_resolve', label: 'Main to resolve', needs_me: false }, interpretation: { frame: 'frame', current: true } };
   const frame: Frame = { id: 'frame', thread: thread.id, actor: 'owner', basis: structuredClone(basis), title: 'Assess the result', summary: 'Technical assessment is pending.', next: 'The consumer assesses the report.', attention: 'main', links: [{ kind: 'task', id: 'work' }], evidence: [], recorded_at: framed };
   const entry = (object: string, recorded_at: string) => ({ sequence: 1, request: { key: 'record', actor: 'consumer', command: {} }, receipt: { object, recorded_at } });
-  const data: Workspace = { schema: 'ac.workspace.v3', actor: 'owner', sessions: [], grants: [], commissions: [], questions: [], interpretations: [], frames: [frame], threads: [thread], goals: [{ mission: 'goal', title: 'Goal', closed: false }], comments: [], wiki: { proposals: [], publications: [] }, delivery: { attempts: [], connectors: [], pending: [] }, journal: {
+  const data: Workspace = { schema: 'ac.workspace.v3', actor: 'owner', sessions: [], grants: [], commissions: [], questions: [], interpretations: [], frames: [frame], threads: [thread], goals: [{ mission: 'goal', title: 'Goal', closed: false }], task_labels: { work: 'Needs consumer assessment' }, comments: [], wiki: { proposals: [], publications: [] }, delivery: { attempts: [], connectors: [], pending: [] }, journal: {
     schema: 'ac.journal.v1', store: 'test-only', observed_at: assessed, missions: [{ id: 'goal', revisions: [] }],
     tasks: [{ id: 'work', mission: 'goal', state: { phase: 'reported', revision: 2, generation: 2 }, current_sortie: 'sortie', latest_report: 'report', reference: null, revisions: [], sorties: [], reports: [], assessments: [] }],
     entries: [entry('work', before)],
@@ -42,7 +42,7 @@ test('the board and conversation follow the reported currency of an interpretati
   await card.locator('.note-content').click();
   await expect(pane.getByText('CURRENT INTERPRETATION', { exact: true })).toBeVisible();
 
-  task.state.phase = 'accepted';
+  task.state.phase = 'accepted'; data.task_labels.work = 'Complete';
   task.assessments.push({ id: 'assessment', report: 'report', basis: { mission_revision: 1, revision: 2, generation: 2 }, consumer: 'consumer', verdict: 'accept', summary: 'Accepted technical result.', evidence: [], recorded_at: assessed });
   data.journal.entries.push(entry(task.id, assessed));
   thread.interpretation = { frame: frame.id, current: false }; thread.status = { state: 'new_input', label: 'New input to consider', needs_me: false };

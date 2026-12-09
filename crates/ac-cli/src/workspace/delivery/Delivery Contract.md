@@ -37,6 +37,7 @@ Each poll claims one conversation, so held input can wait longer than its hold b
 Due is computed from the controller's clock when a connector polls; a poll that finds nothing due records its observation and claims nothing.
 Setting a hold leaves the route generation alone, so a delivery in flight stays current and reassignment or a successor's binding keeps the hold.
 Pending input reports `due_at` while it is held, and a blocking attempt is reported beside it.
+Each attempt in the snapshot and in a delivery read carries a `label`, its display wording, and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; an attempt left uncertain or submitted on a replaced route is labelled stale.
 A batch holds at most fifty messages, oldest first.
 A delivery read of a task conversation returns every comment.
 A read of any other conversation returns its first comment, marked as the standing instruction, the selected messages and up to twenty comments before them, with the numbers of earlier and later comments not shown.

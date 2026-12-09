@@ -18,7 +18,7 @@ export type Depth = 'overview' | 'working' | 'evidence';
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];
-  threads: Thread[]; goals: { mission: string; title: string; closed: boolean }[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
+  threads: Thread[]; goals: { mission: string; title: string; closed: boolean }[]; task_labels: Record<string, string>; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   delivery: { attempts: DeliveryAttempt[]; connectors: Connector[]; pending: { thread: string; session: string; count: number; blocked_by: string | null; due_at?: string }[] };
   conditions?: Condition[];
   main_conversation?: string | null;
@@ -31,7 +31,6 @@ export interface SavedSubmission { input: Submission; actor: string; draft: stri
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };
 }
-export const phaseName = { ready: 'Ready for pickup', running: 'In progress', waiting: 'Waiting on a condition', reported: 'Needs consumer assessment', accepted: 'Complete', cancelled: 'Cancelled' };
 export function safeLink(value: string): string | undefined {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : undefined; }
   catch { return undefined; }

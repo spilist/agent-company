@@ -124,26 +124,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             .query_map([&comment.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         comments.push(comment);
     }
-    if session.is_some() {
-        journal.tasks.retain(|task| {
-            threads
-                .iter()
-                .any(|t| matches!(&t.target,Target::Task{id} if id == &task.id))
-        });
-        journal.missions.retain(|mission| {
-            journal.tasks.iter().any(|t| t.mission == mission.id)
-                || threads
-                    .iter()
-                    .any(|t| matches!(&t.target,Target::Mission{id} if id == &mission.id))
-        });
-        journal.entries.retain(|entry| {
-            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-                || journal
-                    .missions
-                    .iter()
-                    .any(|m| m.id == entry.receipt.object)
-        });
-    }
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -188,6 +168,28 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             delivery: &delivery,
         },
     )?;
+    let mut goals = super::board::goals(&journal);
+    if session.is_some() {
+        journal.tasks.retain(|task| {
+            threads
+                .iter()
+                .any(|t| matches!(&t.thread.target,Target::Task{id} if id == &task.id))
+        });
+        journal.missions.retain(|mission| {
+            journal.tasks.iter().any(|t| t.mission == mission.id)
+                || threads
+                    .iter()
+                    .any(|t| matches!(&t.thread.target,Target::Mission{id} if id == &mission.id))
+        });
+        journal.entries.retain(|entry| {
+            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
+                || journal
+                    .missions
+                    .iter()
+                    .any(|m| m.id == entry.receipt.object)
+        });
+    }
+    goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     Ok(View {
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
@@ -196,7 +198,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         frames,
         questions,
         interpretations,
-        goals: super::board::goals(&journal),
+        goals,
+        task_labels: super::board::phases(&journal),
         journal,
         sessions,
         threads,

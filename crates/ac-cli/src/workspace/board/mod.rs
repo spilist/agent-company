@@ -8,7 +8,7 @@ use generated::Asking;
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 
 /// A conversation's standing for the one looking at it.
 #[derive(Debug, Serialize)]
@@ -40,72 +40,70 @@ pub struct Goal {
     pub closed: bool,
 }
 
-fn millis(db: &Connection, time: &str) -> Result<Option<u64>> {
-    let value: Option<i64> = db.query_row(
-        "SELECT CAST(ROUND((julianday(?1)-2440587.5)*86400000.0) AS INTEGER)",
-        [time],
-        |row| row.get(0),
-    )?;
-    Ok(value.and_then(|value| u64::try_from(value).ok()))
+/// Reads each distinct time once for a snapshot.
+struct Times<'a> {
+    db: &'a Connection,
+    read: HashMap<String, Option<u64>>,
 }
 
-/// The missions and tasks an interpretation concerns: its conversation's target, its links, what
-/// the conversation was interpreted into, and each such task's mission and mission's tasks.
-fn concerned<'a>(
-    thread: &'a Thread,
-    frame: &'a Frame,
-    interpretations: &'a [Value],
-    journal: &'a Journal,
-) -> HashSet<&'a str> {
-    let mut tasks = HashSet::new();
-    let mut missions = HashSet::new();
-    for target in std::iter::once(&thread.target).chain(&frame.links) {
-        match target {
-            Target::Task { id } => tasks.insert(id.as_str()),
-            Target::Mission { id } => missions.insert(id.as_str()),
-            _ => false,
-        };
-    }
-    for interpretation in interpretations.iter().filter(|i| i["thread"] == thread.id) {
-        if let Some(object) = interpretation["object"].as_str() {
-            if interpretation["kind"] == "work" {
-                tasks.insert(object);
-            } else {
-                missions.insert(object);
-            }
+impl Times<'_> {
+    fn millis(&mut self, time: &str) -> Result<Option<u64>> {
+        if let Some(known) = self.read.get(time) {
+            return Ok(*known);
         }
+        let value: Option<i64> = self.db.query_row(
+            "SELECT CAST(ROUND((julianday(?1)-2440587.5)*86400000.0) AS INTEGER)",
+            [time],
+            |row| row.get(0),
+        )?;
+        let value = value.and_then(|value| u64::try_from(value).ok());
+        self.read.insert(time.to_owned(), value);
+        Ok(value)
     }
-    let mut objects: HashSet<&str> = tasks.union(&missions).copied().collect();
-    for task in &journal.tasks {
-        if tasks.contains(task.id.as_str()) || missions.contains(task.mission.as_str()) {
-            objects.extend([task.id.as_str(), task.mission.as_str()]);
-        }
+}
+
+fn object(target: &Target) -> Option<&str> {
+    match target {
+        Target::Task { id } | Target::Mission { id } => Some(id),
+        Target::Session { .. } | Target::Main | Target::Document { .. } => None,
     }
-    objects
 }
 
 fn interpretation(
-    db: &Connection,
+    times: &mut Times,
     thread: &Thread,
-    frames: &[Frame],
-    interpretations: &[Value],
-    journal: &Journal,
+    sources: &Sources,
 ) -> Result<Option<Interpretation>> {
-    let Some(frame) = frames.iter().rev().find(|f| f.thread == thread.id) else {
+    let Some(frame) = sources.frames.iter().rev().find(|f| f.thread == thread.id) else {
         return Ok(None);
     };
-    let objects = concerned(thread, frame, interpretations, journal);
-    let entries = journal
-        .entries
+    let links: Vec<&str> = frame.links.iter().filter_map(object).collect();
+    let interpretations: Vec<(&str, &str)> = sources
+        .interpretations
         .iter()
-        .filter(|entry| objects.contains(entry.receipt.object.as_str()))
-        .map(|entry| millis(db, &entry.receipt.recorded_at))
-        .collect::<Result<Vec<_>>>()?;
+        .filter_map(|i| Some((i["thread"].as_str()?, i["object"].as_str()?)))
+        .collect();
+    let journal: Vec<(&str, &str)> = sources
+        .journal
+        .tasks
+        .iter()
+        .map(|task| (task.id.as_str(), task.mission.as_str()))
+        .collect();
+    let objects = generated::concerned(
+        &generated::named(&thread.id, object(&thread.target), &links, &interpretations),
+        &journal,
+    );
+    let mut entries = vec![];
+    for entry in &sources.journal.entries {
+        if objects.contains(&entry.receipt.object) {
+            entries.push(times.millis(&entry.receipt.recorded_at)?);
+        }
+    }
     Ok(Some(Interpretation {
         frame: frame.id.clone(),
         current: generated::frame_current(
             frame.basis == thread.basis,
-            millis(db, &frame.recorded_at)?,
+            times.millis(&frame.recorded_at)?,
             &entries,
         ),
     }))
@@ -127,16 +125,14 @@ pub fn threads(
     threads: Vec<Thread>,
     sources: &Sources,
 ) -> Result<Vec<ThreadView>> {
+    let mut times = Times {
+        db,
+        read: HashMap::new(),
+    };
     threads
         .into_iter()
         .map(|thread| {
-            let interpretation = interpretation(
-                db,
-                &thread,
-                sources.frames,
-                sources.interpretations,
-                sources.journal,
-            )?;
+            let interpretation = interpretation(&mut times, &thread, sources)?;
             let frame = interpretation
                 .as_ref()
                 .and_then(|i| sources.frames.iter().find(|f| f.id == i.frame));
@@ -212,9 +208,18 @@ pub fn goals(journal: &Journal) -> Vec<Goal> {
         .collect()
 }
 
+/// The words each task's phase is shown with, by task.
+pub fn phases(journal: &Journal) -> BTreeMap<String, &'static str> {
+    journal
+        .tasks
+        .iter()
+        .map(|task| (task.id.clone(), generated::phase_label(task.state.phase)))
+        .collect()
+}
+
 /// Marks each message against what its conversation's adopted knowledge and latest interpretation read.
 pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
-    let mut places = std::collections::HashMap::<String, u64>::new();
+    let mut places = HashMap::<String, u64>::new();
     for comment in comments {
         let adopted = wiki
             .publications

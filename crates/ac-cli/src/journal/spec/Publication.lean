@@ -103,6 +103,9 @@ theorem an_unrecorded_selection_is_not_read_as_none_selected (ready : Bool) :
     critiqueLabel none ready ≠ "Independent critique not selected" := by
   cases ready <;> decide
 
+theorem any_selected_critique_reads_as_an_unrecorded_selection_does (count : Nat) (ready : Bool) :
+    critiqueLabel (some (count + 1)) ready = critiqueLabel none ready := by simp [critiqueLabel]
+
 def observed : List (Option File) := none :: files.map some
 
 def rustEnum (name : String) (variants : List String) : String :=
