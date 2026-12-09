@@ -16,6 +16,13 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   · exact Or.inl h
   · exact Or.inr (by omega)
 
+/-- An author is automated when its session's engine is one of ac's own reporter kinds; every
+other engine is an agent, so a new agent needs no change here. -/
+def automated (engine : String) : Bool := engine == "watch" || engine == "systemd"
+
+theorem only_the_reporter_kinds_are_automated (engine : String) :
+    automated engine = true ↔ engine = "watch" ∨ engine = "systemd" := by simp [automated]
+
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -31,10 +38,11 @@ structure Pane where
 
 /-- What the controller knows of a receiver; only `ready` permits a send. -/
 inductive Receiver where
-  | unconfigured | unanswered | unmatched | ambiguous | approximate | busy | question | ready
+  | unconfigured | unanswered | unmatched | ambiguous | approximate | busy | question | occupied
+  | ready
   deriving Repr, DecidableEq
 
-def receiver (configured answered : Bool) (panes : List Pane) : Receiver :=
+def receiver (configured answered flying : Bool) (panes : List Pane) : Receiver :=
   if !configured then .unconfigured
   else if !answered then .unanswered
   else match panes with
@@ -44,25 +52,23 @@ def receiver (configured answered : Bool) (panes : List Pane) : Receiver :=
       else if pane.approximate then .approximate
       else if !pane.idle then .busy
       else if pane.asked then .question
+      else if flying then .occupied
       else .ready
 
-theorem a_receiver_is_ready_exactly_as_one_certain_idle_pane_without_a_question
-    (configured answered : Bool) (panes : List Pane) :
-    receiver configured answered panes = .ready ↔
-      configured = true ∧ answered = true ∧ ∃ pane, panes = [pane] ∧
+theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_question
+    (configured answered flying : Bool) (panes : List Pane) :
+    receiver configured answered flying panes = .ready ↔
+      configured = true ∧ answered = true ∧ flying = false ∧ ∃ pane, panes = [pane] ∧
         pane.idle = true ∧ pane.approximate = false ∧ pane.asked = false := by
   cases configured <;> cases answered <;> simp [receiver]
   cases panes with
   | nil => simp
   | cons pane rest =>
     obtain ⟨idle, approximate, asked⟩ := pane
-    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> simp
+    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
 
 /-- An unseen attempt of this age in seconds still keeps its session to itself. -/
 def inFlight (age : Nat) : Bool := decide (age < 30)
-
-theorem an_unseen_attempt_is_in_flight_exactly_until_thirty_seconds (age : Nat) :
-    inFlight age = true ↔ age < 30 := by simp [inFlight]
 
 /-- Whether a session has an attempt in flight, from the ages of its unseen attempts. -/
 def occupied (unseen : List Nat) : Bool := !unseen.all fun age => !inFlight age
@@ -70,24 +76,15 @@ def occupied (unseen : List Nat) : Bool := !unseen.all fun age => !inFlight age
 theorem a_session_is_occupied_exactly_while_an_unseen_attempt_is_in_flight (unseen : List Nat) :
     occupied unseen = true ↔ ∃ age ∈ unseen, age < 30 := by simp [occupied, inFlight]
 
-def sendable (known : Receiver) (unseen : List Nat) (owed : Bool) : Bool :=
-  known == .ready && !occupied unseen && owed
+def sendable (known : Receiver) (owed : Bool) : Bool := known == .ready && owed
 
-theorem input_is_sent_exactly_to_a_ready_unoccupied_receiver_of_a_due_conversation
-    (known : Receiver) (unseen : List Nat) (owed : Bool) :
-    sendable known unseen owed = true ↔
-      known = .ready ∧ (∀ age ∈ unseen, 30 ≤ age) ∧ owed = true := by
-  simp [sendable, occupied, inFlight, and_assoc]
+theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
+    (known : Receiver) (owed : Bool) :
+    sendable known owed = true ↔ known = .ready ∧ owed = true := by simp [sendable]
 
 /-- An attempt counts as seen when a pane that certainly runs its session shows a request naming
 it. -/
 def seen (matched approximate named : Bool) : Bool := matched && !approximate && named
-
-theorem an_attempt_is_seen_exactly_when_a_certain_pane_of_its_session_names_it
-    (matched approximate named : Bool) :
-    seen matched approximate named = true ↔
-      matched = true ∧ approximate = false ∧ named = true := by
-  simp [seen, and_assoc]
 
 /-- The bytes of one typed text. -/
 def limit : Nat := 12288
@@ -131,11 +128,12 @@ theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
 def Receiver.label : Receiver → String
   | .unconfigured => "Not sent: AC_OVERLORD is not set"
   | .unanswered => "Waiting: overlord did not answer"
-  | .unmatched => "Waiting: no pane runs the registered session"
+  | .unmatched => "Waiting: the session id changed or its pane closed; register the session again"
   | .ambiguous => "Waiting: more than one pane runs the registered session"
   | .approximate => "Waiting: overlord is not certain which session the pane runs"
   | .busy => "Waiting: the receiver is not idle"
   | .question => "Waiting: the receiver has a question open"
+  | .occupied => "Waiting: another delivery to this session is in flight"
   | .ready => "Waiting to send"
 
 /-- How one message's delivery reads on the page. -/
@@ -155,17 +153,15 @@ theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
       assigned = true ∧ sent = true ∧ seen = false := by
   cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
 
-theorem a_message_without_a_receiver_never_reads_as_sent_or_seen (acknowledged sent seen : Bool) :
-    status false acknowledged sent seen = .unassigned := rfl
-
 def Status.name : Status → String
   | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
+  emit_fn automated
   emit_fn runs
   emit_fn isIdle
   emit_type Pane

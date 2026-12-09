@@ -146,7 +146,7 @@ fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, panes);
     w.start();
-    for (id, engine) in [("worker-a", "codex"), ("automat", "jobs")] {
+    for (id, engine) in [("worker-a", "codex"), ("automat", "watch")] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("thread-{id}"),"label":id}));
     }
     let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
@@ -208,7 +208,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(first, sent);
     let attempt = &view["delivery"]["attempts"][0];
     assert_eq!(attempt["id"], id);
-    assert_eq!(attempt["pane"], "%1");
     assert_eq!(attempt["provider_session"], OWN);
     assert!(attempt["sent_at"].is_string() && attempt["seen_at"].is_null());
     assert_eq!(view["delivery"]["pending"], json!([]));
@@ -217,6 +216,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     say(&w, "commander", &thread, "second");
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "one text in flight");
+    receiver(&w, "occupied");
     w.stop();
     w.start();
     stand.rounds();
@@ -274,7 +274,12 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
     assert_eq!(stand.posts(500).len(), 1, "never sent again");
     assert_eq!(stand.posts(200).len(), 2, "never sent again");
     let view = w.show();
-    assert_eq!(view["delivery"]["attempts"][2]["id"], lost["id"]);
+    let failed = &view["delivery"]["attempts"][2];
+    assert_eq!(failed["id"], lost["id"]);
+    assert!(
+        failed["problem"].as_str().unwrap().contains("broken"),
+        "{failed}"
+    );
     assert_eq!(view["delivery"]["pending"], json!([]));
 
     say(&w, "automat", &thread, "late");
@@ -285,7 +290,14 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
         &w,
         "UPDATE workspace_comments SET recorded_at='not a time' WHERE id='late'",
     );
-    stand.post(200, 2);
+    let both = format!("{} {}", lost["id"], stand.post(200, 2)["id"]);
+    sql(&w, EXPIRE);
+    stand.set(vec![own(json!({"latest_request":both}))]);
+    until("a text seen late", || seen(&w, 3).then_some(()));
+    assert!(
+        !seen(&w, 2),
+        "only the latest attempt of a session is watched"
+    );
 }
 
 #[test]

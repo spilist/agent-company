@@ -15,10 +15,6 @@ pub struct Delivery {
     pub thread: String,
     pub generation: u64,
     pub messages: Vec<Message>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub legacy: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -27,12 +23,15 @@ pub struct Attempt {
     pub delivery: Delivery,
     pub sent_at: String,
     pub seen_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Deserialize, Serialize)]
 pub struct Observation {
     pub session: String,
     pub receiver: Receiver,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     pub detail: String,
     pub observed_at: String,

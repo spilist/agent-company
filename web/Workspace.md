@@ -63,13 +63,19 @@ The typed text is the message: the line `Agent Company delivery ID`, the convers
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
 The page shows a message as written, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
-`/clear` in Claude Code starts a new provider session: the registered session then reads "no pane runs the registered session", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
+`/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
-Before upgrading from a release that had pane connectors, run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists.
-The upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
-Then delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.
-Read `delivery.pending` before setting `AC_OVERLORD`: whatever is unread for a session is typed to it once its pane is ready, so first acknowledge, with the `acknowledge` operation, what must not be typed.
-Reload every open workspace page after the upgrade, because an older page cannot read the new delivery fields.
+Upgrade in this order:
+
+1. Run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists; the upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
+2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not sent".
+3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation, what must not be typed: whatever stays unread is typed once its receiver is ready.
+4. Add the overlord check below to the host's standing checks; it is required, because an unreachable overlord otherwise shows only beside pending input.
+5. Set `AC_OVERLORD`, restart `agent-company-workspace`, and reload every open workspace page.
+6. Delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.
+
+The store upgrade is one-way: going back means restoring the backup taken by the upgrade and losing what was recorded since.
+Unsetting `AC_OVERLORD` and restarting stops all typing without going back.
 
 ## Show standing conditions
 
@@ -86,7 +92,8 @@ Each command prints at most one summary line and exits 0 when nothing needs atte
 
 ```json
 {"every_seconds": 60, "valid_seconds": 600, "unknown_seconds": 900, "settle_seconds": 300, "checks": [
-  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
+  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]},
+  {"subject": "overlord", "owner": "SESSION", "command": ["sh", "-c", "curl -fsS -m 5 -H 'X-Overlord: ac' -o /dev/null 'http://127.0.0.1:7378/api/sessions?watcher=1' || { echo 'overlord does not answer'; exit 1; }"]}
 ]}
 ```
 
@@ -115,7 +122,7 @@ To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "com
 
 ## Hold automated input
 
-A process registered with an engine outside the providers, such as `systemd`, posts automated input with `comment` like any other identity.
+A process registered with one of ac's reporter engines, `watch` or `systemd`, posts automated input with `comment` like any other identity; any other engine is an agent, whose input never waits.
 For automated input that may wait, give its conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
 Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
 Create that conversation with `discuss` on the receiving session and state in its first comment what it is for; a typed text carries only the new messages and the number of earlier ones, which the receiver reads with `ac workspace show`.

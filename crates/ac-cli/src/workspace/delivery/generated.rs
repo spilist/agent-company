@@ -1,5 +1,5 @@
 // Generated from journal/spec/Delivery.lean.
-pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n";
+pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n";
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
@@ -7,6 +7,14 @@ pub const RULES: &str = "Input is typed into a receiver's pane through overlord.
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn due(hold: u64, age: u64, direct: bool) -> bool {
     direct || (hold <= age)
+}
+
+/// An author is automated when its session's engine is one of ac's own reporter kinds; every
+/// other engine is an agent, so a new agent needs no change here.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn automated(engine: &str) -> bool {
+    (*engine == *(&"watch".to_owned())) || (*engine == *(&"systemd".to_owned()))
 }
 
 /// Whether a pane overlord lists runs a registered session: its session is the registered
@@ -43,12 +51,13 @@ pub enum Receiver {
     Approximate,
     Busy,
     Question,
+    Occupied,
     Ready,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn receiver(configured: bool, answered: bool, panes: &[Pane]) -> Receiver {
+pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) -> Receiver {
     if !configured {
         Receiver::Unconfigured
     } else if !answered {
@@ -65,6 +74,8 @@ pub fn receiver(configured: bool, answered: bool, panes: &[Pane]) -> Receiver {
                     Receiver::Busy
                 } else if pane.asked {
                     Receiver::Question
+                } else if flying {
+                    Receiver::Occupied
                 } else {
                     Receiver::Ready
                 }
@@ -79,11 +90,12 @@ pub fn receiver_label(x: Receiver) -> String {
     match x {
         Receiver::Unconfigured => "Not sent: AC_OVERLORD is not set".to_owned(),
         Receiver::Unanswered => "Waiting: overlord did not answer".to_owned(),
-        Receiver::Unmatched => "Waiting: no pane runs the registered session".to_owned(),
+        Receiver::Unmatched => "Waiting: the session id changed or its pane closed; register the session again".to_owned(),
         Receiver::Ambiguous => "Waiting: more than one pane runs the registered session".to_owned(),
         Receiver::Approximate => "Waiting: overlord is not certain which session the pane runs".to_owned(),
         Receiver::Busy => "Waiting: the receiver is not idle".to_owned(),
         Receiver::Question => "Waiting: the receiver has a question open".to_owned(),
+        Receiver::Occupied => "Waiting: another delivery to this session is in flight".to_owned(),
         Receiver::Ready => "Waiting to send".to_owned(),
     }
 }
@@ -104,8 +116,8 @@ pub fn occupied(unseen: &[u64]) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn sendable(known: Receiver, unseen: &[u64], owed: bool) -> bool {
-    ((known == Receiver::Ready) && !occupied(unseen)) && owed
+pub fn sendable(known: Receiver, owed: bool) -> bool {
+    (known == Receiver::Ready) && owed
 }
 
 /// An attempt counts as seen when a pane that certainly runs its session shows a request naming
@@ -183,6 +195,7 @@ impl crate::test_lean::Case for Receiver {
             "Approximate" => Self::Approximate,
             "Busy" => Self::Busy,
             "Question" => Self::Question,
+            "Occupied" => Self::Occupied,
             "Ready" => Self::Ready,
             other => panic!("{other}"),
         }
@@ -196,6 +209,7 @@ impl crate::test_lean::Case for Receiver {
             Self::Approximate => serde_json::json!(["Approximate"]),
             Self::Busy => serde_json::json!(["Busy"]),
             Self::Question => serde_json::json!(["Question"]),
+            Self::Occupied => serde_json::json!(["Occupied"]),
             Self::Ready => serde_json::json!(["Ready"]),
         }
     }
@@ -207,13 +221,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "due" => due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "automated" => automated(&<String>::read(&args[0])).show(),
         "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
-        "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Pane>>::read(&args[2])).show(),
+        "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
-        "sendable" => sendable(Case::read(&args[0]), &<Vec<u64>>::read(&args[1]), Case::read(&args[2])).show(),
+        "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seen" => seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "limit" => limit().show(),
         "most" => most().show(),

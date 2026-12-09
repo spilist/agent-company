@@ -10,8 +10,9 @@ use crate::{
 use rusqlite::{Connection, params};
 use std::{fs, path::Path};
 
-const DIRECT: &str = "(c.actor='commander' OR EXISTS(SELECT 1 FROM workspace_sessions s WHERE s.id=c.actor AND json_extract(s.document,'$.engine') IN ('codex','claude')))";
+const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
 struct Waiting {
@@ -22,11 +23,15 @@ struct Waiting {
 
 impl Waiting {
     fn read(db: &Connection, thread: &str, session: &str) -> Result<Self> {
-        let (oldest, direct) = db.query_row(
-            &format!("SELECT MIN(recorded_at),COALESCE(MAX({DIRECT}),0) {UNREAD}"),
+        let oldest: Option<String> = db.query_row(
+            &format!("SELECT MIN(recorded_at) {UNREAD}"),
             params![thread, session],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?)),
+            |r| r.get(0),
         )?;
+        let direct = db
+            .prepare(&format!("SELECT DISTINCT {ENGINE} {UNREAD}"))?
+            .query_map(params![thread, session], |r| r.get::<_, String>(0))?
+            .any(|engine| engine.is_ok_and(|engine| !generated::automated(&engine)));
         Ok(Self {
             hold: threads::held(db, thread)?,
             oldest: oldest.unwrap_or_default(),
@@ -81,9 +86,9 @@ fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
     Ok(pending)
 }
 
-fn unseen(db: &Connection, session: Option<&str>) -> Result<Vec<u64>> {
+fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
-        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND (?1 IS NULL OR session=?1)")?
+        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1")?
         .query_map([session], |r| r.get::<_, Option<i64>>(0))?
         .map(|age| Ok(u64::try_from(age?.unwrap_or(0).max(0))?))
         .collect::<Result<_>>()
@@ -91,24 +96,29 @@ fn unseen(db: &Connection, session: Option<&str>) -> Result<Vec<u64>> {
 
 pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
     let attempts = db
-        .prepare("SELECT document,sent_at,seen_at FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
-        .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
+        .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .map(|row| {
-            let (document, sent_at, seen_at): (String, String, Option<String>) = row?;
+            let (document, sent_at, seen_at, problem) = row?;
             Ok(Attempt {
                 delivery: serde_json::from_str(&document)?,
                 sent_at,
                 seen_at,
+                problem,
             })
         })
         .collect::<Result<_>>()?;
+    let mut receivers: Vec<Observation> = journal::store::query(
+        db,
+        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
+        [session],
+    )?;
+    for seen in &mut receivers {
+        seen.label = generated::receiver_label(seen.receiver);
+    }
     Ok(Projection {
         attempts,
-        receivers: journal::store::query(
-            db,
-            "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
-            [session],
-        )?,
+        receivers,
         pending: pending(db, session)?,
     })
 }
@@ -127,15 +137,13 @@ fn claim(
     root: &Path,
     session: &Session,
     known: Receiver,
-    pane: &str,
 ) -> Result<Option<(String, String)>> {
     let tx = journal::store::begin(db)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
-    let flights = unseen(&tx, Some(&session.id))?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id))? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
-        if generated::sendable(known, &flights, waiting.due(&tx, &at)?) {
+        if generated::sendable(known, waiting.due(&tx, &at)?) {
             due.push((
                 waiting.hold > 0 && !waiting.direct,
                 waiting.oldest,
@@ -148,9 +156,9 @@ fn claim(
         return Ok(None);
     };
     let rows = tx
-        .prepare(&format!("SELECT id,digest,actor,recorded_at,NOT {DIRECT},source,body,sequence {UNREAD} ORDER BY sequence LIMIT ?3"))?
+        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence {UNREAD} ORDER BY sequence LIMIT ?3"))?
         .query_map(params![thread, session.id, i64::try_from(generated::most())?], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, bool>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let (generation, kind, earlier): (i64, String, i64) = tx.query_row(
@@ -161,25 +169,20 @@ fn claim(
     let id = identity()?;
     let heading = render::heading(&id, &kind, &thread, earlier);
     let mut blocks = vec![];
-    for (id, _, actor, at, automated, source, body, _) in &rows {
+    for (id, _, actor, at, engine, source, body, _) in &rows {
         blocks.push(render::block(
             heading.len(),
             &render::Entry {
                 id,
                 actor,
                 at,
-                automated: *automated,
+                automated: generated::automated(engine),
                 images: images::from_source(source)?.len(),
                 body,
             },
         ));
     }
-    let sizes: Vec<u64> = blocks.iter().map(|b| b.len() as u64).collect();
-    let count = usize::try_from(generated::batch(
-        generated::budget(heading.len() as u64),
-        generated::most(),
-        &sizes,
-    ))?;
+    let (count, text) = render::text(heading, &blocks);
     if count == 0 {
         return Ok(None);
     }
@@ -196,8 +199,6 @@ fn claim(
                 digest: row.1.clone(),
             })
             .collect(),
-        pane: Some(pane.into()),
-        legacy: None,
     };
     tx.execute("INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,session.id,generation,serde_json::to_string(&delivery)?,at])?;
     for message in &delivery.messages {
@@ -208,7 +209,7 @@ fn claim(
     }
     tx.commit()?;
     fs::File::open(root)?.sync_all()?;
-    Ok(Some((id, heading + &blocks[..count].concat())))
+    Ok(Some((id, text)))
 }
 
 fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
@@ -233,7 +234,7 @@ fn note(db: &Connection, session: &str, receiver: Receiver, detail: String) -> R
     let observation = Observation {
         session: session.into(),
         receiver,
-        label: generated::receiver_label(receiver),
+        label: String::new(),
         detail,
         observed_at: db.query_row(NOW, [], |r| r.get(0))?,
     };
@@ -248,11 +249,7 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
-    let open: Vec<Delivery> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_deliveries WHERE seen_at IS NULL",
-        [],
-    )?;
+    let open: Vec<Delivery> = journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?;
     for delivery in open {
         if panes.iter().any(|pane| {
             let named = pane.latest_request.as_deref().unwrap_or_default();
@@ -276,7 +273,11 @@ pub fn tick(root: &Path, base: Option<&str>) -> Result<()> {
     let mut waiting: Vec<String> = {
         let db = storage::read_database(&path)?;
         let waiting: Vec<String> = pending(&db, None)?.into_iter().map(|p| p.session).collect();
-        if waiting.is_empty() && !generated::occupied(&unseen(&db, None)?) {
+        let watched: bool =
+            db.query_row(&format!("SELECT EXISTS(SELECT 1 {WATCHED})"), [], |r| {
+                r.get(0)
+            })?;
+        if waiting.is_empty() && !watched {
             return Ok(());
         }
         waiting
@@ -329,14 +330,15 @@ fn serve(
             asked: p.pending_questions > 0,
         })
         .collect();
-    let known = generated::receiver(base.is_some(), answer.is_some(), &facts);
+    let flying = generated::occupied(&unseen(db, &session.id)?);
+    let known = generated::receiver(base.is_some(), answer.is_some(), flying, &facts);
     let mut detail = match known {
         Receiver::Unanswered => problem.to_owned(),
         Receiver::Busy => matching[0].state.clone(),
         _ => String::new(),
     };
-    if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, &[], true))
-        && let Some((id, text)) = claim(db, root, &session, known, &pane.pane)?
+    if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, true))
+        && let Some((id, text)) = claim(db, root, &session, known)?
     {
         match overlord::keys(base, &pane.pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
@@ -345,9 +347,10 @@ fn serve(
                 detail = refusal;
             }
             Err(error) => {
-                eprintln!(
-                    "Agent Company delivery {id} has no answer ({error}); it is not sent again"
-                )
+                db.execute(
+                    "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
+                    params![id, error.to_string()],
+                )?;
             }
         }
     }

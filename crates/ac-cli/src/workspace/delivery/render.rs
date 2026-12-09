@@ -59,5 +59,12 @@ pub fn block(heading: usize, entry: &Entry) -> String {
     head + &quoted
 }
 
+pub fn text(heading: String, blocks: &[String]) -> (usize, String) {
+    let sizes: Vec<u64> = blocks.iter().map(|block| block.len() as u64).collect();
+    let room = generated::budget(heading.len() as u64);
+    let count = generated::batch(room, generated::most(), &sizes) as usize;
+    (count, heading + &blocks[..count].concat())
+}
+
 #[cfg(test)]
 mod tests;

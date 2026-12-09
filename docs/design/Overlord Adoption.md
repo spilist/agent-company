@@ -25,7 +25,7 @@ An unresolved attempt already has two exits without retry: reassignment gives th
 
 ### Overlord
 
-Read from source and then qualified by hand on this host on 2026-12-09 at `eb7226a` of our branch `ac`, which is installed here; one author, MIT, a binary crate with no `[lib]`.
+Read from source and then qualified by hand on this host on 2026-12-09 at `eb7226a` of our branch `ac`; the branch has since moved to `a4156ab`, where the guards belong to each agent's adapter and the request fields are unchanged; one author, MIT, a binary crate with no `[lib]`.
 
 - `GET /api/sessions` returns `host`, `now` and, per pane, `pane`, `agent`, `pid`, `state` (`idle`, `working`, `needs_you`, or `running` when unknown), `state_approx`, `pending_questions`, `latest_request` and `session_id` (`src/daemon/scan.rs:196-246`); the scan is cached 800 ms (`scan.rs:177`), and without `?watcher=1` a read starts quota collection.
 - `session_id` for Claude Code is `sessionId` in `~/.claude/sessions/<pid>.json`; a new CLI is listed with it within about two seconds, and it equals the provider session ac registers (`src/file_state/sessions.rs:68-111`).
@@ -34,7 +34,7 @@ Read from source and then qualified by hand on this host on 2026-12-09 at `eb722
 - Pending questions are tracked for Codex only; for Claude Code a question is `needs_you`.
 - `latest_request` is whitespace-collapsed and cut to 240 characters; it shows a typed text's first line about one second after the request, even when the turn ends before `working` is seen, behind about 27 characters of Claude Code's paste wrapper; text starting with an injected-message tag, and a prompt Claude Code queued during a turn, never appear in it (`src/file_state/parse.rs:69-134`).
 - `POST /api/keys` takes `pane`, `text` up to 16 KiB, `submit`, `id`, `expect_session_id` and `expect_idle`; it pastes with bracketed paste, sleeps 150 ms and sends Enter, one request at a time, byte-exact up to at least 12 KiB (`src/daemon/input.rs`).
-- A guard that fails answers 409 and types nothing: the pane does not run exactly that session, the agent is not idle or has a question, or its input box holds a draft; an `id` seen among the last 256 types nothing again, and a POST without `Origin` no longer holds back pushes.
+- A guard that fails answers 409 and types nothing, and ac treats any 409 alike; an `id` seen among the last 256 types nothing again, and a POST without `Origin` no longer holds back pushes.
 - Access: `Host` must be loopback at the listen port or a `--peer` host, a POST needs an `X-Overlord` header of any value, and a loopback connection is accepted only from the daemon's own OS user or the proxy's with the configured login (`routes.rs:90-110`, `src/daemon/peer.rs`).
   `/api/keys` also runs tmux prefix commands, `/api/terminal-create` opens a shell, and `/api/file` writes.
 - It talks only to the default tmux server; there is no socket option (`src/tmux.rs:38-50`).
@@ -175,7 +175,7 @@ The commander uses two origins, ac on 443 and overlord on 7377, with links only;
 | 4 | Machine files, after the commander's answer | about −3,200 |
 | 5 | Other hosts through `/api/peers`, only where the connection check is installed | about +30 |
 
-Rollback at any step is the previous release with its units; an attempt already recorded as sent is not typed again in either direction.
+Rollback of steps 0 and 1 is the previous release with its units; step 3 changes the store one-way, so its rollback is the backup taken by the upgrade, which loses what was recorded since, and its soft rollback is unsetting `AC_OVERLORD`.
 
 ### Risks and questions
 

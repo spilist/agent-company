@@ -26,7 +26,7 @@ export interface Workspace {
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }
-export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; messages: { id: string; digest: string }[]; pane?: string; sent_at: string; seen_at: string | null }
+export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; messages: { id: string; digest: string }[]; sent_at: string; seen_at: string | null; problem?: string }
 export interface Submission { key: string; command: Record<string, unknown> }
 export interface SavedSubmission { input: Submission; actor: string; draft: string | null; committed?: boolean; previousComment?: string | null }
 export function basis(task: Task): Basis {

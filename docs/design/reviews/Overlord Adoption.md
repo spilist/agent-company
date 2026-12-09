@@ -48,3 +48,18 @@ The reviewer ran mutants against the base and the branch; the parent counted the
 - "Recovery evidence" remained in the operating coverage. Bundle Anyway: removed.
 - Names with "native" remain in the store, the schema and the model. Valid but Defer: step 3 rewrites that store.
 - Thirteen mutants survive on both the base and the branch, among them the identity checks at `delivery/store.rs:327` and `:380`. Valid but Defer: known and carried, because step 3 replaces that store.
+
+## Step 3
+
+Two fresh reviewers examined branch `overlord/step-3` at `18dc848`, the overlord client with the simplified delivery, and both judged it mergeable after named fixes.
+Fresh-Eye Satisfaction: parent-delegated for both.
+They found no double typing, since overlord answers 409 only before it sends; mutants of the generated rules were killed 18 of 18 and of the handwritten code 21 of 27; the migration on a copy of the installed store kept 29 attempts, 28 seen and 1 sent and not seen; the renderer resisted six forging payloads.
+
+- A failed or interrupted attempt read "sent, not seen" with its reason only in the log, and a text read after thirty seconds was never marked. Act Before Ship: the failure is stored on the attempt and shown, the latest unseen attempt of each session stays watched, occupancy is its own waiting reason, and an unmatched session is told to register again.
+- The byte budget, its heading, the oversize size and the expiry boundary were unpinned in handwritten code. Act Before Ship: the sampler cannot hold both constants of `selected`, so the composition moved into one function with a unit test, and tests of the quoted size and of whole-second ages were added; the four named mutants now fail.
+- The core still listed two agent engines to decide which input is direct. Act Before Ship: inverted in Lean, an author is automated only when its engine is one of ac's reporter kinds.
+- An unreachable overlord showed only beside pending input. Act Before Ship: a standing check in the operations guide, stated as required.
+- The operator order set `AC_OVERLORD` before the backlog could be read, and the rollback text contradicted the one-way schema. Act Before Ship: upgrade first with it unset, then acknowledge, then set it; rollback is the backup or unsetting it.
+- The `legacy` field, the unread request table, three definitional theorems, the stored label and pane, and repeated width checks. Bundle Anyway: removed.
+- The delivery id was missing beside a sent message. Bundle Anyway: shown with each attempt.
+- Why ac decides readiness before asking, the cost of a refusal loop, acknowledgements removed by an undo, a person typing the id, and the 240-character cut. Bundle Anyway: stated in the delivery contract as accepted.

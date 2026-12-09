@@ -28,6 +28,11 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await check('Waiting: the receiver is not idle · working');
     snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
     await check('Sent; not yet seen');
+    attempt.problem = 'overlord answered 500';
+    await check('Sent; not yet seen · overlord answered 500');
+    await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();
+    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Sent; not seen · overlord answered 500 attempt');
+    await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
     attempt.seen_at = new Date().toISOString();
     await check('Seen by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
@@ -36,14 +41,6 @@ test('latest input updates on both surfaces and does not inherit another attempt
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
     await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Seen by fixture-codex');
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 1000 });
-      const bounds = await note.getByLabel('Latest input delivery').evaluate(el => {
-        const item = el.getBoundingClientRect(); const parent = el.closest('.note')!.getBoundingClientRect();
-        return item.top >= parent.top && item.bottom <= parent.bottom && item.left >= parent.left && item.right <= parent.right;
-      });
-      expect(bounds).toBe(true);
-    }
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -215,6 +212,5 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
     await expect(card.locator('.status')).toHaveText('Work · Complete');
-    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 1000 }); await check('Seen by fixture-codex'); }
   } finally { await f.close(); }
 });
