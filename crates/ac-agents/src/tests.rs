@@ -21,7 +21,7 @@ fn only_a_user_event_of_a_known_adapter_is_a_source() {
 }
 
 #[test]
-fn the_codex_adapter_answers_from_its_own_home_and_ignores_a_path_it_is_given() {
+fn the_codex_adapter_answers_from_its_own_home_and_waits_once_on_a_locked_one() {
     let tmp = tempfile::tempdir().unwrap();
     let (home, own) = (tmp.path().join("home"), tmp.path().join("own"));
     for (folder, path) in [
@@ -43,9 +43,18 @@ fn the_codex_adapter_answers_from_its_own_home_and_ignores_a_path_it_is_given() 
             .path
     };
     assert_eq!(located(&vars), Some("/from-home".into()));
-    vars.insert("CODEX_HOME".into(), own.into());
+    vars.insert("CODEX_HOME".into(), own.clone().into());
     assert_eq!(located(&vars), Some("/from-own".into()));
     assert_eq!(located(&Vars::new()), None);
+    let writer = rusqlite::Connection::open(own.join("state_5.sqlite")).unwrap();
+    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(located(&vars), None);
+    let waited = started.elapsed().as_millis();
+    assert!(
+        (2900..4900).contains(&waited),
+        "one wait of three seconds, not {waited} ms"
+    );
 }
 
 #[test]
