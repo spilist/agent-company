@@ -6,7 +6,6 @@ mod credentials;
 mod delivery;
 mod describe;
 mod duty;
-mod files;
 mod generated;
 mod images;
 mod lifecycle;
@@ -32,7 +31,6 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("origin", source_inventory::generated::rule),
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
-            ("files", files::generated::rule),
             ("wiki", wiki::generated::rule),
             ("workspace", generated::rule),
         ],
@@ -71,8 +69,6 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
-Optional AC_FILES_CONFIG names owner-supplied JSON with host and roots [{id,label,path}].
-Absent configuration exposes no files; changing exposures requires a restart.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 Retry identical keys and input after an uncertain response.
@@ -122,11 +118,10 @@ pub fn run(args: &[String]) -> Result<()> {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["rules"] => print!(
-            "{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}",
             generated::RULES,
             wiki::RULES,
             delivery::RULES,
-            files::RULES,
             duty::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,

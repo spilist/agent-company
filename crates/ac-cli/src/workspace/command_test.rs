@@ -321,10 +321,7 @@ impl Workspace {
         }
         let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
         server.env("AC_OVERLORD", overlord.unwrap_or_default());
-        let files = self.directory.path().join("files.json");
-        if files.exists() {
-            server.env("AC_FILES_CONFIG", files);
-        }
+        server.env("AC_OVERLORD_PAGE", "https://overlord.test");
         self.server = Some(
             server
                 .args(["workspace", "serve"])
@@ -422,9 +419,6 @@ impl Workspace {
         assert_eq!(before["threads"], after["threads"]);
     }
 }
-
-#[path = "command_test/files_http.rs"]
-mod file_tests;
 
 #[test]
 fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_review() {

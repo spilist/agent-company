@@ -21,8 +21,6 @@ Input Delivery Visibility.md
 Intent Restoration.md
 Interactive Runtime Migration.md
 Live CLI Delivery Qualification.md
-Machine Files.md
-Machine Files Qualification.md
 Muse Peer Delivery.md
 Provider Identity Qualification.md
 Provider Identity Registration.md

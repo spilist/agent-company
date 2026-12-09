@@ -8,6 +8,7 @@ mod types;
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
+pub use overlord::host;
 pub use store::{project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;

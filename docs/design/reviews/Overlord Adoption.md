@@ -63,3 +63,13 @@ They found no double typing, since overlord answers 409 only before it sends; mu
 - The `legacy` field, the unread request table, three definitional theorems, the stored label and pane, and repeated width checks. Bundle Anyway: removed.
 - The delivery id was missing beside a sent message. Bundle Anyway: shown with each attempt.
 - Why ac decides readiness before asking, the cost of a refusal loop, acknowledgements removed by an undo, a person typing the id, and the 240-character cut. Bundle Anyway: stated in the delivery contract as accepted.
+
+## Step 4
+
+The review of branch `overlord/step-4` at `9b02067`, the deletion of machine file viewing, judged it mergeable after one fix.
+It found no leftover of the feature, nothing widened, since the page's content security policy is unchanged and now unconditional, and no test lost that covered remaining behavior; the count of the installed store was made read-only in review.
+
+- Stored paths were left as text because overlord addressed a file only inside a pane, and overlord gained an address without a pane during the work. Act Before Ship: the page links an absolute path to `/f/<host>?file=` under the new `AC_OVERLORD_PAGE`, the controller learns the host name from overlord, and one server test and one page test cover it.
+- The note, the operating coverage and the operations guide said that no such address exists. Act Before Ship: all three state how the link works, that `OVERLORD_FILE_ROOTS` must list the store's `evidence` folder, and that the device must reach overlord's page.
+- The note carried the design's estimate of about 330 references, 163 of them `.json` or `.log` on a dot-path. Act Before Ship: replaced by the count of the installed store, 206 references with 118 paths under the `evidence` folder.
+- The feature's specification, qualification, two reviews and two evidence indexes were deleted although the design listed only the contract and the guide section. Accepted as written: nothing else linked to them and git keeps them.

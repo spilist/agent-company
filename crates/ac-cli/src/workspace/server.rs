@@ -28,6 +28,8 @@ struct App {
     commander_login: Option<String>,
     proxy_uid: u32,
     address: SocketAddr,
+    overlord: Option<(String, String)>,
+    files: std::sync::OnceLock<String>,
 }
 
 #[derive(Clone)]
@@ -72,6 +74,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             Err(_) => 0,
         },
         address,
+        overlord: std::env::var("AC_OVERLORD")
+            .ok()
+            .zip(std::env::var("AC_OVERLORD_PAGE").ok())
+            .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
+        files: std::sync::OnceLock::new(),
     });
     let store = state.root.clone();
     std::thread::spawn(move || {
@@ -94,12 +101,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
-    let file_config = std::env::var_os("AC_FILES_CONFIG").map(PathBuf::from);
-    let files = Arc::new(super::files::State::load(
-        root,
-        origin,
-        file_config.as_deref(),
-    )?);
     let api = Router::new()
         .route("/state", get(snapshot))
         .route("/commands", post(command))
@@ -116,7 +117,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .with_state(state);
     let app = Router::new()
         .nest("/agent-company/api", api)
-        .nest("/agent-company/api/files", super::files::router(files))
         .nest_service("/agent-company", ServeDir::new(assets))
         .layer(middleware::from_fn(headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -242,9 +242,7 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         ),
     ] {
-        if name != "content-security-policy" || !headers.contains_key(name) {
-            headers.insert(name, HeaderValue::from_static(value));
-        }
+        headers.insert(name, HeaderValue::from_static(value));
     }
     response
 }
@@ -256,7 +254,15 @@ async fn snapshot(
 ) -> ApiResult {
     blocking(move || {
         let view = store::show(&app.root, selection.session.as_deref(), Some(&actor.0))?;
-        Ok(serde_json::to_value(view)?)
+        let mut view = serde_json::to_value(view)?;
+        if let Some((base, page)) = &app.overlord
+            && app.files.get().is_none()
+            && let Ok(host) = super::delivery::host(base)
+        {
+            let _ = app.files.set(format!("{page}/f/{host}"));
+        }
+        view["files"] = json!(app.files.get());
+        Ok(view)
     })
     .await
 }
