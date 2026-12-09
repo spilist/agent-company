@@ -1,8 +1,6 @@
 mod client;
 pub(super) mod generated;
 mod mention;
-#[cfg(unix)]
-mod native;
 mod pane;
 mod store;
 mod types;

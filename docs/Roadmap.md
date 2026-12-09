@@ -48,7 +48,7 @@ Add multiple hosts, CI resource coordination, and product adapters through the s
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
 The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
-Codex app-server delivery is installed.
+The Codex app-server connector is removed under the [overlord adoption](<design/Overlord Adoption.md>).
 A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft.
 The installed workspace has delivered once each to one enrolled Claude Code pane and one enrolled Codex pane.
 Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.

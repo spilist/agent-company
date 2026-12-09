@@ -1,4 +1,4 @@
-Local Codex and Claude Code delivery turns persisted workspace input into a turn on the existing idle native session and a separate authenticated receipt.
+Local Codex and Claude Code delivery turns persisted workspace input into typed input for the idle CLI open in a terminal pane and a separate authenticated receipt.
 The [design](<../../../../../docs/design/Workspace Delivery.md>) records alternatives and the [specification review](<../../../../../docs/design/reviews/Workspace Delivery Specification.md>) retains the original blocks and repair passes.
 The [Lean definition](../../journal/spec/Delivery.lean) generates transition and batch-exclusion predicates; `ac workspace rules` renders their reference.
 
@@ -8,21 +8,16 @@ The controller selects immutable message IDs and digests from another actor's un
 The database transaction records uncertainty before returning one permission to send.
 A replay returns the original claim without another permission; a lost claim response is not retried by the connector.
 An unresolved current batch blocks another batch for that route, while other conversations progress independently.
-Existing authenticated message acknowledgements allow later input to progress without asserting that this particular native notification was received.
+Existing authenticated message acknowledgements allow later input to progress without asserting that this particular notification was received.
 Old notifications expose that distinction and must not execute an already acknowledged batch again.
 
-The local connector uses its private session credential and an explicit Unix endpoint.
-It queries the exact registered provider identity, loaded status and native authentication observation over WebSocket, then submits through the same connection.
-Only an observed idle provider permits a new claim; busy, question and unavailable states retain the input for a later tool poll without invoking a model.
-The connector uses the existing orchestration's direct `turn/start` path with the enrolled thread ID and stable delivery ID, and retains the returned turn ID.
-This starts an already loaded session; it does not recreate or resume one.
-It uses Tungstenite 0.30.0 with bounded frames, messages and request timeouts.
-Native submission is not assumed idempotent, so an uncertain send is never repeated automatically.
-Old queue submissions and uncertain attempts retain their original state and are never converted into a second direct submission.
-The connector does not resume a session, alter its model, answer a question, edit a composer or open the workspace database.
+The local connector uses its private session credential.
+Only an observed idle provider permits a new claim; busy, question and unavailable states retain the input for a later poll without invoking a model.
+Submission is not assumed idempotent, so an uncertain send is never repeated automatically.
+The connector does not resume a session, alter its model, answer a question or open the workspace database.
 Its last observation and timestamp are evidence of a check, not proof of current liveness.
-Observation and native input are not atomic; the provider owns input ordering if another caller starts a turn in between.
-The adapter neither invokes approval-response operations nor treats provider acceptance as a receiver's receipt.
+The adapter does not treat provider acceptance as a receiver's receipt.
+The Codex app-server connector and its `delivery watch` command are removed; a session that was served only by it has no connector and its input stays pending.
 
 ## Delivery class
 
@@ -72,10 +67,10 @@ Fetching alone changes nothing; a receipt is the intended authenticated session'
 Receipt checks current routing and acknowledges only the selected messages.
 Later input remains eligible for another batch; stale routing acknowledges none.
 
-Native submission observations can arrive after receipt or route closure without undoing that stronger state.
+Submission observations can arrive after receipt or route closure without undoing that stronger state.
 An interrupted attempt can receive its acknowledgement later without resending.
 Deliberate retry requires current manage authority and separate non-submission and quiescence evidence, each with a reference and observation.
-The old sender and any in-flight native effect must be permanently unable to submit.
+The old sender and any in-flight effect must be permanently unable to submit.
 An elapsed timeout, missing transcript, stopped process or closed socket alone cannot establish both assertions.
 The schema records operator assertions; it does not prove their truth.
 A late acceptance contradicting recovery evidence is retained visibly and blocks further batches for the current route.
@@ -96,9 +91,7 @@ The availability predicate is also generated and compared across all four observ
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
 A process test drives the terminal connector through stand-in `ssh` and `tmux` commands: a draft leaves input pending, an empty prompt receives one bracketed paste and a separate Enter with the target quoted through the remote shell, and an unacknowledged batch is not typed again.
-[HTTP and native-protocol process tests](../command_test/delivery.rs) cover competing claims, lost claim bodies, provider acceptance with a lost response, restart, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
+[HTTP process tests](../command_test/delivery.rs) cover competing claims, claim replay, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
-The direct-start change requires a fresh message delivered through the enrolled connector to the same installed CLI, an actual receiver read and acknowledgement, and a useful reply with no parent wake or steering after the message is created.
-Retain the delivery ID, returned turn ID, unchanged receiver identity and reading, acknowledgement and reply observations.
 The earlier failed operating windows remain closed; this observation does not establish successor takeover or sustained company autonomy.
 The [operations guide](../../../../../web/Workspace.md) owns setup and recovery commands.

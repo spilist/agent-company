@@ -5,5 +5,5 @@
 528 crates/ac-cli/src/conversations/spec/Containers.lean
 526 crates/ac-cli/src/conversations/tests.rs
 1225 crates/ac-cli/src/workspace/command_test.rs
-743 crates/ac-cli/src/workspace/command_test/delivery.rs
+541 crates/ac-cli/src/workspace/command_test/delivery.rs
 524 crates/ac-cli/src/workspace/files/mod.rs

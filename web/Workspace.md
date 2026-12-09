@@ -50,33 +50,10 @@ Use the current thread basis returned by the snapshot when proposing knowledge, 
 A session takes the main role with the `relieve` skill in `.agents/skills/relieve`, which sends `revoke_commission`, `commission`, `bind` and `hold` in order; the [relief design](<../docs/design/Relief.md>) records why it is not one operation.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
-## Connect a running Codex session
-
-Register the actual provider UUID and bootstrap its session credential before enrolling a connector.
-The provider must already be loaded in a local Codex app-server with an explicit Unix socket.
-The connector does not launch or resume it.
-
-```sh
-ac workspace delivery watch "$ENDPOINT" "$CREDENTIAL_FILE" unix:///absolute/path/codex.sock
-```
-
-Use `--once` for one observation and at most one notification.
-The receiver reads the supplied ac command's result, then explicitly runs its `receipt_command` when present.
-The browser distinguishes pending input, provider submission acceptance, receiver acknowledgement, stale routing and uncertainty.
-The connector starts a turn on an observed idle session; busy, question and unavailable sessions remain pending for later polling.
-It never supplies an approval or question answer.
-Last-observed availability is timestamped and does not prove current liveness.
-
-For restart supervision, install the [delivery user-service template](../deploy/agent-company-delivery@.service) and create a private `~/.config/agent-company/delivery/SESSION.env` containing `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CODEX_ENDPOINT`.
-Use the registered session's credential file path, not its contents, and the explicit `unix:///absolute/path` endpoint.
-Enable `agent-company-delivery@SESSION.service`; inspect its journal for connector diagnostics.
-Stopping this service stops new polling and leaves existing uncertain attempts intact.
-SSH delivery remains separate work.
-
 ## Connect a CLI open in a terminal
 
 The receiver is the CLI open in a tmux pane on the controller's host.
-Register the session and bootstrap its credential as above, find its pane with `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_command}'`, then name it:
+Register the actual provider UUID and bootstrap its session credential, find its pane with `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_command}'`, then name it:
 
 ```sh
 ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" %12
@@ -89,11 +66,16 @@ The connector reads the pane's screen every two seconds and types only at an emp
 A draft on the input line, a dialog, a running turn, a person scrolling the pane and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
 The reason input is not being typed is the connector's detail on the workspace page and in `ac workspace show`.
 It pastes the one-line notification, presses Enter only once the text is seen on the input line, and records the submission once the text has left it.
+The receiver reads the supplied ac command's result, then explicitly runs its `receipt_command` when present.
+The browser distinguishes pending input, provider submission acceptance, receiver acknowledgement, stale routing and uncertainty.
+Last-observed availability is timestamped and does not prove current liveness.
 Any failure after the claim is recorded as uncertain with the step that was reached and is not typed again; when the text was pasted and Enter was not pressed, the text stays on the input line for a person to submit or clear.
 The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a different session started under the same program name in that pane receives the input, and two connectors must not share a pane.
 Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace Delivery Qualification.md#terminal-panes>); other engines are refused until theirs are.
 
-To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service) beside the Codex unit, write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
+To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
+Use the credential file's path, not its contents.
+The Codex app-server connector is removed: after upgrading, disable every `agent-company-delivery@SESSION` unit and delete its unit file and its env file, which holds `AC_CODEX_ENDPOINT`.
 Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attempt stays recorded.
 
 `--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.
