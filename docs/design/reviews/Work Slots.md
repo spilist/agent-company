@@ -30,3 +30,4 @@ The model reviewer ran TLC on a copy of the model and on a copy with an added ac
 - `list` rewrites the record. Over-Worry.
 
 The repairs after the review were not reviewed again.
+The deadline, renewal and takeover of a lapsed claim that several of these repairs served were later [removed](<../Slots Less.md>).
