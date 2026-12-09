@@ -389,3 +389,28 @@ test('standing conditions show what needs attention above the boards and turn un
     expect(f.show().comments).toEqual([]);
   } finally { await f.close(); }
 });
+
+test('An open conversation frames the pane of its receiver from overlord and calls none of its routes', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const policy = (await page.request.get(`${f.origin}/agent-company/`)).headers()['content-security-policy'];
+    expect(policy).toMatch(/; script-src 'self' 'sha256-[A-Za-z0-9+/=]+'; /);
+    expect(policy).toContain('; frame-src https://overlord.test; ');
+    const overlord: string[] = [];
+    await page.context().route('https://overlord.test/**', route => { overlord.push(`${route.request().resourceType()} ${route.request().url()}`); return route.fulfill({ contentType: 'text/html', body: '<p>Fixture pane</p>' }); });
+    await f.connect(page);
+    const thread = await f.say(page);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane.getByRole('article', { name: 'Message from You' })).toBeVisible();
+    await expect(pane.locator('iframe')).toHaveCount(0);
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { [thread]: { host: 'fixture', pane: '%12' } } } }); });
+    const address = 'https://overlord.test/t/fixture/12';
+    await expect(pane.locator('iframe')).toHaveAttribute('src', address);
+    await expect(pane.getByRole('link', { name: 'Open this terminal in overlord' })).toHaveAttribute('href', address);
+    await expect(pane.frameLocator('iframe').getByText('Fixture pane')).toBeVisible();
+    await pane.getByRole('button', { name: 'Enlarge the terminal' }).click();
+    await expect(pane.getByRole('button', { name: 'Show the conversation' })).toHaveAttribute('aria-pressed', 'true');
+    expect(overlord).toEqual([`document ${address}`]);
+  } finally { await f.close(); }
+});

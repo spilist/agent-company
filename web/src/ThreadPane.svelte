@@ -5,6 +5,7 @@
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
+  import Terminal from './Terminal.svelte';
   import { actorName, frameOf, fileLink, parentTitle, threadTitle, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, download, loadImage, close, open, visit }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void } = $props();
   let mode = $state('conversation');
@@ -27,6 +28,7 @@
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <InputStatus {data} {thread} {connected} {pending} {busy} />
       <Conversation {data} {thread} {send} {disabled} {loadImage} {visit} />
+      <Terminal {data} {thread} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
     {:else}
       {#if thread.target.kind === 'document'}<section><h3>Document context</h3><p>{#if fileLink(data, thread.target.reference)}<a href={fileLink(data, thread.target.reference)} target="_blank" rel="noreferrer">{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if}</p><p class="muted">Observed version: {thread.target.version}</p>{#if thread.target.anchor}<blockquote class="prose">{thread.target.anchor}</blockquote>{/if}</section>{/if}

@@ -67,6 +67,13 @@ theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_ques
     obtain ⟨idle, approximate, asked⟩ := pane
     cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
 
+/-- A conversation shows a pane when exactly one pane runs its receiver's registered session;
+with none or several it shows no pane. -/
+def shown (matching : Nat) : Bool := matching == 1
+
+theorem a_conversation_shows_a_pane_exactly_when_one_pane_runs_its_receiver (matching : Nat) :
+    shown matching = true ↔ matching = 1 := by simp [shown]
+
 /-- An unseen attempt of this age in seconds still keeps its session to itself. -/
 def inFlight (age : Nat) : Bool := decide (age < 30)
 
@@ -168,6 +175,7 @@ rust_module rules where
   emit_type Receiver "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn receiver
   emit_fn Receiver.label
+  emit_fn shown
   emit_fn inFlight
   emit_fn occupied
   emit_fn sendable

@@ -33,7 +33,8 @@ struct App {
     proxy_uid: u32,
     address: SocketAddr,
     overlord: Option<(String, String)>,
-    files: std::sync::OnceLock<String>,
+    host: std::sync::OnceLock<String>,
+    policy: HeaderValue,
     started: SystemTime,
 }
 
@@ -83,7 +84,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             .ok()
             .zip(std::env::var("AC_OVERLORD_PAGE").ok())
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
-        files: std::sync::OnceLock::new(),
+        host: std::sync::OnceLock::new(),
+        policy: policy(&fs::read_to_string(assets.join("index.html"))?)?,
         started: SystemTime::now(),
     });
     every(
@@ -111,11 +113,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .route("/identity", get(identity))
-        .with_state(state);
+        .with_state(state.clone());
     let app = Router::new()
         .nest("/agent-company/api", api)
         .nest_service("/agent-company", ServeDir::new(assets))
-        .layer(middleware::from_fn(headers));
+        .layer(middleware::from_fn_with_state(state, headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -274,7 +276,34 @@ pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
-async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
+fn policy(index: &str) -> Result<HeaderValue> {
+    let scripts: String = index
+        .split('\'')
+        .filter(|word| {
+            word.strip_prefix("sha256-").is_some_and(|hash| {
+                hash.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+            })
+        })
+        .map(|hash| format!(" '{hash}'"))
+        .collect();
+    let frames = match std::env::var("AC_OVERLORD_PAGE") {
+        Ok(page)
+            if page.parse::<Uri>().is_ok_and(|uri| uri.path() == "/")
+                && page
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-.:/[]".contains(&b)) =>
+        {
+            format!(" frame-src {page};")
+        }
+        _ => String::new(),
+    };
+    Ok(HeaderValue::from_str(&format!(
+        "default-src 'self'; script-src 'self'{scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self';{frames} object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+    ))?)
+}
+
+async fn headers(State(app): State<Arc<App>>, request: HttpRequest<Body>, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     for (name, value) in [
@@ -282,13 +311,10 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
-        (
-            "content-security-policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
-        ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
+    headers.insert("content-security-policy", app.policy.clone());
     response
 }
 
@@ -300,20 +326,40 @@ async fn snapshot(
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
-        if let Some((base, page)) = &app.overlord
-            && app.files.get().is_none()
+        if let Some((base, _)) = &app.overlord
+            && app.host.get().is_none()
             && let Ok(host) = super::delivery::host(base)
         {
-            let _ = app.files.set(format!("{page}/f/{host}"));
+            let _ = app.host.set(host);
         }
-        let (session, files) = (selection.session.as_deref(), app.files.get());
-        let view = format!("{:?}{}{session:?}{files:?}", app.started, actor.0);
+        let overlord = app.overlord.as_ref().zip(app.host.get());
+        let panes = overlord.map_or_else(Vec::new, |((base, _), _)| super::delivery::panes(base));
+        let session = selection.session.as_deref();
+        let view = format!(
+            "{:?}{}{session:?}{overlord:?}{panes:?}",
+            app.started, actor.0
+        );
         let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
-        let mut view = serde_json::to_value(store::show(&app.root, session, Some(&actor.0))?)?;
-        view["files"] = json!(files);
+        let shown = store::show(&app.root, session, Some(&actor.0))?;
+        let mut view = serde_json::to_value(&shown)?;
+        if let Some(((_, page), host)) = overlord {
+            view["files"] = json!(format!("{page}/f/{host}"));
+            view["overlord"] = json!(page);
+            for thread in &shown.threads {
+                let receiver = shown
+                    .sessions
+                    .iter()
+                    .find(|session| Some(&session.id) == thread.thread.session.as_ref());
+                if let Some(pane) = receiver
+                    .and_then(|session| super::delivery::shown(&panes, &session.provider_session))
+                {
+                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
+                }
+            }
+        }
         Ok(json!({"tag": tag, "view": view}))
     })
     .await?;

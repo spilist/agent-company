@@ -188,6 +188,14 @@ List the store's `evidence` folder there when installing overlord, for example `
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
 
+## Show a receiver's terminal
+
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows that pane framed under the conversation, from `AC_OVERLORD_PAGE/t/HOST/PANE`, with a link to the same address and a button that enlarges the frame over the conversation.
+With no such pane, or several, it shows nothing.
+The server chooses the pane from overlord's session list on each state request, as `overlord` and `panes` in the state; the page only draws it.
+Overlord refuses the frame until the board's browser origin is listed in its `OVERLORD_FRAME_ANCESTORS`; that origin stays out of overlord's allowed origins, so the page shows a terminal and can send it nothing.
+The page's content policy allows frames from `AC_OVERLORD_PAGE` alone, and scripts from its own files and the one start script whose hash the build writes into `index.html`, which the server reads when it starts.
+
 ## Implementation
 
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.

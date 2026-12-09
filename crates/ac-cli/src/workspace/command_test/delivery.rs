@@ -176,6 +176,30 @@ fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
 }
 
 #[test]
+fn a_conversation_shows_the_one_pane_of_its_receiver_and_the_page_may_frame_only_overlord() {
+    let own = |id: &str| pane(id, "codex", OWN, "working", json!({}));
+    let stranger = pane("%7", "codex", "thread-b", "idle", json!({}));
+    let (w, stand, thread) = started(vec![own("%1"), stranger.clone()]);
+    let view = w.show();
+    assert_eq!(view["overlord"], "https://overlord.test");
+    assert_eq!(
+        view["panes"],
+        json!({thread: {"host":"fixture","pane":"%1"}})
+    );
+    for panes in [vec![own("%1"), own("%2")], vec![stranger]] {
+        stand.set(panes);
+        assert_eq!(w.show()["panes"], Value::Null);
+    }
+    let page = ureq::get(format!("{}/", w.endpoint)).call().unwrap();
+    let policy = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("; script-src 'self'; "), "{policy}");
+    assert!(
+        policy.contains("; frame-src https://overlord.test; "),
+        "{policy}"
+    );
+}
+
+#[test]
 fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let own = |state: &str, more: Value| pane("%1", "codex", OWN, state, more);
     let idle = |more: Value| own("idle", more);

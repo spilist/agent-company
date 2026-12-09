@@ -100,6 +100,14 @@ pub fn receiver_label(x: Receiver) -> String {
     }
 }
 
+/// A conversation shows a pane when exactly one pane runs its receiver's registered session;
+/// with none or several it shows no pane.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn shown(matching: u64) -> bool {
+    matching == 1
+}
+
 /// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -226,6 +234,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
+        "shown" => shown(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
         "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),

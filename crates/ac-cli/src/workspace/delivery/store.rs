@@ -248,6 +248,23 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
+pub fn panes(base: &str) -> Vec<(String, String)> {
+    overlord::sessions(base)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|pane| Some((pane.session_id?, pane.pane)))
+        .collect()
+}
+
+pub fn shown<'a>(panes: &'a [(String, String)], provider: &str) -> Option<&'a str> {
+    let matching: Vec<&str> = panes
+        .iter()
+        .filter(|(session, _)| generated::runs(provider, session))
+        .map(|(_, pane)| pane.as_str())
+        .collect();
+    generated::shown(matching.len() as u64).then(|| matching[0])
+}
+
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
     let open: Vec<Delivery> = journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?;
     for delivery in open {
