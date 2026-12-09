@@ -12,7 +12,7 @@ bindings:
 - scope: Codex snapshot import, immutable reception, contextual reading, and Markdown projection only.
   semantics_and_proofs: ../crates/ac-cli/src/conversations/spec/Contract.lean
   generated_code: ../crates/ac-cli/src/conversations/generated.rs
-  adapter: ../crates/ac-cli/src/conversations/codex.rs
+  adapter: ../crates/ac-agents/src/lib.rs
   storage: ../crates/ac-cli/src/conversations/store.rs
   verification: ../crates/ac-cli/src/conversations/tests.rs
   concept: thread

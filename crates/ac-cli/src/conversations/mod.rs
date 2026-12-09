@@ -1,43 +1,31 @@
-mod claude;
-mod codex;
 mod context_hook;
 mod generated;
 mod lineage;
 mod migrate;
 mod reader;
+mod snapshot;
 mod sources;
 mod statements;
 mod store;
 mod view;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::{
     io::Write,
     path::{Path, PathBuf},
 };
 
-pub(crate) use claude::citable;
-pub(crate) use codex::decode as decode_record;
+pub use ac_agents::Event;
+pub(crate) use ac_agents::{citable, record as decode_record};
 pub(crate) use reader::exact_index;
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Statement, statements};
-pub use store::{import_claude, import_codex, select_codex};
+pub use store::{import, select};
 pub use view::markdown;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub timestamp: String,
-    pub kind: String,
-    pub role: String,
-    pub origin: String,
-    pub content: Vec<Value>,
-    pub record: Value,
-}
 
 #[derive(Debug, Serialize)]
 pub struct Source {
@@ -87,14 +75,14 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import-codex STORE LOG...\n       ac conversations import-claude STORE TRANSCRIPT...\n       ac conversations select-codex STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook codex|claude\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve Codex and Claude Code messages and read their selected or historical context.
 
-  import-codex   Archive explicit logs and print snapshot receipts; leave the selected head unchanged.
-  import-claude  Archive Claude Code transcripts the same way; their rewound branches are not
-                 selected, so views of such a session report archive membership as unknown.
-  select-codex   Import and select the supplied head with its retained-history ancestors atomically.
+  import        Archive explicit logs of AGENT and print snapshot receipts; leave the selected
+                head unchanged. An agent whose logs record no lineage has no selection, so views
+                of its sessions report archive membership as unknown.
+  select        Import and select the supplied head with its retained-history ancestors atomically.
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
   export        Print Markdown; --history includes excluded messages.
@@ -107,9 +95,9 @@ const HELP: &str = "Preserve Codex and Claude Code messages and read their selec
   inputs        Read captured input history in pages; selected-lineage membership is unknown.
   input         Read one captured input in character-offset chunks, without inferring membership.
 
-STORE is a persistent directory outside the source checkout. SESSION is the provider's
-thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
-Read HEAD_LOG from Codex's authoritative thread state, then supply every referenced
+AGENT names the adapter that decodes the logs. STORE is a persistent directory outside the source
+checkout. SESSION is the provider's thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
+Read HEAD_LOG from the agent's authoritative thread state, then supply every referenced
 ancestor. Filenames and import order do not select the live conversation.
 Use none for the first EXPECTED_HEAD; otherwise use head from the previous selection
 receipt or show output. A stale head is rejected; inspect it before choosing again.
@@ -156,18 +144,16 @@ pub fn run(args: &[String]) -> Result<bool> {
     match args.as_slice() {
         ["--help" | "-h"]
         | [
-            "import-codex" | "import-claude" | "select-codex" | "show" | "history" | "export"
-            | "statements" | "migrate-sources",
+            "import" | "select" | "show" | "history" | "export" | "statements" | "migrate-sources",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{HELP}"),
-        ["import-codex", root, paths @ ..] if !paths.is_empty() => {
+        ["import", agent, root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            let receipts = import_codex(Path::new(root), &paths)?;
-            deliver_receipt(&receipts)?;
+            deliver_receipt(&import(agent, Path::new(root), &paths)?)?;
         }
-        ["import-claude", root, paths @ ..] if !paths.is_empty() => {
+        [old @ ("import-codex" | "import-claude"), root, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            deliver_receipt(&import_claude(Path::new(root), &paths)?)?;
+            deliver_receipt(&import(&old[7..], Path::new(root), &paths)?)?;
         }
         ["migrate-sources", root, options @ ..] if options.len() <= 1 => {
             let root = Path::new(root);
@@ -188,10 +174,15 @@ pub fn run(args: &[String]) -> Result<bool> {
         ["input", session, id, offset] => {
             context_hook::read_input(session, id.parse()?, offset.parse()?)?
         }
+        ["select", agent, root, expected, paths @ ..] if !paths.is_empty() => {
+            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
+            let expected = (*expected != "none").then_some(*expected);
+            deliver_receipt(&select(agent, Path::new(root), expected, &paths)?)?;
+        }
         ["select-codex", root, expected, paths @ ..] if !paths.is_empty() => {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let expected = (*expected != "none").then_some(*expected);
-            deliver_receipt(&select_codex(Path::new(root), expected, &paths)?)?;
+            deliver_receipt(&select("codex", Path::new(root), expected, &paths)?)?;
         }
         [action @ ("show" | "history"), root, session, tail @ ..] if tail.len() <= 1 => {
             let around = tail.first().copied();

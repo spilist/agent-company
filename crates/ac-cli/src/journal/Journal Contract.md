@@ -15,7 +15,7 @@ Keep each request file for recovery; a changed intended operation gets a new key
 Import the original conversation first, then use an actual event ID and snapshot digest from its receipts and history:
 
 ```sh
-ac conversations import-codex "$STORE" /path/to/provider-log.jsonl
+ac conversations import codex "$STORE" /path/to/provider-log.jsonl
 ac conversations history "$STORE" SESSION EVENT
 ac journal apply "$STORE" mission.json
 ```

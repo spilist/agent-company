@@ -25,7 +25,7 @@ fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
     .unwrap();
     let result = success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["conversations", "import-codex"])
+            .args(["conversations", "import", "codex"])
             .arg(&w.store)
             .arg(log)
             .output()

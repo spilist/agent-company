@@ -54,7 +54,7 @@ ac issues template design > /tmp/decision-draft.md
 ```
 
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
-`ac conversations import-claude STORE TRANSCRIPT...` archives Claude Code transcripts beside Codex logs.
+`ac conversations import AGENT STORE LOG...` archives the logs of one agent CLI, `codex` or `claude`, into the same store.
 `ac conversations migrate-sources STORE` reports how the archive's source bytes are stored and moves an older store to one container per log.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
@@ -118,7 +118,7 @@ Makefile recipes with the most logic are `broken-models`, `test`, `doctor` and `
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import-claude` or `import-codex` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import AGENT` on that session's log first, per session.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.
@@ -144,7 +144,7 @@ Evidence bytes, such as a reviewed source archive, a build output or a capture, 
 ## Structural review
 
 Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
-The gate rejects new findings on Nose's default surface; use `.tools/bin/nose query crates/ac-cli/src all` to inspect additional hints, including shallow similarities between test scenarios.
+The gate rejects new findings on Nose's default surface; use `.tools/bin/nose query crates all` to inspect additional hints, including shallow similarities between test scenarios.
 Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
 The [exact exceptions](../nose.ignore.json) retain independent Boolean-case construction for different formal contracts, enum arms serving distinct authority/execution responsibilities, and decoders for different SQLite column layouts.
 Each has zero shared whole source lines; its retained rationale explains why sharing would couple different behavior rather than remove duplication.
@@ -158,6 +158,7 @@ The [qualification record](<design/Development Tool Qualification.md>) owns deli
 Codex and Claude Code sessions in this checkout share one context hook, configured in `.codex/hooks.json` and `.claude/settings.json`.
 It retains submitted prompt text in the local user state directory, reads recent inputs from the session's own provider source after compaction or resume, and gives a new session the latest other session captured in this checkout from either CLI.
 The entry commands resolve this checkout through Git or the Claude project directory and are not a hook installation for separate session directories or nested repositories.
+A generation lists the source files it was built from, so one built before the adapters moved to their own crate names files that no longer exist and reports stale until `make context-hook-build` runs.
 Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
 The hook verifies the selected executable before running it; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.

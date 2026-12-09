@@ -19,11 +19,13 @@ fn lost_receipt_after_commit_is_reported_and_retry_recovers_without_duplicate() 
         "{\"type\":\"response_item\",\"ordinal\":1,\"timestamp\":\"2026-12-05T00:00:00Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"id\":\"request\",\"content\":[{\"type\":\"input_text\",\"text\":\"Preserve before acknowledging.\"}]}}\n"
     );
     fs::write(&log, data).unwrap();
-    for operation in ["import-codex", "select-codex"] {
+    for operation in ["import", "select"] {
         let command = || {
             let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-            command.args(["conversations", operation]).arg(&store);
-            if operation == "select-codex" {
+            command
+                .args(["conversations", operation, "codex"])
+                .arg(&store);
+            if operation == "select" {
                 command.arg("none");
             }
             command.arg(&log);
@@ -46,6 +48,15 @@ fn lost_receipt_after_commit_is_reported_and_retry_recovers_without_duplicate() 
     }
 }
 
+fn rows_digest(store: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    let db = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
+    let query = "SELECT group_concat(event_json, char(10) ORDER BY sequence) FROM events";
+    let rows: String = db.query_row(query, [], |row| row.get(0)).unwrap();
+    let digest = Sha256::digest(rows);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[test]
 fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
     let directory = tempfile::tempdir().unwrap();
@@ -66,7 +77,7 @@ fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
     )
     .unwrap();
     let imported = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["conversations", "import-codex"])
+        .args(["conversations", "import", "codex"])
         .arg(&store)
         .arg(&log)
         .output()
@@ -78,6 +89,10 @@ fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
     );
     let receipts: Value = serde_json::from_slice(&imported.stdout).unwrap();
     assert_eq!(receipts[0]["inserted"], 1);
+    assert_eq!(
+        rows_digest(&store),
+        "fb9165b621be073aec1df1d1487d7c2c8a88c4c180e4a8b8703fea1c1db720bd"
+    );
     let viewed = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["conversations", "show"])
         .arg(&store)
@@ -160,13 +175,14 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     fs::write(&log, lines.concat()).unwrap();
     let ac = |args: &[&str]| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-        command.arg("conversations").arg(args[0]).arg(&store);
-        command.args(&args[1..]).output().unwrap()
+        let agent = (args[0] == "import").then_some("claude");
+        command.arg("conversations").arg(args[0]).args(agent);
+        command.arg(&store).args(&args[1..]).output().unwrap()
     };
-    assert!(
-        ac(&["import-claude", log.to_str().unwrap()])
-            .status
-            .success()
+    assert!(ac(&["import", log.to_str().unwrap()]).status.success());
+    assert_eq!(
+        rows_digest(&store),
+        "f29712f460017b05090ab77d4f34524a0236cd3800f0c2f154eef3554f63129b"
     );
     let unverified = ac(&["statements", "statement-session"]);
     assert!(unverified.status.success());

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ac-cli"]
+members = ["crates/ac-agents", "crates/ac-cli"]
 resolver = "3"
 
 [workspace.package]

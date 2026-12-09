@@ -1,8 +1,7 @@
 use super::{
-    Receipt, Result, SelectionReceipt,
-    codex::Snapshot,
-    generated,
+    Receipt, Result, SelectionReceipt, generated,
     lineage::Selection,
+    snapshot::Snapshot,
     sources::{self, Incoming},
 };
 use crate::storage::{create_directory, database, transaction};
@@ -13,16 +12,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn import_codex(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
-    ingest(root, &read_snapshots(paths)?, None)
+pub fn import(agent: &str, root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
+    ingest(root, &read_snapshots(agent, paths)?, None)
 }
 
-pub fn select_codex(
+pub fn select(
+    agent: &str,
     root: &Path,
     expected: Option<&str>,
     paths: &[PathBuf],
 ) -> Result<SelectionReceipt> {
-    let snapshots = read_snapshots(paths)?;
+    let snapshots = read_snapshots(agent, paths)?;
     let selection = Selection::resolve(&snapshots)?;
     let imports = ingest(root, &snapshots, Some((&selection, expected)))?;
     Ok(SelectionReceipt {
@@ -32,20 +32,11 @@ pub fn select_codex(
     })
 }
 
-/// Preserves Claude Code transcripts; selecting among rewound branches is not yet supported.
-pub fn import_claude(root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
-    let snapshots = paths
+fn read_snapshots(agent: &str, paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
+    paths
         .iter()
-        .map(|path| super::claude::read(path))
-        .collect::<Result<Vec<_>>>()?;
-    ingest(root, &snapshots, None)
-}
-
-fn read_snapshots(paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
-    if paths.is_empty() {
-        return Err("select at least one Codex log".into());
-    }
-    paths.iter().map(|path| Snapshot::read(path)).collect()
+        .map(|path| Snapshot::read(agent, path))
+        .collect()
 }
 
 fn ingest(

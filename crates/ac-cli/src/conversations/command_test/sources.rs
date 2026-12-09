@@ -10,8 +10,7 @@ use std::{
 
 fn ac(store: &Path, arguments: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    command.arg(arguments[0]).arg(arguments[1]).arg(store);
-    command.args(&arguments[2..]);
+    command.args(arguments).arg(store);
     command
 }
 
@@ -60,14 +59,15 @@ impl Archive {
     fn import(&self, name: &str, bytes: &[u8]) -> Output {
         let path = self.directory.path().join(name);
         fs::write(&path, bytes).unwrap();
-        ac(&self.store, &["conversations", "import-codex"])
+        ac(&self.store, &["conversations", "import", "codex"])
             .arg(path)
             .output()
             .unwrap()
     }
 
     fn migrate(&self, option: &str) -> Output {
-        ac(&self.store, &["conversations", "migrate-sources", option])
+        ac(&self.store, &["conversations", "migrate-sources"])
+            .arg(option)
             .output()
             .unwrap()
     }
@@ -143,7 +143,7 @@ fn import_killed_after_its_append_leaves_recorded_snapshots_readable_and_is_repe
     assert_eq!(receipt[0]["stored"], "open");
     let container = archive.file("1.container");
     fs::write(archive.directory.path().join("log.jsonl"), &second).unwrap();
-    let mut import = ac(&archive.store, &["conversations", "import-codex"]);
+    let mut import = ac(&archive.store, &["conversations", "import", "codex"]);
     import.arg(archive.directory.path().join("log.jsonl"));
     archive.kill_before_commit(import, &container, second.len() as u64);
     assert_eq!(fs::read(&container).unwrap(), second);
@@ -296,14 +296,9 @@ fn migration_builds_containers_keeps_originals_until_all_verify_and_survives_a_k
         ),
         (json!("open"), json!(1))
     );
-    archive.kill_before_commit(
-        ac(
-            &archive.store,
-            &["conversations", "migrate-sources", "--apply"],
-        ),
-        &archive.file("2.container"),
-        a2.len() as u64,
-    );
+    let mut apply = ac(&archive.store, &["conversations", "migrate-sources"]);
+    apply.arg("--apply");
+    archive.kill_before_commit(apply, &archive.file("2.container"), a2.len() as u64);
     let interrupted = done(archive.migrate("--check"));
     assert_eq!(interrupted["containers"], 1);
     assert_eq!(interrupted["snapshots"]["failed"], json!([]));

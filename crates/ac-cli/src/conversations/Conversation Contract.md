@@ -12,14 +12,28 @@ Proofs apply to the declared string, byte-list, and ordinal models.
 The emitter, Rust comparisons, source adapter, lineage traversal, filesystem, and SQLite transaction machinery remain outside the proof.
 Real-boundary tests cover exact content, question context, concurrent import and head selection, nested edits, malformed lineage, replay, source rewrites, incomplete records, damaged containers, an import and a migration killed before their commit, schema migration, and transaction rollback.
 
+## Agent adapters
+
+Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT` and `select AGENT`.
+The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
+[snapshot.rs](snapshot.rs) keeps the bytes, digest, offsets, coverage and the changed-while-reading check.
+`decode` receives one complete source record and answers the session when the record names it, the event with the provider's content and record preserved, and the record's ordinal and rollback mark.
+`lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.
+`owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
+The archive records no adapter with a snapshot or an event, so three registry functions decide for stored rows exactly as the readers did before they moved.
+`marks` asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` decodes an exact source record with the Codex adapter alone.
+A row that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
+Only adapters compiled into ac exist, so every record of a person comes from one, and [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) still decides what the marks mean.
+Finding a session's log, the adapter recorded with each snapshot, a noninteractive run, the hook event and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
+
 ## Sources and reception
 
-The [adapter](codex.rs) reads a stable snapshot and retains every user-role message, visible assistant message, and supported question-tool call.
+The [Codex adapter](../../../ac-agents/src/codex.rs) decodes each record of a stable snapshot, and the archive retains every user-role message, visible assistant message, and supported question-tool call.
 Provenance distinguishes operator input, harness context, and unknown attribution; missing attribution does not discard text or grant authority.
 Original content blocks and provider payloads are retained without trimming, translation, or merging messages that happen to have the same text.
 Other provider records remain in the archived source; external attachments are references, not copied attachment bytes.
 
-The [Claude Code adapter](claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
+The [Claude Code adapter](../../../ac-agents/src/claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
 It receives main-thread rows the CLI marks as submitted prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
 A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
 It also receives a prompt a person sent while a turn ran, which the CLI writes as an `attachment` row of type `queued_command` in `prompt` mode; queued task notifications are not received.
@@ -29,7 +43,7 @@ Some CLI versions write command, interrupt, teammate and compaction rows with no
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
 That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
 The exact-record attestation path reads only Codex snapshots and rejects a Claude Code source.
-`import-claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
+`import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
 Malformed complete records fail the import; a source whose earlier bytes changed is stored apart, as [stored sources](#stored-sources) describes.
@@ -137,7 +151,7 @@ Its `session_meta.history_base.thread_id` names an ancestor rollout, and `end_or
 The ancestor's excluded request and replies remain historical evidence; new messages retain their own provider IDs.
 This records a conversation branch boundary, not a claim that arbitrary individual messages supersede one another.
 
-`select-codex` imports a specified head and all supplied ancestors, resolves their retained ranges, and commits the [selection](selection.sql) with those imports.
+`select codex` imports a specified head and all supplied ancestors, resolves their retained ranges, and commits the [selection](selection.sql) with those imports.
 It checks continuous ordinals, matching byte boundaries, unambiguous ancestor identities, and cycles.
 The expected head comes from the previous receipt or view; use `none` for an initial selection.
 An exact replay leaves the selection unchanged, while a competing change from an old head is rejected.
@@ -147,7 +161,7 @@ Selection is a snapshot of that source, not a claim that it remains Codex's live
 ## Statements
 
 `ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
-The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only reads fields and calls them.
+The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them.
 A message is a person's when its provider row records a person, carries no provider mark and names no delivery.
 The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
 A row with no person record and no mark is unknown.
@@ -167,7 +181,7 @@ When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
 The Claude Code import filter drops meta, compaction summary, sidechain, command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
-Until the shared reader of step two, `citable` in the adapter and this sender rule are two definitions of a person's message.
+Until the shared reader of step two, `citable` in the adapter crate and this sender rule are two definitions of a person's message.
 
 ## Views and limits
 

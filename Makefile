@@ -111,7 +111,7 @@ web-verify:
 	@echo "== Playwright =="; time $(NPM) --prefix web test
 
 structural: doctor
-	nose query crates/ac-cli/src --baseline nose-baseline.json --fail-on new
+	nose query crates --baseline nose-baseline.json --fail-on new
 	cargo shear --locked --deny-warnings .
 	cargo deny --locked --all-features check advisories sources
 

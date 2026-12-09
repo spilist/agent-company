@@ -23,7 +23,7 @@ Trace preserved intent through missions, tasks, sorties, reports and consumer as
   rules   Print the state rules derived from the Lean contract.
 
 STORE is a persistent directory outside the checkout. Import the original conversation
-into that same store with ac conversations import-codex before creating a mission.
+into that same store with ac conversations import before creating a mission.
 REQUEST contains key, actor and command; command.operation selects mission, task,
 claim, report, wait, assess, cancel, revise or revise_mission. See Journal Contract.md
 beside the journal implementation for request examples and the trust boundary.

@@ -582,11 +582,11 @@ fn joined(content: &Value, kind: &str) -> String {
         .join("\n")
 }
 
-fn push_recent(found: &mut VecDeque<(String, &'static str)>, text: String, origin: &'static str) {
+fn push_recent(found: &mut VecDeque<(String, &'static str)>, text: String, person: bool) {
     if found.len() == RECENT {
         found.pop_front();
     }
-    found.push_back((text, origin));
+    found.push_back((text, if person { "user" } else { "unknown" }));
 }
 
 fn codex_tail(records: &[Value]) -> Tail {
@@ -607,9 +607,9 @@ fn codex_tail(records: &[Value]) -> Tail {
             continue;
         }
         let text = joined(&p["content"], "input_text");
-        let origin = super::codex::origin(p);
+        let marks = ac_agents::agent("codex").map_or(Default::default(), |agent| agent.marks(p));
         if text.is_empty()
-            || matches!(origin, "harness" | "mixed")
+            || marks.automated
             || [
                 "<environment_context>",
                 "<permissions instructions>",
@@ -620,7 +620,7 @@ fn codex_tail(records: &[Value]) -> Tail {
         {
             continue;
         }
-        push_recent(&mut found, text, origin);
+        push_recent(&mut found, text, marks.person);
     }
     Tail {
         inputs: found.into(),

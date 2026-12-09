@@ -43,8 +43,10 @@ pub fn verify(
             if part.last() == Some(&b'\n') {
                 if !metadata_verified && line <= 64 {
                     let meta: Value = serde_json::from_slice(&metadata)?;
-                    if meta["type"] == "session_meta" {
-                        if meta["payload"]["id"] != session {
+                    if let Ok(Some(found)) =
+                        conversations::decode_record(&meta).map(|decoded| decoded.session)
+                    {
+                        if found != session {
                             return Err("Source session identity does not match".into());
                         }
                         metadata_verified = true;
@@ -64,6 +66,7 @@ pub fn verify(
     }
     let record: Value = serde_json::from_slice(&event)?;
     conversations::decode_record(&record)?
+        .event
         .ok_or_else(|| "Source line is not a preserved event".into())
 }
 
