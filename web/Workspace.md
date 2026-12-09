@@ -63,6 +63,7 @@ The typed text is the message: the line `Agent Company delivery ID`, the convers
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
 The page shows a message as written, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
+The commander's input also reaches a Claude Code session inside a running turn, through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>): the session must have started in a checkout whose `.claude/settings.json` carries the two hooks and whose `make context-hook-build` has run, and the controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; the page says when the channel is off.
 `/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
 Upgrade in this order:

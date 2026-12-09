@@ -1,18 +1,23 @@
 use super::{
     generated::{self, Receiver},
-    overlord, render,
+    hook, overlord, render,
     types::*,
 };
 use crate::{
     journal, storage,
-    workspace::{Result, images, store, threads, types::Session},
+    workspace::{Result, images, store, threads},
 };
 use rusqlite::{Connection, params};
-use std::{fs, path::Path, sync::Mutex, time::Instant};
+use std::{
+    fs,
+    path::Path,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
-const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
+const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
 struct Waiting {
@@ -63,7 +68,14 @@ impl Waiting {
     }
 }
 
-fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
+pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool) -> Result<bool> {
+    let mut actors = db.prepare(&format!("SELECT DISTINCT actor {UNREAD}"))?;
+    let mut actors = actors.query_map(params![thread, session], |r| r.get::<_, String>(0))?;
+    Ok(actors
+        .any(|actor| actor.is_ok_and(|actor| generated::hooked(actor == "commander", limited))))
+}
+
+pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
     let mut pending = vec![];
     for thread in threads::all(db, session)? {
         let Some(session) = thread.session else {
@@ -132,18 +144,24 @@ fn identity() -> Result<String> {
     ))
 }
 
-fn claim(
+pub(super) fn claim(
     db: &mut Connection,
     root: &Path,
-    session: &Session,
+    (id, provider): (&str, &str),
     known: Receiver,
+    limit: Option<u64>,
 ) -> Result<Option<(String, String)>> {
     let tx = journal::store::begin(db)?;
+    let session = store::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
     let mut due = vec![];
     for pending in pending(&tx, Some(&session.id))? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
-        if generated::sendable(known, waiting.due(&tx, &at)?) {
+        let owed = match limit {
+            Some(_) => spoken(&tx, &pending.thread, &session.id, true)?,
+            None => generated::sendable(known, waiting.due(&tx, &at)?),
+        };
+        if owed {
             due.push((
                 waiting.hold > 0 && !waiting.direct,
                 waiting.oldest,
@@ -152,26 +170,36 @@ fn claim(
         }
     }
     due.sort();
-    let Some((_, _, thread)) = due.into_iter().next() else {
+    let (first, flying) = (due.into_iter().next(), unseen(&tx, id)?);
+    let flying = generated::occupied(&flying);
+    let granted = generated::granted(&session.provider_session, provider, first.is_some(), flying);
+    let (true, Some((_, _, thread))) = (granted, first) else {
         return Ok(None);
     };
-    let rows = tx
-        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence {UNREAD} ORDER BY sequence LIMIT ?3"))?
-        .query_map(params![thread, session.id, i64::try_from(generated::most())?], |r| {
+    let mut rows = tx
+        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence {UNREAD} ORDER BY sequence"))?
+        .query_map(params![thread, session.id], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.retain(|row| limit.is_none() || generated::hooked(row.2 == "commander", limit.is_some()));
+    rows.truncate(usize::try_from(generated::most())?);
     let (generation, kind, earlier): (i64, String, i64) = tx.query_row(
         "SELECT generation,json_extract(target,'$.kind'),(SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND sequence<?2) FROM workspace_threads WHERE id=?1",
         params![thread, rows[0].7],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let id = identity()?;
-    let heading = render::heading(&id, &kind, &thread, earlier);
+    let reserve = limit.map_or(0, generated::reserve);
+    let mut heading = render::heading(&id, &kind, &thread, earlier);
+    if limit.is_some() {
+        let fact = "The commander posted this on the workspace page at";
+        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].3));
+    }
     let mut blocks = vec![];
     for (id, _, actor, at, engine, source, body, _) in &rows {
         blocks.push(render::block(
-            heading.len(),
+            heading.len() + usize::try_from(reserve)?,
             &render::Entry {
                 id,
                 actor,
@@ -182,7 +210,7 @@ fn claim(
             },
         ));
     }
-    let (count, text) = render::text(heading, &blocks);
+    let (count, text) = render::text(heading, &blocks, reserve);
     if count == 0 {
         return Ok(None);
     }
@@ -192,6 +220,7 @@ fn claim(
         provider_session: session.provider_session.clone(),
         thread: thread.clone(),
         generation: u64::try_from(generation)?,
+        hook: limit.is_some(),
         messages: rows[..count]
             .iter()
             .map(|row| Message {
@@ -310,17 +339,19 @@ fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
     Ok(())
 }
 
-pub fn tick(root: &Path, base: Option<&str>) -> Result<Option<std::time::Duration>> {
+pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
+    let (owed, marked);
     let mut waiting: Vec<String> = {
         let db = storage::read_database(&path)?;
+        (owed, marked) = hook::mark(&db, root, endpoint)?;
         let waiting: Vec<String> = pending(&db, None)?.into_iter().map(|p| p.session).collect();
         let watched: bool =
             db.query_row(&format!("SELECT EXISTS(SELECT 1 {WATCHED})"), [], |r| {
                 r.get(0)
             })?;
         if waiting.is_empty() && !watched {
-            return Ok(Some(std::time::Duration::MAX));
+            return Ok(Some(Duration::MAX));
         }
         waiting
     };
@@ -342,7 +373,7 @@ pub fn tick(root: &Path, base: Option<&str>) -> Result<Option<std::time::Duratio
             base,
             answered.then_some(panes),
             &problem,
-            &session,
+            (&session, owed.contains(&session).then_some(marked)),
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
@@ -356,7 +387,7 @@ fn serve(
     base: Option<&str>,
     answer: Option<&[overlord::Pane]>,
     problem: &str,
-    session: &str,
+    (session, channel): (&str, Option<bool>),
 ) -> Result<()> {
     let session = store::load_session(db, session)?;
     let matching: Vec<&overlord::Pane> = answer
@@ -379,8 +410,9 @@ fn serve(
         Receiver::Busy => matching[0].state.clone(),
         _ => String::new(),
     };
+    let own = (&session.id[..], &session.provider_session[..]);
     if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, true))
-        && let Some((id, text)) = claim(db, root, &session, known)?
+        && let Some((id, text)) = claim(db, root, own, known, None)?
     {
         match overlord::keys(
             base,
@@ -402,7 +434,10 @@ fn serve(
             }
         }
     }
-    note(db, &session.id, known, detail)
+    let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook'))", [&session.id], |r| r.get(0))?;
+    let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
+    let said = [detail, off].into_iter().filter(|part| !part.is_empty());
+    note(db, &session.id, known, said.collect::<Vec<_>>().join(" · "))
 }
 
 #[cfg(test)]

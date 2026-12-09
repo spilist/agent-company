@@ -161,10 +161,14 @@ const EXPIRE: &str =
 const OWN: &str = "thread-worker-a";
 
 fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
+    begun("codex", panes)
+}
+
+fn begun(engine: &str, panes: Vec<Value>) -> (Workspace, Overlord, String) {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, panes);
     w.start();
-    for (id, engine) in [("worker-a", "codex"), ("automat", "watch")] {
+    for (id, engine) in [("worker-a", engine), ("automat", "watch")] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("thread-{id}"),"label":id}));
     }
     let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
@@ -202,6 +206,12 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
         assert_eq!(receiver(&w, word)["detail"], detail);
     }
     assert_eq!(stand.posts(200).len() + stand.posts(409).len(), 0);
+    let markers = w.directory.path().join("run/agent-company/pending");
+    assert_eq!(
+        std::fs::read_dir(markers).unwrap().count(),
+        0,
+        "an agent without the channel"
+    );
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
     stand.answers(Some((409, "input box is not empty")));
@@ -347,5 +357,7 @@ fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
 }
 
+#[path = "hook.rs"]
+mod hook;
 #[path = "idle.rs"]
 mod idle;

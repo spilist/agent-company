@@ -28,6 +28,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await check('Waiting: the receiver is not idle · working');
     snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
     await check('Sent; not yet seen');
+    attempt.hook = true; await check("Handed to the agent's hook at "); delete attempt.hook;
     attempt.problem = 'overlord answered 500';
     await check('Sent; not yet seen · overlord answered 500');
     await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();

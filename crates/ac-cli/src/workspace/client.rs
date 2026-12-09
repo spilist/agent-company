@@ -18,7 +18,7 @@ pub fn json_call(
     route: &str,
     request: Option<&Value>,
 ) -> Result<Value> {
-    let (agent, url, authorization) = connection(endpoint, credential, route)?;
+    let (agent, url, authorization) = connection(endpoint, credential, route, 30)?;
     let response = match request {
         Some(request) => agent
             .post(&url)
@@ -55,10 +55,11 @@ pub fn json_call(
     Ok(value)
 }
 
-fn connection(
+pub fn connection(
     endpoint: &str,
     credential: &Path,
     route: &str,
+    seconds: u64,
 ) -> Result<(ureq::Agent, String, String)> {
     let uri: axum::http::Uri = endpoint.parse()?;
     if endpoint.contains(['@', '#', '?'])
@@ -75,7 +76,7 @@ fn connection(
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(seconds)))
         .build()
         .into();
     let url = format!("{}/api/{route}", endpoint.trim_end_matches('/'));
@@ -87,7 +88,8 @@ pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Resu
     if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Image identity must be its SHA-256 digest".into());
     }
-    let (agent, url, authorization) = connection(endpoint, credential, &format!("images/{id}"))?;
+    let (agent, url, authorization) =
+        connection(endpoint, credential, &format!("images/{id}"), 30)?;
     let mut response = agent
         .get(&url)
         .header("authorization", &authorization)

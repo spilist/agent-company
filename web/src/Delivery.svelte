@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { waiting } from './input-status.ts';
+  import { sent, waiting } from './input-status.ts';
   import { actorName, type Workspace, type Thread } from './workspace.ts';
   let { data, thread }: { data: Workspace; thread: Thread } = $props();
   const attempts = $derived(data.delivery.attempts.filter(a => a.thread === thread.id).slice().reverse());
@@ -13,7 +13,7 @@
     {#if receiver}<p>{waiting(receiver)} <span class="muted">since <time datetime={receiver.observed_at}>{new Date(receiver.observed_at).toLocaleString()}</time></span></p>{/if}
   {:else}<p class="muted">{thread.session ? 'No input is waiting for this receiver.' : 'Assign a receiver to enable input delivery.'}</p>{/if}
   {#each attempts as attempt (attempt.id)}
-    <p class="attempt"><strong>{attempt.seen_at ? 'Seen' : waiting({ label: 'Sent; not seen', detail: attempt.problem ?? '' })}</strong> <code>{attempt.id}</code> <span class="muted">{attempt.messages.length} {attempt.messages.length === 1 ? 'message' : 'messages'} · {actorName(data, attempt.session)} · <time datetime={attempt.sent_at}>{new Date(attempt.sent_at).toLocaleString()}</time></span></p>
+    <p class="attempt"><strong>{attempt.seen_at ? 'Seen' : sent(attempt, 'Sent; not seen')}</strong> <code>{attempt.id}</code> <span class="muted">{attempt.messages.length} {attempt.messages.length === 1 ? 'message' : 'messages'} · {actorName(data, attempt.session)} · <time datetime={attempt.sent_at}>{new Date(attempt.sent_at).toLocaleString()}</time></span></p>
   {/each}
 </section>
 

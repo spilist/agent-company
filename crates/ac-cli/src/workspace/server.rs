@@ -108,12 +108,14 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         });
     }
+    let local = format!("http://{address}/agent-company");
     every(2, state.root.clone(), "deliver input", move |store| {
-        super::delivery::tick(store, overlord.as_deref())
+        super::delivery::tick(store, overlord.as_deref(), &local)
     });
     let api = Router::new()
         .route("/state", get(snapshot))
         .route("/commands", post(command))
+        .route("/hook-claims", post(hook_claim))
         .route("/source-observations/{id}", get(source_observation))
         .route("/wiki/{id}", get(document))
         .route(
@@ -401,6 +403,15 @@ async fn command(
         )
     })
     .await
+}
+
+async fn hook_claim(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Json(claim): Json<Value>,
+) -> ApiResult {
+    let session = claim["session"].as_str().unwrap_or_default().to_owned();
+    blocking(move || super::delivery::hand(&app.root, &actor.0, &session)).await
 }
 
 async fn source_observation(
