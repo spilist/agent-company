@@ -86,7 +86,7 @@
     text-underline-offset:4px
   }
   :global(a:focus-visible),:global(summary:focus-visible),.diagram:focus-visible{
-    outline:3px solid var(--work);
+    outline:3px solid var(--fg);
     outline-offset:5px
   }
   :global(p){
@@ -267,7 +267,7 @@
     font-weight:550
   }
   .node:hover rect{
-    stroke:var(--work);
+    stroke:var(--fg-muted);
     stroke-width:2
   }
   .diagram-caption{
@@ -313,7 +313,7 @@
   }
   .term:target{
     background:var(--sel);
-    border-color:var(--work)
+    border-color:var(--fg-muted)
   }
   .term-top{
     display:flex;

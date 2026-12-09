@@ -62,5 +62,5 @@ export const atlasOutbox = (items: Draft[]): Outbox => ({ items, locked: null, s
 
 export const ATLAS_TOKENS: { title: string; tokens: [name: string, role: string][] }[] = [
   { title: 'Surface and ink', tokens: [['--termbg', 'Deepest surface'], ['--bg', 'Page'], ['--row', 'Post-it, input bar'], ['--surface', 'Button'], ['--surface-hi', 'Button under the pointer'], ['--line', 'Hairline'], ['--line-strong', 'Frame, input border'], ['--dim', 'Secondary ink'], ['--fg-muted', 'Muted ink'], ['--prose', 'Prose'], ['--fg', 'Primary ink']] },
-  { title: 'State', tokens: [['--need', 'Needs a person'], ['--need-bg', 'Its surface'], ['--err', 'Problem'], ['--work', 'Link, selection, written and unsent'], ['--ind-check', 'Not yet covered'], ['--ind-work', 'Done'], ['--sel', 'Selected post-it'], ['--on', 'Pressed toggle'], ['--accent-bg', 'Send'], ['--accent-fg', 'Its ink']] },
+  { title: 'State', tokens: [['--need', 'Needs a person'], ['--need-bg', 'Its surface'], ['--err', 'Problem'], ['--sel', 'Selected post-it'], ['--on', 'Pressed toggle'], ['--accent-bg', 'Send'], ['--accent-fg', 'Its ink']] },
 ];
