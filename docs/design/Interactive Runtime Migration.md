@@ -1,6 +1,7 @@
 Interactive CLI sessions on hosts are the default execution substrate for all members and delegated work; authorized noninteractive execution remains freely selectable when appropriate.
 This draft translates the operator's December 6 correction into a migration boundary for the [operating coverage map](<../Operating Coverage.md>).
 It is a proposal for review, not an installed adapter or authorization to retire any legacy writer.
+The adapter side of this boundary, session discovery, readiness and input into panes, is now assigned to overlord by the [adoption design](<Overlord Adoption.md>); the required boundaries below remain what that integration must keep.
 
 ## Shared core and provider adapters
 
