@@ -241,6 +241,9 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    /// The latest amendment, when the author corrected the message; `body` is then its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amended: Option<super::amendments::Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::board::generated::Mark,
 }
@@ -262,6 +265,8 @@ pub struct View {
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
+    /// What the viewer wrote and has not sent; nobody else is shown it.
+    pub drafts: Vec<super::drafts::Draft>,
     pub conditions: Vec<Condition>,
     pub occurrences: super::duty::Count,
     /// Where an occurrence without an owner, and a reporter's outage, are raised.

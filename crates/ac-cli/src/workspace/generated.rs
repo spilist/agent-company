@@ -1,7 +1,7 @@
 // Generated from journal/spec/Workspace.lean.
-pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| dispose | publish, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n| commission | commander |\n| revoke_commission | commander |\n| bind | lifecycle, enrolled |\n| frame | manage, basis, covered, previous |\n| question | manage, basis, covered, previous |\n| answer | participant, respondent, proposal, basis, covered, previous |\n| interpret | create, basis, covered, previous |\n| work | create, basis, covered, previous |\n| reconcile | manage, proposal |\n| attest_source | commander |\n| hold | manage |\n| observe | session |\n\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n";
+pub const RULES: &str = "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n| Operation | Required facts |\n|---|---|\n| register | commander |\n| grant | commander |\n| revoke | commander |\n| open | create |\n| discuss | create |\n| context | manage |\n| comment | participant |\n| assign | manage |\n| take | session, work, routed |\n| report | session, work, routed |\n| wait | session, work, routed |\n| assess | assess |\n| revise | manage |\n| cancel | manage |\n| acknowledge | participant |\n| propose | participant, basis, covered, previous |\n| review | participant, proposal |\n| dispose | publish, proposal |\n| publish | publish, basis, covered, proposal, previous, reviewed |\n| commission | commander |\n| revoke_commission | commander |\n| bind | lifecycle, enrolled |\n| frame | manage, basis, covered, previous |\n| question | manage, basis, covered, previous |\n| answer | participant, respondent, proposal, basis, covered, previous |\n| interpret | create, basis, covered, previous |\n| work | create, basis, covered, previous |\n| reconcile | manage, proposal |\n| attest_source | commander |\n| hold | manage |\n| observe | session |\n| amend | participant, author |\n\nOnly the commander changes grants and commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n";
 
-pub const COMMAND_DESCRIPTIONS: &str = "[{\"fields\":{\"engine\":\"String\",\"label\":\"String\",\"provider_session\":\"String\",\"session\":\"String\"},\"operation\":\"register\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"scope\":\"super::types::Scope\",\"session\":\"String\",\"source\":\"crate::journal::Source\"},\"operation\":\"grant\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"grant\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"body\":\"String\",\"consumer\":\"String\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"title\":\"String\"},\"operation\":\"open\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"session\":\"Option<String>\",\"target\":\"super::types::Target\"},\"operation\":\"discuss\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"reason\":\"String\",\"revision\":\"u64\",\"target\":\"super::types::Target\",\"thread\":\"String\"},\"operation\":\"context\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"thread\":\"String\"},\"operation\":\"comment\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"expected\":\"Option<crate::journal::Expected>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"assign\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"task\":\"String\"},\"operation\":\"take\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"sortie\":\"String\",\"summary\":\"String\",\"task\":\"String\"},\"operation\":\"report\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"resume_when\":\"String\",\"sortie\":\"String\",\"task\":\"String\",\"uncertain\":\"bool\"},\"operation\":\"wait\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"report\":\"String\",\"summary\":\"String\",\"task\":\"String\",\"verdict\":\"crate::journal::Verdict\"},\"operation\":\"assess\",\"required_facts\":[\"authenticated\",\"assess\"]},{\"fields\":{\"consumer\":\"String\",\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"requirements\":\"String\",\"task\":\"String\",\"title\":\"String\"},\"operation\":\"revise\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"task\":\"String\"},\"operation\":\"cancel\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"comment\":\"String\",\"thread\":\"String\"},\"operation\":\"acknowledge\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"critique\":\"super::wiki::Critique\",\"markdown\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"propose\",\"required_facts\":[\"authenticated\",\"participant\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"proposal\":\"String\",\"review\":\"super::wiki::Review\",\"thread\":\"String\"},\"operation\":\"review\",\"required_facts\":[\"authenticated\",\"participant\",\"proposal\"]},{\"fields\":{\"dispositions\":\"Vec<super::wiki::Disposition>\",\"review\":\"String\",\"thread\":\"String\"},\"operation\":\"dispose\",\"required_facts\":[\"authenticated\",\"publish\",\"proposal\"]},{\"fields\":{\"digest\":\"String\",\"proposal\":\"String\",\"thread\":\"String\"},\"operation\":\"publish\",\"required_facts\":[\"authenticated\",\"publish\",\"basis\",\"covered\",\"proposal\",\"previous\",\"reviewed\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"role\":\"String\",\"scope\":\"super::types::Scope\",\"sessions\":\"Vec<String>\",\"source\":\"crate::journal::Source\"},\"operation\":\"commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke_commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"String\"},\"operation\":\"bind\",\"required_facts\":[\"authenticated\",\"lifecycle\",\"enrolled\"]},{\"fields\":{\"attention\":\"super::types::Attention\",\"basis\":\"super::wiki::Basis\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"links\":\"Vec<super::types::Target>\",\"next\":\"String\",\"summary\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"frame\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"affects\":\"Vec<super::types::Target>\",\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"options\":\"Vec<String>\",\"respondent\":\"String\",\"supersedes\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"question\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"question\":\"String\",\"thread\":\"String\"},\"operation\":\"answer\",\"required_facts\":[\"authenticated\",\"participant\",\"respondent\",\"proposal\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"intent\":\"String\",\"mission\":\"Option<String>\",\"mission_revision\":\"Option<u64>\",\"reason\":\"String\",\"source\":\"crate::journal::Source\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"interpret\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"consumer\":\"String\",\"mission\":\"String\",\"mission_revision\":\"u64\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"work\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"publication\":\"String\",\"reason\":\"String\",\"thread\":\"String\"},\"operation\":\"reconcile\",\"required_facts\":[\"authenticated\",\"manage\",\"proposal\"]},{\"fields\":{\"content_digest\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"source\":\"crate::journal::Source\"},\"operation\":\"attest_source\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"reason\":\"String\",\"seconds\":\"u64\",\"thread\":\"String\"},\"operation\":\"hold\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"readings\":\"Vec<super::types::Reading>\",\"settle_seconds\":\"Option<u64>\",\"unknown_seconds\":\"Option<u64>\",\"valid_seconds\":\"u64\"},\"operation\":\"observe\",\"required_facts\":[\"authenticated\",\"session\"]}]";
+pub const COMMAND_DESCRIPTIONS: &str = "[{\"fields\":{\"engine\":\"String\",\"label\":\"String\",\"provider_session\":\"String\",\"session\":\"String\"},\"operation\":\"register\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"scope\":\"super::types::Scope\",\"session\":\"String\",\"source\":\"crate::journal::Source\"},\"operation\":\"grant\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"grant\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"body\":\"String\",\"consumer\":\"String\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"title\":\"String\"},\"operation\":\"open\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"session\":\"Option<String>\",\"target\":\"super::types::Target\"},\"operation\":\"discuss\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"reason\":\"String\",\"revision\":\"u64\",\"target\":\"super::types::Target\",\"thread\":\"String\"},\"operation\":\"context\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"thread\":\"String\"},\"operation\":\"comment\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"expected\":\"Option<crate::journal::Expected>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"assign\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"task\":\"String\"},\"operation\":\"take\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"sortie\":\"String\",\"summary\":\"String\",\"task\":\"String\"},\"operation\":\"report\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"resume_when\":\"String\",\"sortie\":\"String\",\"task\":\"String\",\"uncertain\":\"bool\"},\"operation\":\"wait\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"report\":\"String\",\"summary\":\"String\",\"task\":\"String\",\"verdict\":\"crate::journal::Verdict\"},\"operation\":\"assess\",\"required_facts\":[\"authenticated\",\"assess\"]},{\"fields\":{\"consumer\":\"String\",\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"requirements\":\"String\",\"task\":\"String\",\"title\":\"String\"},\"operation\":\"revise\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"task\":\"String\"},\"operation\":\"cancel\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"comment\":\"String\",\"digest\":\"String\",\"thread\":\"String\"},\"operation\":\"acknowledge\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"critique\":\"super::wiki::Critique\",\"markdown\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"propose\",\"required_facts\":[\"authenticated\",\"participant\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"proposal\":\"String\",\"review\":\"super::wiki::Review\",\"thread\":\"String\"},\"operation\":\"review\",\"required_facts\":[\"authenticated\",\"participant\",\"proposal\"]},{\"fields\":{\"dispositions\":\"Vec<super::wiki::Disposition>\",\"review\":\"String\",\"thread\":\"String\"},\"operation\":\"dispose\",\"required_facts\":[\"authenticated\",\"publish\",\"proposal\"]},{\"fields\":{\"digest\":\"String\",\"proposal\":\"String\",\"thread\":\"String\"},\"operation\":\"publish\",\"required_facts\":[\"authenticated\",\"publish\",\"basis\",\"covered\",\"proposal\",\"previous\",\"reviewed\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"role\":\"String\",\"scope\":\"super::types::Scope\",\"sessions\":\"Vec<String>\",\"source\":\"crate::journal::Source\"},\"operation\":\"commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke_commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"String\"},\"operation\":\"bind\",\"required_facts\":[\"authenticated\",\"lifecycle\",\"enrolled\"]},{\"fields\":{\"attention\":\"super::types::Attention\",\"basis\":\"super::wiki::Basis\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"links\":\"Vec<super::types::Target>\",\"next\":\"String\",\"summary\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"frame\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"affects\":\"Vec<super::types::Target>\",\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"options\":\"Vec<String>\",\"respondent\":\"String\",\"supersedes\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"question\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"question\":\"String\",\"thread\":\"String\"},\"operation\":\"answer\",\"required_facts\":[\"authenticated\",\"participant\",\"respondent\",\"proposal\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"intent\":\"String\",\"mission\":\"Option<String>\",\"mission_revision\":\"Option<u64>\",\"reason\":\"String\",\"source\":\"crate::journal::Source\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"interpret\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"consumer\":\"String\",\"mission\":\"String\",\"mission_revision\":\"u64\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"work\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"publication\":\"String\",\"reason\":\"String\",\"thread\":\"String\"},\"operation\":\"reconcile\",\"required_facts\":[\"authenticated\",\"manage\",\"proposal\"]},{\"fields\":{\"content_digest\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"source\":\"crate::journal::Source\"},\"operation\":\"attest_source\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"reason\":\"String\",\"seconds\":\"u64\",\"thread\":\"String\"},\"operation\":\"hold\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"readings\":\"Vec<super::types::Reading>\",\"settle_seconds\":\"Option<u64>\",\"unknown_seconds\":\"Option<u64>\",\"valid_seconds\":\"u64\"},\"operation\":\"observe\",\"required_facts\":[\"authenticated\",\"session\"]},{\"fields\":{\"body\":\"String\",\"comment\":\"String\",\"thread\":\"String\"},\"operation\":\"amend\",\"required_facts\":[\"authenticated\",\"participant\",\"author\"]}]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -36,6 +36,7 @@ pub enum Action {
     AttestSource,
     Hold,
     Observe,
+    Amend,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,7 @@ pub enum Guard {
     Lifecycle,
     Enrolled,
     Respondent,
+    Author,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -92,6 +94,7 @@ pub struct Facts {
     pub lifecycle: bool,
     pub enrolled: bool,
     pub respondent: bool,
+    pub author: bool,
 }
 
 #[rustfmt::skip]
@@ -117,6 +120,7 @@ impl Facts {
             Guard::Lifecycle => self.lifecycle,
             Guard::Enrolled => self.enrolled,
             Guard::Respondent => self.respondent,
+            Guard::Author => self.author,
         }
     }
 }
@@ -148,6 +152,7 @@ pub fn required(x: Action) -> Vec<Guard> {
         Action::Comment => vec![Guard::Participant],
         Action::Acknowledge => vec![Guard::Participant],
         Action::Observe => vec![Guard::Session],
+        Action::Amend => vec![Guard::Participant, Guard::Author],
         Action::Review => vec![Guard::Participant, Guard::Proposal],
         Action::Dispose => vec![Guard::Publish, Guard::Proposal],
         Action::Assess => vec![Guard::Assess],
@@ -290,6 +295,7 @@ impl crate::test_lean::Case for Action {
             "AttestSource" => Self::AttestSource,
             "Hold" => Self::Hold,
             "Observe" => Self::Observe,
+            "Amend" => Self::Amend,
             other => panic!("{other}"),
         }
     }
@@ -326,6 +332,7 @@ impl crate::test_lean::Case for Action {
             Self::AttestSource => serde_json::json!(["AttestSource"]),
             Self::Hold => serde_json::json!(["Hold"]),
             Self::Observe => serde_json::json!(["Observe"]),
+            Self::Amend => serde_json::json!(["Amend"]),
         }
     }
 }
@@ -353,6 +360,7 @@ impl crate::test_lean::Case for Guard {
             "Lifecycle" => Self::Lifecycle,
             "Enrolled" => Self::Enrolled,
             "Respondent" => Self::Respondent,
+            "Author" => Self::Author,
             other => panic!("{other}"),
         }
     }
@@ -376,6 +384,7 @@ impl crate::test_lean::Case for Guard {
             Self::Lifecycle => serde_json::json!(["Lifecycle"]),
             Self::Enrolled => serde_json::json!(["Enrolled"]),
             Self::Respondent => serde_json::json!(["Respondent"]),
+            Self::Author => serde_json::json!(["Author"]),
         }
     }
 }
@@ -408,10 +417,10 @@ impl crate::test_lean::Case for Capability {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { authenticated: crate::test_lean::Case::read(&value[0]), commander: crate::test_lean::Case::read(&value[1]), session: crate::test_lean::Case::read(&value[2]), participant: crate::test_lean::Case::read(&value[3]), create: crate::test_lean::Case::read(&value[4]), work: crate::test_lean::Case::read(&value[5]), manage: crate::test_lean::Case::read(&value[6]), assess: crate::test_lean::Case::read(&value[7]), publish: crate::test_lean::Case::read(&value[8]), routed: crate::test_lean::Case::read(&value[9]), basis: crate::test_lean::Case::read(&value[10]), covered: crate::test_lean::Case::read(&value[11]), previous: crate::test_lean::Case::read(&value[12]), proposal: crate::test_lean::Case::read(&value[13]), reviewed: crate::test_lean::Case::read(&value[14]), lifecycle: crate::test_lean::Case::read(&value[15]), enrolled: crate::test_lean::Case::read(&value[16]), respondent: crate::test_lean::Case::read(&value[17]) }
+        Self { authenticated: crate::test_lean::Case::read(&value[0]), commander: crate::test_lean::Case::read(&value[1]), session: crate::test_lean::Case::read(&value[2]), participant: crate::test_lean::Case::read(&value[3]), create: crate::test_lean::Case::read(&value[4]), work: crate::test_lean::Case::read(&value[5]), manage: crate::test_lean::Case::read(&value[6]), assess: crate::test_lean::Case::read(&value[7]), publish: crate::test_lean::Case::read(&value[8]), routed: crate::test_lean::Case::read(&value[9]), basis: crate::test_lean::Case::read(&value[10]), covered: crate::test_lean::Case::read(&value[11]), previous: crate::test_lean::Case::read(&value[12]), proposal: crate::test_lean::Case::read(&value[13]), reviewed: crate::test_lean::Case::read(&value[14]), lifecycle: crate::test_lean::Case::read(&value[15]), enrolled: crate::test_lean::Case::read(&value[16]), respondent: crate::test_lean::Case::read(&value[17]), author: crate::test_lean::Case::read(&value[18]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([self.authenticated, self.commander, self.session, self.participant, self.create, self.work, self.manage, self.assess, self.publish, self.routed, self.basis, self.covered, self.previous, self.proposal, self.reviewed, self.lifecycle, self.enrolled, self.respondent])
+        serde_json::json!([self.authenticated, self.commander, self.session, self.participant, self.create, self.work, self.manage, self.assess, self.publish, self.routed, self.basis, self.covered, self.previous, self.proposal, self.reviewed, self.lifecycle, self.enrolled, self.respondent, self.author])
     }
 }
 
@@ -569,6 +578,7 @@ pub enum Command {
     Acknowledge {
         thread: String,
         comment: String,
+        digest: String,
     },
     Propose {
         thread: String,
@@ -679,6 +689,11 @@ pub enum Command {
         settle_seconds: Option<u64>,
         readings: Vec<super::types::Reading>,
     },
+    Amend {
+        thread: String,
+        comment: String,
+        body: String,
+    },
 }
 
 impl Command {
@@ -715,6 +730,7 @@ impl Command {
             Self::AttestSource { .. } => Action::AttestSource,
             Self::Hold { .. } => Action::Hold,
             Self::Observe { .. } => Action::Observe,
+            Self::Amend { .. } => Action::Amend,
         }
     }
     pub fn thread(&self) -> Option<&str> {
@@ -750,6 +766,7 @@ impl Command {
             Self::AttestSource { .. } => None,
             Self::Hold { thread, .. } => Some(thread),
             Self::Observe { .. } => None,
+            Self::Amend { thread, .. } => Some(thread),
         }
     }
 }

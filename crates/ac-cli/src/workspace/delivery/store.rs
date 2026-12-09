@@ -2,22 +2,20 @@ use super::{
     generated::{self, Receiver},
     hook, overlord, render,
     types::*,
+    unread::Unread,
 };
 use crate::{
     journal, storage,
-    workspace::{Result, images, store, threads},
+    workspace::{Result, amendments, images, store, threads},
 };
 use rusqlite::{Connection, params};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::Path,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, time::Duration};
 
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
-const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+const HELD: &str =
+    "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
+const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
+const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND actor!=?2 AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -25,6 +23,22 @@ struct Waiting {
     hold: u64,
     oldest: String,
     direct: bool,
+}
+
+/// Gives the unread selection its rule: SQLite asks the translated `outstanding` for each message.
+fn rules(db: &Connection) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    db.create_scalar_function(
+        "outstanding",
+        2,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        move |c| {
+            let latest = u64::try_from(c.get::<i64>(1)?).unwrap_or(0);
+            Ok(generated::outstanding(held(c.get(0)?), latest))
+        },
+    )?;
+    Ok(())
 }
 
 impl Waiting {
@@ -70,6 +84,7 @@ impl Waiting {
 }
 
 pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool) -> Result<bool> {
+    rules(db)?;
     let mut actors = db.prepare(&format!("SELECT DISTINCT actor {UNREAD}"))?;
     let mut actors = actors.query_map(params![thread, session], |r| r.get::<_, String>(0))?;
     Ok(actors
@@ -77,6 +92,7 @@ pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool
 }
 
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
+    rules(db)?;
     let mut pending = vec![];
     for thread in threads::all(db, session)? {
         let Some(session) = thread.session else {
@@ -178,16 +194,16 @@ pub(super) fn claim(
         return Ok(None);
     };
     let mut rows = tx
-        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence {UNREAD} ORDER BY sequence"))?
-        .query_map(params![thread, session.id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?))
-        })?
+        .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence,{HELD},{LATEST} {UNREAD} ORDER BY sequence"))?
+        .query_map(params![thread, session.id], Unread::read)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    rows.retain(|row| limit.is_none() || generated::hooked(row.2 == "commander", limit.is_some()));
+    rows.retain(|row| {
+        limit.is_none() || generated::hooked(row.actor == "commander", limit.is_some())
+    });
     rows.truncate(usize::try_from(generated::most())?);
     let (generation, kind, earlier): (i64, String, i64) = tx.query_row(
         "SELECT generation,json_extract(target,'$.kind'),(SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND sequence<?2) FROM workspace_threads WHERE id=?1",
-        params![thread, rows[0].7],
+        params![thread, rows[0].sequence],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let id = identity()?;
@@ -195,19 +211,20 @@ pub(super) fn claim(
     let mut heading = render::heading(&id, &kind, &thread, earlier);
     if limit.is_some() {
         let fact = "The commander posted this on the workspace page at";
-        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].3));
+        heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let mut blocks = vec![];
-    for (id, _, actor, at, engine, source, body, _) in &rows {
+    for row in &rows {
         blocks.push(render::block(
             heading.len() + usize::try_from(reserve)?,
             &render::Entry {
-                id,
-                actor,
-                at,
-                automated: generated::automated(engine),
-                images: images::from_source(source)?.len(),
-                body,
+                id: &row.id,
+                actor: &row.actor,
+                at: &row.at,
+                automated: generated::automated(&row.engine),
+                images: images::from_source(&row.source)?.len(),
+                body: &row.body,
+                corrected: row.corrected.as_deref(),
             },
         ));
     }
@@ -225,16 +242,17 @@ pub(super) fn claim(
         messages: rows[..count]
             .iter()
             .map(|row| Message {
-                id: row.0.clone(),
-                digest: row.1.clone(),
+                id: row.id.clone(),
+                digest: row.digest.clone(),
+                corrects: row.corrects,
             })
             .collect(),
     };
     tx.execute("INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,session.id,generation,serde_json::to_string(&delivery)?,at])?;
-    for message in &delivery.messages {
+    for (message, row) in delivery.messages.iter().zip(&rows) {
         tx.execute(
-            "INSERT INTO workspace_acknowledgements(session,comment,recorded_at) VALUES (?1,?2,?3)",
-            params![session.id, message.id, at],
+            "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",
+            params![session.id, message.id, at, i64::try_from(row.version)?],
         )?;
     }
     tx.commit()?;
@@ -242,9 +260,40 @@ pub(super) fn claim(
     Ok(Some((id, text)))
 }
 
+/// The number of the text `session` is recorded as holding of a message, if any.
+pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
+    use rusqlite::OptionalExtension;
+    let held: Option<i64> = db
+        .query_row(
+            "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
+            params![session, comment],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(held.map(u64::try_from).transpose()?)
+}
+
 fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
     let tx = db.transaction()?;
-    tx.execute("DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM workspace_deliveries d, json_each(d.document,'$.messages') WHERE d.id=?2)", params![session, id])?;
+    let refused: Delivery = journal::store::load(
+        &tx,
+        "SELECT document FROM workspace_deliveries WHERE id=?1",
+        id,
+    )?;
+    for message in &refused.messages {
+        let gave = amendments::version(&tx, &message.id, &message.digest)?;
+        let now = held(&tx, session, &message.id)?;
+        match generated::restored(now, gave, message.corrects) {
+            Some(holds) => tx.execute(
+                "UPDATE workspace_acknowledgements SET amendment=?3 WHERE session=?1 AND comment=?2",
+                params![session, message.id, i64::try_from(holds)?],
+            )?,
+            None => tx.execute(
+                "DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
+                params![session, message.id],
+            )?,
+        };
+    }
     tx.execute("DELETE FROM workspace_deliveries WHERE id=?1", [id])?;
     Ok(tx.commit()?)
 }
@@ -276,66 +325,6 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
         .as_deref()
         .is_some_and(|id| generated::runs(provider, id))
-}
-
-pub type Panes = Vec<(String, String, bool)>;
-
-#[derive(Default)]
-pub struct Watch {
-    asked: Mutex<Option<Instant>>,
-    seen: Mutex<Panes>,
-}
-
-impl Watch {
-    pub fn panes(&self) -> Panes {
-        *self.asked.lock().unwrap() = Some(Instant::now());
-        self.seen.lock().unwrap().clone()
-    }
-    pub fn observe(&self, base: &str) {
-        let asked = *self.asked.lock().unwrap();
-        let panes = if asked.is_some_and(|at| generated::watched(at.elapsed().as_secs())) {
-            overlord::sessions(base)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state_approx)))
-                .collect()
-        } else {
-            vec![]
-        };
-        *self.seen.lock().unwrap() = panes;
-    }
-}
-
-fn shown<'a>(panes: &'a Panes, provider: &str) -> Option<&'a str> {
-    let matching: Vec<_> = panes
-        .iter()
-        .filter(|(session, ..)| generated::runs(provider, session))
-        .collect();
-    let facts: Vec<generated::Pane> = matching
-        .iter()
-        .map(|(_, _, approximate)| generated::Pane {
-            idle: false,
-            approximate: *approximate,
-            asked: false,
-        })
-        .collect();
-    generated::receiver_certain(generated::receiver(true, true, false, &facts))
-        .then(|| matching[0].1.as_str())
-}
-
-pub fn chosen(root: &Path, panes: &Panes) -> Result<BTreeMap<String, String>> {
-    if panes.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let routes = db
-        .prepare("SELECT t.id,json_extract(s.document,'$.provider_session') FROM workspace_threads t JOIN workspace_sessions s ON s.id=t.session")?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(routes
-        .into_iter()
-        .filter_map(|(thread, provider)| Some((thread, shown(panes, &provider)?.to_owned())))
-        .collect())
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {

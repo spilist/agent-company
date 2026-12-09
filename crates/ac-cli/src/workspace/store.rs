@@ -46,6 +46,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;
+    super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let result = operations::execute(&tx, root, request, &at)?;
     let receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
@@ -83,6 +84,9 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         load_session(&tx, id)?;
     }
     let mut journal = journal::store::show_in(&tx, root, None)?;
+    for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
+        revision.amended = super::amendments::later(&tx, &revision.source)?;
+    }
     let sessions = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
@@ -109,6 +113,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                 },
                 acknowledged_by: vec![],
                 images: vec![],
+                amended: None,
                 mark: super::board::generated::Mark::Covered,
             },
             row.get::<_, String>(7)?,
@@ -120,8 +125,23 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             continue;
         }
         comment.images = super::images::from_source(&source)?;
-        comment.acknowledged_by = tx.prepare("SELECT session FROM workspace_acknowledgements WHERE comment = ?1 ORDER BY session")?
-            .query_map([&comment.id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        comment.amended = super::amendments::latest(&tx, &comment.id)?;
+        let latest = comment
+            .amended
+            .as_ref()
+            .map_or(0, |amended| amended.sequence);
+        if let Some(amended) = &comment.amended {
+            comment.body.clone_from(&amended.body);
+        }
+        let holders: Vec<(String, i64)> = tx.prepare("SELECT session,amendment FROM workspace_acknowledgements WHERE comment = ?1 ORDER BY session")?
+            .query_map([&comment.id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        comment.acknowledged_by = holders
+            .into_iter()
+            .filter(|(_, held)| {
+                !super::delivery::generated::outstanding(u64::try_from(*held).ok(), latest)
+            })
+            .map(|(session, _)| session)
+            .collect();
         comments.push(comment);
     }
     let wiki = wiki::project(&tx, root, &threads)?;
@@ -212,6 +232,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         comments,
         wiki,
         delivery,
+        drafts: super::drafts::all(&tx, viewer)?,
         conditions,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,

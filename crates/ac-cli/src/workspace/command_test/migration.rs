@@ -85,7 +85,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            12
+            14
         );
         for table in [
             "missions",

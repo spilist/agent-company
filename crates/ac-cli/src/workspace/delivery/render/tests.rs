@@ -9,6 +9,7 @@ fn entry(body: &str) -> Entry<'_> {
         automated: false,
         images: 0,
         body,
+        corrected: None,
     }
 }
 
@@ -99,4 +100,20 @@ fn a_text_holds_the_blocks_that_fit_under_its_heading_within_the_limit() {
         let (taken, typed) = text("h".repeat(heading), &blocks, 0);
         assert_eq!((taken, typed.len()), (count, heading + count * 4000));
     }
+}
+
+#[test]
+fn a_correction_says_whose_it_is_and_what_it_replaces() {
+    let corrected = Entry {
+        corrected: Some("2026-12-10T00:00:00.000Z"),
+        ..entry("the fixed text")
+    };
+    let text = block(0, &corrected);
+    assert_eq!(
+        text.lines().nth(1),
+        Some(
+            "From worker-b at 2026-12-09T00:00:00.000Z, message message-1, corrected by its author at 2026-12-10T00:00:00.000Z and replacing the text you were given:"
+        )
+    );
+    assert_eq!(text.lines().nth(2), Some("> the fixed text"));
 }

@@ -38,7 +38,7 @@ ac-agents = { path = "../ac-agents" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
 serde-saphyr = { version = "=2.2.0", default-features = false, features = ["deserialize"] }
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
 sha2 = "0.11.3"
 tempfile = "3.27"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }

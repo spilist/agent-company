@@ -1,13 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-test('saved boards and the conversation remain readable around a changing dock', async ({ page }, info) => {
+test('saved boards and the conversation remain readable around a notice and the input of the conversation', async ({ page }, info) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
     const first = await f.say(page, 'First original conversation and its status');
-    await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
     const second = await f.say(page, 'Second original conversation and its status');
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await page.evaluate(([a, b]) => localStorage.setItem('ac.board.main', JSON.stringify({ [a]: { x: 0, y: 0 }, [b]: { x: 246, y: 0 } })), [first, second]);
@@ -38,11 +37,11 @@ test('saved boards and the conversation remain readable around a changing dock',
     await expect(page.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.fill('Unconfirmed input with attachment');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     const notice = page.getByRole('status').filter({ hasText: 'no confirmed receipt' }); await expect(notice).toBeVisible();
     await expect.poll(async () => {
-      const a = await pane.boundingBox(); const n = await notice.boundingBox(); const dock = await page.getByRole('form', { name: 'Message composer' }).boundingBox();
-      return !!a && !!n && !!dock && a.height > 100 && a.y + a.height <= n.y && n.y + n.height <= dock.y;
+      const a = await pane.boundingBox(); const n = await notice.boundingBox(); const input = await pane.getByRole('form', { name: 'Message composer' }).boundingBox(); const body = await pane.locator('.pane-body').boundingBox();
+      return !!a && !!n && !!input && !!body && a.height > 100 && n.y + n.height <= a.y + 1 && body.height >= 30 && body.y + body.height <= input.y + 1 && Math.abs(a.y + a.height - (input.y + input.height)) <= 1 && a.y + a.height <= 600;
     }).toBe(true);
     await message.focus(); await expect(message).toBeFocused();
     await pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true }).scrollIntoViewIfNeeded();
@@ -64,9 +63,8 @@ test('long and prefix-sharing messages retain their meaningful content on the bo
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(firstCard.locator('h3')).toContainText('CRITICAL RESTRICTION');
     await page.getByRole('button', { name: 'Working', exact: true }).click();
-    await page.getByRole('button', { name: /^Start a conversation on Main/ }).click();
     const second = await f.say(page, 'Hello');
-    await f.say(page, 'Hello, this is a distinct new instruction');
+    await f.reply(page, 'Hello, this is a distinct new instruction');
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await expect(page.locator(`[data-thread="${second}"] .summary`)).toHaveText('Hello, this is a distinct new instruction');
   } finally { await f.close(); }
@@ -80,12 +78,12 @@ test('the pane and its controls stay reachable with eight saved attachments on a
     await page.reload(); await expect(page.getByRole('button', { name: 'Remove attached image' })).toHaveCount(8);
     await page.setViewportSize({ width: 390, height: 400 });
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const body = pane.locator('.pane-body'); const dock = page.locator('.composer-dock');
+    const body = pane.locator('.pane-body'); const dock = pane.getByRole('form', { name: 'Message composer' });
     await expect.poll(async () => {
       const p = await pane.boundingBox(); const b = await body.boundingBox(); const d = await dock.boundingBox();
-      return !!p && !!b && !!d && b.height >= 30 && b.y >= p.y && b.y + b.height <= p.y + p.height && p.y + p.height <= d.y;
+      return !!p && !!b && !!d && b.height >= 30 && b.y >= p.y && b.y + b.height <= d.y + 1 && Math.abs(p.y + p.height - (d.y + d.height)) <= 1 && p.y + p.height <= 400;
     }).toBe(true);
     const inputStatus = pane.getByLabel('Latest input delivery'); await inputStatus.scrollIntoViewIfNeeded();
     const usable = await inputStatus.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); return r.height > 0 && !!hit && el.contains(hit); });

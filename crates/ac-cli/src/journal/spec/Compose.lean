@@ -1,0 +1,160 @@
+import Lean
+import Translate
+
+namespace AcCompose
+
+/-- The most drafts one identity keeps; a draft holds at most one message's bytes. -/
+def draftLimit : Nat := 200
+
+/-- What becomes of a request to keep, change, remove or send a draft. -/
+inductive Draft where
+  | accepted | foreign | stale | spent | full
+  deriving Repr, DecidableEq
+
+/-- A draft belongs to the identity that wrote it, and only that identity sees it. -/
+def mine (owner viewer : String) : Bool := owner == viewer
+
+/-- Keeping a draft under an id. `stored` is the revision the id holds now, `own` whether the
+requester wrote it, `expected` the revision the requester last read (zero for a new draft), `count`
+the drafts the requester keeps and `spent` whether a request was already recorded under the id. -/
+def keep (stored : Option Nat) (own : Bool) (expected count : Nat) (spent : Bool) : Draft :=
+  match stored with
+  | some revision =>
+    if !own then .foreign else if !(revision == expected) then .stale else .accepted
+  | none =>
+    if spent then .spent else if !(expected == 0) then .stale
+    else if decide (draftLimit ≤ count) then .full else .accepted
+
+/-- Removing a draft; one that is already gone stays gone. -/
+def remove (stored : Option Nat) (own : Bool) (expected : Nat) : Draft :=
+  match stored with
+  | some revision =>
+    if !own then .foreign else if !(revision == expected) then .stale else .accepted
+  | none => .accepted
+
+/-- Posting a message under a key. When the key names a draft, the draft leaves exactly as it is
+stored, by its own author; any other key posts as before. -/
+def post (drafted own same : Bool) : Draft :=
+  if !drafted then .accepted else if !own then .foreign else if !same then .stale else .accepted
+
+def Draft.refusal : Draft → String
+  | .accepted => ""
+  | .foreign => "This draft belongs to another identity"
+  | .stale => "The draft changed elsewhere; read it again before changing or sending it"
+  | .spent => "A request was already recorded under this id; keep the draft under a new one"
+  | .full => "This identity keeps the most drafts allowed; send or remove some first"
+
+theorem a_draft_is_kept_exactly_by_its_author_at_the_revision_read_or_as_a_new_one_with_room
+    (stored : Option Nat) (own : Bool) (expected count : Nat) (spent : Bool) :
+    keep stored own expected count spent = .accepted ↔
+      (∃ revision, stored = some revision ∧ own = true ∧ revision = expected) ∨
+      (stored = none ∧ spent = false ∧ expected = 0 ∧ count < 200) := by
+  cases stored <;> cases own <;> cases spent <;> simp [keep, draftLimit] <;> grind
+
+theorem a_draft_is_removed_exactly_by_its_author_at_the_revision_read_or_when_already_gone
+    (stored : Option Nat) (own : Bool) (expected : Nat) :
+    remove stored own expected = .accepted ↔
+      stored = none ∨ ∃ revision, stored = some revision ∧ own = true ∧ revision = expected := by
+  cases stored <;> cases own <;> simp [remove] <;> grind
+
+theorem a_draft_leaves_exactly_as_stored_and_by_its_author (drafted own same : Bool) :
+    post drafted own same = .accepted ↔ drafted = false ∨ (own = true ∧ same = true) := by
+  cases drafted <;> cases own <;> cases same <;> decide
+
+/-- Another identity never changes, removes or sends a draft, whatever else it presents. -/
+theorem another_identity_never_changes_removes_or_sends_a_draft
+    (revision expected count : Nat) (spent same : Bool) :
+    keep (some revision) false expected count spent = .foreign ∧
+      remove (some revision) false expected = .foreign ∧ post true false same = .foreign := by
+  simp [keep, remove, post]
+
+theorem a_draft_is_mine_exactly_when_i_wrote_it (owner viewer : String) :
+    mine owner viewer = true ↔ owner = viewer := by simp [mine]
+
+/-- What becomes of a request to amend a sent message. -/
+inductive Amending where
+  | accepted | answer | blank | unchanged
+  deriving Repr, DecidableEq
+
+/-- A sent message takes a new text unless it answers a question, since work may already rest on
+that answer, or the text is blank or the one it has. -/
+def amending (answer blank unchanged : Bool) : Amending :=
+  if answer then .answer else if blank then .blank else if unchanged then .unchanged else .accepted
+
+def Amending.refusal : Amending → String
+  | .accepted => ""
+  | .answer => "An answer to a question is not amended, because work may already rest on it. Post a message saying what changed; whoever asked replaces the question with a question that names it in supersedes, and that one is answered"
+  | .blank => "Message must contain 1 to 65536 bytes of nonblank text"
+  | .unchanged => "The amended text is the message's current text"
+
+theorem a_message_is_amended_exactly_with_a_new_nonblank_text_and_never_an_answer
+    (answer blank unchanged : Bool) :
+    amending answer blank unchanged = .accepted ↔
+      answer = false ∧ blank = false ∧ unchanged = false := by
+  cases answer <;> cases blank <;> cases unchanged <;> decide
+
+theorem an_answer_is_never_amended (blank unchanged : Bool) :
+    amending true blank unchanged = .answer := by simp [amending]
+
+/-- What a key press in a text input asks for. -/
+inductive Key where
+  | nothing | write | send
+  deriving Repr, DecidableEq
+
+/-- Enter with Ctrl or ⌘ keeps the text as written, and with Shift as well also sends everything
+written; Enter alone is a line break, and a key that ends an input-method composition asks nothing. -/
+def key (enter modifier shift composing : Bool) : Key :=
+  if !enter || !modifier || composing then .nothing else if shift then .send else .write
+
+theorem a_key_acts_exactly_as_enter_with_a_modifier_outside_composition
+    (enter modifier shift composing : Bool) :
+    (key enter modifier shift composing = .write ↔
+      enter = true ∧ modifier = true ∧ shift = false ∧ composing = false) ∧
+    (key enter modifier shift composing = .send ↔
+      enter = true ∧ modifier = true ∧ shift = true ∧ composing = false) := by
+  cases enter <;> cases modifier <;> cases shift <;> cases composing <;> decide
+
+def Key.name : Key → String
+  | .nothing => "nothing" | .write => "write" | .send => "send"
+
+def Amending.name : Amending → String
+  | .accepted => "accepted" | .answer => "answer" | .blank => "blank" | .unchanged => "unchanged"
+
+def readable : String :=
+  "Written text its author has not sent is a draft. A draft is kept outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery, and is seen, changed, removed and sent only by the identity that wrote it. A change or removal names the revision it read and is refused when the draft changed since. A draft is sent by posting its message under the draft's id; it leaves exactly as stored and the post removes it. One identity keeps at most 200 drafts. A sent message is amended with a new nonblank text, and an answer to a question is never amended.\n"
+
+rust_module rules where
+  emit_fn draftLimit
+  emit_type Draft
+  emit_fn mine
+  emit_fn keep
+  emit_fn remove
+  emit_fn post
+  emit_fn Draft.refusal
+  emit_type Amending
+  emit_fn amending
+  emit_fn Amending.refusal
+
+def rustSource : String :=
+  "// Generated from journal/spec/Compose.lean.\n" ++
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
+
+def bools : List Bool := [false, true]
+
+def tsSource : String :=
+  "// Generated from journal/spec/Compose.lean.\n" ++
+  "export const keyActions = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.flatMap fun m =>
+    bools.flatMap fun s => bools.map fun c => "'" ++ (key e m s c).name ++ "'") ++ "] as const;\n" ++
+  "export type KeyAction = typeof keyActions[number];\n" ++
+  "/** What a key press in a text input asks for: `enter` is the Enter key, `modifier` Ctrl or ⌘. */\n" ++
+  "export function keyAction(enter: boolean, modifier: boolean, shift: boolean, composing: boolean): KeyAction {\n" ++
+  "  return keyActions[Number(enter) * 8 + Number(modifier) * 4 + Number(shift) * 2 + Number(composing)]!;\n}\n" ++
+  "export const amendings = [" ++ String.intercalate ", " (bools.flatMap fun a => bools.flatMap fun b =>
+    bools.map fun u => "'" ++ (amending a b u).name ++ "'") ++ "] as const;\n" ++
+  "export type Amending = typeof amendings[number];\n" ++
+  "/** Whether a sent message takes a new text: never an answer, a blank text or the text it has. */\n" ++
+  "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
+  "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
+  "export const draftLimit = " ++ toString draftLimit ++ ";\n"
+
+end AcCompose

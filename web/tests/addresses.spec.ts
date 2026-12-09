@@ -55,9 +55,9 @@ test('a board and a conversation each have an address that survives reload, anot
     await phone.getByRole('button', { name: 'Go to the boards', exact: true }).click();
     await expect(phone.getByRole('status').filter({ hasText: 'Not found' })).toHaveCount(0);
     await expect(phone).toHaveURL(root);
-    await phone.getByRole('button', { name: 'Start a conversation on fixture-codex', exact: true }).click();
+    await phone.getByRole('button', { name: 'New post-it on fixture-codex', exact: true }).click();
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);
-    await phone.getByRole('button', { name: 'Start a conversation on Main', exact: true }).click();
+    await phone.getByRole('button', { name: 'New post-it on Main', exact: true }).click();
     await expect(phone).toHaveURL(root);
     await phone.goBack();
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);

@@ -20,31 +20,31 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const note = page.locator(`[data-thread="${threadId}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Waiting to send');
+    await check('Waiting to deliver');
     let observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     snapshot.delivery.attempts.push({ ...attempt, id: 'other-receiver', session: 'another-session' }, { ...attempt, id: 'other-message', messages: [{ id: 'older', digest: 'older' }] }); message.body = 'Seen other attempts';
-    await observed; await expect(note.locator('h3')).toHaveText('Seen other attempts'); await check('Waiting to send');
+    await observed; await expect(note.locator('h3')).toHaveText('Seen other attempts'); await check('Waiting to deliver');
     snapshot.delivery.receivers.push({ session: thread.session, receiver: 'busy', label: 'Waiting: the receiver is not idle', detail: 'working', observed_at: new Date().toISOString() });
     await check('Waiting: the receiver is not idle · working');
     snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
-    await check('Sent; not yet seen');
+    await check('Delivered; not yet seen');
     attempt.hook = true; await check("Handed to the agent's hook at "); delete attempt.hook;
     attempt.problem = 'overlord answered 500';
-    await check('Sent; not yet seen · overlord answered 500');
+    await check('Delivered; not yet seen · overlord answered 500');
     await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();
-    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Sent; not seen · overlord answered 500 attempt');
+    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivered; not seen · overlord answered 500 attempt');
     await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
     attempt.seen_at = new Date().toISOString();
     await check('Seen by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     thread.session = 'fixture-claude'; message.body = 'Reassigned receiver';
-    await observed; await expect(note.locator('h3')).toHaveText('Reassigned receiver'); await check('Waiting to send');
+    await observed; await expect(note.locator('h3')).toHaveText('Reassigned receiver'); await check('Waiting to deliver');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
     await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Seen by fixture-codex');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await check('Message receipt unknown');
     await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
     await page.reload();
@@ -62,8 +62,8 @@ test('the real controller changes the visible message state without navigation',
     const note = page.locator(`[data-thread="${thread}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Not sent: AC_OVERLORD is not set');
-    await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: f.show().comments.find(c => c.thread === thread)!.id });
+    await check('Not delivered: AC_OVERLORD is not set');
+    await f.read('fixture-codex', f.show().comments.find(c => c.thread === thread)!);
     await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separately posted reply' });
     await expect(pane.getByText('A separately posted reply')).toBeVisible();
@@ -90,7 +90,7 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
     });
     await oldRequest;
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('New saved input');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     const note = page.locator(`[data-thread="${thread}"]`).getByLabel('Latest input delivery');
     await expect(note).toContainText('Message saved; waiting for workspace update');
     releaseOld(); await newRequest;
@@ -109,12 +109,12 @@ test('lost response keeps the prior message status even after the new message ap
     await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input');
     await f.enroll();
     const earlier = f.show().comments.find(c => c.thread === thread)!;
-    await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: earlier.id });
+    await f.read('fixture-codex', earlier);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Committed with lost receipt');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
@@ -131,7 +131,7 @@ test('an earlier actor response cannot erase another actor saved input', async (
     await page.evaluate(id => localStorage.setItem('ac.pending.actor.fixture-codex', JSON.stringify({ actor: 'fixture-codex', input: { key: 'other-actor-key', command: { operation: 'comment', thread: id, body: 'Saved by other actor' } }, draft: null })), thread);
     await page.route('**/api/commands', async route => { const response = await route.fetch(); started(); await gate; await route.fulfill({ response }); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('First actor input');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click(); await held;
+    await page.getByRole('button', { name: 'Send', exact: true }).click(); await held;
     await page.getByRole('button', { name: 'Company and connection' }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
@@ -158,7 +158,7 @@ test('long card title and waiting reason remain readable at both depths and widt
     await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('more than one pane runs');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Pending local input');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByRole('button', { name: 'Close conversation' }).click();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -176,15 +176,18 @@ test('long card title and waiting reason remain readable at both depths and widt
   } finally { await f.close(); }
 });
 
-test('a rejected submission clears pending and reports the rejection while retaining the draft', async ({ page }) => {
+test('a rejected submission clears pending and reports the rejection while the message stays written', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); await f.say(page, 'Existing message');
     await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Fixture rejected this input' } }), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the rejected draft');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('Fixture rejected this input')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep the rejected draft');
+    const kept = page.getByRole('group', { name: 'Written message', exact: true });
+    await expect(kept).toContainText('Written; not sent');
+    await expect(kept).toContainText('Keep the rejected draft');
+    await expect(kept.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
   } finally { await f.close(); }
 });
@@ -203,12 +206,12 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await expect(card).toBeVisible(); await card.getByRole('button', { name: /^Open conversation:/ }).click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.locator('.status')).toHaveText('Work · Complete');
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Not sent: AC_OVERLORD is not set');
-    await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: f.show().comments.at(-1)!.id });
+    await check('Not delivered: AC_OVERLORD is not set');
+    await f.read('fixture-codex', f.show().comments.at(-1)!);
     await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();

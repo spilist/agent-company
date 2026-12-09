@@ -1,4 +1,4 @@
-use super::{Attempt, Delivery, WATCHED, unseen};
+use super::{Attempt, Delivery, Unread, WATCHED, unseen};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -50,4 +50,19 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
         "UPDATE workspace_deliveries SET document=json_set(document,'$.hook',json('true'))";
     db.execute(handed, []).unwrap();
     assert_eq!(watched(), 0, "a handed attempt is not watched");
+}
+
+#[test]
+fn an_unread_row_whose_latest_amendment_cannot_be_read_fails_instead_of_typing_the_original() {
+    let db = Connection::open_in_memory().unwrap();
+    let read = |latest: &str| {
+        let row = format!("SELECT 'm','digest','a','at','codex','{{}}','Original',1,0,{latest}");
+        db.query_row(&row, [], Unread::read)
+            .map(|unread| unread.body)
+    };
+    assert_eq!(read("NULL").unwrap(), "Original");
+    let amended = "json_array(3,'Amended','later','then')";
+    assert_eq!(read(amended).unwrap(), "Amended");
+    assert!(read("'[3'").is_err());
+    assert!(read("json_array('three','Amended','later','then')").is_err());
 }

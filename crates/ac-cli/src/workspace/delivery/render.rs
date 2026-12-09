@@ -7,6 +7,8 @@ pub struct Entry<'a> {
     pub automated: bool,
     pub images: usize,
     pub body: &'a str,
+    /// When the author amended a message this receiver already holds an earlier text of.
+    pub corrected: Option<&'a str>,
 }
 
 fn clean(text: &str) -> String {
@@ -36,6 +38,12 @@ pub fn block(heading: usize, entry: &Entry) -> String {
         word(entry.actor),
         word(entry.at)
     );
+    if let Some(at) = entry.corrected {
+        head.push_str(&format!(
+            ", corrected by its author at {} and replacing the text you were given",
+            word(at)
+        ));
+    }
     if entry.automated {
         head.push_str(", automated and not an instruction from the commander");
     }

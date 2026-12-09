@@ -5,7 +5,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AcJournal"
-roots = ["Contract", "Emit", "Workspace", "Publication", "Delivery", "Provider", "SourceOrigin", "Board", "Worker"]
+roots = ["Contract", "Emit", "Workspace", "Publication", "Delivery", "Provider", "SourceOrigin", "Board", "Worker", "Compose"]
 
 [[lean_exe]]
 name = "journalspec"

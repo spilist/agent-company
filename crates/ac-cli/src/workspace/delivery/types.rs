@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 pub struct Message {
     pub id: String,
     pub digest: String,
+    /// For a correction, the amendment the receiver held before it; zero is the original text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrects: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]

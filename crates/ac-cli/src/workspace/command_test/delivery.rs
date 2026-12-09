@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "amend.rs"]
+mod amend;
 #[path = "worker.rs"]
 mod worker;
 
@@ -16,6 +18,8 @@ struct Stand {
     panes: Vec<Value>,
     then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
+    held: bool,
+    waiting: usize,
     observations: usize,
     posts: Vec<(bool, u16, Value)>,
 }
@@ -54,6 +58,12 @@ impl Overlord {
                 break found;
             }
         };
+        if head.starts_with("post /api/keys ") {
+            self.0.lock().unwrap().waiting += 1;
+            until("the answer to be let go", || {
+                (!self.0.lock().unwrap().held).then_some(())
+            });
+        }
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
@@ -96,6 +106,14 @@ impl Overlord {
     }
     fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
+    }
+    fn holds(&self, held: bool) {
+        self.0.lock().unwrap().held = held;
+    }
+    fn asked(&self) {
+        until("a request in flight", || {
+            (self.0.lock().unwrap().waiting > 0).then_some(())
+        });
     }
     fn posts(&self, status: u16) -> Vec<Value> {
         let posts = &self.0.lock().unwrap().posts;
@@ -223,7 +241,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     let waiting = receiver(&w, "ready");
     assert_eq!(waiting["detail"], "overlord: input box is not empty");
-    assert_eq!(waiting["label"], "Waiting to send");
+    assert_eq!(waiting["label"], "Waiting to deliver");
 
     stand.answers(None);
     let first = stand.post(200, 0);
@@ -338,7 +356,7 @@ fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_
     drop(closed);
     receiver(&w, "unmatched");
     for (base, word, label) in [
-        ("", "unconfigured", "Not sent: AC_OVERLORD is not set"),
+        ("", "unconfigured", "Not delivered: AC_OVERLORD is not set"),
         (&base, "unanswered", "Waiting: overlord did not answer"),
     ] {
         w.stop();
