@@ -261,8 +261,10 @@ fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod model_tests;
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare("conversations", &[("conversations", generated::rule)]);
+}
 
 #[cfg(test)]
 mod tests;

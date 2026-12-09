@@ -1,6 +1,4 @@
 pub(super) mod generated;
-#[cfg(test)]
-mod model_tests;
 
 use super::{Result, delivery, types::*, wiki::Wiki};
 use crate::journal::Journal;
@@ -13,8 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 /// A conversation's standing for the one looking at it.
 #[derive(Debug, Serialize)]
 pub struct Status {
-    pub state: &'static str,
-    pub label: &'static str,
+    pub state: String,
+    pub label: String,
     pub needs_me: bool,
 }
 
@@ -62,9 +60,9 @@ impl Times<'_> {
     }
 }
 
-fn object(target: &Target) -> Option<&str> {
+fn object(target: &Target) -> Option<String> {
     match target {
-        Target::Task { id } | Target::Mission { id } => Some(id),
+        Target::Task { id } | Target::Mission { id } => Some(id.clone()),
         Target::Session { .. } | Target::Main | Target::Document { .. } => None,
     }
 }
@@ -73,25 +71,15 @@ fn interpretation(
     times: &mut Times,
     thread: &Thread,
     sources: &Sources,
+    (interpretations, journal): (&[(String, String)], &[generated::Work]),
 ) -> Result<Option<Interpretation>> {
     let Some(frame) = sources.frames.iter().rev().find(|f| f.thread == thread.id) else {
         return Ok(None);
     };
-    let links: Vec<&str> = frame.links.iter().filter_map(object).collect();
-    let interpretations: Vec<(&str, &str)> = sources
-        .interpretations
-        .iter()
-        .filter_map(|i| Some((i["thread"].as_str()?, i["object"].as_str()?)))
-        .collect();
-    let journal: Vec<(&str, &str)> = sources
-        .journal
-        .tasks
-        .iter()
-        .map(|task| (task.id.as_str(), task.mission.as_str()))
-        .collect();
+    let links: Vec<String> = frame.links.iter().filter_map(object).collect();
     let objects = generated::concerned(
-        &generated::named(&thread.id, object(&thread.target), &links, &interpretations),
-        &journal,
+        &generated::named(&thread.id, &object(&thread.target), &links, interpretations),
+        journal,
     );
     let mut entries = vec![];
     for entry in &sources.journal.entries {
@@ -129,10 +117,25 @@ pub fn threads(
         db,
         read: HashMap::new(),
     };
+    let interpretations: Vec<(String, String)> = sources
+        .interpretations
+        .iter()
+        .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
+        .collect();
+    let journal: Vec<generated::Work> = sources
+        .journal
+        .tasks
+        .iter()
+        .map(|task| generated::Work {
+            task: task.id.clone(),
+            mission: task.mission.clone(),
+        })
+        .collect();
     threads
         .into_iter()
         .map(|thread| {
-            let interpretation = interpretation(&mut times, &thread, sources)?;
+            let interpretation =
+                interpretation(&mut times, &thread, sources, (&interpretations, &journal))?;
             let frame = interpretation
                 .as_ref()
                 .and_then(|i| sources.frames.iter().find(|f| f.id == i.frame));
@@ -158,7 +161,7 @@ pub fn threads(
                 outdated: asks(Asking::Stale),
                 framed: frame.is_some(),
                 current: interpretation.as_ref().is_some_and(|i| i.current),
-                raised: frame.map_or(Attention::None, |f| f.attention.clone()),
+                raised: frame.map_or(Attention::None, |f| f.attention),
                 published: adopted.is_some(),
                 verified: adopted.is_some_and(|p| p.current),
                 phase: task.map(|t| t.state.phase),
@@ -177,8 +180,8 @@ pub fn threads(
                 .any(|c| c.thread == thread.id && c.actor == "commander");
             Ok(ThreadView {
                 status: Status {
-                    state: status.name(),
-                    label: status.label(spoken),
+                    state: generated::status_name(status),
+                    label: generated::status_label(spoken, status),
                     needs_me: generated::needs_me(&facts),
                 },
                 interpretation,
@@ -209,7 +212,7 @@ pub fn goals(journal: &Journal) -> Vec<Goal> {
 }
 
 /// The words each task's phase is shown with, by task.
-pub fn phases(journal: &Journal) -> BTreeMap<String, &'static str> {
+pub fn phases(journal: &Journal) -> BTreeMap<String, String> {
     journal
         .tasks
         .iter()

@@ -1,7 +1,7 @@
 Machine files are a read-only view of explicitly exposed live filesystem entries through the existing workspace controller.
 The [reviewed specification](<../../../../../docs/design/Machine Files.md>) owns the consumer journey, chosen adapters, exclusions and qualification targets.
 The [Lean definition](../../journal/spec/MachineFiles.lean) generates the access, observation, content-version and viewer-lifecycle decisions in [generated.rs](generated.rs), plus the file section of `ac workspace rules`.
-The correspondence test compares generated decisions with the independent Lean evaluator; kernel confinement, credential binding, HTTP cookies, response streaming and browser navigation remain tested adapters.
+Those decisions are translated from the Lean definitions and compared with them over every input by the workspace's single rule comparison; kernel confinement, credential binding, HTTP cookies, response streaming and browser navigation remain tested adapters.
 
 ## Exposure and reads
 

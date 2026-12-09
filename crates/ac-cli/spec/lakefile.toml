@@ -1,0 +1,7 @@
+name = "ac_translate"
+version = "0.1.0"
+defaultTargets = ["Translate"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "Translate"

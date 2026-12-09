@@ -1,5 +1,5 @@
 mod api;
-mod generated;
+pub(super) mod generated;
 mod markdown;
 mod native;
 mod sessions;
@@ -219,7 +219,7 @@ impl State {
     fn observe_entry(&self, reference: &FileRef) -> Result<Entry> {
         let opened = self.open(reference)?;
         if !generated::permitted(
-            access(opened.entry.kind != Kind::Unsupported),
+            &access(opened.entry.kind != Kind::Unsupported),
             generated::observe(true, true, true),
             Request::Metadata,
         ) {
@@ -268,7 +268,7 @@ impl State {
             Some(_) => ExpectedVersion::Matching,
         };
         if !generated::bytes_readable(
-            access(true),
+            &access(true),
             generated::observe(true, true, true),
             Request::Content(expected),
         ) {
@@ -286,7 +286,7 @@ impl State {
         };
         let observation = generated::observe(true, true, true);
         let regular = !matches!(opened.entry.kind, Kind::Directory | Kind::Unsupported);
-        if !generated::bytes_readable(access(regular), observation, Request::Content(expected)) {
+        if !generated::bytes_readable(&access(regular), observation, Request::Content(expected)) {
             return Err(if !regular {
                 Error::unsupported()
             } else {
@@ -519,9 +519,6 @@ fn bytes_url(view: &str, entry: &Entry) -> String {
         entry.version
     )
 }
-
-#[cfg(test)]
-mod model_tests;
 
 #[cfg(test)]
 mod tests;

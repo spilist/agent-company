@@ -3,7 +3,7 @@ pub const RULES: &str = "Workspace mutations require an authenticated actor and 
 
 pub const COMMAND_DESCRIPTIONS: &str = "[{\"fields\":{\"engine\":\"String\",\"label\":\"String\",\"provider_session\":\"String\",\"session\":\"String\"},\"operation\":\"register\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"scope\":\"super::types::Scope\",\"session\":\"String\",\"source\":\"crate::journal::Source\"},\"operation\":\"grant\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"grant\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"body\":\"String\",\"consumer\":\"String\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"title\":\"String\"},\"operation\":\"open\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"session\":\"Option<String>\",\"target\":\"super::types::Target\"},\"operation\":\"discuss\",\"required_facts\":[\"authenticated\",\"create\"]},{\"fields\":{\"reason\":\"String\",\"revision\":\"u64\",\"target\":\"super::types::Target\",\"thread\":\"String\"},\"operation\":\"context\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"body\":\"String\",\"images\":\"Option<Vec<String>>\",\"thread\":\"String\"},\"operation\":\"comment\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"expected\":\"Option<crate::journal::Expected>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"assign\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"task\":\"String\"},\"operation\":\"take\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"sortie\":\"String\",\"summary\":\"String\",\"task\":\"String\"},\"operation\":\"report\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"resume_when\":\"String\",\"sortie\":\"String\",\"task\":\"String\",\"uncertain\":\"bool\"},\"operation\":\"wait\",\"required_facts\":[\"authenticated\",\"session\",\"work\",\"routed\"]},{\"fields\":{\"evidence\":\"Vec<crate::journal::Evidence>\",\"expected\":\"crate::journal::Expected\",\"report\":\"String\",\"summary\":\"String\",\"task\":\"String\",\"verdict\":\"crate::journal::Verdict\"},\"operation\":\"assess\",\"required_facts\":[\"authenticated\",\"assess\"]},{\"fields\":{\"consumer\":\"String\",\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"requirements\":\"String\",\"task\":\"String\",\"title\":\"String\"},\"operation\":\"revise\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"expected\":\"crate::journal::Expected\",\"reason\":\"String\",\"task\":\"String\"},\"operation\":\"cancel\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"comment\":\"String\",\"thread\":\"String\"},\"operation\":\"acknowledge\",\"required_facts\":[\"authenticated\",\"participant\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"critique\":\"super::wiki::Critique\",\"markdown\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"propose\",\"required_facts\":[\"authenticated\",\"participant\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"proposal\":\"String\",\"review\":\"super::wiki::Review\",\"thread\":\"String\"},\"operation\":\"review\",\"required_facts\":[\"authenticated\",\"participant\",\"proposal\"]},{\"fields\":{\"dispositions\":\"Vec<super::wiki::Disposition>\",\"review\":\"String\",\"thread\":\"String\"},\"operation\":\"dispose\",\"required_facts\":[\"authenticated\",\"publish\",\"proposal\"]},{\"fields\":{\"digest\":\"String\",\"proposal\":\"String\",\"thread\":\"String\"},\"operation\":\"publish\",\"required_facts\":[\"authenticated\",\"publish\",\"basis\",\"covered\",\"proposal\",\"previous\",\"reviewed\"]},{\"fields\":{\"capabilities\":\"Vec<Capability>\",\"reason\":\"String\",\"role\":\"String\",\"scope\":\"super::types::Scope\",\"sessions\":\"Vec<String>\",\"source\":\"crate::journal::Source\"},\"operation\":\"commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"reason\":\"String\"},\"operation\":\"revoke_commission\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"commission\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"generation\":\"u64\",\"reason\":\"String\",\"session\":\"String\"},\"operation\":\"bind\",\"required_facts\":[\"authenticated\",\"lifecycle\",\"enrolled\"]},{\"fields\":{\"attention\":\"super::types::Attention\",\"basis\":\"super::wiki::Basis\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"links\":\"Vec<super::types::Target>\",\"next\":\"String\",\"summary\":\"String\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"frame\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"affects\":\"Vec<super::types::Target>\",\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"options\":\"Vec<String>\",\"respondent\":\"String\",\"supersedes\":\"Option<String>\",\"thread\":\"String\"},\"operation\":\"question\",\"required_facts\":[\"authenticated\",\"manage\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"body\":\"String\",\"question\":\"String\",\"thread\":\"String\"},\"operation\":\"answer\",\"required_facts\":[\"authenticated\",\"participant\",\"respondent\",\"proposal\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"intent\":\"String\",\"mission\":\"Option<String>\",\"mission_revision\":\"Option<u64>\",\"reason\":\"String\",\"source\":\"crate::journal::Source\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"interpret\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"basis\":\"super::wiki::Basis\",\"consumer\":\"String\",\"mission\":\"String\",\"mission_revision\":\"u64\",\"requirements\":\"String\",\"session\":\"Option<String>\",\"thread\":\"String\",\"title\":\"String\"},\"operation\":\"work\",\"required_facts\":[\"authenticated\",\"create\",\"basis\",\"covered\",\"previous\"]},{\"fields\":{\"publication\":\"String\",\"reason\":\"String\",\"thread\":\"String\"},\"operation\":\"reconcile\",\"required_facts\":[\"authenticated\",\"manage\",\"proposal\"]},{\"fields\":{\"content_digest\":\"String\",\"evidence\":\"Vec<crate::journal::Evidence>\",\"source\":\"crate::journal::Source\"},\"operation\":\"attest_source\",\"required_facts\":[\"authenticated\",\"commander\"]},{\"fields\":{\"reason\":\"String\",\"seconds\":\"u64\",\"thread\":\"String\"},\"operation\":\"hold\",\"required_facts\":[\"authenticated\",\"manage\"]},{\"fields\":{\"readings\":\"Vec<super::types::Reading>\",\"settle_seconds\":\"Option<u64>\",\"unknown_seconds\":\"Option<u64>\",\"valid_seconds\":\"u64\"},\"operation\":\"observe\",\"required_facts\":[\"authenticated\",\"session\"]}]";
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Register,
     Grant,
@@ -38,6 +38,29 @@ pub enum Action {
     Observe,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum Guard {
+    Authenticated,
+    Commander,
+    Session,
+    Participant,
+    Create,
+    Work,
+    Manage,
+    Assess,
+    Publish,
+    Routed,
+    Basis,
+    Covered,
+    Previous,
+    Proposal,
+    Reviewed,
+    Lifecycle,
+    Enrolled,
+    Respondent,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
@@ -48,7 +71,8 @@ pub enum Capability {
     Publish,
 }
 
-#[derive(Default)]
+/// The facts a decision reads, one for each guard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
     pub authenticated: bool,
     pub commander: bool,
@@ -70,254 +94,307 @@ pub struct Facts {
     pub respondent: bool,
 }
 
-impl Action {
-    /// The delegated capability this action's decision rests on, if its rule names one.
-    #[rustfmt::skip]
-    pub fn capability(self) -> Option<Capability> {
-        match self {
-            Self::Register => None,
-            Self::Grant => None,
-            Self::Revoke => None,
-            Self::Open => Some(Capability::Create),
-            Self::Discuss => Some(Capability::Create),
-            Self::Context => Some(Capability::Manage),
-            Self::Comment => None,
-            Self::Assign => Some(Capability::Manage),
-            Self::Take => Some(Capability::Work),
-            Self::Report => Some(Capability::Work),
-            Self::Wait => Some(Capability::Work),
-            Self::Assess => Some(Capability::Assess),
-            Self::Revise => Some(Capability::Manage),
-            Self::Cancel => Some(Capability::Manage),
-            Self::Acknowledge => None,
-            Self::Propose => None,
-            Self::Review => None,
-            Self::Dispose => Some(Capability::Publish),
-            Self::Publish => Some(Capability::Publish),
-            Self::Commission => None,
-            Self::RevokeCommission => None,
-            Self::Bind => None,
-            Self::Frame => Some(Capability::Manage),
-            Self::Question => Some(Capability::Manage),
-            Self::Answer => None,
-            Self::Interpret => Some(Capability::Create),
-            Self::Work => Some(Capability::Create),
-            Self::Reconcile => Some(Capability::Manage),
-            Self::AttestSource => None,
-            Self::Hold => Some(Capability::Manage),
-            Self::Observe => None,
+#[rustfmt::skip]
+impl Facts {
+    #[allow(dead_code)]
+    pub fn get(&self, guard: Guard) -> bool {
+        match guard {
+            Guard::Authenticated => self.authenticated,
+            Guard::Commander => self.commander,
+            Guard::Session => self.session,
+            Guard::Participant => self.participant,
+            Guard::Create => self.create,
+            Guard::Work => self.work,
+            Guard::Manage => self.manage,
+            Guard::Assess => self.assess,
+            Guard::Publish => self.publish,
+            Guard::Routed => self.routed,
+            Guard::Basis => self.basis,
+            Guard::Covered => self.covered,
+            Guard::Previous => self.previous,
+            Guard::Proposal => self.proposal,
+            Guard::Reviewed => self.reviewed,
+            Guard::Lifecycle => self.lifecycle,
+            Guard::Enrolled => self.enrolled,
+            Guard::Respondent => self.respondent,
         }
     }
 }
 
 #[rustfmt::skip]
-pub fn allowed(action: Action, facts: Facts) -> bool {
-    facts.authenticated && match action {
-        Action::Register => facts.commander,
-        Action::Grant => facts.commander,
-        Action::Revoke => facts.commander,
-        Action::Open => facts.create,
-        Action::Discuss => facts.create,
-        Action::Context => facts.manage,
-        Action::Comment => facts.participant,
-        Action::Assign => facts.manage,
-        Action::Take => facts.session && facts.work && facts.routed,
-        Action::Report => facts.session && facts.work && facts.routed,
-        Action::Wait => facts.session && facts.work && facts.routed,
-        Action::Assess => facts.assess,
-        Action::Revise => facts.manage,
-        Action::Cancel => facts.manage,
-        Action::Acknowledge => facts.participant,
-        Action::Propose => facts.participant && facts.basis && facts.covered && facts.previous,
-        Action::Review => facts.participant && facts.proposal,
-        Action::Dispose => facts.publish && facts.proposal,
-        Action::Publish => facts.publish && facts.basis && facts.covered && facts.proposal && facts.previous && facts.reviewed,
-        Action::Commission => facts.commander,
-        Action::RevokeCommission => facts.commander,
-        Action::Bind => facts.lifecycle && facts.enrolled,
-        Action::Frame => facts.manage && facts.basis && facts.covered && facts.previous,
-        Action::Question => facts.manage && facts.basis && facts.covered && facts.previous,
-        Action::Answer => facts.participant && facts.respondent && facts.proposal && facts.basis && facts.covered && facts.previous,
-        Action::Interpret => facts.create && facts.basis && facts.covered && facts.previous,
-        Action::Work => facts.create && facts.basis && facts.covered && facts.previous,
-        Action::Reconcile => facts.manage && facts.proposal,
-        Action::AttestSource => facts.commander,
-        Action::Hold => facts.manage,
-        Action::Observe => facts.session,
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn required(x: Action) -> Vec<Guard> {
+    match x {
+        Action::Register => vec![Guard::Commander],
+        Action::Grant => vec![Guard::Commander],
+        Action::Revoke => vec![Guard::Commander],
+        Action::Commission => vec![Guard::Commander],
+        Action::RevokeCommission => vec![Guard::Commander],
+        Action::AttestSource => vec![Guard::Commander],
+        Action::Bind => vec![Guard::Lifecycle, Guard::Enrolled],
+        Action::Frame => vec![Guard::Manage, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Question => vec![Guard::Manage, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Answer => vec![Guard::Participant, Guard::Respondent, Guard::Proposal, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Interpret => vec![Guard::Create, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Work => vec![Guard::Create, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Reconcile => vec![Guard::Manage, Guard::Proposal],
+        Action::Open => vec![Guard::Create],
+        Action::Discuss => vec![Guard::Create],
+        Action::Context => vec![Guard::Manage],
+        Action::Assign => vec![Guard::Manage],
+        Action::Revise => vec![Guard::Manage],
+        Action::Cancel => vec![Guard::Manage],
+        Action::Hold => vec![Guard::Manage],
+        Action::Comment => vec![Guard::Participant],
+        Action::Acknowledge => vec![Guard::Participant],
+        Action::Observe => vec![Guard::Session],
+        Action::Review => vec![Guard::Participant, Guard::Proposal],
+        Action::Dispose => vec![Guard::Publish, Guard::Proposal],
+        Action::Assess => vec![Guard::Assess],
+        Action::Propose => vec![Guard::Participant, Guard::Basis, Guard::Covered, Guard::Previous],
+        Action::Publish => vec![Guard::Publish, Guard::Basis, Guard::Covered, Guard::Proposal, Guard::Previous, Guard::Reviewed],
+        Action::Take => vec![Guard::Session, Guard::Work, Guard::Routed],
+        Action::Report => vec![Guard::Session, Guard::Work, Guard::Routed],
+        Action::Wait => vec![Guard::Session, Guard::Work, Guard::Routed],
     }
 }
 
 #[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn guard_capability(x: Guard) -> Option<Capability> {
+    match x {
+        Guard::Create => Some(Capability::Create),
+        Guard::Work => Some(Capability::Work),
+        Guard::Manage => Some(Capability::Manage),
+        Guard::Assess => Some(Capability::Assess),
+        Guard::Publish => Some(Capability::Publish),
+        _ => None,
+    }
+}
+
+/// The delegated capability an action's decision rests on, if its rule names one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn action_capability(a: Action) -> Option<Capability> {
+    (&required(a)).iter().find_map(|&a_1| guard_capability(a_1))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn allowed(action: Action, facts: &Facts) -> bool {
+    facts.authenticated && (&required(action)).iter().all(|&a| facts.get(a))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {
-    match (actor, scope, capability, revoked) {
-        (false, false, false, false) => false,
-        (false, false, false, true) => false,
-        (false, false, true, false) => false,
-        (false, false, true, true) => false,
-        (false, true, false, false) => false,
-        (false, true, false, true) => false,
-        (false, true, true, false) => false,
-        (false, true, true, true) => false,
-        (true, false, false, false) => false,
-        (true, false, false, true) => false,
-        (true, false, true, false) => false,
-        (true, false, true, true) => false,
-        (true, true, false, false) => false,
-        (true, true, false, true) => false,
-        (true, true, true, false) => true,
-        (true, true, true, true) => false,
-    }
+    ((actor && scope) && capability) && !revoked
 }
 
 #[rustfmt::skip]
-pub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {
-    match (subject, independent, complete, available, disposed, blockers) {
-        (false, false, false, false, false, false) => false,
-        (false, false, false, false, false, true) => false,
-        (false, false, false, false, true, false) => false,
-        (false, false, false, false, true, true) => false,
-        (false, false, false, true, false, false) => false,
-        (false, false, false, true, false, true) => false,
-        (false, false, false, true, true, false) => false,
-        (false, false, false, true, true, true) => false,
-        (false, false, true, false, false, false) => false,
-        (false, false, true, false, false, true) => false,
-        (false, false, true, false, true, false) => false,
-        (false, false, true, false, true, true) => false,
-        (false, false, true, true, false, false) => false,
-        (false, false, true, true, false, true) => false,
-        (false, false, true, true, true, false) => false,
-        (false, false, true, true, true, true) => false,
-        (false, true, false, false, false, false) => false,
-        (false, true, false, false, false, true) => false,
-        (false, true, false, false, true, false) => false,
-        (false, true, false, false, true, true) => false,
-        (false, true, false, true, false, false) => false,
-        (false, true, false, true, false, true) => false,
-        (false, true, false, true, true, false) => false,
-        (false, true, false, true, true, true) => false,
-        (false, true, true, false, false, false) => false,
-        (false, true, true, false, false, true) => false,
-        (false, true, true, false, true, false) => false,
-        (false, true, true, false, true, true) => false,
-        (false, true, true, true, false, false) => false,
-        (false, true, true, true, false, true) => false,
-        (false, true, true, true, true, false) => false,
-        (false, true, true, true, true, true) => false,
-        (true, false, false, false, false, false) => false,
-        (true, false, false, false, false, true) => false,
-        (true, false, false, false, true, false) => false,
-        (true, false, false, false, true, true) => false,
-        (true, false, false, true, false, false) => false,
-        (true, false, false, true, false, true) => false,
-        (true, false, false, true, true, false) => false,
-        (true, false, false, true, true, true) => false,
-        (true, false, true, false, false, false) => false,
-        (true, false, true, false, false, true) => false,
-        (true, false, true, false, true, false) => false,
-        (true, false, true, false, true, true) => false,
-        (true, false, true, true, false, false) => false,
-        (true, false, true, true, false, true) => false,
-        (true, false, true, true, true, false) => false,
-        (true, false, true, true, true, true) => false,
-        (true, true, false, false, false, false) => false,
-        (true, true, false, false, false, true) => false,
-        (true, true, false, false, true, false) => false,
-        (true, true, false, false, true, true) => false,
-        (true, true, false, true, false, false) => false,
-        (true, true, false, true, false, true) => false,
-        (true, true, false, true, true, false) => false,
-        (true, true, false, true, true, true) => false,
-        (true, true, true, false, false, false) => false,
-        (true, true, true, false, false, true) => false,
-        (true, true, true, false, true, false) => false,
-        (true, true, true, false, true, true) => false,
-        (true, true, true, true, false, false) => false,
-        (true, true, true, true, false, true) => false,
-        (true, true, true, true, true, false) => true,
-        (true, true, true, true, true, true) => false,
-    }
-}
-
-#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {
-    match (actor, scope, capability, revoked, generation, enrolled) {
-        (false, false, false, false, false, false) => false,
-        (false, false, false, false, false, true) => false,
-        (false, false, false, false, true, false) => false,
-        (false, false, false, false, true, true) => false,
-        (false, false, false, true, false, false) => false,
-        (false, false, false, true, false, true) => false,
-        (false, false, false, true, true, false) => false,
-        (false, false, false, true, true, true) => false,
-        (false, false, true, false, false, false) => false,
-        (false, false, true, false, false, true) => false,
-        (false, false, true, false, true, false) => false,
-        (false, false, true, false, true, true) => false,
-        (false, false, true, true, false, false) => false,
-        (false, false, true, true, false, true) => false,
-        (false, false, true, true, true, false) => false,
-        (false, false, true, true, true, true) => false,
-        (false, true, false, false, false, false) => false,
-        (false, true, false, false, false, true) => false,
-        (false, true, false, false, true, false) => false,
-        (false, true, false, false, true, true) => false,
-        (false, true, false, true, false, false) => false,
-        (false, true, false, true, false, true) => false,
-        (false, true, false, true, true, false) => false,
-        (false, true, false, true, true, true) => false,
-        (false, true, true, false, false, false) => false,
-        (false, true, true, false, false, true) => false,
-        (false, true, true, false, true, false) => false,
-        (false, true, true, false, true, true) => false,
-        (false, true, true, true, false, false) => false,
-        (false, true, true, true, false, true) => false,
-        (false, true, true, true, true, false) => false,
-        (false, true, true, true, true, true) => false,
-        (true, false, false, false, false, false) => false,
-        (true, false, false, false, false, true) => false,
-        (true, false, false, false, true, false) => false,
-        (true, false, false, false, true, true) => false,
-        (true, false, false, true, false, false) => false,
-        (true, false, false, true, false, true) => false,
-        (true, false, false, true, true, false) => false,
-        (true, false, false, true, true, true) => false,
-        (true, false, true, false, false, false) => false,
-        (true, false, true, false, false, true) => false,
-        (true, false, true, false, true, false) => false,
-        (true, false, true, false, true, true) => false,
-        (true, false, true, true, false, false) => false,
-        (true, false, true, true, false, true) => false,
-        (true, false, true, true, true, false) => false,
-        (true, false, true, true, true, true) => false,
-        (true, true, false, false, false, false) => false,
-        (true, true, false, false, false, true) => false,
-        (true, true, false, false, true, false) => false,
-        (true, true, false, false, true, true) => false,
-        (true, true, false, true, false, false) => false,
-        (true, true, false, true, false, true) => false,
-        (true, true, false, true, true, false) => false,
-        (true, true, false, true, true, true) => false,
-        (true, true, true, false, false, false) => false,
-        (true, true, true, false, false, true) => false,
-        (true, true, true, false, true, false) => false,
-        (true, true, true, false, true, true) => true,
-        (true, true, true, true, false, false) => false,
-        (true, true, true, true, false, true) => false,
-        (true, true, true, true, true, false) => false,
-        (true, true, true, true, true, true) => false,
+    (granted(actor, scope, capability, revoked) && generation) && enrolled
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {
+    ((((subject && independent) && complete) && available) && disposed) && !blockers
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn review_ready(needed: u64, eligible: u64, blockers: bool) -> bool {
+    ((needed <= 2) && (eligible >= needed)) && !blockers
+}
+
+/// A reading stands for the present only while its source keeps reporting: past its validity it
+/// is shown as unknown, whatever level it last carried.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn fresh(age: u64, valid: u64) -> bool {
+    age <= valid
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Action {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Register" => Self::Register,
+            "Grant" => Self::Grant,
+            "Revoke" => Self::Revoke,
+            "Open" => Self::Open,
+            "Discuss" => Self::Discuss,
+            "Context" => Self::Context,
+            "Comment" => Self::Comment,
+            "Assign" => Self::Assign,
+            "Take" => Self::Take,
+            "Report" => Self::Report,
+            "Wait" => Self::Wait,
+            "Assess" => Self::Assess,
+            "Revise" => Self::Revise,
+            "Cancel" => Self::Cancel,
+            "Acknowledge" => Self::Acknowledge,
+            "Propose" => Self::Propose,
+            "Review" => Self::Review,
+            "Dispose" => Self::Dispose,
+            "Publish" => Self::Publish,
+            "Commission" => Self::Commission,
+            "RevokeCommission" => Self::RevokeCommission,
+            "Bind" => Self::Bind,
+            "Frame" => Self::Frame,
+            "Question" => Self::Question,
+            "Answer" => Self::Answer,
+            "Interpret" => Self::Interpret,
+            "Work" => Self::Work,
+            "Reconcile" => Self::Reconcile,
+            "AttestSource" => Self::AttestSource,
+            "Hold" => Self::Hold,
+            "Observe" => Self::Observe,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Register => serde_json::json!(["Register"]),
+            Self::Grant => serde_json::json!(["Grant"]),
+            Self::Revoke => serde_json::json!(["Revoke"]),
+            Self::Open => serde_json::json!(["Open"]),
+            Self::Discuss => serde_json::json!(["Discuss"]),
+            Self::Context => serde_json::json!(["Context"]),
+            Self::Comment => serde_json::json!(["Comment"]),
+            Self::Assign => serde_json::json!(["Assign"]),
+            Self::Take => serde_json::json!(["Take"]),
+            Self::Report => serde_json::json!(["Report"]),
+            Self::Wait => serde_json::json!(["Wait"]),
+            Self::Assess => serde_json::json!(["Assess"]),
+            Self::Revise => serde_json::json!(["Revise"]),
+            Self::Cancel => serde_json::json!(["Cancel"]),
+            Self::Acknowledge => serde_json::json!(["Acknowledge"]),
+            Self::Propose => serde_json::json!(["Propose"]),
+            Self::Review => serde_json::json!(["Review"]),
+            Self::Dispose => serde_json::json!(["Dispose"]),
+            Self::Publish => serde_json::json!(["Publish"]),
+            Self::Commission => serde_json::json!(["Commission"]),
+            Self::RevokeCommission => serde_json::json!(["RevokeCommission"]),
+            Self::Bind => serde_json::json!(["Bind"]),
+            Self::Frame => serde_json::json!(["Frame"]),
+            Self::Question => serde_json::json!(["Question"]),
+            Self::Answer => serde_json::json!(["Answer"]),
+            Self::Interpret => serde_json::json!(["Interpret"]),
+            Self::Work => serde_json::json!(["Work"]),
+            Self::Reconcile => serde_json::json!(["Reconcile"]),
+            Self::AttestSource => serde_json::json!(["AttestSource"]),
+            Self::Hold => serde_json::json!(["Hold"]),
+            Self::Observe => serde_json::json!(["Observe"]),
+        }
     }
 }
 
-/// Whether a reading still stands for the present: its source reported within the validity it declared.
-pub fn fresh(age_seconds: u64, valid_seconds: u64) -> bool {
-    age_seconds <= valid_seconds
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Guard {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Authenticated" => Self::Authenticated,
+            "Commander" => Self::Commander,
+            "Session" => Self::Session,
+            "Participant" => Self::Participant,
+            "Create" => Self::Create,
+            "Work" => Self::Work,
+            "Manage" => Self::Manage,
+            "Assess" => Self::Assess,
+            "Publish" => Self::Publish,
+            "Routed" => Self::Routed,
+            "Basis" => Self::Basis,
+            "Covered" => Self::Covered,
+            "Previous" => Self::Previous,
+            "Proposal" => Self::Proposal,
+            "Reviewed" => Self::Reviewed,
+            "Lifecycle" => Self::Lifecycle,
+            "Enrolled" => Self::Enrolled,
+            "Respondent" => Self::Respondent,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Authenticated => serde_json::json!(["Authenticated"]),
+            Self::Commander => serde_json::json!(["Commander"]),
+            Self::Session => serde_json::json!(["Session"]),
+            Self::Participant => serde_json::json!(["Participant"]),
+            Self::Create => serde_json::json!(["Create"]),
+            Self::Work => serde_json::json!(["Work"]),
+            Self::Manage => serde_json::json!(["Manage"]),
+            Self::Assess => serde_json::json!(["Assess"]),
+            Self::Publish => serde_json::json!(["Publish"]),
+            Self::Routed => serde_json::json!(["Routed"]),
+            Self::Basis => serde_json::json!(["Basis"]),
+            Self::Covered => serde_json::json!(["Covered"]),
+            Self::Previous => serde_json::json!(["Previous"]),
+            Self::Proposal => serde_json::json!(["Proposal"]),
+            Self::Reviewed => serde_json::json!(["Reviewed"]),
+            Self::Lifecycle => serde_json::json!(["Lifecycle"]),
+            Self::Enrolled => serde_json::json!(["Enrolled"]),
+            Self::Respondent => serde_json::json!(["Respondent"]),
+        }
+    }
 }
 
-pub fn review_ready(required: usize, eligible: usize, blockers: bool) -> bool {
-    required <= 2 && eligible >= required && !blockers
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Capability {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Create" => Self::Create,
+            "Work" => Self::Work,
+            "Manage" => Self::Manage,
+            "Assess" => Self::Assess,
+            "Publish" => Self::Publish,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Create => serde_json::json!(["Create"]),
+            Self::Work => serde_json::json!(["Work"]),
+            Self::Manage => serde_json::json!(["Manage"]),
+            Self::Assess => serde_json::json!(["Assess"]),
+            Self::Publish => serde_json::json!(["Publish"]),
+        }
+    }
 }
 
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Facts {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { authenticated: crate::test_lean::Case::read(&value[0]), commander: crate::test_lean::Case::read(&value[1]), session: crate::test_lean::Case::read(&value[2]), participant: crate::test_lean::Case::read(&value[3]), create: crate::test_lean::Case::read(&value[4]), work: crate::test_lean::Case::read(&value[5]), manage: crate::test_lean::Case::read(&value[6]), assess: crate::test_lean::Case::read(&value[7]), publish: crate::test_lean::Case::read(&value[8]), routed: crate::test_lean::Case::read(&value[9]), basis: crate::test_lean::Case::read(&value[10]), covered: crate::test_lean::Case::read(&value[11]), previous: crate::test_lean::Case::read(&value[12]), proposal: crate::test_lean::Case::read(&value[13]), reviewed: crate::test_lean::Case::read(&value[14]), lifecycle: crate::test_lean::Case::read(&value[15]), enrolled: crate::test_lean::Case::read(&value[16]), respondent: crate::test_lean::Case::read(&value[17]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([self.authenticated, self.commander, self.session, self.participant, self.create, self.work, self.manage, self.assess, self.publish, self.routed, self.basis, self.covered, self.previous, self.proposal, self.reviewed, self.lifecycle, self.enrolled, self.respondent])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "required" => required(Case::read(&args[0])).show(),
+        "guard_capability" => guard_capability(Case::read(&args[0])).show(),
+        "action_capability" => action_capability(Case::read(&args[0])).show(),
+        "allowed" => allowed(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
+        "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "fresh" => fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
+        _ => return None,
+    })
+}
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {

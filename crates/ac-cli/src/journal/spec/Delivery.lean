@@ -1,12 +1,11 @@
 import Lean
+import Translate
 
 namespace AcDelivery
 
 inductive Availability where
   | idle | busy | question | unavailable
-  deriving Repr, DecidableEq, BEq
-
-def availabilities : List Availability := [.idle, .busy, .question, .unavailable]
+  deriving Repr, DecidableEq
 
 def canStart (availability : Availability) : Bool := availability == .idle
 
@@ -40,20 +39,17 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   · exact Or.inl h
   · exact Or.inr (by omega)
 
-def Availability.name : Availability → String
-  | .idle => "Idle" | .busy => "Busy" | .question => "Question" | .unavailable => "Unavailable"
-
 inductive Phase where
   | pending | uncertain | submitted | received | stale | retryable
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Action where
   | begin | submit | receive | invalidate | retry
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Guard where
   | identity | routed | resolver | notSubmitted | quiescent
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale, .retryable]
 def actions : List Action := [.begin, .submit, .receive, .invalidate, .retry]
@@ -134,9 +130,7 @@ theorem a_received_attempt_always_reads_as_received (current : Bool) :
 /-- What an attempt's reader is told beside its phase. -/
 inductive Note where
   | paused | unread | read | acknowledged | none
-  deriving Repr, DecidableEq, BEq
-
-def notes : List Note := [.paused, .unread, .read, .acknowledged, .none]
+  deriving Repr, DecidableEq
 
 def note (phase : Phase) (current received : Bool) : Note :=
   if current && phase == .uncertain && !received then .paused
@@ -154,10 +148,6 @@ def Phase.label : Phase → String
   | .pending => "Delivery pending" | .uncertain => "Delivery uncertain"
   | .submitted => "Notification accepted" | .received => "Received by session"
   | .stale => "Stale route" | .retryable => "Retry authorized"
-
-def Note.name : Note → String
-  | .paused => "Paused" | .unread => "Unread" | .read => "Read"
-  | .acknowledged => "Acknowledged" | .none => "None"
 
 def Phase.name : Phase → String
   | .pending => "Pending" | .uncertain => "Uncertain" | .submitted => "Submitted"
@@ -182,39 +172,38 @@ def facts (i r o e q : Bool) : Guard → Bool
 def readable : String :=
   "A new native attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
-def rustEnum (name : String) (variants : List String) : String :=
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n" ++
-  "#[serde(rename_all = \"snake_case\")]\npub enum " ++ name ++ " {\n" ++
-  String.join (variants.map fun v => "    " ++ v ++ ",\n") ++ "}\n\n"
+/-- The words an attempt is shown with: one left unresolved on a replaced route reads as stale. -/
+def label (phase : Phase) (current : Bool) : String := (shown phase current).label
+
+theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
+    due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
+
+theorem an_attempt_blocks_exactly_on_the_current_route_with_a_conflict_or_an_unreceived_open_phase
+    (phase : Phase) (current received conflict : Bool) :
+    blocks phase current received conflict = true ↔
+      current = true ∧ (conflict = true ∨
+        (received = false ∧ (phase = .uncertain ∨ phase = .submitted))) := by
+  cases phase <;> cases current <;> cases received <;> cases conflict <;> decide
+
+rust_module rules where
+  emit_type Availability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn canStart
+  emit_fn due
+  emit_type Phase "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Guard "#[allow(dead_code)]"
+  emit_facts Guard
+  emit_fn blocks
+  emit_fn shown
+  emit_fn Phase.label
+  emit_fn label
+  emit_type Note "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn note
+  emit_fn step
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
-  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
-  rustEnum "Availability" (availabilities.map Availability.name) ++
-  "pub fn can_start(availability: Availability) -> bool {\n    match availability {\n" ++
-  String.join (availabilities.map fun a => s!"        Availability::{a.name} => {canStart a},\n") ++
-  "    }\n}\n\n" ++
-  "/// Whether a conversation's unread input may be claimed: a non-automated author wrote some of it,\n/// or its oldest message has waited at least the conversation's hold.\npub fn due(hold_seconds: u64, age_seconds: u64, direct: bool) -> bool {\n    direct || hold_seconds <= age_seconds\n}\n\n" ++
-  rustEnum "Phase" (phases.map Phase.name) ++ rustEnum "Action" (actions.map Action.name) ++
-  "#[derive(Default)]\npub struct Facts {\n" ++
-  String.join (guards.map fun g => "    pub " ++ g.name ++ ": bool,\n") ++ "}\n\n" ++
-  "#[rustfmt::skip]\npub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {\n    match (phase, current, received, conflict) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].flatMap fun r => [false,true].map fun x =>
-    s!"        (Phase::{p.name}, {c}, {r}, {x}) => {blocks p c r x},\n") ++ "    }\n}\n\n" ++
-  "/// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.\n#[rustfmt::skip]\npub fn label(phase: Phase, current: bool) -> &'static str {\n    match (phase, current) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].map fun c =>
-    s!"        (Phase::{p.name}, {c}) => " ++ (Lean.Json.str (shown p c).label).compress ++ ",\n") ++ "    }\n}\n\n" ++
-  rustEnum "Note" (notes.map Note.name) ++
-  "/// What an attempt's reader is told beside its phase.\n#[rustfmt::skip]\npub fn note(phase: Phase, current: bool, received: bool) -> Note {\n    match (phase, current, received) {\n" ++
-  String.join (phases.flatMap fun p => [false,true].flatMap fun c => [false,true].map fun r =>
-    s!"        (Phase::{p.name}, {c}, {r}) => Note::{(note p c r).name},\n") ++ "    }\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn step(phase: Phase, action: Action, facts: Facts) -> Option<Phase> {\n" ++
-  "    match (phase, action, facts.identity, facts.routed, facts.resolver, facts.not_submitted, facts.quiescent) {\n" ++
-  String.join (combinations.filterMap fun (p,a,i,r,o,e,q) =>
-    match step p a (facts i r o e q) with
-    | none => none
-    | some next => some s!"        (Phase::{p.name}, Action::{a.name}, {i}, {r}, {o}, {e}, {q}) => Some(Phase::{next.name}),\n") ++
-  "        _ => None,\n    }\n}\n"
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 def tlaSource : String :=

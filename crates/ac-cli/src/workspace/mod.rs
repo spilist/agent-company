@@ -23,6 +23,20 @@ mod upgrade;
 mod watch;
 mod wiki;
 
+#[test]
+fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
+    crate::test_lean::compare(
+        "journal",
+        &[
+            ("board", board::generated::rule),
+            ("delivery", delivery::generated::rule),
+            ("files", files::generated::rule),
+            ("wiki", wiki::generated::rule),
+            ("workspace", generated::rule),
+        ],
+    );
+}
+
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
 pub(crate) use delivery::mentions as delivery_mentions;

@@ -86,9 +86,6 @@ inductive RetentionCheck where
 
 def RetentionCheck.holds (_ : RetentionCheck) (ordinal stop : Nat) : Bool := ordinal < stop
 
-def RetentionCheck.rust : RetentionCheck → String
-  | .beforeEnd => "ordinal < stop"
-
 def retained {α : Type} (events : List (Nat × α)) (stop : Nat) : List (Nat × α) :=
   events.filter fun event => RetentionCheck.holds .beforeEnd event.1 stop
 
@@ -107,38 +104,7 @@ theorem retained_prefix_is_complete {α : Type} (events : List (Nat × α))
     event ∈ retained events stop := by
   simp [retained, RetentionCheck.holds, original, before]
 
-def Disposition.rust : Disposition → String
-  | .insert => "Insert"
-  | .replay => "Replay"
-  | .conflict => "Conflict"
-
-def HeadAction.rust : HeadAction → String
-  | .select => "Select"
-  | .replay => "Replay"
-  | .conflict => "Conflict"
-
-def RangeCheck.rust : RangeCheck → String
-  | .startsBeforeEnd => "start < stop"
-  | .endsWithinSource => "stop <= available"
-
-def cases : List (Bool × Bool) := [(false, false), (false, true), (true, false), (true, true)]
-
-def rustSource : String :=
-  "// Generated from conversations/spec/Contract.lean.\n" ++
-  "#[derive(Debug, PartialEq, Eq)]\npub enum Disposition {\n    Insert,\n    Replay,\n    Conflict,\n}\n\n" ++
-  "pub fn classify(present: bool, identical: bool) -> Disposition {\n    match (present, identical) {\n" ++
-  String.join (cases.map fun (present, identical) =>
-    s!"        ({present}, {identical}) => Disposition::{(classify present identical).rust},\n") ++
-  "    }\n}\n\n" ++
-  "#[derive(Debug, PartialEq, Eq)]\npub enum HeadAction {\n    Select,\n    Replay,\n    Conflict,\n}\n\n" ++
-  "pub fn classify_head(already_selected: bool, matches_expected: bool) -> HeadAction {\n" ++
-  "    match (already_selected, matches_expected) {\n" ++
-  String.join (cases.map fun (alreadySelected, matchesExpected) =>
-    s!"        ({alreadySelected}, {matchesExpected}) => HeadAction::{(classifyHead alreadySelected matchesExpected).rust},\n") ++
-  "    }\n}\n\n" ++
-  "pub fn valid_range(start: u64, stop: u64, available: u64) -> bool {\n    " ++
-  String.intercalate " && " (rangeChecks.map RangeCheck.rust) ++ "\n}\n\n" ++
-  "pub fn before_cut(ordinal: u64, stop: u64) -> bool {\n    " ++
-  RetentionCheck.rust .beforeEnd ++ "\n}\n"
+/-- Whether an event at `ordinal` lies before the cut at `stop`. -/
+def beforeCut (ordinal stop : Nat) : Bool := RetentionCheck.holds .beforeEnd ordinal stop
 
 end AcConversations

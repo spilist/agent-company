@@ -141,7 +141,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 title: title.clone(),
                 summary: summary.clone(),
                 next: next.clone(),
-                attention: attention.clone(),
+                attention: *attention,
                 links: links.clone(),
                 evidence: evidence.clone(),
                 recorded_at: at.into(),

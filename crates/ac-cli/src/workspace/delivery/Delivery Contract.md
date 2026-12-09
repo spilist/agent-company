@@ -91,7 +91,7 @@ Idle polling updates one observation per session rather than growing an idle com
 The controller retains its existing writer lock and commits delivery decisions through the same authenticated HTTP boundary.
 Restore the consistent prior store and matching release when rolling back a schema upgrade.
 
-Exhaustive differential checks compare all transition and batch-exclusion inputs with Lean.
+The transition, batch-exclusion, due and reading rules are translated from their Lean definitions and compared with them over every input by the workspace's single rule comparison.
 The availability predicate is also generated and compared across all four observations.
 The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.

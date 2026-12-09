@@ -1,5 +1,5 @@
 mod files;
-mod generated;
+pub(super) mod generated;
 mod publication;
 mod reviews;
 mod types;
@@ -210,6 +210,3 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         _ => Err("A wiki operation is required".into()),
     }
 }
-
-#[cfg(test)]
-mod model_tests;

@@ -1,5 +1,5 @@
 mod client;
-mod generated;
+pub(super) mod generated;
 mod mention;
 #[cfg(unix)]
 mod native;
@@ -16,6 +16,3 @@ pub(super) use pane::finish;
 pub use store::{apply, project, read};
 pub use types::{Projection, Request};
 pub const RULES: &str = generated::RULES;
-
-#[cfg(test)]
-mod model_tests;

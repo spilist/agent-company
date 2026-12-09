@@ -116,7 +116,7 @@ pub struct CommissionView {
     pub revocation_reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Attention {
     Owner,
@@ -260,7 +260,7 @@ pub struct View {
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
     /// The words each task's phase is shown with, by task.
-    pub task_labels: std::collections::BTreeMap<String, &'static str>,
+    pub task_labels: std::collections::BTreeMap<String, String>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,

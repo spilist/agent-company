@@ -1,5 +1,6 @@
 import Emit
 import Lean
+import Translate
 namespace AcBoard
 open AcJournal (Phase phases)
 
@@ -121,9 +122,7 @@ theorem unrelated_work_is_not_concerned (names : List String) (journal : List Wo
 /-- How a question reads to the one looking at it. -/
 inductive Asking where
   | answered | superseded | stale | waiting | yours
-  deriving Repr, DecidableEq, BEq
-
-def askings : List Asking := [.answered, .superseded, .stale, .waiting, .yours]
+  deriving Repr, DecidableEq
 
 def asking (answered superseded current mine : Bool) : Asking :=
   if answered then .answered
@@ -141,9 +140,7 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
-  deriving Repr, DecidableEq, BEq
-
-def raiseds : List Raised := [.owner, .main, .commander, .none]
+  deriving Repr, DecidableEq
 
 /-- What a conversation shows as its standing on the board. -/
 inductive Status where
@@ -225,12 +222,13 @@ def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 
+/-- The name a standing is reported under. -/
 def Status.name : Status → String
-  | .yourDecision => "YourDecision" | .yourAssessment => "YourAssessment"
-  | .questionStale => "QuestionStale" | .newInput => "NewInput" | .knowledgeStale => "KnowledgeStale"
-  | .needsOwner => "NeedsOwner" | .yourAttention => "YourAttention"
-  | .commanderAttention => "CommanderAttention" | .mainToResolve => "MainToResolve"
-  | .work _ => "Work" | .awaiting => "Awaiting" | .conversation => "Conversation"
+  | .yourDecision => "your_decision" | .yourAssessment => "your_assessment"
+  | .questionStale => "question_stale" | .newInput => "new_input" | .knowledgeStale => "knowledge_stale"
+  | .needsOwner => "needs_owner" | .yourAttention => "your_attention"
+  | .commanderAttention => "commander_attention" | .mainToResolve => "main_to_resolve"
+  | .work _ => "work" | .awaiting => "awaiting" | .conversation => "conversation"
 
 /-- The words a standing is shown with; work the commander has spoken on is marked as work so its
 phase is not read as an answer to the message. -/
@@ -243,16 +241,10 @@ def Status.label (spoken : Bool) : Status → String
   | .conversation => "Conversation"
   | .work phase => (if spoken then "Work · " else "") ++ phaseLabel phase
 
-def plain : List Status := [.yourDecision, .yourAssessment, .questionStale, .newInput,
-  .knowledgeStale, .needsOwner, .yourAttention, .commanderAttention, .mainToResolve, .awaiting,
-  .conversation]
-
 /-- How a message stands against what has been adopted and interpreted so far. -/
 inductive Mark where
   | uncovered | recent | covered
-  deriving Repr, DecidableEq, BEq
-
-def marks : List Mark := [.uncovered, .recent, .covered]
+  deriving Repr, DecidableEq
 
 /-- `adopted` and `interpreted` count the messages the adopted knowledge and the latest
 interpretation read; `index` is the message's place in its conversation from zero. -/
@@ -275,9 +267,7 @@ theorem a_message_is_recent_exactly_within_adoption_and_from_the_count_interpret
 
 inductive Level where
   | ok | attention | unknown
-  deriving Repr, DecidableEq, BEq
-
-def levels : List Level := [.ok, .attention, .unknown]
+  deriving Repr, DecidableEq
 
 /-- The order standing conditions are listed in; lower comes first. -/
 def urgency : Level → Nat
@@ -286,120 +276,34 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
-def Asking.name : Asking → String
-  | .answered => "Answered" | .superseded => "Superseded" | .stale => "Stale"
-  | .waiting => "Waiting" | .yours => "Yours"
-def Raised.name : Raised → String
-  | .owner => "Owner" | .main => "Main" | .commander => "Commander" | .none => "None"
-def Mark.name : Mark → String
-  | .uncovered => "Uncovered" | .recent => "Recent" | .covered => "Covered"
-def Level.name : Level → String
-  | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown"
-
-def snake (name : String) : String :=
-  String.ofList (name.toList.foldl (fun out c =>
-    out ++ (if c.isUpper && !out.isEmpty then ['_', c.toLower] else [c.toLower])) [])
-
-def shownEnum (name : String) (variants : List String) : String :=
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]\n" ++
-  "#[serde(rename_all = \"snake_case\")]\npub enum " ++ name ++ " {\n" ++
-  String.join (variants.map fun v => "    " ++ v ++ ",\n") ++ "}\n\n"
-
-def bools : List Bool := [false, true]
+rust_module rules where
+  emit_foreign Phase as Phase
+  emit_foreign Raised as Attention
+  emit_foreign Level as Level
+  emit_fn finished
+  emit_fn goalClosed
+  emit_fn earlier
+  emit_fn frameCurrent
+  emit_type Work
+  emit_fn named
+  emit_fn touches
+  emit_fn concerned
+  emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn asking
+  emit_type Status
+  emit_type Thread
+  emit_fn assessing
+  emit_fn status
+  emit_fn needsMe
+  emit_fn phaseLabel
+  emit_fn Status.name
+  emit_fn Status.label
+  emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn mark
+  emit_fn urgency
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++
-  "use crate::journal::generated::Phase;\nuse crate::workspace::types::{Attention, Level};\n\n" ++
-  "/// Work that no longer changes: accepted by its consumer or cancelled.\npub fn finished(phase: Phase) -> bool {\n    matches!(phase, " ++
-  String.intercalate " | " ((phases.filter finished).map fun p => "Phase::" ++ p.name) ++ ")\n}\n\n" ++
-  "/// A goal is closed once it has work and all of it is finished.\npub fn goal_closed(work: &[Phase]) -> bool {\n    !work.is_empty() && work.iter().all(|phase| finished(*phase))\n}\n\n" ++
-  "/// An interpretation stands while the conversation's basis is the one it read and every journal\n/// entry about the work it concerns was recorded before it; times are milliseconds and `None` is\n/// a time that could not be read.\npub fn frame_current(basis: bool, frame: Option<u64>, entries: &[Option<u64>]) -> bool {\n" ++
-  "    basis\n        && frame.is_some_and(|recorded| {\n            entries\n                .iter()\n                .all(|entry| entry.is_some_and(|entry| entry < recorded))\n        })\n}\n\n" ++
-  shownEnum "Asking" (askings.map Asking.name) ++
-  "#[rustfmt::skip]\npub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> Asking {\n    match (answered, superseded, current, mine) {\n" ++
-  String.join (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun c => bools.map fun m =>
-    s!"        ({a}, {s}, {c}, {m}) => Asking::{(asking a s c m).name},\n") ++ "    }\n}\n\n" ++
-  "/// What a conversation shows as its standing on the board.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Status {\n" ++
-  String.join (plain.map fun s => "    " ++ s.name ++ ",\n") ++ "    Work(Phase),\n}\n\n" ++
-  "impl Status {\n    pub fn name(self) -> &'static str {\n        match self {\n" ++
-  String.join (plain.map fun s => "            Self::" ++ s.name ++ " => \"" ++ snake s.name ++ "\",\n") ++
-  "            Self::Work(_) => \"work\",\n        }\n    }\n" ++
-  "    /// The words a standing is shown with; work the commander has spoken on is marked as work.\n    #[rustfmt::skip]\n    pub fn label(self, spoken: bool) -> &'static str {\n        match (self, spoken) {\n" ++
-  String.join (plain.map fun s => "            (Self::" ++ s.name ++ ", _) => " ++ (Lean.Json.str (s.label false)).compress ++ ",\n") ++
-  String.join (phases.flatMap fun p => bools.map fun spoken =>
-    s!"            (Self::Work(Phase::{p.name}), {spoken}) => " ++ (Lean.Json.str ((Status.work p).label spoken)).compress ++ ",\n") ++
-  "        }\n    }\n}\n\n" ++
-  "/// The facts a conversation's standing is read from, for the one looking at it.\npub struct Thread {\n" ++
-  "    pub asked: bool,\n    pub consumer: bool,\n    pub outdated: bool,\n    pub framed: bool,\n    pub current: bool,\n    pub raised: Attention,\n" ++
-  "    pub published: bool,\n    pub verified: bool,\n    pub phase: Option<Phase>,\n    pub owned: bool,\n    pub commander: bool,\n    pub pending: bool,\n}\n\n" ++
-  "/// The words a task's phase is shown with.\n#[rustfmt::skip]\npub fn phase_label(phase: Phase) -> &'static str {\n    match phase {\n" ++
-  String.join (phases.map fun p => s!"        Phase::{p.name} => " ++ (Lean.Json.str (phaseLabel p)).compress ++ ",\n") ++ "    }\n}\n\n" ++
-  "/// What an interpretation names: its conversation's target, its links, and what that conversation\n/// was interpreted into; `interpretations` pairs a conversation with what was made from it.\n#[rustfmt::skip]\npub fn named(thread: &str, target: Option<&str>, links: &[&str], interpretations: &[(&str, &str)]) -> Vec<String> {\n" ++
-  "    target.into_iter()\n        .chain(links.iter().copied())\n        .chain(interpretations.iter().filter(|(of, _)| *of == thread).map(|(_, object)| *object))\n        .map(str::to_owned)\n        .collect()\n}\n\n" ++
-  "/// What an interpretation concerns: what it names, each named task's mission, and each named\n/// mission's tasks; `journal` pairs each task with its mission.\n#[rustfmt::skip]\npub fn concerned(names: &[String], journal: &[(&str, &str)]) -> Vec<String> {\n" ++
-  "    let touched = |id: &str| names.iter().any(|name| name == id);\n    names.iter().cloned()\n        .chain(journal.iter().filter(|(task, mission)| touched(task) || touched(mission))\n            .flat_map(|(task, mission)| [(*task).to_owned(), (*mission).to_owned()]))\n        .collect()\n}\n\n" ++
-  "fn assessing(thread: &Thread) -> bool {\n    thread.phase == Some(Phase::Reported) && thread.consumer\n}\n\n" ++
-  "pub fn status(thread: &Thread) -> Status {\n" ++
-  "    if thread.asked {\n        return Status::YourDecision;\n    }\n" ++
-  "    if assessing(thread) {\n        return Status::YourAssessment;\n    }\n" ++
-  "    if thread.outdated {\n        return Status::QuestionStale;\n    }\n" ++
-  "    if thread.framed && !thread.current {\n        return Status::NewInput;\n    }\n" ++
-  "    if thread.published && !thread.verified {\n        return Status::KnowledgeStale;\n    }\n" ++
-  "    if let Some(phase) = thread.phase.filter(|phase| finished(*phase)) {\n        return Status::Work(phase);\n    }\n" ++
-  "    if !thread.owned {\n        return Status::NeedsOwner;\n    }\n" ++
-  "    if thread.framed {\n        match thread.raised {\n            Attention::Commander if thread.commander => return Status::YourAttention,\n            Attention::Commander => return Status::CommanderAttention,\n            Attention::Main => return Status::MainToResolve,\n            Attention::Owner | Attention::None => (),\n        }\n    }\n" ++
-  "    match thread.phase {\n        Some(phase) => Status::Work(phase),\n        None if thread.pending => Status::Awaiting,\n        None => Status::Conversation,\n    }\n}\n\n" ++
-  "/// Whether the conversation is counted among those that need the viewer.\npub fn needs_me(thread: &Thread) -> bool {\n" ++
-  "    let raised = match thread.raised {\n        Attention::Commander => true,\n        Attention::Owner | Attention::Main | Attention::None => false,\n    };\n    thread.asked || (thread.commander && thread.framed && raised) || assessing(thread)\n}\n\n" ++
-  shownEnum "Mark" (marks.map Mark.name) ++
-  "/// How a message stands against the counts of messages the adopted knowledge and the latest\n/// interpretation read; `index` is its place in its conversation from zero.\npub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark {\n" ++
-  "    if adopted.is_some_and(|count| count <= index) {\n        Mark::Uncovered\n    } else if interpreted.is_some_and(|count| count <= index) {\n        Mark::Recent\n    } else {\n        Mark::Covered\n    }\n}\n\n" ++
-  "/// The order standing conditions are listed in; lower comes first.\npub fn urgency(level: Level) -> u8 {\n    match level {\n" ++
-  String.join (levels.map fun l => s!"        Level::{l.name} => {urgency l},\n") ++ "    }\n}\n"
-
-open Lean in
-def evaluate (item : Json) : Except String Json := do
-  let phase (name : String) : Except String Phase :=
-    match phases.find? (fun p => p.name.toLower == name) with
-    | some p => pure p | none => throw "unknown phase"
-  match ← item.getObjValAs? String "rule" with
-  | "goal" =>
-    let work ← (← item.getObjValAs? (List String) "work").mapM phase
-    return toJson (goalClosed work)
-  | "frame" =>
-    return toJson (frameCurrent (← item.getObjValAs? Bool "basis")
-      (← item.getObjValAs? (Option Nat) "frame") (← item.getObjValAs? (List (Option Nat)) "entries"))
-  | "concerned" =>
-    let pairs (name : String) := item.getObjValAs? (List (String × String)) name
-    let names := named (← item.getObjValAs? String "thread") (← item.getObjValAs? (Option String) "target")
-      (← item.getObjValAs? (List String) "links") (← pairs "interpretations")
-    return toJson (concerned names ((← pairs "journal").map fun (task, mission) => ⟨task, mission⟩))
-  | "phase" => return toJson (phaseLabel (← phase (← item.getObjValAs? String "phase")))
-  | "asking" =>
-    return toJson (snake (asking (← item.getObjValAs? Bool "answered") (← item.getObjValAs? Bool "superseded")
-      (← item.getObjValAs? Bool "current") (← item.getObjValAs? Bool "mine")).name)
-  | "status" =>
-    let raisedName ← item.getObjValAs? String "raised"
-    let some raised := raiseds.find? (fun r => r.name.toLower == raisedName) | throw "unknown attention"
-    let work ← match ← item.getObjValAs? (Option String) "phase" with
-      | some name => some <$> phase name
-      | none => pure none
-    let flag (name : String) := item.getObjValAs? Bool name
-    let thread : Thread := ⟨← flag "asked", ← flag "consumer", ← flag "outdated", ← flag "framed",
-      ← flag "current", raised, ← flag "published", ← flag "verified", work, ← flag "owned",
-      ← flag "commander", ← flag "pending"⟩
-    let shown := status thread
-    return Json.mkObj [("state", toJson (snake shown.name)),
-      ("phase", match shown with | .work p => toJson p.name.toLower | _ => Json.null),
-      ("label", toJson (shown.label false)), ("spoken", toJson (shown.label true)),
-      ("needs_me", toJson (needsMe thread))]
-  | "mark" =>
-    return toJson (snake (mark (← item.getObjValAs? (Option Nat) "adopted")
-      (← item.getObjValAs? (Option Nat) "interpreted") (← item.getObjValAs? Nat "index")).name)
-  | "urgency" =>
-    let name ← item.getObjValAs? String "level"
-    let some level := levels.find? (fun l => l.name.toLower == name) | throw "unknown level"
-    return toJson (urgency level)
-  | _ => throw "unknown board rule"
+  "use crate::journal::generated::Phase;\nuse crate::workspace::types::{Attention, Level};\n\n" ++ rules.rust
 
 end AcBoard
