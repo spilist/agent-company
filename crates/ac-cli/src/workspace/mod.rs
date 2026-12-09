@@ -58,7 +58,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace rules
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
-       ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json
+       ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
@@ -74,6 +74,7 @@ Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
+A request made with the administration key names `acting` and adds that session's credential file.
 Retry identical keys and input after an uncertain response.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
@@ -141,11 +142,13 @@ pub fn run(args: &[String]) -> Result<()> {
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?
         ),
-        ["apply", endpoint, credential, file] => {
+        ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            print(&client::call(
+            let request = serde_json::to_value(request)?;
+            print(&client::acting_call(
                 endpoint,
                 Path::new(credential),
+                acting.first().map(Path::new),
                 "commands",
                 Some(&request),
             )?)?;

@@ -20,7 +20,7 @@ pub fn describe(names: &[&str]) -> Result<Value> {
         "commands": selected,
         "request": {
             "key": "Choose one stable request identity. Persist the exact request before sending; replay identical bytes/key after an uncertain response.",
-            "acting": "Only with the store's administration key: the registered session on whose behalf the request is made. It is recorded, not proved, and omitted otherwise.",
+            "acting": "Only with the store's administration key: the registered session on whose behalf the request is made. That session's own credential accompanies the request as proof; `ac workspace apply` takes its file as a last argument. Omitted otherwise.",
             "command": "Set operation to its listed wire name and supply its fields. Do not include actor. The credential determines identity; this guide grants no authority."
         },
         "values": {

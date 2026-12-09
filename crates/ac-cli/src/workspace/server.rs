@@ -385,9 +385,11 @@ async fn snapshot(
 async fn command(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
+    headers: axum::http::HeaderMap,
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
     blocking(move || {
+        super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
         store::apply(
             &app.root,
             &Request {

@@ -16,7 +16,8 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 
 `start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
 `pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`.
-Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record; the server checks that this session exists and does not prove it, and `commander.key` as KEY names nobody.
+Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
+Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
 The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
 The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
@@ -24,8 +25,10 @@ The same starter must repeat that `pass`, because the stored register and grant 
 
 ## What a start refuses
 
+- A KEY that is the commander's or the administration's, before a slot is claimed; whether KEY's session has `manage` on the task is not checked until `pass` assigns.
 - A NAME that is already registered, before a slot is claimed; a name is used once.
 - A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
+  After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its two-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
 - An AGENT it does not know, before a slot is claimed.
 - A window overlord refuses with 409, or an overlord that is not listening: nothing was created, and the slot is released.
 

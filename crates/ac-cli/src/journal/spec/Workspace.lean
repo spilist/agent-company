@@ -50,6 +50,26 @@ def allowed (action : Action) (facts : Guard → Bool) : Bool :=
 def reserved (name : String) : Bool :=
   name == "commander" || name == "controller" || name == "administration"
 
+/-- Whether an actor counts as a session: it is registered, and not under a reserved name, which an
+older store may hold as a registered session. -/
+def sessionActor (name : String) (registered : Bool) : Bool :=
+  !reserved name && registered
+
+theorem a_reserved_name_is_never_a_session (name : String) (registered : Bool)
+    (h : reserved name = true) : sessionActor name registered = false := by simp [sessionActor, h]
+
+/-- Whether a request's `acting` stands. A request by the administration key names the session on
+whose behalf it is made and carries that session's own credential; no other request names one. -/
+def actingStands (administration named proved : Bool) : Bool :=
+  (administration && named && proved) || (!administration && !named)
+
+theorem an_administration_request_stands_exactly_with_a_named_and_proved_acting_session
+    (named proved : Bool) : actingStands true named proved = true ↔ named = true ∧ proved = true := by
+  simp [actingStands]
+
+theorem only_an_administration_request_names_an_acting_session (named proved : Bool) :
+    actingStands false named proved = true ↔ named = false := by simp [actingStands]
+
 /-- What the administration key presents: an identified administrator that is never the commander,
 a session, a participant, a holder of any capability or a party to a commission, whatever evidence
 the request carries. -/
@@ -330,6 +350,8 @@ rust_module rules where
   emit_fn Action.capability
   emit_fn allowed
   emit_fn reserved
+  emit_fn sessionActor
+  emit_fn actingStands
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible

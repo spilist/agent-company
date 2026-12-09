@@ -146,3 +146,33 @@ Limits of these dispositions:
 - The fixture overlord now answers a refused create with 409, as the real one does; that 409 means nothing was created remains an assumption, stated in the contract.
 - The repeated create was observed against the fixture only, not against the real overlord.
 - No worker was started through the real overlord with the new arguments.
+
+## Recheck
+
+Dated 2026-12-10, on `worker-launch-fixes` after `193afb9`; the reviewer's recheck left three findings and three smaller requests, answered here by another worker.
+
+1. The worker process test failed in 8 of 13 runs of the workspace process tests, each time on a count of lines typed to the stand-in overlord that was one too high.
+   The extra line is the server's delivery of the task's opening comment to the worker's pane once `pass` has assigned the conversation and the pane reads idle, which is accepted behaviour.
+   The test now counts the lines whose id begins with the start's request id, and the close keys, which carry no id; every other accepted line must be that delivery, to pane `%5` with the worker's session id and the idle expectation, or the test fails.
+   The three counts and the exact entry, exit and close lines are asserted as before.
+   The workspace process tests then ran 30 times in a row, each run with its 56 tests in parallel as the suite runs them, and all 30 passed; how many of those runs met the delivery was not counted.
+2. On a store where an older binary registered a session named `administration`, the administration key passed `comment`, and `acting: "administration"` was accepted on a grant.
+   `sessionActor` in `Workspace.lean` now says a reserved name is never a session, with `a_reserved_name_is_never_a_session`, and is emitted through the translator; the server uses it for the actor and for `acting`.
+   Two handwritten lines where the facts are computed keep the rest of the theorem's assumption: only the commander or a session holds a capability, and only they pass the lifecycle fact of a bind.
+   Registration under a reserved name was already refused.
+   The administration process test inserts that session into the store, has the commander grant it every capability and commission it, and then has the key refused comment, discuss, hold, take, assign, revise, cancel, open and bind with the authority refusal, and refused a grant that names `administration` as acting with the key itself as proof.
+3. `acting` was a name the key holder chose.
+   `actingStands` in `Workspace.lean` now says a request by the administration key stands only with a named acting session and proof, and no other request names one.
+   The proof is the acting session's own credential in an `acting-authorization` header, which the server authenticates and compares with the name; `ac worker pass` sends KEY, and `ac workspace apply` takes the file as a last argument.
+   A request by the key without a name, without the credential, with another session's credential, or naming the commander with the commander's key is refused, each in the administration process test.
+   This cost 40 handwritten lines outside tests.
+   It proves that the requester holds the session's credential file, not which process sent it: every key is readable by the user every agent runs as, which the contract already states as a limit.
+
+Smaller requests:
+
+- The refusal in `pass` of a task another session is working is pinned: the worker process test has the starter take the task, expects the registering `pass` to fail, and frees the task again.
+- The contract says who releases the slot after that refusal.
+- `start` refuses a KEY that is the commander's or the administration's before a slot is claimed.
+  That KEY's session has `manage` on the task is not checked in `start`: it would repeat the server's grant and commission rules in the client in more than ten lines, so it is still found at `pass`, as the contract says.
+
+Nine mutants, each applied alone against the two process tests, all fail: a reserved actor counted as a session, capabilities held without being a session, the lifecycle fact not gated, a reserved `acting` accepted, `acting` needing no proof, proof accepted from any session, `acting` not required, `pass` not refusing a working task, and `start` not checking KEY.

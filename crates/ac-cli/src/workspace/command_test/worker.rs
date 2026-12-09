@@ -107,6 +107,21 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         begin(&w, "bad-window", "codex", "bad"),
         "No window was created",
     );
+    for key in ["commander", "administration"] {
+        let (store, key) = (w.store.to_str().unwrap(), w.credential(key));
+        let key = key.to_str().unwrap();
+        let args = [
+            "start",
+            store,
+            &w.endpoint,
+            key,
+            "bad-key",
+            TASK,
+            "codex",
+            "%1",
+        ];
+        refused(worker(&w, "", &args), "KEY is the credential file");
+    }
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let closed = format!("http://{}", port.local_addr().unwrap());
     drop(port);
@@ -149,6 +164,26 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         line,
         json!({"pane":"%5","text":entering,"submit":true,"id":line["id"]})
     );
+    let typed = || {
+        let own = |post: &Value| {
+            let id = post["id"].as_str();
+            id.is_none_or(|id| id.starts_with(line["id"].as_str().unwrap()))
+        };
+        let (typed, served): (Vec<_>, Vec<_>) = stand.posts(200).into_iter().partition(own);
+        let delivery = json!({"pane":"%5","expect_session_id":"thread-9","expect_idle":true});
+        for mut post in served {
+            let words = post["text"].take();
+            assert!(words.as_str().unwrap().contains("Write a note"), "{words}");
+            post.as_object_mut()
+                .unwrap()
+                .retain(|key, _| delivery.get(key).is_some());
+            assert_eq!(
+                post, delivery,
+                "the server types only the task to its worker"
+            );
+        }
+        typed
+    };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
@@ -209,7 +244,17 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         "the credential waits for the assignment"
     );
     let source = view["comments"][0]["source"].clone();
-    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    let route = |key: &str, to: Value| {
+        let thread = w.show()["threads"][0].clone();
+        w.apply(key, "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":to,"reason":"Fixture"}));
+    };
+    route("theirs", json!(STARTER));
+    let take = json!({"operation":"take","task":TASK,"expected":w.basis()});
+    w.apply("theirs-take", STARTER, take);
+    let working = pass(&w);
+    assert_eq!(working, Value::Null, "a working session keeps its task");
+    route("free", Value::Null);
     stands(vec![agent("working", json!({}))], "seen");
     std::fs::remove_file(w.credential("w5")).unwrap();
     stands(vec![agent("working", json!({}))], "seen");
@@ -254,11 +299,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         "finishing",
     );
     stands(vec![agent("idle", json!({"cwd":"/elsewhere"}))], "foreign");
-    assert_eq!(
-        stand.posts(200).len(),
-        1,
-        "no exit is typed to an unfit pane"
-    );
+    assert_eq!(typed().len(), 1, "no exit is typed to an unfit pane");
     stand.answers(Some((409, "busy")));
     stands(vec![agent("idle", json!({}))], "finished");
     assert!(
@@ -269,7 +310,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     stands(vec![agent("idle", json!({}))], "finished");
     let id = format!("{}-exit", line["id"].as_str().unwrap());
     let exit = json!({"pane":"%5","text":"/exit","submit":true,"id":id,"expect_session_id":"thread-9","expect_idle":true});
-    assert_eq!(stand.post(200, 1), exit);
+    assert_eq!(typed()[1], exit);
 
     std::fs::write(format!("{home}/go"), "").unwrap();
     assert!(entered.wait().unwrap().success());
@@ -302,13 +343,13 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         Value::Null,
         "a pane that changed before the close is not closed"
     );
-    assert_eq!(stand.posts(200).len(), 2);
+    assert_eq!(typed().len(), 2);
     stands(vec![shell(&home, json!({}))], "ended");
     let close = [
         json!({"pane":"%5","key":"C-b"}),
         json!({"pane":"%5","text":"x"}),
     ];
-    assert_eq!(stand.posts(200)[2..], close);
+    assert_eq!(typed()[2..], close);
     stands(vec![], "left_work");
     std::fs::remove_file(format!("{home}/tree/left.txt")).unwrap();
     stands(vec![], "released");

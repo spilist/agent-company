@@ -16,7 +16,8 @@ Unknown operations fail; descriptions neither grant authority nor claim a comple
 
 The commander credential remains in `commander.key`.
 The server also keeps `administration.key`, whose requests are stored under the reserved actor `administration`: it passes register, grant and revoke and no other operation, as [Workspace.lean](../journal/spec/Workspace.lean) proves, so it stores no words, assigns no conversation and issues no commission.
-Only that key's request may carry `acting`, the registered session on whose behalf it is made; the session is checked to exist and not proved, and the receipt and a grant record it.
+Every request by that key carries `acting`, the registered session on whose behalf it is made, and that session's own credential in the `acting-authorization` header, which `ac workspace apply` reads from a last argument; a request without the name, without its credential or with another session's is refused, no other request may carry `acting`, and the receipt and a grant record it.
+A reserved name is never a session, even where an older store holds one registered under it: as an actor it is no participant and holds no capability or commission, and it cannot be named as `acting`.
 `controller` stays the server's own name for the posts it writes itself.
 `ac workspace key STORE [SESSION]` explicitly bootstraps a private credential for the commander or an already registered session.
 Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.

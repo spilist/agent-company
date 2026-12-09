@@ -24,7 +24,7 @@ only in the recorded pane, with a terminal program's environment, and writes its
 KEY is the credential file of the session that starts the worker: it reads the workspace and
 assigns the conversation under that session's own name, which needs manage on TASK. STORE is the
 workspace store whose administration key registers, grants and revokes, naming that session as
-acting; ENDPOINT includes /agent-company.
+acting and proving it with KEY; ENDPOINT includes /agent-company.
 Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at.
 A start that made no window releases its slot; one that may have made a window keeps it.";
 
@@ -99,6 +99,11 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
     let (base, store) = (base()?, fs::canonicalize(store)?);
+    let starter = fs::read_to_string(by)?;
+    let starter = starter.split_once(':').map(|(session, _)| session);
+    if starter.is_none_or(super::generated::reserved) {
+        return Err("Refused: KEY is the credential file of the registered session that starts the worker, not the commander's or the administration's".into());
+    }
     let view = client::json_call(endpoint, Path::new(by), "state", None)?;
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
@@ -192,7 +197,8 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
     let acting = acting.split_once(':').map(|(session, _)| session);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
         let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
-        client::json_call(endpoint, by, "commands", Some(&request))
+        let proof = acting.map(|_| starter);
+        client::acting_call(endpoint, by, proof, "commands", Some(&request))
     };
     let apply = |key: &str, command: Value| send(&admin, key, acting, command);
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);

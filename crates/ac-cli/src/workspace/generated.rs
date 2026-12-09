@@ -195,6 +195,22 @@ pub fn reserved(name: &str) -> bool {
     ((*name == *(&"commander".to_owned())) || (*name == *(&"controller".to_owned()))) || (*name == *(&"administration".to_owned()))
 }
 
+/// Whether an actor counts as a session: it is registered, and not under a reserved name, which an
+/// older store may hold as a registered session.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn session_actor(name: &str, registered: bool) -> bool {
+    !reserved(name) && registered
+}
+
+/// Whether a request's `acting` stands. A request by the administration key names the session on
+/// whose behalf it is made and carries that session's own credential; no other request names one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn acting_stands(administration: bool, named: bool, proved: bool) -> bool {
+    ((administration && named) && proved) || (!administration && !named)
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {
@@ -477,6 +493,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "action_capability" => action_capability(Case::read(&args[0])).show(),
         "allowed" => allowed(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
         "reserved" => reserved(&<String>::read(&args[0])).show(),
+        "session_actor" => session_actor(&<String>::read(&args[0]), Case::read(&args[1])).show(),
+        "acting_stands" => acting_stands(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

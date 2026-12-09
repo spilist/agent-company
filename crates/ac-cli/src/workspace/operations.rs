@@ -46,14 +46,17 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         );
     }
     let target = target_key(db, request)?;
-    let session = store::load_session(db, &request.actor).is_ok();
+    let registered = |name: &str| store::load_session(db, name).is_ok();
+    let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
     let administrator = commander || request.actor == "administration";
     if let Some(acting) = &request.acting {
         if request.actor != "administration" {
             return Err("Only the administration key names an acting session".into());
         }
-        store::load_session(db, acting)?;
+        if !generated::session_actor(acting, registered(acting)) {
+            return Err("The acting session is not a registered session".into());
+        }
     }
     let assigned: Option<String> = if let Some(thread) = request.command.thread() {
         db.query_row(
@@ -65,7 +68,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         None
     };
     let has = |capability| -> Result<bool> {
-        Ok(authority::find(db, &request.actor, target.as_deref(), capability)?.is_some())
+        let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
+        Ok((commander || session) && found.is_some())
     };
     let mut facts = Facts {
         authenticated: administrator || session,
@@ -83,6 +87,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     };
     wiki::authority(db, request, &mut facts)?;
     super::lifecycle::authority(db, request, &mut facts)?;
+    facts.lifecycle &= commander || session;
     super::conversation::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), &facts) {
         return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
