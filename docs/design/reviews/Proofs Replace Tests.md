@@ -32,3 +32,12 @@ The revision that answers them has not been reviewed again.
 - A structure with more than 32,768 combinations was sampled by varying two fields at a time, and 11 of 16 mutants that join three or more issue facts survived where the deleted test had run the full product. Act Before Ship: the pairwise path, `choices` and `productLimit` are deleted, so a structure over the row limit fails again; the issue facts are thirteen Booleans compared at all 8,192 combinations, and eleven joint-field mutants of `rule_holds`, `admits` and `check` now fail.
 - Dropping the translated `acyclic` from the handwritten cycle check survived the relation tests. Act Before Ship: a `supports` relation from a document to itself is asserted to raise no error.
 - `toString` of a number has an arm for one message. Accepted as is.
+
+## Third batch
+
+The source origin, duty and journal transition rules were reviewed at `e98c388`; the verdict was to merge after one fix.
+The findings reached the author as one list from the delegating session.
+The revision that answers them has not been reviewed again.
+
+- The old and new transition agreed on 840,000 inputs, the theorems gained only the hypothesis that a number is below the limit, and the samples of the rules converted earlier are unchanged. No action.
+- 35 of 37 mutants failed; the two that survived were in the handwritten `transition` wrapper, one naming another action in a refusal and one replacing its text. Act Before Ship: a journal command test asserts the text of a phase refusal of a report, and both now fail.
