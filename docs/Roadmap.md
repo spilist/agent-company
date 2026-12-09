@@ -89,3 +89,5 @@ The initial qualification covers bounded large-directory work, native playback, 
 
 Reuse the incoming terminal and mobile keyboard implementation when available.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company or file-browser work.
+
+The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.

@@ -186,3 +186,25 @@ fn design_profile_requires_a_marked_admitted_note_or_a_live_baseline_entry() {
         fs::write(&note, &valid).unwrap();
     }
 }
+
+#[test]
+fn length_baseline_rejects_growth_and_accepts_recorded_shrink() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("docs/design")).unwrap();
+    let baseline = dir.path().join("docs/design/length-baseline.txt");
+    let source = dir.path().join("example.rs");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .current_dir(dir.path())
+            .args(["docs", "check", "--profile", "files", "--lengths", "docs"])
+            .output()
+            .unwrap()
+    };
+    fs::write(&baseline, "501 example.rs\n").unwrap();
+    fs::write(&source, "x\n".repeat(502)).unwrap();
+    assert_eq!(run().status.code(), Some(1));
+    fs::write(&source, "x\n".repeat(500)).unwrap();
+    assert_eq!(run().status.code(), Some(1));
+    fs::write(&baseline, "").unwrap();
+    assert!(run().status.success());
+}

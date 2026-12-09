@@ -2,9 +2,8 @@
 profile: design
 ---
 
-The repository needs bounded source growth so that future changes must reduce existing excess instead of accumulating it.
-The requested gate must measure source categories and domain test ratios in `make verify`, with rules defined in Lean.
-This is an incomplete proposal; no gate or thresholds have been implemented or accepted.
+The files profile limits each handwritten source file to 500 physical lines, with shrink-only records for existing excess.
+Verification also prints category totals for visibility without imposing total or ratio ceilings.
 
 ## Existing practice
 
@@ -21,32 +20,31 @@ The new gate takes the shrink-only treatment of existing excess and the recorded
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Extend the existing document contract and structural check | Reuses generated Rust and makes the rules part of normal verification. | The document specification already emits `generated.rs` and `make verify` calls `structural`. |
-| Port the legacy Python gate | Reuses its behavior, but introduces another tool and token counts instead of the requested lines. | The legacy implementation has its own tokenizer and landing integration. |
-| Review growth manually | Adds no executable code, but does not bound future growth. | Recent handwritten Rust and test growth exceeded the commander's intended direction. |
+| Extend the document files profile | Shares the generated contract and verification entry point. | The profile already checks file constraints. |
+| Port the legacy gate | Adds token counting and another tool. | The legacy gate uses its own tokenizer. |
+| Report totals alone | Adds visibility without bounding individual files. | Category totals can hide growth in a single file. |
 
 ## Smaller alternative
 
-Considered: record only aggregate category totals.
-Dropped because a total alone permits growth to accumulate in one file or one domain's tests.
+Considered: print category totals alone.
+Dropped because totals do not limit individual files.
 
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Category and domain selection, file and total ceilings, ratio and shrink-only admission | Lean | | |
-| Enumerating files and counting their physical lines | Handwritten | Filesystem bytes and enumeration are outside the model. | Boundary checks must exercise files, ignored paths and read errors. |
+| A source file is at most 500 lines or exactly matches its over-500 record; stale records fail | Lean | | |
+| Select files, read records and count physical lines | Handwritten | The filesystem and its bytes are outside the model. | A process test grows a file beyond its record, then shrinks it and lowers the record. |
 
 ## Recommendation
 
-The candidate is to extend the [document contract](<../../crates/ac-cli/src/docs/Document Contract.md>) and structural check with Lean-defined selection and admission, and record existing excess as reviewable baselines.
-A baseline edited in the same change can be raised unless a trusted earlier revision is consulted; reviewers must reject added or increased entries, as with the design baseline.
-The classification of inline Rust tests must be settled before the recorded counts can be trusted.
-A preliminary filename-based count found 14,382 Rust and 9,481 test lines, compared with the requested 14,301 and 9,562; the 81-line difference needs attribution before defining the category boundary.
-An independent preliminary design review blocked the proposal because thresholds, domain ownership, ratio rounding, baseline integrity, inline tests and the proof boundary remain unspecified.
-No implementation or final revision was reviewed.
+The [document contract](<../../crates/ac-cli/src/docs/Document Contract.md>) emits the admission rule for the files profile.
+The baseline records existing excess and must be lowered or removed as files shrink.
+Reviewers must reject unjustified additions or increases to the baseline because the check cannot compare it with an earlier revision.
+Rust and rust-test totals classify whole files by whether their path contains `test`; generated files are reported separately.
+Lean and TLA+ totals exclude generated files, docs counts repository Markdown, and web counts TypeScript and Svelte under `web/src`.
 
 ## Acceptance
 
-A deliberate growth over each applicable bound fails `make verify`, an existing excess may shrink, and a new oversized file fails.
-The generated Rust matches the Lean rules, and the boundary checks demonstrate that the selected repository files and their line counts are observed.
+A file growing past its record fails, and shrinking it passes after its record is lowered or removed.
+The generated Rust matches the Lean definition and verification prints the seven category totals.

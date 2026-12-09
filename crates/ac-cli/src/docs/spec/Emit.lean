@@ -54,11 +54,15 @@ def relationRust : String :=
   "pub fn forbidden_cycle(edge: &RelationEdge) -> bool {\n" ++
   "    edge.source == edge.target && relation_policy(&edge.kind).is_some_and(|(_, _, acyclic)| acyclic)\n}\n"
 
+def lengthRust : String :=
+  "#[rustfmt::skip]\npub fn length_accepts(lines: usize, record: Option<usize>) -> bool {\n" ++
+  "    match record { None => lines <= 500, Some(n) => lines > 500 && lines == n }\n}\n"
+
 def rustSource : String :=
   "// Generated from docs/spec/Rules.lean, Relations.lean and Emit.lean.\n" ++
   "use super::relations::RelationEdge;\n" ++
   "use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};\n" ++
-  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust
+  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust ++ "\n" ++ lengthRust
 
 def Shape.json : Shape → Json
   | .object => Json.mkObj [("op", toJson "object")]
