@@ -225,7 +225,7 @@ An occurrence is one stretch in which a standing condition needs someone; the [d
 [Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none.
 It ends when the condition has been reported fine for the reporter's `settle_seconds`, 300 when it stated none and 0 to 86400, or is no longer reported.
 A row whose reporter went quiet neither begins nor ends a condition's occurrence, and the time it was silent does not count toward the stated unknown time: unknown is measured from the later of the row's `since` and the reporter's return.
-Lean proves that a passage through unknown and a flap to fine shorter than the settle time end nothing, that settled fine and absence do end an occurrence, that without a settled report of fine any order of levels begins at most one, that posts never exceed occurrences however sights and the reporter's acts interleave, that a second act or a repeated sight changes nothing, and that a session that is main, gone, unknown or unnamed owns nothing.
+Lean proves that a passage through unknown and a flap to fine shorter than the settle time end nothing, that settled fine and absence do end an occurrence, that without a settled report of fine any order of levels begins at most one, that posts never exceed occurrences however sights and the reporter's acts interleave, that a second act with the same owner or a repeated sight changes nothing, and that a session that is main, gone, unknown or unnamed owns nothing.
 An occurrence that begins at attention begins at the row's `since`, so a condition that was already at attention when the record was introduced keeps its real start.
 
 A reporter's outage is an occurrence of the reporter itself: it begins when every report it made has been past its validity for longer than its `unknown_seconds`, and ends when the reporter has been back for its `settle_seconds` or has no rows left.
@@ -243,9 +243,9 @@ For a condition's occurrence the controller tells nobody.
 The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
-The reporter then sends one ordinary `comment` under its own identity and the existing checks for a comment: to the owner's conversation, or with no owner to main's conversation.
+The reporter sends one ordinary `comment` under its own identity and the existing checks for a comment to the owner's conversation; with no owner it tells nobody and the occurrence waits on the board.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
-The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches these posts because their authors are automated sources.
+The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
 Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.
@@ -259,7 +259,7 @@ An outage that ends before main has any conversation is recorded and counted and
 A reporter that returns after the stated time before the clock noticed is still told of, because its report settles the silence before it is stored.
 
 The snapshot puts the open occurrence beside its condition as `occurrence`, or the open outage beside each row of a silent reporter, with `kind`, `cause`, `began_at`, the conversation it was `told` in, a `placement` of `owner`, `main` or `waiting`, and `state`, the words the page shows.
-Lean decides the placement from whether the post exists and whether it is in a conversation whose target is main, and gives the words: `told` and the owner's label, `no owner · raised to main`, `no owner · waiting`, and the same two for a silent reporter.
+Lean decides the placement from whether the post exists and whether it is in a conversation whose target is main, and gives the words: `told` and the owner's label, `no owner · raised to main`, `nobody notified · waiting`, and the same two for a silent reporter.
 `occurrences` in `ac workspace show` counts the conditions' occurrences that began in the last seven days as `began`, `told_owner`, `told_main`, `untold` and `open`, and outages apart as `outages` and `outages_told`.
 The ownerless count that gates the design's second step is `told_main` plus `untold`; an occurrence that ended before its reporter could post counts as untold whoever its check names, and one that began earlier than the seven days is not counted however long it stays open.
 

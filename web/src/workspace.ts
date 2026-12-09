@@ -18,7 +18,7 @@ export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: 
 export type Depth = 'overview' | 'working';
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];
@@ -39,9 +39,13 @@ export function safeLink(value: string): string | undefined {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : undefined; }
   catch { return undefined; }
 }
-export function fileLink(data: Workspace, reference: string): string | undefined {
+export function fileLink(data: Workspace, reference: string, from: string): string | undefined {
   const [, path, line] = /^(\/.*?)(?::(\d+))?$/.exec(reference) ?? [];
-  return safeLink(reference) ?? (data.files && path ? `${data.files}?file=${encodeURIComponent(path)}${line ? `&line=${line}` : ''}` : undefined);
+  return safeLink(reference) ?? (data.files && path ? `${data.files}?file=${encodeURIComponent(path)}${line ? `&line=${line}` : ''}&from=${encodeURIComponent(from)}` : undefined);
+}
+export function terminalLink(data: Workspace, thread: Thread, from: string): string | undefined {
+  const shown = data.panes?.[thread.id];
+  return data.overlord && shown ? `${data.overlord}/t/${encodeURIComponent(shown.host)}/${encodeURIComponent(shown.pane.replace(/^%/, ''))}?from=${encodeURIComponent(from)}` : undefined;
 }
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
 export function threadTitle(data: Workspace, thread: Thread): string {

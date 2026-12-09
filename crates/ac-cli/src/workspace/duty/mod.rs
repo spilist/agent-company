@@ -158,7 +158,7 @@ fn prune(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The conversation on main that an ownerless occurrence is raised to: the one whose target is
+/// The conversation on main that a reporter outage is raised to: the one whose target is
 /// main, that follows the main role and that the commander wrote to most recently. Nobody else's
 /// writing moves it, so a hold set there stays where these posts go.
 pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
@@ -179,7 +179,7 @@ fn unannounced(db: &Connection) -> Result<Vec<(i64, String, String)>> {
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, bool>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?
         .into_iter()
-        .filter(|(_, _, _, told)| generated::tell(true, *told, false) == Telling::Main)
+        .filter(|(_, _, _, told)| generated::tell_outage(true, *told) == Telling::Main)
         .map(|(id, reporter, last, _)| (id, reporter, last))
         .collect())
 }

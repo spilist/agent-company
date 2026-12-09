@@ -67,6 +67,29 @@ theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_ques
     obtain ⟨idle, approximate, asked⟩ := pane
     cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
 
+/-- Panes are observed for a page while its last request is this many seconds old; after that the
+last observation is forgotten. -/
+def watched (age : Nat) : Bool := decide (age < 10)
+
+theorem panes_are_watched_and_shown_for_ten_seconds (age : Nat) :
+    watched age = true ↔ age < 10 := by simp [watched]
+
+/-- Whether overlord certainly names the one pane that runs the session; a conversation links to
+its receiver's pane only then. -/
+def Receiver.certain (known : Receiver) : Bool :=
+  known == .busy || known == .question || known == .occupied || known == .ready
+
+theorem a_pane_is_certain_exactly_when_overlord_answered_with_one_pane_it_is_sure_of
+    (configured answered flying : Bool) (panes : List Pane) :
+    (receiver configured answered flying panes).certain = true ↔
+      configured = true ∧ answered = true ∧ ∃ pane, panes = [pane] ∧ pane.approximate = false := by
+  cases configured <;> cases answered <;> simp [receiver, Receiver.certain]
+  cases panes with
+  | nil => simp
+  | cons pane rest =>
+    obtain ⟨idle, approximate, asked⟩ := pane
+    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
+
 /-- An unseen attempt of this age in seconds still keeps its session to itself. -/
 def inFlight (age : Nat) : Bool := decide (age < 30)
 
@@ -241,6 +264,8 @@ rust_module rules where
   emit_type Receiver "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn receiver
   emit_fn Receiver.label
+  emit_fn Receiver.certain
+  emit_fn watched
   emit_fn inFlight
   emit_fn occupied
   emit_fn sendable

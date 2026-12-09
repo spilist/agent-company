@@ -114,10 +114,10 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 The page shows one Conditions line that counts and names what needs attention and what is unknown, and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
-The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and otherwise to main's conversation.
+The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
 `ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
-The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `no owner · waiting` when main has no conversation.
+The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
 A reporter that stays silent longer than `unknown_seconds` past its validity is one outage, and the workspace controller tells main once, under the name `controller`; the outage ends when the reporter has been back for `settle_seconds`.
 `ac workspace show` counts the occurrences of the last seven days under `occurrences`; `told_main` plus `untold` is the number nobody owned, and outages are counted apart.
 The report itself is delivered to no session.
@@ -192,11 +192,23 @@ Use `journalctl --user -u agent-company-workspace.service` for service diagnosti
 
 The page serves no file; overlord does.
 Set `AC_OVERLORD_PAGE` in `~/.config/agent-company/workspace.env` to the browser origin of overlord's page on this host, such as `https://HOST.TAILNET.ts.net:7377`, beside `AC_OVERLORD`, and restart the controller.
-A reference in a report, assessment or interpretation that is an absolute path, optionally ending in `:LINE`, then opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in a new tab, where `HOST` is the name overlord gives itself; any other reference, and every path while the setting is absent or overlord has not answered, is text.
+A reference in a report, assessment or interpretation that is an absolute path, optionally ending in `:LINE`, then opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in the same tab with `&from=ADDRESS`, where `HOST` is the name overlord gives itself; any other reference, and every path while the setting is absent or overlord has not answered, is text.
 Overlord refuses source and data types such as `.json` and `.log` on a dot-path unless a directory in `OVERLORD_FILE_ROOTS` holds them.
 List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
+
+## Open a receiver's terminal
+
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
+With no such pane, or several, it shows neither.
+A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
+Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
+The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
+A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
+A pane overlord is not certain of gets no link, as it gets no typed input.
+`AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
+The page asks overlord nothing itself.
 
 ## Implementation
 
