@@ -49,6 +49,20 @@ instance [Sample α] [Sample β] : Sample (α × β) where
     return (← Sample.values pool).flatMap fun a => seconds.map fun b => (a, b)
   json | (a, b) => Json.arr #[Sample.json a, Sample.json b]
 
+def productLimit := 32768
+
+/-- Which sample of each field a constructed value takes: every combination when they are few;
+otherwise the first of every field, the last of every field, and each of those two with every
+combination of two fields, so a wide structure is sampled by varying two fields at a time. -/
+def choices (sizes : List Nat) : List (List Nat) :=
+  if sizes.foldl (· * ·) 1 ≤ productLimit then
+    sizes.foldr (fun size rest => (List.range size).flatMap fun i => rest.map (i :: ·)) [[]]
+  else
+    let fields := List.range sizes.length
+    [sizes.map fun _ => 0, sizes.map (· - 1)].flatMap fun base =>
+      fields.flatMap fun i => (fields.filter (i < ·)).flatMap fun j =>
+        (List.range sizes[i]!).flatMap fun a => (List.range sizes[j]!).map fun b => (base.set i a).set j b
+
 /-- The rows of a function over its samples: each row is the arguments followed by the result. -/
 class Cases (φ : Type) where
   rows : Pool → φ → Except String (List (List Json))

@@ -10,3 +10,7 @@ roots = ["Slots"]
 [[lean_exe]]
 name = "slotspec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../spec"

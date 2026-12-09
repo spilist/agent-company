@@ -12,7 +12,8 @@ Blank cells, repeated options, duplicate sections, and examples inside code fenc
 Review must judge the substance, truth, and relevance of the alternatives and evidence.
 
 The proofs cover the declared facts, not the Markdown parser, generator, GitHub service, or SQLite implementation.
-Differential verification compares Lean and Rust across all Boolean combinations, counts around the alternative threshold, and rule tables with valid and invalid rows.
+The admission rules and their messages are translated from the Lean definitions and compared with them by the domain's single rule comparison.
+The facts are sampled at all false, all true and every combination of two of them from either, since their full product is too large.
 
 ## Design notes
 

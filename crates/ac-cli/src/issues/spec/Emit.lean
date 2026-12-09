@@ -44,7 +44,6 @@ def noteTemplate : String := s!"---\n{noteKey}: {noteValue}\n---\n\n" ++ designB
 
 def rustSource : String :=
   "// Generated from issues/spec/Contract.lean and Emit.lean.\n" ++
-  "use super::Facts;\n\n" ++
   s!"pub const COMPARISON_COLUMNS: &[&str] = {strings comparisonColumns};\n" ++
   s!"pub const PRACTICE_SECTION: &str = {quoted practiceSection};\n" ++
   s!"pub const SMALLER_SECTION: &str = {quoted smallerSection};\n" ++
@@ -53,17 +52,6 @@ def rustSource : String :=
   s!"#[rustfmt::skip]\npub const NO_RULES: &str = {quoted noRulesStatement};\n" ++
   s!"pub const NOTE_MARKER: (&str, &str) = ({quoted noteKey}, {quoted noteValue});\n" ++
   s!"pub const NOTE_BASELINE: &str = {quoted baselineName};\n" ++
-  s!"pub const NOTE_TEMPLATE: &str = {quoted noteTemplate};\n\n" ++
-  "#[allow(clippy::nonminimal_bool)]\n#[rustfmt::skip]\npub fn check(facts: &Facts) -> Vec<&'static str> {\n    let mut errors = Vec::new();\n" ++
-  String.join (rules.map fun rule =>
-    s!"    if !({rule.rust}) \{ errors.push({quoted s!"{rule.remedy} See {rule.reference}."}); }\n") ++
-  "    errors\n}\n\n" ++
-  "#[allow(clippy::nonminimal_bool)]\n#[rustfmt::skip]\npub fn check_note(present: bool, listed: bool, facts: &Facts) -> Vec<&'static str> {\n    let mut errors = Vec::new();\n" ++
-  String.join (noteRules.map fun rule =>
-    let failed := match rule.remedy with
-      | some remedy => s!"errors.push({quoted remedy});"
-      | none => "errors.extend(check(facts));"
-    s!"    if !({rule.rust}) \{ {failed} }\n") ++
-  "    errors\n}\n"
+  s!"pub const NOTE_TEMPLATE: &str = {quoted noteTemplate};\n\n"
 
 end AcIssues

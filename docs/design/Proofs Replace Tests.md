@@ -24,7 +24,7 @@ All three are checked by per-domain differential tests, including the tables tha
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Translate the elaborated Lean term of a definition to Rust, checked by one shared sample test | A rule has one text, the Lean definition its theorems are about. The translator is unproved, so it is the trusted base; one test compares every translated function with its Lean original over enumerated samples, exhaustively where the domain is finite. A construct no converted rule uses has no arm in the translator and fails the Lean build. | A translator of three files under 500 lines each emits 58 functions in six Rust modules of two specs; 687 lines of comparison tests and 159 lines of evaluator commands in the two `Main.lean` files were deleted, and all 35 single-operator, third-element, far-number, prefix and fact-count mutations of emitted functions failed the comparison. |
+| Translate the elaborated Lean term of a definition to Rust, checked by one shared sample test | A rule has one text, the Lean definition its theorems are about. The translator is unproved, so it is the trusted base; one test compares every translated function with its Lean original over enumerated samples, exhaustively where the domain is finite. A construct no converted rule uses has no arm in the translator and fails the Lean build. | A translator of three files under 500 lines each emits 95 functions in ten Rust modules of six specs; 687 lines of comparison tests and 159 lines of evaluator commands in two `Main.lean` files were deleted at first and 110 more test lines with the later domains, and all 35 single-operator, third-element, far-number, prefix and fact-count mutations of the first functions and all 32 comparison, branch and conjunct mutations of the later ones failed the comparison. |
 | Aeneas, Rust to Lean | Proves properties of the Rust that runs, with no translator to trust beyond Aeneas and Charon. It goes from code to model, the direction the commander rejected, and the theorems would be restated over its monadic output with bounded integers. It needs an OCaml 5 build, a pinned Charon, and its Lean package on a matching toolchain. | Read from the project's README; it was not installed or run here, so whether it accepts the iterator closures in `frame_current` on Lean v4.36.0 is not established. |
 | A deeply embedded expression language interpreted in Lean and printed as Rust | The printer is ordinary Lean and could be proved against an evaluator. Every rule and theorem would be rewritten over the embedded syntax, and `simp`, `decide` and `omega` would work through an interpreter. | Not built; the 40 theorems in `Board.lean` are stated over ordinary definitions. |
 | Keep hand-typed emitters and share only the harness | Removes the repeated harness code. The second copy of each rule remains, and so does the need for samples chosen per rule. | The surviving mutation was in an emitter's text. |
@@ -42,11 +42,13 @@ This design introduces or changes no decision, transition or selection.
 
 Adopt the translator in `crates/ac-cli/spec/Translate.lean` as a Lake dependency of each domain's spec.
 A spec lists its types and definitions in a `rust_module` command; the command walks each definition's elaborated term and produces the Rust source, a test-only reader for each type, and the rows of each rule over its samples.
-The supported shape is exactly what the converted rules use: Bool, Nat, String, Option, List, pairs, enumerations and structures as parameters and fields, `match`, `if`, `&&`, `||`, `!`, `==`, `≠`, `<`, `≤`, `≥`, `max`, `++`, list literals, `all`, `filter`, `map`, `flatMap`, `findSome?`, `contains`, `isEmpty`, option `any`, `filter` and `toList`, structural recursion over a list, and facts read as a function from an enumeration of guards.
+The supported shape is exactly what the converted rules use: Bool, Nat, String, Option, List, pairs, enumerations and structures as parameters and fields, `match`, `if`, `&&`, `||`, `!`, `==`, `≠`, `<`, `≤`, `≥`, `max`, `++`, list literals, `all`, `filter`, `map`, `flatMap`, `find?`, `findIdx?`, `findSome?`, `contains`, `isEmpty`, option `any`, `filter` and `toList`, `toString` of a number, `String.intercalate`, structural recursion over a list, and facts read as a function from an enumeration of guards.
 Every arm of the translator is reached by a converted rule, and a later domain adds an arm together with the rule that exercises it; this is checked by review, by deleting an arm and seeing a spec fail to build, since no mechanical count exists.
-Arithmetic, `let`, folds, structure construction and nested options have no arm.
+Arithmetic, `let`, folds, structure construction, characters and nested options have no arm.
 `==` is translated only where Lean knows it decides equality, and orderings and `max` only for the library's own on numbers.
 Samples come from the types: every value of a finite type; the numbers 0, 1, 2, 2^32, 2^64 − 2 and 2^64 − 1 and those around each literal the definition mentions; the strings `a`, `ab` and `ac` and its literals; and for a list the empty list, each element, each ordered pair and each pair behind a repeated element.
+The literals are added when a parameter holds a number or a string anywhere inside it, so a rule that compares a field of a structure is sampled at the strings it compares with.
+A structure or constructor whose fields have more than 32,768 combinations is sampled at the first sample of every field, the last of every field, and each of those two with every combination of two fields; the issue facts are the one such type, at 1,234 rows where the full product has 78,848.
 A set of more than eight facts is sampled at all false, all true, the 342 assignments within two facts of either, and 300 fixed scattered ones.
 Nothing is thinned: more than ten numbers or eight strings fails the Lean build, and a list over more than twelve element samples or a rule over more than 100,000 rows fails the `cases` command and so the test.
 One harness, `compare` in `crates/ac-cli/src/testing/lean.rs`, runs a spec's `cases` command and calls the generated reader; each spec has one test, `every_translated_rule_matches_its_lean_definition_on_every_sample`, that names its modules, so a domain adds one line and no harness.
@@ -56,19 +58,21 @@ A test in `tests.rs` or a command test that only restates a theorem is deleted w
 Tests of files, SQLite, processes, HTTP and systemd stay.
 A survey of the unit and process tests outside the slot and duty folders found none that only restates a theorem: each has a parser, a store, a process or a socket as its subject, so the reduction comes from the comparison files.
 
-The board, authority, delivery, publication and file rules of the journal spec and the conversation rules are converted.
+The board, authority, delivery, publication and file rules of the journal spec and the conversation, issue, slot and company rules are converted, with the length rule and the relation vocabulary of the document spec.
 The rest keep their comparison files until converted.
 
 | Domain | Comparison lines left | What conversion needs |
 |---|---|---|
-| Source origin | 104 | `attributeAll` recurses once per archived row and copies what it has seen; restate it as a fold with a proof of equivalence so the Rust is a loop, and name deliveries by string. |
+| Source origin | 104 | Every rule but `attributeAll` translates once deliveries are named by string, the phase is read by its stored name and a fold has an arm; a list of rows that hold lists has 1,204 element samples against the limit of twelve, so the loop over rows stays handwritten Rust under the statement tests. Built on `kept/translate-origin` and held back until the journal spec is free. |
 | Journal transition | 79 | The Rust returns a message for each refusal and checks overflow; model the refusal reasons in Lean first. |
-| Provider name | 29 | A character automaton; the translator has no characters. |
+| Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of ten, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
 | Duty | 68 | Ten of fourteen rules are in the supported shape; the key and hidden-character rules read characters. |
-| Documents and relations | 211 | The rules are interpreted from an intermediate language over JSON values; the translator has no JSON value type. |
-| Issues | 62 | `Rule.rust` is a second copy of `Rule.holds`; emit `Facts` from Lean and sample a wide structure by varying two fields at a time, since its full product is too large. |
-| Slots | 38 | Left to the work that owns the slot folder. |
-| Company | 26 | Not examined. |
+| Document metadata | 125 | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
+| Relation inference | 84 | The Rust closure is handwritten because it records which declarations support each edge, which the Lean `closure` does not compute; the comparison is of that algorithm, not of emitted text. |
+
+Two restatements were needed and are not hidden.
+The issue facts hold whether each rule placement row is placed and not the rows, because a list of rows has 48 element samples against the limit of twelve; `handwritten_rule_requires_reason_and_test` now takes the rows the facts were read from.
+`composable` and `forbiddenCycle` read two whole edges, whose samples number in the millions, so the Rust compares the endpoints, kinds and scopes by hand and calls the translated `transitive` and `acyclic`; the relation inference comparison covers that.
 
 What the translation does not carry is stated here and not hidden: a Lean `Nat` becomes a `u64`, so a rule is compared only at numbers a `u64` holds, and a literal that does not fit fails the build.
 The assumption most likely to change this choice is that rules stay inside the supported shape; a rule that needs a function-valued argument other than facts, or recursion over anything but a list, keeps its emitted table until the translator covers it.
@@ -79,6 +83,7 @@ The request is the commander's founding instruction to use Lean 4 and TLA+ so th
 ## Acceptance
 
 `make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`: comparison files went from 1,304 to 617 lines and lines of emitter text in the journal and conversation specs from 290 to 155.
+With the later domains the comparison files hold 489 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,728.
 Changing one operator in a generated function fails the comparison, and so does changing a Lean definition without regenerating; where a theorem pins the definition, the change fails the Lean build first.
 Every deleted test is listed below with what covers it; each is covered by the comparison rows of the named functions, and by the named theorem where there is one.
 
@@ -103,3 +108,6 @@ Every deleted test is listed below with what covers it; each is covered by the c
 | conversations `generated_selection_and_range_predicates_match_lean_at_numeric_boundaries` | `classify`, `classify_head`, `valid_range`, `before_cut`; `selected_range_is_bounded`. |
 | conversations `generated_store_action_matches_lean_at_length_boundaries` | `past_of`, `store_action`, `holds`. |
 | conversations `generated_rebuild_choice_matches_lean` | `rebuild_from`. |
+| company `projection_matches_lean_for_every_endpoint_and_selected_subset` | `visible`; `projection_has_both_endpoints`, `projection_keeps_every_internal_relation`. |
+| slots `emitted_slot_rules_match_lean` | `valid_count`, `overgrown`, `step`, `releasable`, `choose` and the three limits; `the_chosen_slot_is_exactly_the_first_free_one`. |
+| issues `generated_admission_matches_lean_across_flags_alternative_boundaries_and_rule_rows` | `rule_row_placed`, `rule_holds`, `admits`, `note_rule_holds`, `check`, `check_note`; `a_draft_is_admitted_exactly_when_nothing_is_told`, `a_note_is_admitted_exactly_when_nothing_is_told`. |

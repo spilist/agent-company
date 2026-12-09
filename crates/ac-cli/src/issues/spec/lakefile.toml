@@ -10,3 +10,7 @@ roots = ["Contract", "Emit"]
 [[lean_exe]]
 name = "issuespec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../spec"

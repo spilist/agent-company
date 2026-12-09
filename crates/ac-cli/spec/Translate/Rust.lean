@@ -88,6 +88,19 @@ partial def toTy (type : Expr) : MetaM Ty := do
       if let .data _ true ← toTy domain then return .data "Facts" false
     throwError "Translate: the type {type} has no Rust form"
 
+/-- Whether a value of `type` holds one of `leaf` anywhere inside it. -/
+partial def holds (type : Expr) (leaf : Name) (seen : List Name := []) : MetaM Bool := do
+  let type ← whnfR type
+  if let .forallE _ domain range _ := type then return (← holds domain leaf seen) || (← holds range leaf seen)
+  let some name := type.getAppFn.constName? | return false
+  if name == leaf then return true
+  if ← type.getAppArgs.anyM (holds · leaf seen) then return true
+  let some (.inductInfo info) := (← getEnv).find? name | return false
+  if seen.contains name then return false
+  info.ctors.anyM fun ctor => do
+    forallTelescope (← getConstInfo ctor).type fun fields _ =>
+      fields.anyM fun field => do holds (← inferType field) leaf (name :: seen)
+
 /-- Drops parentheses that enclose the whole expression. -/
 def bare (text : String) : String := Id.run do
   let chars := text.toList
@@ -183,6 +196,8 @@ partial def tr (e : Expr) : M String := do
   | ``BEq.beq, #[type, inst, a, b] => lawful type inst *> equal a b
   | ``Decidable.decide, #[p, _] => prop p
   | ``Max.max, #[type, inst, a, b] => numeric type inst *> return s!"{← tr a}.max({bare (← tr b)})"
+  | ``ToString.toString, #[type, inst, a] => numeric type inst *> return s!"{← tr a}.to_string()"
+  | ``String.intercalate, #[separator, items] => return s!"{← place items}.join(&{← tr separator})"
   | ``HAppend.hAppend, #[_, _, _, _, a, b] => return s!"[{← tr a}, {← tr b}].concat()"
   | ``Option.some, #[_, a] => return s!"Some({bare (← tr a)})"
   | ``Option.none, #[_] => return "None"
@@ -199,6 +214,8 @@ partial def tr (e : Expr) : M String := do
   | ``List.map, #[_, _, f, items] => iterate items f .ref "map" ".collect::<Vec<_>>()"
   | ``List.flatMap, #[_, _, f, items] => iterate items f .ref "flat_map" ".collect::<Vec<_>>()"
   | ``List.findSome?, #[_, _, f, items] => iterate items f .ref "find_map" ""
+  | ``List.find?, #[_, f, items] => iterate items f .refRef "find" ".cloned()"
+  | ``List.findIdx?, #[_, f, items] => iterate items f .ref "position" ".map(|index| index as u64)"
   | ``List.contains, #[type, inst, items, item] =>
     lawful type inst
     withLocalDeclD `candidate type fun candidate => do

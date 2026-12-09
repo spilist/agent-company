@@ -44,7 +44,7 @@ pub fn check(root: &Path) -> io::Result<Vec<Report>> {
         totals[category] += lines;
         if !generated && (matches!(ext, "rs" | "lean") || category == 6) {
             let record = records.remove(name.as_ref());
-            if !generated::length_accepts(lines, record) {
+            if !generated::length_accepts(lines as u64, record.map(|count| count as u64)) {
                 reports.push(Report { path, errors: vec![Violation::new("file.length", &format!("{lines} lines; limit is 500 or the exact baseline record {record:?}; lower or remove stale entries."))] });
             }
         }

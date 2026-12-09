@@ -18,7 +18,7 @@ A holder that keeps writing after its claim was released can still disturb the n
 
 ## What is tested
 
-One [differential test](model_tests.rs) compares the emitted Rust rules with Lean.
+The count, size, step, release and choice rules are translated from their Lean definitions and compared with them over every sample by the domain's single rule comparison.
 Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, a record from the earlier version, a change of repository, a damaged worktree or record, a failed preparation, and simultaneous claims from separate processes.
 The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findings on the first version and their dispositions.
 

@@ -43,26 +43,12 @@ def Profile.rust (profile : Profile) : String :=
 def relationRust : String :=
   "#[rustfmt::skip]\npub fn check_relation(doc: &Value) -> Vec<Violation> {\n" ++
   "    let mut errors = Vec::new();\n" ++ String.join (Relations.relationRules.map Rule.rust) ++
-  "    errors\n}\n\n" ++
-  "#[rustfmt::skip]\npub fn relation_policy(kind: &str) -> Option<(&'static str, bool, bool)> {\n    match kind {\n" ++
-  String.join (Relations.vocabulary.map fun kind =>
-    s!"        {quoted kind.name} => Some(({quoted kind.inverse}, {kind.transitive}, {kind.acyclic})),\n") ++
-  "        _ => None,\n    }\n}\n\n" ++
-  "pub fn composable(left: &RelationEdge, right: &RelationEdge) -> bool {\n" ++
-  "    left.target == right.source\n        && left.kind == right.kind\n        && left.scope == right.scope\n" ++
-  "        && relation_policy(&left.kind).is_some_and(|(_, transitive, _)| transitive)\n}\n\n" ++
-  "pub fn forbidden_cycle(edge: &RelationEdge) -> bool {\n" ++
-  "    edge.source == edge.target && relation_policy(&edge.kind).is_some_and(|(_, _, acyclic)| acyclic)\n}\n"
-
-def lengthRust : String :=
-  "#[rustfmt::skip]\npub fn length_accepts(lines: usize, record: Option<usize>) -> bool {\n" ++
-  "    match record { None => lines <= 500, Some(n) => lines > 500 && lines == n }\n}\n"
+  "    errors\n}\n"
 
 def rustSource : String :=
   "// Generated from docs/spec/Rules.lean, Relations.lean and Emit.lean.\n" ++
-  "use super::relations::RelationEdge;\n" ++
   "use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};\n" ++
-  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust ++ "\n" ++ lengthRust
+  "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust
 
 def Shape.json : Shape → Json
   | .object => Json.mkObj [("op", toJson "object")]

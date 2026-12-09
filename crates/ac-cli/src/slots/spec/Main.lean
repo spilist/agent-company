@@ -1,9 +1,21 @@
 import Slots
-import Lean
-open AcSlots Lean
+import Translate
+open AcSlots
+
+rust_module rules where
+  emit_fn defaultSlots
+  emit_fn maximumSlots
+  emit_fn validCount
+  emit_fn defaultMegabytes
+  emit_fn overgrown
+  emit_type Action
+  emit_fn step
+  emit_fn releasable
+  emit_fn choose
 
 def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/slots/generated.rs", rustSource),
+  ("crates/ac-cli/src/slots/generated.rs", "// Generated from slots/spec/Slots.lean.\n" ++
+    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust),
   ("crates/ac-cli/src/slots/spec/generated/SlotsRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -18,17 +30,9 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
-  | ["slots-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let held ← item.getObjValAs? (List Bool) "held"
-      let megabytes ← item.getObjValAs? Nat "megabytes"
-      let amount ← item.getObjValAs? Nat "amount"
-      return Json.mkObj [("choose", toJson (choose held)), ("count", toJson (validCount amount)),
-        ("overgrown", toJson (overgrown megabytes amount))])
-    (← IO.getStdout).putStrLn (Json.arr results).compress
+  | ["cases"] =>
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("slots", rules)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: slotspec generate | check-generated | rules | slots-eval"
+    (← IO.getStderr).putStrLn "usage: slotspec generate | check-generated | rules | cases"
     return 2

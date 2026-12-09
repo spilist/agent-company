@@ -57,8 +57,8 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
     let result ← typeOf body
     let text := s!"pub fn {rust}({signature}) -> {result.owned} \{\n{← tail body}\n}\n"
     let call := ", ".intercalate (types.toList.zipIdx.map fun (type, i) => reader type s!"args[{i}]")
-    let reads (word : String) := types.any fun type => (type.owned.splitOn word).length > 1
-    return (text, s!"{quote rust} => {rust}({call}).show(),", reads "u64", reads "String")
+    let reads (leaf : Name) := params.anyM fun param => do holds (← inferType param) leaf
+    return (text, s!"{quote rust} => {rust}({call}).show(),", ← reads ``Nat, ← reads ``String)
   let ((text, arm, readsNats, readsStrs), state) ← run.run { self := some (declName, rust) }
   let called := (info.value.getUsedConstants.toList.filterMap (ruleExt.getState env).find?)
   let nats := (state.nats ++ called.flatMap (·.nats)).eraseDups
@@ -89,16 +89,17 @@ def emitCase (type : Name) : CommandElabM String := do
   let vars (count : Nat) := (List.range count).map fun i => s!"a{i}"
   let values := ", ".intercalate (ctors.map fun (ctor, fields) =>
     let held := vars fields.length
-    let made := held.foldr (fun var inner => s!"List.flatMap (fun {var} => {inner}) l{var}")
-      s!"[_root_.{ctor} {" ".intercalate held}]"
-    if held.isEmpty then s!"pure {made}" else
+    let made := held.zipIdx.foldr (fun (var, i) inner => s!"(l{var}[ix[{i}]!]?).bind fun {var} => {inner}")
+      s!"some (_root_.{ctor} {" ".intercalate held})"
+    let made := s!"(Translate.choices [{", ".intercalate (held.map fun var => s!"l{var}.length")}]).filterMap fun ix => {made}"
+    if held.isEmpty then s!"pure [_root_.{ctor}]" else
       s!"(fun {" ".intercalate (held.map ("l" ++ ·))} => {made}) <$> " ++
         " <*> ".intercalate (held.map fun _ => "Translate.Sample.values pool"))
   let json := " ".intercalate (ctors.map fun (ctor, fields) =>
     let shown := (vars fields.length).map fun var => s!"Translate.Sample.json {var}"
     let shown := if struct then shown else s!"Lean.Json.str {quote (variant ctor)}" :: shown
     s!"| _root_.{ctor} {" ".intercalate (vars fields.length)} => Lean.Json.arr #[{", ".intercalate shown}]")
-  let command := s!"instance : Translate.Sample _root_.{type} where\n  values pool := List.flatten <$> List.mapM id [{values}]\n  json {json}"
+  let command := s!"instance : Translate.Sample _root_.{type} where\n  values {if ctors.all (·.2.isEmpty) then "_" else "pool"} := List.flatten <$> List.mapM id [{values}]\n  json {json}"
   match Parser.runParserCategory (← getEnv) `command command with
   | .ok parsed => elabCommand parsed
   | .error message => throwError "Translate: {message} in {command}"
