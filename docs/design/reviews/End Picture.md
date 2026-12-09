@@ -86,5 +86,6 @@ The commander decided the following after the note was merged; the note's recomm
 - Question 2 closed for areas: the list is [Areas.yaml](../../Areas.yaml) with its [design](<../Areas.md>), and step 16 draws it; a free-topic board stays in step 11.
 - Question 3 became his experiment, and the note withdraws the condition it drew from 257 legacy sessions of which 232 opened no pull request, because those were non-interactive runs; main conceded this in reply `reply3-end-picture-20261210`.
 - Recorded with main's stated position from reply `reply4-end-picture-20261210`: no extension point for irreversible acts or deployment is built until a second product needs one.
+- 2026-12-09, comment `55e02f5c-aa04-49e9-9a04-3ea5ccce4e6b`: the area names stay for now and the fifth area includes onboarding.
 - Step numbers were kept and their order changed to 1, 5, 2, 3, 4, since the same look is what makes two pages one product.
 - Not reviewed: these changes were made by the author of the areas design and no fresh reviewer has read this revision.

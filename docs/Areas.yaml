@@ -81,10 +81,11 @@ areas:
   name: Developer experience
   side: developer
   ask: 5
-  question: Otherwise, is it about one developer, person or agent, making one change and getting it merged and installed?
-  boundary: What one developer meets from a fresh checkout to a merged and installed change, namely the map, the documents, the tools, slots, verification, CI, the size rules and installation.
+  question: Otherwise, is it about one developer, person or agent, getting started with ac in a repository, or making one change and getting it merged and installed?
+  boundary: What one developer meets, first on the way from a new repository to operating a software factory with ac, which is onboarding, and then from a fresh checkout to a merged and installed change, namely the prerequisites asked of that person, the map, the documents, the tools, slots, verification, CI, the size rules and installation.
   excludes: Which session gets which work and how it is handed over (the company's work), and whether behaviour rules hold (correctness).
   good:
+  - A new developer in a new repository knows what is asked of them beforehand and reaches a running factory by one stated path, without asking anyone.
   - A fresh agent finds what it needs from the entry map and makes a change without being told the context.
   - Verification and CI are fast enough to run without a second thought, and say what failed and why.
   - The code and documents get smaller or clearer as they are worked on, not larger.
@@ -93,5 +94,7 @@ areas:
     what: "`make verify` prints the elapsed time of each phase and seven category totals of source lines."
   - kind: record
     what: Hosted CI job times, 6m34s to 9m0s over four runs, in design/Verification Efficiency.md, and the shrink-only records docs/design/length-baseline.txt.
+  - kind: record
+    what: none yet for onboarding; no path exists for a new repository, and whether it is a command such as `ac init` or an install page is open.
   - kind: condition
     what: none yet.

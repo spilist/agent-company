@@ -75,6 +75,7 @@ The draft overlapped in three places, and each was settled by moving a border, n
 Five holds with one stretch that should be named: authority and what cannot be undone have no area of their own and sit in correctness, where the legacy had security and audit as its first area.
 That fits a product with one user whose authority rules are proofs; propose a sixth area when a second person or a deployed product with users appears.
 Overlord's own screens are outside all five, because the product is this repository.
+In comment `55e02f5c-aa04-49e9-9a04-3ea5ccce4e6b` he kept the names for now and put onboarding in the fifth: "5번은 온보딩 (새 개발자가, 새 리포에서 ac를 사용해서 어떻게 소프트웨어 팩토리를 운영하는 상태까지 갈 수 있는가. 어떤 전제조건은 그 사람에게 요구해야 하고 등. ac init 같은 명령어가 필요할지도? 아니면 install.md 라거나?)"; a new developer's path is inside developer experience, which session gets which work stays in the company's work, and no such path exists yet.
 
 The term joins the vocabulary in the step that lets a goal name its area, so that no concept stands without a reader.
 Level 0 would need the snapshot to give each area's name, its sentences of what good is, its readings and its open goals, which needs one field on a goal and readings that name an area.
