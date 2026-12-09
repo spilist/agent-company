@@ -133,10 +133,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             "/agent-company",
             ServeDir::new(&assets).fallback(get(move |headers| page(index.clone(), headers))),
         )
-        .layer(middleware::from_fn_with_state(
-            policy,
-            headers,
-        ));
+        .layer(middleware::from_fn_with_state(policy, headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -234,7 +231,9 @@ fn policy(overlord: &Option<(String, String)>) -> String {
         Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
         _ => String::new(),
     };
-    format!("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'")
+    format!(
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+    )
 }
 
 async fn headers(
@@ -433,7 +432,13 @@ mod tests {
         let none = policy(&None);
         assert!(!none.contains("font-src"), "{none}");
         let some = policy(&Some(("unix:/run".into(), "https://overlord.test".into())));
-        assert!(some.contains("font-src 'self' https://overlord.test; "), "{some}");
-        assert!(some.contains("default-src 'self'") && !some.contains('*'), "{some}");
+        assert!(
+            some.contains("font-src 'self' https://overlord.test; "),
+            "{some}"
+        );
+        assert!(
+            some.contains("default-src 'self'") && !some.contains('*'),
+            "{some}"
+        );
     }
 }
