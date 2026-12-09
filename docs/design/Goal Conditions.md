@@ -13,9 +13,6 @@ The legacy runtime kept goals in `state/focus.json`: each goal has a title, `why
 A condition there is an `id`, one line of `text`, the `issues` that carry its work, a free-text `check` saying what to look at, and `from`, the operator statement it came from.
 Main marked a condition met by typing `done` with `at` and `evidence`, and `focus` in `bin/radiator_source.py` refused to publish the file when either was missing.
 Nothing set `done` automatically: `condition_facts` and `goal_lines` in `bin/radiator_text.py` derived only the surrounding facts, namely how many of its issues are closed, a hold line from the first open issue, and "issues all closed, awaiting main's confirmation" when the work had ended without a judgement.
-A condition could name a `measure`, and five ids in `bin/goal_measures.py`, such as `ci-wall`, were read from GitHub every round and drawn beside the condition with their window and sample count, or as `unavailable` with the reason.
-The board, `/srv/ceal-ro/radiator.txt`, printed per goal one line per condition: `[x]` or `[ ]`, the id, the text, the issues, the progress, and the evidence when done.
-`goal_pick.py` started a session from open issues and goals, `goal_claim.py` kept one claim file per issue, and `goal_watch.py` ended a session once its `done.md` existed; that file is a landing sheet about the change, not a judgement of a condition.
 
 Taken from it: a condition is one line plus what to look at, its work is linked and not nested, met is a recorded judgement with evidence and never a side effect of work ending, and work that ended without a judgement is its own visible state.
 Also taken: the legacy had 37 conditions over 60 issues, with claims for each issue and `done` for each condition, so work and conditions were never one to one.
@@ -42,43 +39,12 @@ A goal is a mission, and its completion conditions are the numbered lines in the
 A task is the set of conditions that share one judge and one piece of work: its `title` names them, its `requirements` list them with how each is judged, and its `consumer` is the judge.
 Main splits a task with `work` only when the judge differs or the lines' states have diverged, and `work` on a closed goal opens it again, because the new task is not finished.
 The cost is stated plainly: inside a task that was not split, the board shows no state for a single line.
+The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) owns what the snapshot gives for each goal and how each word is derived.
+Undecided is read apart from the phase, so a question on met work still shows, and a goal with undecided work is never folded among the finished ones.
+A question the viewer must answer reads as their decision in place of the phase's words, and the judge is labelled as the judge.
 
-| Shown | Derived from |
-|---|---|
-| met | phase accepted; counted for the goal and not listed |
-| dropped | phase cancelled; counted for the goal |
-| the phase's existing words and the judge | any other phase |
-| undecided, before those words | a question that is not answered or superseded was asked in the task's conversation or names the task in its existing `affects` |
-
-Undecided does not depend on the phase, so a question on met work still shows and that task is listed again.
-An accepted task is met work, so nothing is copied, and the goal closes by the existing rule; a closed goal reads as so many met and so many dropped, never as plainly closed.
-A rejection returns the task to ready with the report and the assessment still readable; `revise` rewrites it and reopens it even when it was met, which reopens the goal; `revise_mission` reopens all of them.
-An answer does not change a task: main revises it citing the answer, and it stops being undecided when the question is answered or superseded.
-
-Only the named consumer with an assessment grant can accept, which is the existing rule, so delegated acceptance covers the tasks that name the agent.
 A condition only the commander can judge is a `question` to the commander on that task, and main accepts citing the answer, as the legacy main typed `done` quoting the operator; the page gains no assessment control.
 `revise` and `cancel` need only management authority, so an agent can change the judge of a task or drop it; this step adds no guard and makes a dropped task visible in the goal's count.
-
-Each of the snapshot's `goals` gains `met`, `dropped`, `untouched` and `work`, the list of its tasks with judge, phase, words and `undecided`; the name avoids the top-level `conditions`, which are standing readings.
-A goal nobody has begun or questioned is one line, and so is all met work.
-
-```text
-Goals
------------------------------------
-Fewer tests            1 of 3 met >
-  No per-domain model tests
-    In progress . kept-fewer-tests
-  Test volume target
-    Undecided . Ready for pickup
------------------------------------
-Page style             1 of 2 met >
-  Readable on the phone
-    Undecided . In progress . main
------------------------------------
-Comments zero          0 of 2 met >
------------------------------------
- 11 finished or cancelled
-```
 
 Removed: the hand-written current and undecided lines in `requirements`, the snapshot's `task_labels` with `phases` in `board/mod.rs`, the row of bare goal links and its styles in `+page.svelte`, and the second copy of the phase words in `Journal.svelte`, which now prints the phase.
 
@@ -88,8 +54,8 @@ Removed: the hand-written current and undecided lines in `requirements`, the sna
 |---|---|---|---|
 | A question leaves a task undecided exactly when it is neither answered nor superseded and was asked about the task or names it in `affects` | Lean | | |
 | A goal's met and dropped counts, and that it is closed exactly when they account for all of its work | Lean | | |
-| A goal is untouched exactly when nothing about it is undecided and all its work is ready | Lean | | |
-| The words a task is listed with | Lean | | |
+| A goal is untouched when nothing about it is undecided and all its work is ready | Lean | | |
+| The words a task is listed with: the viewer's decision first, then undecided before the phase's words | Lean | | |
 | Reading tasks, questions and conversations from the store into those facts, and laying the list out | Handwritten | SQLite rows and the browser are outside the model. | The board process tests in `workspace/command_test/conversation.rs` and one line in `web/tests/frame-currency.spec.ts`. |
 
 The existing `goalClosed` and assessment guards are unchanged, and no rule goes to TLA+: each reading is a function of one snapshot read in one transaction, and the journal model already checks acceptance against the current revision and report.
@@ -97,8 +63,7 @@ The existing `goalClosed` and assessment guards are unchanged, and no rule goes 
 ## Recommendation
 
 Adopt the first option; main migrates by hand, removing the typed state lines and splitting only the tasks whose judge differs or whose lines have diverged.
-Lines added and deleted as built: Lean 56 and 0, handwritten Rust 51 and 15, web 42 and 7, tests 27 and 8, contract text 5 and 1, with 57 generated; about 144 net, with no new table, operation or schema version.
-The [review](<reviews/Goal Conditions.md>) records what changed from the first draft.
+The [review](<reviews/Goal Conditions.md>) records what changed from the first draft and after the implementation.
 
 These need the commander.
 
@@ -106,13 +71,13 @@ These need the commander.
 - Whether a reading from `observe` should later be shown beside a task, as the legacy showed measures.
 
 The assumption most likely to change the choice is that tasks are split when their lines diverge; reconsider if half-done bundles again read as unstarted.
-The request is the task `ws-open-kept-goal-flow-20261209-task`; the [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) and [Board.lean](../../crates/ac-cli/src/journal/spec/Board.lean) own the rules this extends.
+The request is the task `ws-open-kept-goal-flow-20261209-task`; [Board.lean](../../crates/ac-cli/src/journal/spec/Board.lean) owns the rules this extends.
 
 ## Acceptance
 
 On the installed workspace each open goal lists its unfinished tasks with their words and judge, and no state is typed in `requirements`.
 Accepting one task of a goal with three shows one of three met, and the goal closes only at the last; cancelling one shows it dropped.
 Rejecting a report and revising a met task each return it to ready, and the revised goal reads open again.
-A question asked on a task, or naming it in `affects`, shows it undecided until it is answered or superseded, also when the task is met.
+A question asked on a task, or naming it in `affects`, shows it undecided until it is answered or superseded, also when the task is met and its goal closed.
 A session's inbox and the whole snapshot give the same goals.
 `make verify` passes, and the goals list is readable at 390 pixels.

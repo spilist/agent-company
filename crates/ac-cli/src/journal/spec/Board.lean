@@ -177,11 +177,6 @@ theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (wor
 /-- A goal nobody has begun or questioned, which the board keeps to one line. -/
 def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
 
-theorem a_goal_is_untouched_exactly_when_unasked_with_all_its_work_ready (asked : Bool)
-    (work : List Phase) :
-    untouched asked work = true ↔ asked = false ∧ ∀ phase ∈ work, phase = .ready := by
-  simp [untouched]
-
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
@@ -267,9 +262,12 @@ def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 
-/-- The words a goal's work is listed with; an unsettled question about it comes first. -/
-def workLabel (asked : Bool) (phase : Phase) : String :=
-  (if asked then "Undecided · " else "") ++ phaseLabel phase
+/-- The words a goal's work is listed with. A question the viewer must answer replaces them, and
+another unsettled question comes before them; reported work awaits its judge. -/
+def workLabel (yours asked : Bool) (phase : Phase) : String :=
+  if yours then "Your decision"
+  else (if asked then "Undecided · " else "") ++
+    (if phase == .reported then "Awaiting judgement" else phaseLabel phase)
 
 /-- The name a standing is reported under. -/
 def Status.name : Status → String

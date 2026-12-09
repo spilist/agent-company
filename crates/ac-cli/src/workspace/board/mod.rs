@@ -49,6 +49,7 @@ pub struct GoalWork {
     pub judge: String,
     pub phase: crate::journal::generated::Phase,
     pub label: String,
+    pub standing: String,
     pub undecided: bool,
 }
 
@@ -223,15 +224,20 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
                 .iter()
                 .filter(|task| task.mission == mission.id)
                 .map(|task| {
-                    let undecided = asks.iter().any(|(target, affects, state)| {
-                        generated::undecided(&task.id, target, affects, *state)
-                    });
+                    let asked = |yours: bool| {
+                        asks.iter().any(|(target, affects, state)| {
+                            (!yours || *state == Asking::Yours)
+                                && generated::undecided(&task.id, target, affects, *state)
+                        })
+                    };
+                    let undecided = asked(false);
                     GoalWork {
                         task: task.id.clone(),
                         title: task.requirements().title.clone(),
                         judge: task.requirements().consumer.clone(),
                         phase: task.state.phase,
-                        label: generated::work_label(undecided, task.state.phase),
+                        label: generated::phase_label(task.state.phase),
+                        standing: generated::work_label(asked(true), undecided, task.state.phase),
                         undecided,
                     }
                 })

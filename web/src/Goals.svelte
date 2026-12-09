@@ -1,7 +1,8 @@
 <script lang="ts">
   import { actorName, type Goal, type Workspace } from './workspace.ts';
   let { data, focus, open }: { data: Workspace; focus: (mission: string) => void; open: (thread: string) => void } = $props();
-  const closed = $derived(data.goals.filter(g => g.closed));
+  const folded = (goal: Goal) => goal.closed && !goal.work.some(w => w.undecided);
+  const closed = $derived(data.goals.filter(folded));
 </script>
 
 {#snippet line(goal: Goal)}
@@ -10,10 +11,10 @@
 
 <section class="goals" aria-label="Goals and commitments"><strong>Goals</strong>
   {#if !data.goals.length}<p>Your first goal can start with a message to main.</p>{:else if closed.length === data.goals.length}<p>No goal has unfinished work.</p>{/if}
-  {#each data.goals as goal (goal.mission)}{#if !goal.closed}
+  {#each data.goals as goal (goal.mission)}{#if !folded(goal)}
     {@render line(goal)}
     {#if !goal.untouched}{#each goal.work as work (work.task)}{#if work.phase !== 'accepted' || work.undecided}
-      <button class="work" class:undecided={work.undecided} data-phase={work.phase} onclick={() => open(work.task)}>{work.title}<span>{work.label} · {actorName(data, work.judge)}</span></button>
+      <button class="work" class:undecided={work.undecided} data-phase={work.phase} onclick={() => open(work.task)}>{work.title}<span>{work.standing} · judge {actorName(data, work.judge)}</span></button>
     {/if}{/each}{/if}
   {/if}{/each}
   {#if closed.length}<details><summary>{closed.length} finished or cancelled</summary>{#each closed as goal (goal.mission)}{@render line(goal)}{/each}</details>{/if}

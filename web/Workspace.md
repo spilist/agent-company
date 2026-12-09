@@ -150,6 +150,7 @@ Use this only where the Tailscale origin serves nothing but the workspace, becau
 To install a later revision, run `make upgrade` from a clean checkout of it.
 It builds the release and runs `ac workspace upgrade` from the new executable, which stops the active `agent-company-*` user units, copies the store without its write-once evidence and source snapshots to `backups/TIME-before-REVISION`, switches the release, starts the same units and fails if one does not come back within thirty seconds.
 It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk; after a failure it removes nothing.
+A page that was already open reads the previous snapshot shape and must be reloaded after an upgrade that changes it, as the revision that replaced `task_labels` with each goal's `work` did.
 To roll back, stop the units, restore the copied entries over the store and point `runtime/current` and `AC_ASSETS` at the release named in the backup's `previous-release`.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:

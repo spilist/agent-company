@@ -250,15 +250,24 @@ pub fn phase_label(x: Phase) -> String {
     }
 }
 
-/// The words a goal's work is listed with; an unsettled question about it comes first.
+/// The words a goal's work is listed with. A question the viewer must answer replaces them, and
+/// another unsettled question comes before them; reported work awaits its judge.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn work_label(asked: bool, phase: Phase) -> String {
-    [(if asked {
-        "Undecided · ".to_owned()
+pub fn work_label(yours: bool, asked: bool, phase: Phase) -> String {
+    if yours {
+        "Your decision".to_owned()
     } else {
-        "".to_owned()
-    }), phase_label(phase)].concat()
+        [(if asked {
+            "Undecided · ".to_owned()
+        } else {
+            "".to_owned()
+        }), (if phase == Phase::Reported {
+            "Awaiting judgement".to_owned()
+        } else {
+            phase_label(phase)
+        })].concat()
+    }
 }
 
 /// The name a standing is reported under.
@@ -510,7 +519,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
-        "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
