@@ -237,7 +237,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     stands(vec![agent("idle", json!({}))], "stalled");
     refused(
         begin(&w, "w6", "codex", "%1"),
-        "session \"w5\" has taken task",
+        "session \"w5\" is working task",
     );
     w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
     stands(vec![agent("working", json!({}))], "finishing");

@@ -76,10 +76,10 @@ fn source(view: &Value, task: &Value) -> Result<Value> {
 fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
     let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
     let phase = named(&view["journal"]["tasks"], "id", task).map(|task| &task["state"]["phase"]);
-    if phase == Some(&json!("running")) && thread["session"] != json!(name) {
+    let holder = &thread["session"];
+    if phase == Some(&json!("running")) && *holder != json!(name) {
         return Err(format!(
-            "Refused: session {} has taken task {task} and is working it; nothing was taken from it",
-            thread["session"]
+            "Refused: session {holder} is working task {task}; nothing was taken from it"
         )
         .into());
     }
@@ -92,14 +92,14 @@ fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     Ok(agent.interactive(tree, &files.join("prompt.txt")))
 }
 
-fn start(store: &Path, endpoint: &str, starter: &Path, names: [&str; 4]) -> Result<Value> {
-    let [name, task, agent, target] = names;
+fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
+    let [by, name, task, agent, target] = names;
     crate::journal::store::validate_key(name)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
     let (base, store) = (base()?, fs::canonicalize(store)?);
-    let view = client::json_call(endpoint, starter, "state", None)?;
+    let view = client::json_call(endpoint, Path::new(by), "state", None)?;
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
@@ -127,17 +127,12 @@ fn start(store: &Path, endpoint: &str, starter: &Path, names: [&str; 4]) -> Resu
     let mut record = json!({"task":task,"agent":agent,"request":request});
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
     save(&record)?;
-    let pane = overlord::create(&base, &request, target, &cwd)
+    let made = overlord::create(&base, &request, target, &cwd)
         .map_err(|error| format!("Window creation is uncertain; the slot stays held: {error}"))?;
-    let pane = match pane {
-        Ok(pane) => pane,
-        Err(refusal) => {
-            slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
-            return Err(
-                format!("No window was created and the slot is released: {refusal}").into(),
-            );
-        }
-    };
+    if made.is_err() {
+        slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
+    }
+    let pane = made.map_err(|no| format!("No window was created; the slot is released: {no}"))?;
     let listed = overlord::sessions(&base)?;
     let mut shells = listed
         .iter()
@@ -157,9 +152,10 @@ fn start(store: &Path, endpoint: &str, starter: &Path, names: [&str; 4]) -> Resu
     Ok(record)
 }
 
-fn pass(store: &Path, endpoint: &str, starter: &Path, name: &str) -> Result<Value> {
+fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
+    let starter = Path::new(starter);
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
     let (status, marked) = (mark("status"), mark("exit").is_some());
     let child = mark("agent").filter(|_| status.is_none());
@@ -194,12 +190,11 @@ fn pass(store: &Path, endpoint: &str, starter: &Path, name: &str) -> Result<Valu
     let act = generated::standing_act(standing);
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
-    let send = |by: &Path, key: &str, mut request: Value| {
-        request["key"] = json!(format!("{name}-{key}"));
+    let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
+        let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
         client::json_call(endpoint, by, "commands", Some(&request))
     };
-    let apply =
-        |key: &str, command: Value| send(&admin, key, json!({"acting":acting,"command":command}));
+    let apply = |key: &str, command: Value| send(&admin, key, acting, command);
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {
@@ -215,7 +210,7 @@ fn pass(store: &Path, endpoint: &str, starter: &Path, name: &str) -> Result<Valu
             )?;
             if thread["session"] != json!(name) {
                 let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task"});
-                send(starter, "assign", json!({"command":assign}))?;
+                send(starter, "assign", None, assign)?;
             }
             credentials::key(store, Some(name))?;
         }
@@ -291,12 +286,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["start", store, endpoint, key, name, task, agent, target] => {
-            let names = [*name, *task, *agent, *target];
-            start(Path::new(store), endpoint, Path::new(key), names)?
+            start(Path::new(store), endpoint, [key, name, task, agent, target])?
         }
-        ["pass", store, endpoint, key, name] => {
-            pass(Path::new(store), endpoint, Path::new(key), name)?
-        }
+        ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
         ["--help" | "-h"] => {
             println!("{HELP}");

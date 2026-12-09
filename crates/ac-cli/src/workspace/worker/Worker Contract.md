@@ -11,7 +11,35 @@ A session that stays `unseen` is at a dialog or has no session yet, and overlord
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
-Requests for worker administration use the store's controller key.
+
+## Whose authority
+
+`start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
+`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`.
+Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record; the server checks that this session exists and does not prove it, and `commander.key` as KEY names nobody.
+The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
+The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
+A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
+The same starter must repeat that `pass`, because the stored register and grant requests name it.
+
+## What a start refuses
+
+- A NAME that is already registered, before a slot is claimed; a name is used once.
+- A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
+- An AGENT it does not know, before a slot is claimed.
+- A window overlord refuses with 409, or an overlord that is not listening: nothing was created, and the slot is released.
+
+Any other failure of the create, a timeout, another status or an answer without a pane, may have made the window.
+`start` then sends the same create once more with the recorded `request_id`, which overlord answers with the first pane.
+If that fails too, `start` says the creation is uncertain and keeps the slot and its record, and `pass` answers that the pane is gone with status 2.
+A person then looks in overlord for a window whose directory is the slot `ac slot list` shows for NAME, closes it if it exists, and runs `ac slot release` with that slot's token; NAME was never registered, so it can be started again.
+
+## Limits
+
+- Two starts with one NAME at the same moment both pass the name check, which is a read by the client, and both claim a slot and ask for a window; `pass` and `enter` find only the first slot, so the second slot and its window are released by hand as above.
+- `administration.key` and `commander.key` lie in the same store folder, mode 600, owned by the user every agent runs as, so an agent that is not sandboxed can read both; the keys separate names in the record, not holders.
+- That 409 means nothing was created is an assumption about overlord that no shared contract states; overlord also answers 409 when tmux returned an invalid pane, after which a window may exist.
+- A store made by an older server gets `administration.key` when the server next starts; until then `pass` fails on the missing file.
 
 ## Observed
 
@@ -34,5 +62,3 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 ## Open
 
 The timer, the offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
-
-A worker name is single-use: start refuses a name already registered, before claiming a slot. A confirmed window creation refusal releases its claim. If the creation response is uncertain, the claim and request record remain for investigation; pass cannot yet reconcile that case. Once a pass identifies the session, it registers and grants the worker, assigns the task conversation, and only then creates the credential, so the worker can take its task immediately. The member waits at most two minutes for the credential. Worker administration uses the separate controller key and records controller as grant issuer; the commander alone retains commission authority.
