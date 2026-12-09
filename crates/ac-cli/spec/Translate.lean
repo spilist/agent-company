@@ -163,6 +163,8 @@ structure State where
   vars : List (FVarId × String × Kind) := []
   nats : List Nat := []
   strs : List String := []
+  /-- The definition being translated and its Rust name, for its calls to itself. -/
+  self : Option (Name × String) := none
 
 abbrev M := StateT State MetaM
 
@@ -241,6 +243,15 @@ partial def tr (e : Expr) : M String := do
   | ``List.map, #[_, _, f, items] => iterate items f .ref "map" ".collect::<Vec<_>>()"
   | ``List.flatMap, #[_, _, f, items] => iterate items f .ref "flat_map" ".collect::<Vec<_>>()"
   | ``List.findSome?, #[_, _, f, items] => iterate items f .ref "find_map" ""
+  | ``List.foldl, #[item, result, f, initial, items] =>
+    let copies := ((← toTy item).copy, (← toTy result).copy)
+    let (pattern, body) ← withLocalDeclD `held result fun heldVar => withLocalDeclD `item item fun itemVar => do
+      let held ← bind heldVar (if copies.2 then .owned else .ref)
+      let item ← bind itemVar (if copies.1 then .owned else .ref)
+      let body ← tr (f.beta #[heldVar, itemVar])
+      let body := if copies.2 then body else s!"\{ let {held} = &{held}; {body} }"
+      return (s!"{held}, {if copies.1 then "&" else ""}{item}", body)
+    return s!"{← place items}.iter().fold({← tr initial}, |{pattern}| {body})"
   | ``List.contains, #[_, _, items, item] | ``List.elem, #[_, _, item, items] => contains items item
   | ``List.isEmpty, #[_, items] => return s!"{← place items}.is_empty()"
   | ``List.length, #[_, items] => return s!"({← place items}.len() as u64)"
@@ -255,8 +266,9 @@ partial def tr (e : Expr) : M String := do
   | ``Option.filter, #[_, f, option] => optional option f .ref "filter" ".cloned()"
   | _, _ =>
     let env ← getEnv
-    if let some rule := (ruleExt.getState env).find? fn then
-      return s!"{rule.rust}({", ".intercalate (← args.toList.mapM place)})"
+    let self := (← get).self.filter (·.1 == fn)
+    if let some rust := (self.map (·.2)).orElse fun _ => ((ruleExt.getState env).find? fn).map (·.rust) then
+      return s!"{rust}({", ".intercalate (← args.toList.mapM place)})"
     if let some info ← getProjectionFnInfo? fn then
       if args.size == info.numParams + 1 then
         return ← field info.ctorName.getPrefix info.i args[info.numParams]! true
@@ -372,6 +384,18 @@ partial def pattern (p body : Expr) (byValue : Bool) : M String := do
   | ``Option.none, _ => return "None"
   | ``Option.some, #[_, a] => return s!"Some({← pattern a body byValue})"
   | ``Prod.mk, #[_, _, a, b] => return s!"({← pattern a body byValue}, {← pattern b body byValue})"
+  | ``List.nil, _ => return "[]"
+  | ``List.cons, #[_, head, rest] =>
+    let mut parts := [← pattern head body byValue]
+    let mut rest := rest.consumeMData
+    while rest.isAppOfArity ``List.cons 3 do
+      parts := parts ++ [← pattern rest.appFn!.appArg! body byValue]
+      rest := rest.appArg!.consumeMData
+    if rest.isFVar then
+      let name ← if body.containsFVar rest.fvarId! then pure ((← bind rest .ref) ++ " @ ..") else pure ".."
+      parts := parts ++ [name]
+    else unless rest.isAppOf ``List.nil do throwError "Translate: the pattern {p} has no Rust form"
+    return s!"[{", ".intercalate parts}]"
   | _, _ =>
     let env ← getEnv
     let some (.ctorInfo ctor) := env.find? fn | throwError "Translate: the pattern {p} has no Rust form"
@@ -398,7 +422,8 @@ partial def tail (e : Expr) : M String := do
   let some app ← matchMatcherApp? e | return bare (← tr e)
   unless app.remaining.isEmpty do throwError "Translate: {e} applies the result of a match"
   let byValue ← app.discrs.mapM fun discr => do return (← typeOf discr).copy
-  let discrs ← app.discrs.toList.mapM place
+  let discrs ← app.discrs.toList.mapM fun discr => do
+    if let .list _ ← typeOf discr then return s!"&{← place discr}[..]" else place discr
   let tuple (parts : List String) := if parts.length == 1 then parts.head! else s!"({", ".intercalate parts})"
   let matcher := mkAppN (mkConst app.matcherName app.matcherLevels.toList) app.params
   let arms ← withLocalDeclD `motive (← inferType app.motive) fun motive => do
@@ -445,7 +470,15 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let env ← getEnv
   let prefixed := !declName.getPrefix.isAnonymous && (env.find? declName.getPrefix).any (· matches .inductInfo _)
   let rust := (if prefixed then snake declName.getPrefix.getString! ++ "_" else "") ++ snake declName.getString!
-  let run : M (String × String) := lambdaTelescope info.value fun params body => do
+  let unfolded ← if ← isRecursiveDefinition declName then getUnfoldEqnFor? declName else pure none
+  let over (k : Array Expr → Expr → M (String × String)) : M (String × String) :=
+    match unfolded with
+    | some equation => do
+      forallTelescope (← getConstInfo equation).type fun params statement => do
+        let some (_, _, body) := statement.eq? | throwError "Translate: {equation} is not an equation"
+        k params body
+    | none => lambdaTelescope info.value k
+  let run : M (String × String) := over fun params body => do
     let types ← params.mapM typeOf
     let names ← (params.zip types).mapM fun (param, type) => bind param (if type.copy then .owned else .ref)
     let signature := ", ".intercalate ((names.zip types).toList.map fun (name, type) => s!"{name}: {type.param}")
@@ -453,13 +486,13 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
     let text := s!"pub fn {rust}({signature}) -> {result.owned} \{\n{← tail body}\n}\n"
     let call := ", ".intercalate (types.toList.zipIdx.map fun (type, i) => reader type s!"args[{i}]")
     return (text, s!"{quote rust} => {rust}({call}).show(),")
-  let ((text, arm), state) ← run.run {}
+  let ((text, arm), state) ← run.run { self := some (declName, rust) }
   let called := (info.value.getUsedConstants.toList.filterMap (ruleExt.getState env).find?)
   let nats := (state.nats ++ called.flatMap (·.nats)).eraseDups
   let strs := (state.strs ++ called.flatMap (·.strs)).eraseDups
   let around := ((([0, 1, 2] ++ nats.flatMap fun n => [n - 1, n, n + 1]).eraseDups).mergeSort (· ≤ ·))
   let pool := s!"\{ nats := {spread 8 around}, strs := {repr (spread 6 (["", "a", "b"] ++ strs).eraseDups)} }"
-  let source := (← docs declName) ++ "#[rustfmt::skip]\n#[allow(clippy::all, unused_parens)]\n" ++ indent text
+  let source := (← docs declName) ++ "#[rustfmt::skip]\n#[allow(clippy::all, unused_parens, unused_variables)]\n" ++ indent text
   return ({ source := source, arms := [arm],
             cases := [s!"({quote rust}, Translate.Cases.rows {pool} (@_root_.{declName}))"] },
     { rust, nats, strs })

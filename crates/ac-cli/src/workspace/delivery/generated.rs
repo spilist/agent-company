@@ -11,7 +11,7 @@ pub enum Availability {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn can_start(availability: Availability) -> bool {
     availability == Availability::Idle
 }
@@ -19,7 +19,7 @@ pub fn can_start(availability: Availability) -> bool {
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn due(hold: u64, age: u64, direct: bool) -> bool {
     direct || (hold <= age)
 }
@@ -80,7 +80,7 @@ impl Facts {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bool {
     current && (conflict || (!received && ((phase == Phase::Uncertain) || (phase == Phase::Submitted))))
 }
@@ -88,7 +88,7 @@ pub fn blocks(phase: Phase, current: bool, received: bool, conflict: bool) -> bo
 /// How an attempt reads to a person: one left unresolved on a route that has since been replaced
 /// reads as stale, whatever phase it stopped in.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn shown(phase: Phase, current: bool) -> Phase {
     if !current && ((phase == Phase::Uncertain) || (phase == Phase::Submitted)) {
         Phase::Stale
@@ -98,7 +98,7 @@ pub fn shown(phase: Phase, current: bool) -> Phase {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn phase_label(x: Phase) -> String {
     match x {
         Phase::Pending => "Delivery pending".to_owned(),
@@ -112,7 +112,7 @@ pub fn phase_label(x: Phase) -> String {
 
 /// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn label(phase: Phase, current: bool) -> String {
     phase_label(shown(phase, current))
 }
@@ -129,7 +129,7 @@ pub enum Note {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn note(phase: Phase, current: bool, received: bool) -> Note {
     if (current && (phase == Phase::Uncertain)) && !received {
         Note::Paused
@@ -145,7 +145,7 @@ pub fn note(phase: Phase, current: bool, received: bool) -> Note {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn step(phase: Phase, action: Action, facts: &Facts) -> Option<Phase> {
     match (phase, action) {
         (Phase::Pending, Action::Begin) => {

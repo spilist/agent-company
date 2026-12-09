@@ -508,37 +508,6 @@ def flags : List Bool := [false, true]
 
 def tlaBool (value : Bool) : String := if value then "TRUE" else "FALSE"
 
-def containerRust : String :=
-  "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum StoreAction {\n" ++
-  String.join ([StoreAction.known, .refer, .extend, .byLength, .open, .apart, .damaged].map
-    fun action => s!"    {action.rust},\n") ++ "}\n\n" ++
-  "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Past {\n" ++
-  String.join (pasts.map fun past => s!"    {past.rust},\n") ++ "}\n\n" ++
-  "pub fn store_action(\n    recorded: bool,\n    present: bool,\n    stored: u64,\n" ++
-  "    incoming: u64,\n    agrees: bool,\n    past: Past,\n) -> StoreAction {\n" ++
-  "    use std::cmp::Ordering::{Equal, Greater, Less};\n" ++
-  "    match (recorded, present, agrees, stored.cmp(&incoming), past) {\n" ++
-  String.join (flags.flatMap fun recorded => flags.flatMap fun present =>
-    flags.flatMap fun agrees => orders.flatMap fun (order, _, stored, incoming) =>
-      pasts.map fun past =>
-        s!"        ({recorded}, {present}, {agrees}, {order}, Past::{past.rust}) => StoreAction::{(storeAction recorded present stored incoming agrees past).rust},\n") ++
-  "    }\n}\n\n" ++
-  "pub fn past_of(available: u64, stored: u64, tail_agrees: bool) -> Past {\n" ++
-  "    use std::cmp::Ordering::{Equal, Greater, Less};\n" ++
-  "    match (available.cmp(&stored), tail_agrees) {\n" ++
-  String.join (orders.flatMap fun (order, _, available, stored) => flags.map fun tail =>
-    s!"        ({order}, {tail}) => Past::{(pastOf available stored tail).rust},\n") ++
-  "    }\n}\n\n" ++
-  "pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {\n" ++
-  "    use std::cmp::Ordering::{Equal, Greater, Less};\n" ++
-  "    match (stored.cmp(&incoming), agrees) {\n" ++
-  String.join (orders.flatMap fun (order, _, stored, incoming) => flags.map fun agrees =>
-    s!"        ({order}, {agrees}) => {holds stored incoming agrees},\n") ++
-  "    }\n}\n\n" ++
-  "pub fn rebuild_from(originals: &[(u64, bool)]) -> Option<u64> {\n" ++
-  "    originals\n        .iter()\n        .filter(|original| original.1)\n" ++
-  "        .map(|original| original.0)\n        .max()\n}\n"
-
 def containerTla : String :=
   "---- MODULE ContainersRules ----\n" ++
   "StoreAction(recorded, present, order, agrees, past) == CASE\n" ++

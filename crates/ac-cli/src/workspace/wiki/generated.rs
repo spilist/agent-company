@@ -17,7 +17,7 @@ pub enum Decision {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn decide(current: bool, previous: bool, covered: bool, authorized: bool, reviewed: bool, file: File) -> Decision {
     if (((current && previous) && covered) && authorized) && reviewed {
         match file {
@@ -43,7 +43,7 @@ pub enum Reading {
 /// `file` is `none` when the file could not be observed; `covered` says the adoption recorded
 /// the conversation it covered.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn reading(current: bool, file: Option<File>, covered: bool) -> Reading {
     if current {
         Reading::Verified
@@ -57,7 +57,7 @@ pub fn reading(current: bool, file: Option<File>, covered: bool) -> Reading {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn file_word(x: File) -> String {
     match x {
         File::Missing => "missing".to_owned(),
@@ -67,7 +67,7 @@ pub fn file_word(x: File) -> String {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn reading_label(x: Reading) -> String {
     match x {
         Reading::Verified => "Current · verified".to_owned(),
@@ -84,14 +84,14 @@ pub fn reading_label(x: Reading) -> String {
 
 /// The words an adopted conclusion is shown with.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn conclusion_label(current: bool, file: Option<File>, covered: bool) -> String {
     reading_label(reading(current, file, covered))
 }
 
 /// A proposal is offered for adoption only on its current basis and with its required critique.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn proposal_label(current: bool, ready: bool) -> String {
     if !current {
         "Historical proposal".to_owned()
@@ -104,7 +104,7 @@ pub fn proposal_label(current: bool, ready: bool) -> String {
 
 /// `required` is the number of independent critiques the proposal selected, if it recorded one.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens)]
+#[allow(clippy::all, unused_parens, unused_variables)]
 pub fn critique_label(required: Option<u64>, ready: bool) -> String {
     if required == Some(0) {
         "Independent critique not selected".to_owned()

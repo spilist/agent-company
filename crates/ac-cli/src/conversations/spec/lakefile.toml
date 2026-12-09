@@ -10,3 +10,7 @@ roots = ["Contract", "Containers"]
 [[lean_exe]]
 name = "conversationspec"
 root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../spec"
