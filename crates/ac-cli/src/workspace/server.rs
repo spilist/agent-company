@@ -22,6 +22,7 @@ use std::{
     net::{IpAddr, SocketAddr, UdpSocket},
     path::{Path, PathBuf},
     sync::Arc,
+    time::{Duration, SystemTime},
 };
 use tower_http::services::ServeDir;
 
@@ -33,6 +34,7 @@ struct App {
     address: SocketAddr,
     overlord: Option<(String, String)>,
     files: std::sync::OnceLock<String>,
+    started: SystemTime,
 }
 
 #[derive(Clone)]
@@ -82,27 +84,19 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             .zip(std::env::var("AC_OVERLORD_PAGE").ok())
             .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
         files: std::sync::OnceLock::new(),
+        started: SystemTime::now(),
     });
-    let store = state.root.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if let Err(error) = super::duty::tick(&store) {
-                eprintln!("Agent Company could not settle occurrences: {error}");
-            }
-        }
-    });
-    let store = state.root.clone();
+    every(
+        1,
+        state.root.clone(),
+        "settle occurrences",
+        super::duty::tick,
+    );
     let overlord = std::env::var("AC_OVERLORD")
         .ok()
         .filter(|base| !base.is_empty());
-    std::thread::spawn(move || {
-        loop {
-            if let Err(error) = super::delivery::tick(&store, overlord.as_deref()) {
-                eprintln!("Agent Company could not deliver input: {error}");
-            }
-            std::thread::sleep(std::time::Duration::from_secs(2));
-        }
+    every(2, state.root.clone(), "deliver input", move |store| {
+        super::delivery::tick(store, overlord.as_deref())
     });
     let api = Router::new()
         .route("/state", get(snapshot))
@@ -141,6 +135,34 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .await
     })?;
     Ok(())
+}
+
+fn every(
+    seconds: u64,
+    store: PathBuf,
+    work: &'static str,
+    pass: impl Fn(&Path) -> Result<Option<Duration>> + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
+        loop {
+            let (revision, now) = (storage::revision(&store).ok(), SystemTime::now());
+            if revision.is_none()
+                || rest.is_none_or(|(seen, since, until)| {
+                    seen != revision || now < since || until.is_some_and(|until| now >= until)
+                })
+            {
+                rest = match pass(&store) {
+                    Ok(wait) => wait.map(|wait| (revision, now, now.checked_add(wait))),
+                    Err(error) => {
+                        eprintln!("Agent Company could not {work}: {error}");
+                        None
+                    }
+                };
+            }
+            std::thread::sleep(Duration::from_secs(seconds));
+        }
+    });
 }
 
 async fn authenticate(
@@ -274,20 +296,35 @@ async fn snapshot(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
     Query(selection): Query<Selection>,
-) -> ApiResult {
-    blocking(move || {
-        let view = store::show(&app.root, selection.session.as_deref(), Some(&actor.0))?;
-        let mut view = serde_json::to_value(view)?;
+    headers: axum::http::HeaderMap,
+) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    let known = headers.get("if-none-match").cloned();
+    let Json(mut answer) = blocking(move || {
         if let Some((base, page)) = &app.overlord
             && app.files.get().is_none()
             && let Ok(host) = super::delivery::host(base)
         {
             let _ = app.files.set(format!("{page}/f/{host}"));
         }
-        view["files"] = json!(app.files.get());
-        Ok(view)
+        let (session, files) = (selection.session.as_deref(), app.files.get());
+        let view = format!("{:?}{}{session:?}{files:?}", app.started, actor.0);
+        let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
+        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
+            return Ok(json!({"tag": tag}));
+        }
+        let mut view = serde_json::to_value(store::show(&app.root, session, Some(&actor.0))?)?;
+        view["files"] = json!(files);
+        Ok(json!({"tag": tag, "view": view}))
     })
-    .await
+    .await?;
+    let tag = [(
+        "etag",
+        answer["tag"].as_str().unwrap_or_default().to_owned(),
+    )];
+    Ok(match answer.get_mut("view") {
+        Some(view) => (tag, Json(view.take())).into_response(),
+        None => (StatusCode::NOT_MODIFIED, tag).into_response(),
+    })
 }
 
 async fn command(

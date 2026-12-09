@@ -290,7 +290,7 @@ test('finished tasks retain their result when their conversation has no assigned
       await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
     }
-    await page.route('**/api/state*', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByRole('button', { name: 'Work & evidence' }).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', 'https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12');
   } finally { await f.close(); }
@@ -316,6 +316,22 @@ test('registered provider identity is visible before its pane is observed', asyn
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(panel.getByText('native-future-1')).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('an unchanged workspace answers a poll without its state, and the page keeps what it shows until a change arrives', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const thread = await f.say(page, 'Kept across an unchanged poll.');
+    const polled = (status: number) => page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === status);
+    await polled(304); await polled(304);
+    await expect(page.getByText('Kept across an unchanged poll.').first()).toBeVisible();
+    await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Arrived with a changed poll.' });
+    await polled(200);
+    await expect(page.getByText('Arrived with a changed poll.').first()).toBeVisible();
   } finally { await f.close(); }
 });
 

@@ -1,0 +1,192 @@
+use super::{super::Workspace, sql, until};
+use serde_json::json;
+use std::time::Duration;
+
+fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
+    let key = std::fs::read_to_string(w.credential(actor)).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let response = agent
+        .get(format!("{}/api/{route}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("if-none-match", tag)
+        .call()
+        .unwrap();
+    let tag = response.headers()["etag"].to_str().unwrap().to_owned();
+    (response.status().as_u16(), tag)
+}
+
+fn state(w: &Workspace, tag: &str) -> (u16, String) {
+    poll(w, "commander", "state", tag)
+}
+
+fn counter(w: &Workspace) -> Vec<u8> {
+    std::fs::read(w.store.join("journal.sqlite3")).unwrap()[24..28].to_vec()
+}
+
+fn read(w: &Workspace) -> u64 {
+    let io = format!("/proc/{}/io", w.server.as_ref().unwrap().id());
+    let text = std::fs::read_to_string(io).unwrap();
+    let bytes = text.lines().find_map(|line| line.strip_prefix("rchar: "));
+    bytes.unwrap().parse().unwrap()
+}
+
+fn observe(w: &Workspace, key: &str, level: &str, seconds: [u64; 3]) {
+    let [valid, unknown, settle] = seconds;
+    w.apply(key, "worker-a", json!({"operation":"observe","valid_seconds":valid,"unknown_seconds":unknown,"settle_seconds":settle,"readings":[{"subject":"build","level":level,"summary":""}]}));
+}
+
+fn occurrences(w: &Workspace, filter: &str) -> i64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let count = format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}");
+    db.query_row(&count, [], |row| row.get(0)).unwrap()
+}
+
+#[test]
+fn an_unchanged_state_answers_not_modified_and_a_comment_a_reading_or_its_silence_changes_the_tag()
+{
+    let w = Workspace::new();
+    let mut tag = state(&w, "none").1;
+    assert_eq!(state(&w, &tag), (304, tag.clone()));
+    for (actor, command) in [
+        (
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"main"},"body":"A comment"}),
+        ),
+        (
+            "worker-a",
+            json!({"operation":"observe","valid_seconds":1,"readings":[{"subject":"build","level":"ok","summary":""}]}),
+        ),
+    ] {
+        w.apply(&format!("tag-{actor}"), actor, command);
+        let (status, changed) = state(&w, &tag);
+        assert_eq!(status, 200);
+        assert_ne!(changed, tag);
+        assert_eq!(state(&w, &changed), (304, changed.clone()));
+        tag = changed;
+    }
+    until("the quiet reading turns unknown", || {
+        (state(&w, &tag).0 == 200).then_some(())
+    });
+    let stale = w.show()["conditions"][0]["stale"].clone();
+    assert_eq!(stale, true);
+}
+
+#[test]
+fn a_tag_answers_only_its_own_reader_and_selection() {
+    let w = Workspace::new();
+    let tag = state(&w, "none").1;
+    for (actor, route) in [
+        ("worker-a", "state"),
+        ("commander", "state?session=worker-a"),
+    ] {
+        let (status, other) = poll(&w, actor, route, &tag);
+        assert_eq!(status, 200, "{actor} {route}");
+        assert_ne!(other, tag);
+    }
+    assert_eq!(state(&w, &tag).0, 304);
+}
+
+#[test]
+fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_without_a_write() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
+    w.apply("publication", "commander", w.publish("proposal"));
+    sql(
+        &w,
+        "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','gone','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days','+5 seconds'),'2000-01-01T00:00:00.000Z')",
+    );
+    std::thread::sleep(Duration::from_millis(2500));
+    let (tag, stored) = (state(&w, "none").1, counter(&w));
+    assert_eq!(w.show()["occurrences"]["began"], 1);
+    let tag = until("the occurrence leaves the count", || {
+        Some(state(&w, &tag)).filter(|(status, _)| *status == 200)
+    })
+    .1;
+    assert_eq!(w.show()["occurrences"]["began"], 0);
+    assert_eq!(state(&w, &tag).0, 304);
+    let path = w.show()["wiki"]["publications"][0]["path"].clone();
+    let path = w.store.join(path.as_str().unwrap());
+    let mut edited = std::fs::read(&path).unwrap();
+    edited.push(b'\n');
+    std::fs::write(&path, edited).unwrap();
+    assert_eq!(state(&w, &tag).0, 200);
+    assert_eq!(
+        w.show()["wiki"]["publications"][0]["observation"],
+        "different"
+    );
+    assert_eq!(counter(&w), stored);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_store_in_write_ahead_mode_is_never_answered_not_modified_and_never_skipped() {
+    let mut w = Workspace::new();
+    w.stop();
+    sql(&w, "PRAGMA journal_mode=WAL");
+    w.start();
+    let tag = state(&w, "none").1;
+    assert_eq!(state(&w, &tag).0, 200);
+    std::thread::sleep(Duration::from_millis(2500));
+    let before = read(&w);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(read(&w) - before > 4096);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
+    let w = Workspace::new();
+    std::thread::sleep(Duration::from_millis(2500));
+    let before = read(&w);
+    std::thread::sleep(Duration::from_secs(2));
+    let idle = read(&w) - before;
+    assert!(idle <= 28 * 5, "{idle} bytes read while idle");
+}
+
+#[test]
+fn an_idle_controller_still_begins_an_occurrence_when_unknown_has_lasted() {
+    let w = Workspace::new();
+    observe(&w, "unknown", "unknown", [600, 4, 300]);
+    let stored = counter(&w);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(occurrences(&w, "1"), 0);
+    until("the lasting unknown begins an occurrence", || {
+        (occurrences(&w, "cause='unknown' AND kind='condition'") == 1).then_some(())
+    });
+    assert_ne!(counter(&w), stored);
+}
+
+#[test]
+fn an_idle_controller_still_ends_an_outage_when_its_reporter_has_been_back_for_the_settle_time() {
+    let w = Workspace::new();
+    observe(&w, "quiet", "ok", [1, 1, 5]);
+    until("the outage begins", || {
+        (occurrences(&w, "kind='outage' AND ended_at IS NULL") == 1).then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(5));
+    observe(&w, "back", "ok", [600, 1, 5]);
+    std::thread::sleep(Duration::from_millis(3500));
+    assert_eq!(occurrences(&w, "kind='outage' AND ended_at IS NULL"), 1);
+    until("the outage ends", || {
+        (occurrences(&w, "kind='outage' AND ended_at IS NOT NULL") == 1).then_some(())
+    });
+}
+
+#[test]
+fn an_idle_controller_still_sees_a_reading_dated_ahead_once_its_time_arrives() {
+    let w = Workspace::new();
+    observe(&w, "ahead", "ok", [600, 900, 300]);
+    sql(
+        &w,
+        "UPDATE workspace_readings SET level='attention',observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+6 seconds'),since=strftime('%Y-%m-%dT%H:%M:%fZ','now','+6 seconds')",
+    );
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(occurrences(&w, "1"), 0);
+    until("the reading's time arrives", || {
+        (occurrences(&w, "cause='attention'") == 1).then_some(())
+    });
+}

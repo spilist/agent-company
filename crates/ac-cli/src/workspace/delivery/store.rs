@@ -268,7 +268,7 @@ fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
     Ok(())
 }
 
-pub fn tick(root: &Path, base: Option<&str>) -> Result<()> {
+pub fn tick(root: &Path, base: Option<&str>) -> Result<Option<std::time::Duration>> {
     let path = root.join("journal.sqlite3");
     let mut waiting: Vec<String> = {
         let db = storage::read_database(&path)?;
@@ -278,7 +278,7 @@ pub fn tick(root: &Path, base: Option<&str>) -> Result<()> {
                 r.get(0)
             })?;
         if waiting.is_empty() && !watched {
-            return Ok(());
+            return Ok(Some(std::time::Duration::MAX));
         }
         waiting
     };
@@ -305,7 +305,7 @@ pub fn tick(root: &Path, base: Option<&str>) -> Result<()> {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn serve(

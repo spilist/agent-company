@@ -15,7 +15,7 @@ use generated::{Change, Placement, Seen, Telling};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 /// The open occurrence beside a condition: its own, or its silent reporter's outage.
 #[derive(Debug, Serialize)]
@@ -250,13 +250,13 @@ pub fn settle(db: &Connection, at: &str, source: Option<&str>) -> Result<()> {
 /// The controller's own clock: a reporter that went quiet reports nothing, so its outage, a
 /// condition left unknown and fine that has settled are found here. Nothing is written unless
 /// something is due.
-pub fn tick(root: &Path) -> Result<()> {
+pub fn tick(root: &Path) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
         let db = crate::storage::read_database(&path)?;
         let owed = main_conversation(&db)?.is_some() && !unannounced(&db)?.is_empty();
         if !owed && changes(&db, None)?.is_empty() {
-            return Ok(());
+            return Ok(Some(rest(&db)?));
         }
     }
     let mut db = crate::storage::database(&path)?;
@@ -265,7 +265,21 @@ pub fn tick(root: &Path) -> Result<()> {
         row.get(0)
     })?;
     settle(&tx, &at, None)?;
-    Ok(tx.commit()?)
+    tx.commit()?;
+    Ok(None)
+}
+
+fn rest(db: &Connection) -> Result<Duration> {
+    let seconds: Option<i64> = db.query_row(
+        "WITH r AS (SELECT source,valid_seconds v,unknown_seconds u,settle_seconds s,unixepoch('now')-unixepoch(observed_at) seen,unixepoch('now')-unixepoch(since) age,unixepoch('now')-unixepoch(COALESCE(resumed_at,since)) back FROM workspace_readings),
+        e(age,cap) AS (SELECT seen,v FROM r UNION ALL SELECT age,s FROM r UNION ALL SELECT MIN(age,back),u FROM r UNION ALL SELECT MIN(seen),MAX(v)+MAX(u) FROM r GROUP BY source UNION ALL SELECT MIN(back),MAX(s) FROM r GROUP BY source)
+        SELECT MIN(CASE WHEN age<0 THEN 0 ELSE MAX(cap-age-2,0) END) FROM e WHERE age<=cap+2",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(seconds.map_or(Duration::MAX, |seconds| {
+        Duration::from_secs(seconds.unsigned_abs())
+    }))
 }
 
 /// What a reporter needs after a report: its conditions' open occurrences, and while one is
