@@ -151,10 +151,6 @@ pub fn run(args: &[String]) -> Result<bool> {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             deliver_receipt(&import(agent, Path::new(root), &paths)?)?;
         }
-        [old @ ("import-codex" | "import-claude"), root, paths @ ..] if !paths.is_empty() => {
-            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            deliver_receipt(&import(&old[7..], Path::new(root), &paths)?)?;
-        }
         ["migrate-sources", root, options @ ..] if options.len() <= 1 => {
             let root = Path::new(root);
             let report = match options.first().copied() {
@@ -178,11 +174,6 @@ pub fn run(args: &[String]) -> Result<bool> {
             let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
             let expected = (*expected != "none").then_some(*expected);
             deliver_receipt(&select(agent, Path::new(root), expected, &paths)?)?;
-        }
-        ["select-codex", root, expected, paths @ ..] if !paths.is_empty() => {
-            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            let expected = (*expected != "none").then_some(*expected);
-            deliver_receipt(&select("codex", Path::new(root), expected, &paths)?)?;
         }
         [action @ ("show" | "history"), root, session, tail @ ..] if tail.len() <= 1 => {
             let around = tail.first().copied();
