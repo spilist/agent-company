@@ -18,4 +18,20 @@ The note was rewritten around the agent's own hook as the only way into a runnin
 - The reference states that hooks run inside subagents. Bundle Anyway: a subagent's tool boundary delivers nothing, by rule and in acceptance.
 - Codex's hook page describes the same two outputs. Valid but Defer: Codex waits for idle until that is observed on the installed version.
 
-No reviewer has examined the rewritten note.
+## The hook channel
+
+One independent reviewer, who read the hook reference directly, examined commit `07ac15e` and adopted it with changes.
+Fresh-Eye Satisfaction: parent-delegated.
+
+- A page reason drawn from every hook moment contradicted starting `ac` only when a marker exists. Act Before Ship: that rule, the permission-request moment and the replacement of overlord's state words are removed; the contract gains two moments, a subagent flag and one optional character limit.
+- The output envelope stayed in core. Act Before Ship: the adapter renders it, in one shape for both moments, additional context without a `decision`.
+- The limit was given in bytes and the first line as a command. Act Before Ship: 10,000 characters from the adapter, and a first line that states who posted the text, where and when.
+- The note said the text never reaches the transcript. Act Before Ship: corrected; the transcript keeps it and replays it on resume, the adapter must not mark the imported row as a person's, and hook details reach the debug log.
+- Time limits and failure were unstated. Act Before Ship: 5 seconds for the hook, 2 for the claim, and a failed hook lets the turn proceed without the text.
+- How the hook proves its session was the least certain part. Act Before Ship: the marker holds the endpoint and the credential path, one authenticated claim is checked and recorded in one transaction, and the note says any process of the same OS user can claim.
+- "Seen" claimed more than a hook can show. Act Before Ship: the page says handed at the claim, and acceptance checks the transcript for the delivery id.
+- A missing marker folder would bring the silent wait back. Act Before Ship: the page says the channel is off and why; the note says why the store's change counter does not replace the marker.
+- The open question on the stop. Act Before Ship: decided, a stop with pending input continues the turn, and no question remains.
+- Whether `PostToolBatch` runs inside subagents is not documented. Bundle Anyway: acceptance records it, with the event a subagent's stop arrives as.
+
+No reviewer has examined the revised note.

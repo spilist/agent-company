@@ -12,9 +12,8 @@ The consumers are the commander, who must reach a session inside its turn, and a
 - The legacy page separated writing a comment from sending it (`analyze/report_comment_delivery.py:19-30`, `analyze/report_comments.py:306-321` under `~/.cache/ceal-orchestration`), and a sent comment went onto main's Codex queue at once by the protocol call `thread/queue/add`, mid-turn or not, with no keystroke (`bin/main_codex.py:178-204`, `bin/main_codex_stdio_worker.py:33`).
 - Automated lines waited, 600 seconds unless urgent (`bin/main_watch_delivery.py:73`), and terminal typing was one fixed pointer line refused at a question (`bin/side_wake.py:117-124`).
 - Taken: the commander's words enter through a structured call and are never gated on idle; not taken: that queue, whose app-server was deleted on 2026-12-09 by [overlord adoption](<Overlord Adoption.md>) and is not added again.
-- This checkout already runs `.codex/context-hook.sh` on `UserPromptSubmit` and `SessionStart` for both agents (`.claude/settings.json`, `.codex/hooks.json`), normalized by `hook` in `crates/ac-agents/src/lib.rs` into the moments prompt, start, resume, clear, compact and other; it costs about 55 ms per event.
-- Claude Code's hook reference, read on 2026-12-09: `PostToolBatch` runs once after every call of a batch has resolved and before the next model request; `additionalContext` is wrapped in a system reminder at that point, is no chat message, and is cut to a file path and a preview above 10,000 characters; a `Stop` hook returning `{"decision":"block","reason"}` continues the turn, at most eight times in a row; `PermissionRequest` runs when a permission prompt is about to be shown; hooks also run inside subagents, with `agent_id`; that reference documents no way for another process to put a message into an interactive session, and does not say whether a subagent's approval shown in the lead session runs `PermissionRequest`.
-- Codex's hook page lists `PostToolUse` with `additionalContext` "added as extra developer context" and a `Stop` block that continues with `reason` as a prompt; this was read, not observed on the installed version.
+- This checkout already runs `.codex/context-hook.sh` on `UserPromptSubmit` and `SessionStart` for both agents (`.claude/settings.json`, `.codex/hooks.json`), normalized by `hook` in `crates/ac-agents/src/lib.rs`; it costs about 55 ms per event, and its output envelope is written in core (`conversations/context_hook.rs`).
+- Claude Code's hook reference, read on 2026-12-09: `PostToolBatch` runs once after every call of a batch has resolved and before the next model request; `additionalContext` is wrapped in a system reminder at that point, saved in the transcript and replayed on resume, and replaced by a file path and a preview of 2,000 characters above 10,000; `Stop` accepts it and continues, at most eight times in a row; a hook's default time limit is 600 seconds, and a failed or timed-out hook lets the action proceed; it names `PreToolUse` and `PostToolUse` as running inside subagents with `agent_id`, warns that text framed as an out-of-band command may be surfaced instead of used, and documents no way for another process to put a message into an interactive session; Codex's hook page lists `PostToolUse` with `additionalContext` "added as extra developer context" and a `Stop` block that continues; this was read, not observed on the installed version.
 
 ## Comparison
 
@@ -27,34 +26,35 @@ The consumers are the commander, who must reach a session inside its turn, and a
 
 ## Smaller alternative
 
-Considered: the stop hook alone, which costs nothing per tool call and would have covered today's case of short turns back to back; dropped because one turn with many tool calls runs for tens of minutes, and the check that makes the tool-boundary hook cheap is three lines of shell.
+Considered: the stop hook alone, which costs nothing per tool call and would have covered today's short turns back to back; dropped because one turn with many tool calls runs for tens of minutes, and the check that makes the tool-boundary hook cheap is three lines of shell.
 
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Input goes by the hook exactly when its actor is `commander`, its session's adapter reports a mid-turn channel, and the moment is a tool boundary or a stop of the main thread, not of a subagent; all other input, and all input to other agents, is typed to a ready receiver as today | Lean | | |
-| A hook claim needs what a send needs except readiness: unread input and no attempt for that session unseen and younger than thirty seconds; a stop with such input continues the turn | Lean | | |
-| The text is the typed text, with a first line saying the commander is speaking now, held under the smaller of 12288 bytes and the adapter's limit | Lean | | |
-| The page's reason for a hooked session comes from its last moment: in a turn since TIME, waiting for a permission decision, or stopped | Lean | | |
-| The attempt is recorded before the hook prints, and a hook claim and a typed send to one session never both go | TLA+ | | |
-| The marker: `$XDG_RUNTIME_DIR/agent-company/pending/SESSION` exists while the commander's input is unread for that hooked session; the controller alone writes and removes it and empties the folder when it starts | Handwritten | It is a file read by a shell before `ac` starts. | A process test that a hook without a marker starts no `ac`, and one that a marker yields exactly one text. |
+| Input goes by the hook exactly when its actor is `commander`, its session's adapter reports a character limit, and the moment is a stop or a tool boundary that no subagent raised; all other input is typed to a ready receiver as today | Lean | | |
+| A claim is granted when the registered provider session equals the hook's session id, input is unread, and no attempt for that session is unseen and younger than thirty seconds; a stop with a granted claim continues the turn | Lean | | |
+| The text is the typed text under the adapter's limit in characters, and its first line states a fact: "The commander posted this on the workspace page at TIME, delivery ID" | Lean | | |
+| A hook attempt reads "Handed to the agent's hook at TIME", and commander input for a hooked session without a marker reads "Mid-turn channel is off" with the reason | Lean | | |
+| The attempt is recorded before the text is answered, two racing claims get it once, and a claim and a typed send to one session never both go | TLA+ | | |
+| The hook's output envelope and the event names behind the two moments | Handwritten | They are one CLI's format, so the adapter renders them and core does not. | Adapter unit tests. |
+| The marker `$XDG_RUNTIME_DIR/agent-company/pending/SESSION`, written and removed by the controller alone, emptied when it starts | Handwritten | It is a file a shell reads before `ac` starts. | Process tests: no marker starts no `ac`, and a marker yields one text. |
 
 ## Recommendation
 
 Adopt the first option for the commander's input only: an agent's question or an automated line entering a running turn is the interruption that occupied main, and until [workspace authority](<Workspace Authority.md>) attests the commander's speech any holder of the commander key can use this channel.
 
-1. The adapter contract gains three moments, tool boundary, stop and permission request, each with whether a subagent raised it, and the adapter says whether it has a mid-turn channel and its text limit; core names no agent.
-2. The hook is a new script: it looks for any file in the marker folder and exits when there is none, measured at 1.5 ms per run on this host against about 55 ms once `ac` starts, which happens only while some session has the commander's input pending.
-3. `ac` then asks the controller, which records the attempt and answers the text; seen is set when the hook has written it, which shows that ac handed it to the agent's hook and does not show that the agent kept it, since a timeout or the limit can drop it, nor that the model weighed it.
-4. Hook moments replace overlord's `working` and `needs_you` in deciding and explaining the commander's delivery; overlord still shows panes and types into idle ones, and stays free of agent hooks by its own principle.
-5. Claude Code has the channel; Codex waits for idle until its hook output is observed on the installed version; Muse Code's `muse session-message send --target SESSION` is a candidate for a later adapter; opencode and agy are unknown.
+1. The adapter contract gains two moments, tool boundary and stop, a subagent flag on the first, and one optional character limit whose absence means no mid-turn channel; the adapter renders the output, additional context at both moments and never a `decision`, so core holds no envelope and names no agent.
+2. The hook is a new script that exits when the marker folder is empty, measured at 1.5 ms per run here against about 55 ms once `ac` starts; the store's change counter cannot replace the marker, because the hook must decide without starting `ac`, and a stale marker costs one refused claim per batch.
+3. The marker is named by provider session and holds the controller's endpoint and the path of that session's credential; `ac` refuses an event with an agent id, then makes one authenticated claim, and the controller in one transaction checks the session, records the attempt and answers the text once; the hook never writes the store.
+4. The claim is the only record: the page says handed, not seen, and if the CLI discards the output the words are lost and still shown as handed; settings limit the hook to 5 seconds and the claim to 2, and a hook that fails or times out lets the turn proceed without the text.
+5. A stop with pending input continues the turn, as decided, since ending and typing re-creates the race with queued reports that caused the defect; each continuation consumes one claim and the CLI caps continuations, so nothing loops.
+6. Claude Code has the channel; Codex waits for idle until its hook output is observed on the installed version; Muse Code's `muse session-message send --target SESSION` is a candidate for a later adapter; opencode and agy are unknown.
 
-Limits: the words arrive as a system reminder, which a model may weigh below a prompt, and never as a person's row in the transcript, so ac's delivery record is their archive; a session generating without tool calls, or waiting on a subagent or a permission prompt, is reached only afterwards; a session started outside this checkout's settings has no hook and waits for idle.
-Estimates: Lean about 35, TLA+ 15, adapter 30, handwritten Rust 70, shell and settings 30, page 8, process tests 80, contract 10, and no change to overlord; least certain is how the hook's `ac` proves its session to the controller.
-Open for the commander: whether a stop with pending input continues the turn, as recommended, or lets it end so that the text is typed as a real prompt, which a queued subagent report can beat.
+Limits: the words arrive as a system reminder, which a model may weigh below a prompt; the transcript keeps them, so the archive imports a row that is not a person's and the adapter must not mark it as one, and hook details also reach the CLI's debug log, so the text is no more secret than a typed one; a session generating without tool calls, or waiting on a subagent or a permission prompt, is reached only afterwards; `$XDG_RUNTIME_DIR` is readable by the same OS user only, any process of that user can claim, and when it is unset or the session started outside this checkout's settings the channel is off and the page says so.
+Estimates: Lean about 20, TLA+ 15, adapter 20, handwritten Rust 70, shell and settings 30, page 2, tests 50, contract 10, and no change to overlord; nothing is left open for the commander.
 
 ## Acceptance
 
 On a throwaway Claude Code session started in this checkout, a comment posted by the commander during a turn of several tool calls is in the model's context at the next tool boundary and the model acts on it; one posted during the final generation arrives through the stop.
-Nothing is typed in either case, the transcript holds the delivery id once, a subagent's tool boundary delivers nothing, and with no marker the hook returns in under 5 ms.
+Nothing is typed, the transcript holds the delivery id once, and with no marker the hook returns in under 5 ms; the same run records whether `PostToolBatch` runs inside a subagent, where it must deliver nothing, and that a subagent's stop arrives as a different event.
