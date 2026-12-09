@@ -11,7 +11,8 @@
 </script>
 <section class="links" aria-label="Main links">
   <h1>Main links</h1>
-  <p class="muted">Every address worth keeping, listed from the boards, the repository's documents and the wiki as they appear.</p>
+  {#if data.repository}<p class="muted">Every address worth keeping, listed from the boards, the repository's documents and the wiki as they appear.</p>
+  {:else}<p class="muted">No repository is known to this server, so its documents are not listed; AC_REPOSITORY names one.</p>{/if}
   {#if data.overlord}<h2>Terminals</h2><p class="item"><a href={data.overlord}>Overlord</a><span>The terminal of every session</span></p>{/if}
   {#each groups as [group, links] (group)}
     <h2>{group}</h2>
