@@ -22,7 +22,7 @@ hash_sources() {
   find crates/*/src crates/*/Cargo.toml -type f \( -name '*.rs' -o -name '*.sql' -o -name Cargo.toml \) -print0 > "$generation/paths"
   LC_ALL=C sort -z "$generation/paths" > "$generation/sorted-paths"
   xargs -0 "$@" < "$generation/sorted-paths"
-  "$@" .codex/context-hook.sh .codex/build-context-hook.sh Makefile Cargo.toml Cargo.lock rust-toolchain.toml
+  "$@" .codex/context-hook.sh .codex/pending-hook.sh .codex/build-context-hook.sh Makefile Cargo.toml Cargo.lock rust-toolchain.toml
 }
 hash_sources "$@" > "$generation/before"
 # Each change to dependencies or features leaves another copy of the crate's build output; drop

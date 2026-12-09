@@ -1,4 +1,4 @@
-use super::{Attempt, Delivery, unseen};
+use super::{Attempt, Delivery, WATCHED, unseen};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -43,4 +43,11 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
     assert_eq!(tables, 0);
     db.execute("UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-29.5 seconds') WHERE id='old'", []).unwrap();
     assert_eq!(unseen(&db, "s").unwrap(), [29]);
+    let count = format!("SELECT COUNT(*) {WATCHED}");
+    let watched = || db.query_row(&count, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(watched(), 1, "the latest unseen attempt of a session");
+    let handed =
+        "UPDATE workspace_deliveries SET document=json_set(document,'$.hook',json('true'))";
+    db.execute(handed, []).unwrap();
+    assert_eq!(watched(), 0, "a handed attempt is not watched");
 }

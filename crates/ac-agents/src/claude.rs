@@ -60,6 +60,10 @@ impl Agent for Claude {
         }
     }
 
+    fn limit(&self) -> Option<u64> {
+        Some(10_000)
+    }
+
     fn locate(&self, _: &Vars, _: &str, transcript: Option<&str>) -> Located {
         Located {
             path: transcript.map(PathBuf::from),

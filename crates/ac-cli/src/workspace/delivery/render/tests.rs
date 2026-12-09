@@ -96,7 +96,7 @@ fn a_text_holds_the_blocks_that_fit_under_its_heading_within_the_limit() {
     let limit = usize::try_from(generated::limit()).unwrap();
     let blocks = vec!["x".repeat(4000); 4];
     for (heading, count) in [(limit - 12000, 3), (limit - 11999, 2), (limit - 8000, 2)] {
-        let (taken, typed) = text("h".repeat(heading), &blocks);
+        let (taken, typed) = text("h".repeat(heading), &blocks, 0);
         assert_eq!((taken, typed.len()), (count, heading + count * 4000));
     }
 }

@@ -33,6 +33,16 @@ ac holds nothing about a particular agent CLI: detection, state, session ids, th
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
 Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
 
+## The hook channel
+
+Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, typing into an idle receiver stays as above, and the [design](<../../../../../docs/design/Reaching A Busy Receiver.md>) records the choice, the limits and what was observed.
+At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding its loopback endpoint and the path of that session's credential, for exactly the sessions with such unread input, and removes every other marker there that names its own endpoint, so a controller sharing the folder keeps its markers and one left by a controller on another port stays until removed by hand.
+`.codex/pending-hook.sh`, set for `PostToolBatch` and `Stop` in `.claude/settings.json` under a five-second limit, starts nothing unless a marker's name occurs in the event; with one it hands the event to the context hook's verified generation, where `ac` refuses any moment a subagent raised and otherwise makes one authenticated `POST /api/hook-claims` under a two-second limit.
+The controller grants a claim, typed or by hook, inside the transaction that records the attempt and its acknowledgements, only to the registered provider session with unread input and no attempt in flight, so two racing hooks get the text once and a hook claim and a typed send to one session never both go.
+The text is the typed text of the commander's messages alone under a first line that states who posted it, where and when, within the adapter's limit; the adapter renders it as additional context and never as a decision.
+A hook attempt is never watched or marked seen: the page reads "Handed to the agent's hook at" and its time, which means claimed, and if the CLI discards the output the words are lost and still shown as handed.
+Whether a session has the hook is known only from a granted claim: until one is recorded for the session, whose provider session never changes, waiting commander input reads "Mid-turn channel is off: this session's hook has not claimed yet", and without a writable runtime directory it reads "Mid-turn channel is off: the controller has no writable runtime directory".
+
 ## Persistence and verification
 
 Schema 12 rebuilds `workspace_deliveries` with `sent_at` and `seen_at` in place of `phase`, `native_id`, `submitted_at`, `received_at`, `problem` and `recovery`.
@@ -41,6 +51,6 @@ The connector observations and `workspace_delivery_requests`, the earlier claims
 Schema 12 is one-way: an earlier build refuses the store, and restoring that backup loses what was recorded since; unsetting `AC_OVERLORD` stops all typing without a rollback.
 
 Lean proves, as equivalences, when a receiver is ready, when a session is occupied, when input is sendable, which messages a text selects, which authors are automated and when input is due; the rules are translated to Rust and compared with their definitions by the workspace's single rule comparison.
-The [bounded model](../../journal/spec/Delivery.tla) checks that no interleaving of a controller stop, a late answer, a refusal and expiry types a message twice, types before the record or leaves two attempts in flight; three broken variants, sending before recording, undoing without an answer and sharing a session, must each fail.
-Unit tests cover the renderer and the migration, and [process tests](../command_test/delivery.rs) drive the controller against a stand-in overlord through each waiting reason, a refusal, one send, a restart, expiry, seen, a held batch and a failed request.
+The [bounded model](../../journal/spec/Delivery.tla) checks that no interleaving of a controller stop, a late answer, a refusal and expiry types a message twice, types before the record or leaves two attempts in flight; four broken variants, sending before recording, undoing without an answer, sharing a session and a hook claim that ignores an attempt in flight, must each fail.
+Unit tests cover the renderer and the migration, and [process tests](../command_test/delivery.rs) drive the controller against a stand-in overlord through each waiting reason, a refusal, one send, a restart, expiry, seen, a held batch and a failed request, and drive the hook entry and the claim through a marker's life, each refusal, two racing hooks and both orders of a hook claim beside a typed send.
 No test reaches a real daemon or pane; overlord's own behaviour was qualified by hand, as the adoption design records.

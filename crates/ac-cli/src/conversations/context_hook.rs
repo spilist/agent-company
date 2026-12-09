@@ -40,7 +40,7 @@ fn agent(name: &str) -> Result<&'static dyn Agent> {
 }
 
 pub fn run(name: &str) -> Result<()> {
-    agent(name)?;
+    let adapter = agent(name)?;
     let pushed: Value = serde_json::from_reader(io::stdin().lock())?;
     let home = env::var_os("HOME").ok_or("HOME is unavailable")?;
     let state = state_root(&home);
@@ -59,23 +59,22 @@ pub fn run(name: &str) -> Result<()> {
         Some(hook) => handle(hook, name, &env)?,
         None => "{}\n".into(),
     };
-    let start = hook.is_some_and(|hook| hook.moment != Moment::Prompt);
+    let moment = hook.map_or(Moment::Prompt, |hook| hook.moment);
     let stale = env::var_os("AC_CONTEXT_SOURCE_STALE").is_some();
-    print!("{}", format_output(start, &output, stale)?);
+    print!("{}", format_output(adapter, moment, &output, stale));
     Ok(())
 }
 
-fn format_output(start: bool, output: &str, stale: bool) -> Result<String> {
-    if !stale {
-        return Ok(output.into());
+fn format_output(adapter: &dyn Agent, moment: Moment, output: &str, stale: bool) -> String {
+    if !stale || matches!(moment, Moment::Boundary | Moment::Stop) {
+        return output.into();
     }
     let warning = "Agent Company used the last verified context-hook version while sources have changed; rebuild with make context-hook-build.";
-    let value = if start {
-        json!({"systemMessage":warning,"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":format!("Recovery was produced by the previous verified build; current source changes are not included.\n{output}")}})
-    } else {
-        json!({"systemMessage":warning})
-    };
-    Ok(format!("{}\n", serde_json::to_string(&value)?))
+    let recovered = format!(
+        "Recovery was produced by the previous verified build; current source changes are not included.\n{output}"
+    );
+    let context = (moment != Moment::Prompt).then_some(&recovered[..]);
+    adapter.render(moment, Some(warning), context)
 }
 
 pub fn read_inputs(session: &str, after: i64) -> Result<()> {
@@ -159,6 +158,7 @@ fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
+        Moment::Boundary | Moment::Stop => Ok(crate::workspace::ask_hook(agent(name)?, hook)),
         Moment::Prompt => {
             db()?.execute(
                 "INSERT INTO input_event(session, turn, text, provider, checkout, source, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

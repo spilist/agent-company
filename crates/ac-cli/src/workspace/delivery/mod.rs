@@ -1,10 +1,12 @@
 pub(super) mod generated;
+mod hook;
 mod mention;
 pub(super) mod overlord;
 mod render;
 mod store;
 mod types;
 
+pub use hook::{ask, hand};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;

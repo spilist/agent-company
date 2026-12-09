@@ -125,6 +125,41 @@ theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
       index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
   a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
 
+/-- Input enters a running turn through its receiver's hook only when the commander wrote it and
+the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
+def hooked (commander limited : Bool) : Bool := commander && limited
+
+/-- A hook moment carries input only when no subagent raised it. -/
+def momentary (subagent : Bool) : Bool := !subagent
+
+/-- A claim, typed or by hook, is granted to the registered session with unread input and no
+attempt in flight. -/
+def granted (provider session : String) (unread flying : Bool) : Bool :=
+  runs provider session && unread && !flying
+
+theorem a_claim_is_granted_exactly_to_the_registered_session_with_unread_input_and_none_in_flight
+    (provider session : String) (unread flying : Bool) : granted provider session unread flying = true ↔
+      session = provider ∧ unread = true ∧ flying = false := by simp [granted, runs, and_assoc]
+
+/-- The bytes withheld from a text for a hook, whose adapter counts characters. -/
+def reserve (characters : Nat) : Nat := limit - characters
+
+theorem a_hook_text_stays_under_the_adapters_characters (characters heading : Nat)
+    (fits : heading ≤ characters) : heading + budget (heading + reserve characters) ≤ characters := by
+  simp [budget, reserve, limit]; omega
+
+/-- What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
+without a marker, and unproven until the session's hook has claimed once. -/
+def channelNote (owed marked proven : Bool) : String :=
+  if !owed || (marked && proven) then ""
+  else "Mid-turn channel is off: " ++
+    (if marked then "this session's hook has not claimed yet" else "the controller has no writable runtime directory")
+
+theorem the_page_says_the_channel_is_off_exactly_for_hook_input_without_a_marker_or_a_first_claim
+    (owed marked proven : Bool) : channelNote owed marked proven ≠ "" ↔
+      owed = true ∧ (marked = false ∨ proven = false) := by
+  cases owed <;> cases marked <;> cases proven <;> decide
+
 def Receiver.label : Receiver → String
   | .unconfigured => "Not sent: AC_OVERLORD is not set"
   | .unanswered => "Waiting: overlord did not answer"
@@ -157,7 +192,7 @@ def Status.name : Status → String
   | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
@@ -177,6 +212,11 @@ rust_module rules where
   emit_fn budget
   emit_fn oversize
   emit_fn batch
+  emit_fn hooked
+  emit_fn momentary
+  emit_fn granted
+  emit_fn reserve
+  emit_fn channelNote
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
@@ -190,6 +230,7 @@ def tsSource : String :=
     bools.flatMap fun k => bools.flatMap fun s => bools.map fun n =>
       "'" ++ (status a k s n).name ++ "'") ++ "] as const;\n" ++
   "export type InputState = typeof inputStates[number];\n" ++
+  "export const handed = 'Handed to the agent\\'s hook at';\n" ++
   "export const inputLabels: Record<InputState, string> = { unassigned: 'Written; no receiver assigned', waiting: 'Waiting to send', sent: 'Sent; not yet seen', seen: 'Seen by' };\n" ++
   "export function inputState(assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
   "  const index = Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
