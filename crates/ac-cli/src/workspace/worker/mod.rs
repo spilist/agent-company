@@ -113,7 +113,7 @@ fn start(store: &Path, endpoint: &str, [name, task, agent, target]: [&str; 4]) -
         let begun = begin(&json!(agent), &tree, &files)?;
         let cwd = begun.cwd.to_string_lossy().into_owned();
         let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
-        let mut record = json!({"task":task,"agent":agent,"request":request});
+        let record = json!({"task":task,"agent":agent,"request":request});
         fs::write(files.join("worker.json"), record.to_string())?;
         Ok((files, ac, cwd, request, record))
     })();
