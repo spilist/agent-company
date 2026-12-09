@@ -3,13 +3,14 @@
   import Whiteboard from '../../Whiteboard.svelte';
   import QuestionCard from '../../QuestionCard.svelte';
   import Goals from '../../Goals.svelte';
+  import Decisions from '../../Decisions.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
   import Composer from '../../Composer.svelte';
-  import { ATLAS, ATLAS_DRAFT, ATLAS_QUESTION_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
+  import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
   import { boards, type ImageRef } from '../../workspace.ts';
 
-  const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decision', 'Decision'], ['goals', 'Goals'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
+  const AREAS = [['tokens', 'Tokens & Type'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Goals'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
@@ -54,6 +55,9 @@
     {#if visible('post-its')}<section class="atlas-section" data-area="post-its">{@render head('post-its', 'Post-its on a Board')}
       <div class="frame"><Whiteboard data={ATLAS} {board} depth="working" selected="atlas-plain" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
+    {#if visible('decisions')}<section class="atlas-section" data-area="decisions">{@render head('decisions', 'Decisions First on Level 0')}
+      <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}><Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} /></div>{/each}</div>
+    </section>{/if}
     {#if visible('decision')}<section class="atlas-section" data-area="decision">{@render head('decision', 'Decision (Question) Card')}
       <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} />{/each}</div>
     </section>{/if}
@@ -68,7 +72,7 @@
     </section>{/if}
     {#if visible('controls')}<section class="atlas-section" data-area="controls">{@render head('controls', 'Buttons, Chips & Notices')}
       <div class="frame narrow controls">
-        <p class="typo-tag">buttons</p><div class="line"><button type="button">Write</button><button type="button" class="primary">Send</button><button type="button" disabled>Send</button><button type="button" class="toggle" class:on={pressed} aria-pressed={pressed} onclick={() => pressed = !pressed}>Needs me 1</button><a href={resolve('/')}>Open the terminal</a></div>
+        <p class="typo-tag">buttons</p><div class="line"><button type="button">Write</button><button type="button" class="primary">Send</button><button type="button" disabled>Send</button><button type="button" class="toggle" class:on={pressed} aria-pressed={pressed} onclick={() => pressed = !pressed}>Overview</button><a href={resolve('/')}>Open the terminal</a></div>
         <p class="typo-tag">chips</p><div class="line"><span class="chip">Open</span><span class="chip need">Needs you</span><span class="tag">SESSION</span><span class="state-work">Written; not sent</span><span class="state-need">Reported · waiting for your judgement</span><span class="state-err">▲ Needs attention</span><span class="state-done">Accepted</span></div>
         <p class="typo-tag">input</p><label>Access key<input type="text" placeholder="Find a conversation" /></label>
         <p class="typo-tag">notices</p><p class="banner">Main has no active receiver. Your message stays on the board until an owner connects.</p><p class="problem">The written message was not kept; it is still in its input.</p>

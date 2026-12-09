@@ -4,8 +4,9 @@
   import Whiteboard from '../Whiteboard.svelte';
   import Conditions from '../Conditions.svelte';
   import Goals from '../Goals.svelte';
+  import Decisions from '../Decisions.svelte';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, boards, parentTitle, targetKey, threadTitle, pressed, type Board, type Depth, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, boards, parentTitle, targetKey, threadTitle, pressed, type Board, type Depth, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -20,7 +21,6 @@
   let target = $state<Target>({ kind: 'main' });
   let depth = $state<Depth>('working');
   let search = $state('');
-  let mine = $state(false);
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
   let draftEpoch = 0;
@@ -48,7 +48,7 @@
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const place = $derived(selectedThread ? [targetKey(selectedThread.target), selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
-  const address = $derived(root + place.map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/'));
+  const address = $derived(addressOf(root, selectedThread?.target ?? target, selectedThread?.id));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
     get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
@@ -69,12 +69,10 @@
     sendAll,
   };
   const allBoards = $derived(data ? boards(data, target) : []);
-  const attentionCount = $derived(data?.threads.filter(t => t.status.needs_me).length ?? 0);
   const visible = $derived(allBoards.map(board => ({ ...board, threads: board.threads.filter(t => {
-    if (mine && !t.status.needs_me) return false;
     const query = search.trim().toLowerCase();
     return !query || `${board.title} ${threadTitle(data!, t)} ${data!.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`.toLowerCase().includes(query);
-  }) })).filter(b => b.threads.length || (!search && !mine && (b.key === 'main' || b.key === targetKey(target)))));
+  }) })).filter(b => b.threads.length || (!search && (b.key === 'main' || b.key === targetKey(target)))));
   const omitted = $derived((data?.threads.length ?? 0) - visible.reduce((n, b) => n + b.threads.length, 0));
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
 
@@ -195,7 +193,7 @@
   function compose(board: Board) { selected = ''; target = board.target; }
   function open(id: string) { selected = id; const thread = data?.threads.find(t => t.id === id); if (thread) target = thread.target; }
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function visit(destination: Target) { target = destination; selected = ''; search = ''; mine = false; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+  function visit(destination: Target) { target = destination; selected = ''; search = ''; requestAnimationFrame(() => document.querySelector(`[data-board="${CSS.escape(targetKey(target))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
   function focusGoal(id: string) { visit({ kind: 'mission', id }); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   function arrive([board, id]: string[]) {
@@ -256,11 +254,12 @@
     <div hidden={needsLogin}>
     <main class="workspace">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
+      <Decisions {data} {root} {send} disabled={blocked} {open} {visit} />
       <Goals {data} focus={focusGoal} {open} />
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
-      <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
-      {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
+      <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      {#if search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => search = ''}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
 
@@ -277,7 +276,7 @@
   .wordmark { font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; text-decoration: none; color: var(--fg); white-space: nowrap; }
   .connection { display: flex; align-items: center; gap: var(--g2); color: var(--fg-muted); font-size: var(--fs-ui); }.connection button { background: none; font-size: var(--fs-title); padding: 4px 8px; }.connection .send-written { background: var(--accent-bg); color: var(--accent-fg); font-size: var(--fs-ui); padding: 4px 10px; white-space: nowrap; }.connection .send-written:hover { background: var(--accent-bg-press); }.dot { width: 7px; height: 7px; background: var(--err); border-radius: 50%; }.dot.online { background: var(--dim); }
   .workspace { padding: 12px 16px 36px; }.workspace-title { margin: 22px 0 4px; font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; }
-  .toolbar { display: flex; gap: var(--g3); align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }.toolbar { position: sticky; top: var(--workspace-top, 48px); z-index: 7; background: var(--bg); }.toolbar button { font-size: var(--fs-ui); min-height: var(--ctl-l); }.view-switch { display: flex; }.view-switch button { border-radius: 0; border-bottom: 2px solid transparent; background: none; padding: 0 14px; min-height: 40px; font-size: var(--fs-body); color: var(--dim); }.view-switch button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--work); }.attention-filter.active { background: var(--on); color: var(--fg); }.attention-filter span { margin-left: 4px; }.search { margin-left: auto; display: flex; align-items: center; gap: var(--g1); color: var(--dim); }.search input { width: 190px; font-size: var(--fs-body); padding: 2px 6px; min-height: 30px; border-radius: var(--r-s); }.scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--work); padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
+  .toolbar { display: flex; gap: var(--g3); align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }.toolbar { position: sticky; top: var(--workspace-top, 48px); z-index: 7; background: var(--bg); }.toolbar button { font-size: var(--fs-ui); min-height: var(--ctl-l); }.view-switch { display: flex; }.view-switch button { border-radius: 0; border-bottom: 2px solid transparent; background: none; padding: 0 14px; min-height: 40px; font-size: var(--fs-body); color: var(--dim); }.view-switch button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--work); }.search { margin-left: auto; display: flex; align-items: center; gap: var(--g1); color: var(--dim); }.search input { width: 190px; font-size: var(--fs-body); padding: 2px 6px; min-height: 30px; border-radius: var(--r-s); }.scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--work); padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .canvas { display: flex; flex-wrap: wrap; align-items: start; gap: 16px; padding: 12px 0; min-height: 200px; }.empty-search { font-size: var(--fs-body); color: var(--dim); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-panel { position: fixed; right: 12px; top: calc(var(--workspace-top, 48px) + 8px); width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--workspace-top, 48px) - 20px); overflow: auto; z-index: 26; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--row); box-shadow: var(--shade); padding: 12px 16px; }.company-panel h2 { font-size: var(--fs-read); margin: 0; }.company-panel h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-panel p, .company-panel details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; padding: 0 4px; background: none; font-size: var(--fs-title); }

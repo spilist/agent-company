@@ -99,6 +99,35 @@ pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> As
     }
 }
 
+/// A question the viewer must decide: open, current and asked of the viewer, in a conversation
+/// whose work, if it has any, was not cancelled.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decides(state: Asking, work: Option<Phase>) -> bool {
+    (state == Asking::Yours) && !(work == Some(Phase::Cancelled))
+}
+
+/// The goal a question belongs to: the mission its conversation is about, or the mission of the
+/// task it is about.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn goal_of(target: &Option<String>, missions: &[String], journal: &[Work]) -> Option<String> {
+    match target {
+        Some(id) => {
+            if !(&missions.iter().filter(|&x| (*x == *id)).cloned().collect::<Vec<_>>()).is_empty() {
+                Some(id.to_owned())
+            } else {
+                journal.iter().find_map(|work| (if *(&work.task) == *id {
+                    Some(work.mission.to_owned())
+                } else {
+                    None
+                }))
+            }
+        }
+        None => None,
+    }
+}
+
 /// A question nobody has settled: neither answered nor replaced by a later one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -159,7 +188,8 @@ pub enum Status {
 /// The facts a conversation's standing is read from, for the one looking at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
-    /// A current open question names the viewer as its respondent.
+    /// One of the conversation's questions `decides` for the viewer; Rust reads it from the same
+    /// questions it lists as decisions.
     pub asked: bool,
     /// The viewer is the consumer named by the conversation's task.
     pub consumer: bool,
@@ -235,6 +265,14 @@ pub fn status(t: &Thread) -> Status {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn needs_me(t: &Thread) -> bool {
     (t.asked || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
+}
+
+/// What needs the viewer without a question: an assessment that is theirs to give, or an
+/// interpretation that asks the commander to look.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn also_needs_me(t: &Thread) -> bool {
+    !t.asked && needs_me(t)
 }
 
 #[rustfmt::skip]
@@ -510,6 +548,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
         "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
@@ -518,6 +558,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
+        "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
         "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
