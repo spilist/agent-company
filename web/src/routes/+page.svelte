@@ -6,8 +6,6 @@
   import Goals from '../Goals.svelte';
   import ThreadPane from '../ThreadPane.svelte';
   import Composer from '../Composer.svelte';
-  import FilePane from '../FilePane.svelte';
-  import { FilesClient, fileSelection, type FileRef } from '../files.ts';
   import { actorName, boards, parentTitle, targetKey, threadTitle, type Board, type Depth, type ImageRef, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
@@ -26,13 +24,7 @@
   let pending = $state<SavedSubmission | null>(null);
   let showCompany = $state(false);
   let needsLogin = $state(false);
-  let fileLogin = $state(false);
   let rejected = false;
-  let fileTarget = $state<FileRef | null>(null);
-  let fileOrigin = $state(false);
-  let fileStatus = $state('');
-  let fileObservation = $state(0);
-  let fileFocus: HTMLElement | null = null;
   let observation: AbortController | undefined;
   let dock = $state<HTMLElement>();
   let refreshing = false;
@@ -41,7 +33,6 @@
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const endpoint = `${resolve('/').replace(/\/$/, '')}/api`;
-  const files = new FilesClient(endpoint, () => token, message => fileStatus = message);
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
@@ -72,7 +63,7 @@
       if (controller.signal.aborted) return;
       if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
-      data = snapshot; connected = true; needsLogin = false; fileLogin = false; ++fileObservation; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      data = snapshot; connected = true; needsLogin = false; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
@@ -87,23 +78,10 @@
       token = offered; await connect(); return connected;
     } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
   }
-  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await files.reconnect(); await refresh(); }
+  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
   async function disconnect() {
     observation?.abort(); connected = false; needsLogin = true; showCompany = false;
-    const closing = files.disconnect();
     token = ''; sessionStorage.removeItem('ac.workspace.access');
-    await closing;
-  }
-  function openFile(reference: FileRef) {
-    if (!fileTarget) { fileOrigin = !!selectedThread; fileFocus = document.activeElement as HTMLElement; }
-    const url = new URL(location.href); url.searchParams.set('file_root', reference.root); url.searchParams.set('file_path', reference.path);
-    if (reference.anchor) url.searchParams.set('file_anchor', reference.anchor); else url.searchParams.delete('file_anchor');
-    history.pushState({ ...history.state }, '', url); fileTarget = reference;
-  }
-  function closeFiles(push = true) {
-    fileTarget = null;
-    if (push) { const url = new URL(location.href); for (const key of ['file_root', 'file_path', 'file_anchor']) url.searchParams.delete(key); history.pushState({ ...history.state }, '', url); }
-    requestAnimationFrame(() => fileFocus?.focus({ preventScroll: true }));
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (pending || busy || !connected || !data) return false;
@@ -168,14 +146,11 @@
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); selected = saved.selected ?? ''; target = saved.target ?? { kind: 'main' }; depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
-    files.restore(); fileTarget = fileSelection(new URL(location.href));
-    const pop = () => { const ref = fileSelection(new URL(location.href)); if (ref) fileTarget = ref; else closeFiles(false); };
-    window.addEventListener('popstate', pop);
     loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
-    return () => { observation?.abort(); window.removeEventListener('popstate', pop); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) localStorage.setItem('ac.canvas', JSON.stringify({ selected, target, depth })); });
   $effect(() => {
@@ -189,8 +164,8 @@
 
 <svelte:head><title>Company in conversation · AC</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
-<svelte:window onkeydown={e => { if (e.key === 'Escape') { if (fileTarget) closeFiles(); else { close(); showCompany = false; } } }} />
-<div class="shell" inert={!!fileTarget}>
+<svelte:window onkeydown={e => { if (e.key === 'Escape') { close(); showCompany = false; } }} />
+<div class="shell">
   <header class="topbar"><a class="wordmark" href={resolve('/')}>Agent Company</a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
   {#if needsLogin || !data}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
@@ -201,22 +176,19 @@
       <Goals {data} focus={focusGoal} {open} />
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
-      <div class="toolbar"><button onclick={() => openFile({ root: '', path: '' })}>Files</button><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      <div class="toolbar"><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>
 
     </main>
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} {files} {openFile} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} thread={selectedThread} {send} disabled={busy || !!pending || !connected} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
     <div class="composer-dock" bind:this={dock}>{#if !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}{#key context}<Composer {context} title={contextTitle} target={selectedThread?.target ?? target} thread={selectedThread?.id ?? null} {send} disabled={busy || !!pending || !connected} {upload} newConversation={() => { if (selectedThread) target = selectedThread.target; selected = ''; }} />{/key}</div>
     {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
     </div>
   {/if}
   {#if (!data || needsLogin) && (error || connectionError || pending)}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
-{#if fileTarget}<FilePane {files} selection={fileTarget} online={connected} observation={fileObservation} origin={fileOrigin} navigate={openFile} close={closeFiles} disconnect={() => void disconnect()} reconnect={() => { if (token) void files.reconnect().then(refresh); else void identify().then(known => { if (!known) fileLogin = true; }); }} />{/if}
-{#if fileLogin}<form class="file-login" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} required /></label><button>Reconnect</button><button type="button" onclick={() => fileLogin = false}>Cancel</button>{#if connectionError}<p>{connectionError}</p>{/if}</form>{/if}
-{#if fileStatus}<div class="file-session-status" role="status">{fileStatus}</div>{/if}
 
 <style>
   :global(*) { box-sizing: border-box; }
@@ -247,6 +219,5 @@
   .company-panel { position: fixed; right: 12px; top: 56px; width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--workspace-dock, 130px) - 70px); overflow: auto; z-index: 26; border: 1px solid #bbb; border-radius: 6px; background: #fff; box-shadow: 0 4px 18px #0002; padding: 12px 16px; }.company-panel h2 { font-size: 17px; margin: 0; }.company-panel h3 { font-size: 14px; margin: 14px 0 4px; }.company-panel p, .company-panel details { font-size: 13px; overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; border: 0; padding: 0 4px; background: none; font-size: 18px; }
   .notice { width: 100%; padding: 6px 10px; background: #fdf3e3; color: #7a4a00; border: 1px solid #dfc79e; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: 12px; flex-shrink: 0; }
   .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  .file-login { position: fixed; z-index: 70; top: 30%; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid #bbb; border-radius: 6px; background: #fff; box-shadow: 0 0 0 100vmax #0006; }.file-login button { margin-top: 8px; }.file-session-status { position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 8px; z-index: 60; background: #fdf3e3; border: 1px solid #dfc79e; font-size: 13px; }
   @media (max-width: 650px) { .topbar { padding: 4px 12px; }.workspace { padding: 8px 12px calc(var(--workspace-dock, 130px) + 24px); }.toolbar { gap: 5px; }.search { width: 100%; margin: 4px 0 0; }.search input { width: 100%; font-size: 16px; }.canvas { gap: 12px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; }.connection > span:nth-child(2) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 </style>

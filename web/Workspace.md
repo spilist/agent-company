@@ -177,40 +177,13 @@ To rotate commander access, stop the service, move `commander.key` to a private 
 Session credentials live in `credentials/SESSION.key`; preserve or rotate the intended session file explicitly and bootstrap its replacement with `ac workspace key STORE SESSION`.
 Use `journalctl --user -u agent-company-workspace.service` for service diagnostics.
 
-## Read machine files
+## Open a stored path
 
-Set `AC_FILES_CONFIG` in the service environment to an owner-maintained JSON file before a controlled restart.
-Without it the workspace exposes no filesystem entries.
-For example, this configuration exposes a source directory and one report without exposing the report's parent:
-
-```json
-{
-  "host": "My Linux host",
-  "roots": [
-    { "id": "source", "label": "Source", "path": "/srv/project" },
-    { "id": "report", "label": "Original report", "path": "/srv/results/report.md" }
-  ]
-}
-```
-
-Paths must be absolute, unique and nonoverlapping regular directories or files.
-All authenticated workspace actors can read these shared exposures; choose their contents for that audience.
-Dot-prefixed entries and symlinks are excluded from reads, and exact-file exposures have no browsable parent.
-The current adapter requires Linux `openat2` and `/proc/self/fd`; unsupported confinement fails closed without a pathname fallback.
-Changing roots requires restarting the controller, which also expires old file observations and native read sessions.
-
-Open **Work & evidence** and select **Open file** beside an exposed local reference, or use **Files** and the root picker.
-The pane supports directories, rendered Markdown and source, code, raster images, browser PDF support, audio/video and byte downloads.
-**Back to conversation** restores the original evidence disclosure, position and focus; browser Back traverses the file history.
-Changed files require **Load current version**, and offline text is explicitly the last observation.
-Version labels describe live observations; only a separately calculated matching content digest establishes an existing digest claim.
-
-Native media and downloads use a scoped Secure cookie backed by an active controller record; credentials never appear in file URLs.
-Disconnect closes that record and stops new reads, including later media ranges.
-**Remote close unconfirmed** means the controller did not acknowledge closure; reconnect retries those same public IDs before admitting a fresh viewer.
-The [machine-file contract](<../crates/ac-cli/src/workspace/files/Files Contract.md>) owns exposure, version, rendering and lifecycle boundaries.
-The isolated browser checks use full Chromium (`channel: chromium`) because the default headless shell downloads PDFs instead of displaying them.
-Desktop and mobile touch emulation results do not establish physical mobile or installed HTTPS behavior by themselves.
+The page shows a file reference in a report, assessment or interpretation as text and serves no file.
+Overlord opens such a path on its host from any pane, as `/t/HOST/PANE?file=PATH`; it has no address for a file without a pane, so the page does not link there.
+Overlord refuses source and data types such as `.json` and `.log` on a dot-path outside the pane's directory.
+List the store's `evidence` folder in `OVERLORD_FILE_ROOTS` when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
+Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
 
 ## Implementation
 

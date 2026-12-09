@@ -38,7 +38,7 @@ Read from source and then qualified by hand on this host on 2026-12-09 at `eb722
 - Access: `Host` must be loopback at the listen port or a `--peer` host, a POST needs an `X-Overlord` header of any value, and a loopback connection is accepted only from the daemon's own OS user or the proxy's with the configured login (`routes.rs:90-110`, `src/daemon/peer.rs`).
   `/api/keys` also runs tmux prefix commands, `/api/terminal-create` opens a shell, and `/api/file` writes.
 - It talks only to the default tmux server; there is no socket option (`src/tmux.rs:38-50`).
-- Files: the pane gives only the base for relative names, and absolute and `~/` paths anywhere are served and writable; text and source stop at 2 MiB, images and PDF at 16 MiB, HTML at 32 MiB, with no `Range` and no media types; source types on a dot-path outside the pane's directory are refused (`src/files.rs:11-13,87-110`).
+- Files: the pane gives only the base for relative names, and absolute and `~/` paths anywhere are served and writable; text and source stop at 2 MiB, images and PDF at 16 MiB, HTML at 32 MiB, with no `Range` and no media types; source types on a dot-path outside the pane's directory are refused unless under a directory in `OVERLORD_FILE_ROOTS` (`src/files.rs`).
 - The page route is `/t/<host>/<pane number>` (`web/src/route.ts:36-46`), and the page refuses framing.
 - Its installer adds a status line to `~/.claude/settings.json` unless `NO_STATUSLINE=1` and names the host by `hostname -s`, which here differs from the tailnet machine name.
 - Claude Code records a multi-line paste as `<pasted_content id="…">` around the text, with tabs turned into four spaces.
@@ -154,9 +154,11 @@ Generated files shrink by about 440 more (`delivery/generated.rs` 331, `Delivery
 Kept: record before send, hold and due, `mention.rs` with `SourceOrigin.lean`, and `finish` for `watch.rs`.
 `upgrade.rs` handles whatever `agent-company-*` units are active and needs no change.
 
-Machine files are a separate later step: `workspace/files/` 1,520 (rust), its tests and `command_test/files_http.rs` 794 (rust-test), `MachineFiles.lean` 209 (lean), `FilePane.svelte`, `files.ts`, `FileLink.svelte` 283 and their tests 289 (web), `Files Contract.md` and `web/Workspace.md` lines 200-234 102 (docs), about −3,200 with no remnant.
-The recommendation is to delete all of it.
-The real losses are `.json` and `.log` files under a dot-path, which is 163 of about 330 stored path references, and `Range` and media, of which the stored references have none.
+Machine files were step 4 and are deleted with no remnant, measured against `59b990c`: rust −1,378, rust-test −744, lean −177, generated −251, web −314 beside 294 lines of browser tests, and docs −548 with the feature's specification, qualification, reviews and evidence indexes.
+No table or stored setting served files, so the schema is unchanged, and `AC_FILES_CONFIG` with its JSON file is simply unread.
+A stored path reference is text on the page: every reference was already shown as text, the "Open file" button beside an exposed path is what went, and an HTTP(S) reference stays a link, so the about 330 stored references render without change to the store.
+Overlord opens a file only inside a pane's page, as `/t/<host>/<pane number>?file=<path>` with `/api/file?pane=&path=` behind it (`web/src/route.ts:16-46` and `src/daemon/files_api.rs` at `a4156ab`), and a stored reference names no pane, so ac builds no link; an address for a file without a pane is a small overlord change, and only then may the page link a path.
+The 163 `.json` and `.log` references under a dot-path open in overlord once `OVERLORD_FILE_ROOTS` in the overlord unit lists their directories, of which the store's `evidence` folder is where ac keeps evidence bytes; `Range` and media are lost, and the stored references have none.
 
 ### Page
 
@@ -172,7 +174,7 @@ The commander uses two origins, ac on 443 and overlord on 7377, with links only;
 | 1 | Delete the never-used retry path: `Retry`, its evidence, the `retryable` phase and the conflict rule, in Rust, Lean, TLA+, page and tests; reassignment and separate acknowledgement remain as exits | about −200 |
 | 2 | Connection check, `expect_session_id` and the input box check on our overlord branch, installed with `NO_STATUSLINE=1` and the tailnet machine name, then qualified by hand on a throwaway pane | done on 2026-12-09 |
 | 3 | One ac change to the overlord client with the simplified delivery; the pane units are stopped and disabled before the upgrade | about −900 measured |
-| 4 | Machine files, after the commander's answer | about −3,200 |
+| 4 | Machine files deleted; a stored path stays text | about −4,250 measured |
 | 5 | Other hosts through `/api/peers`, only where the connection check is installed | about +30 |
 
 Rollback of steps 0 and 1 is the previous release with its units; step 3 changes the store one-way, so its rollback is the backup taken by the upgrade, which loses what was recorded since, and its soft rollback is unsetting `AC_OVERLORD`.
@@ -186,9 +188,8 @@ Rollback of steps 0 and 1 is the previous release with its units; step 3 changes
 
 Questions only the commander can answer:
 
-1. May `.json` and `.log` evidence be opened through an agent, or moved out of a dot-path, so that machine files can be deleted?
-2. Is every tailnet node and user yours? There are two user identities over eight nodes; the connection check is recommended either way.
-3. May overlord's installer edit `~/.claude/settings.json` for its quota status line? The default here is no.
+1. Is every tailnet node and user yours? There are two user identities over eight nodes; the connection check is recommended either way.
+2. May overlord's installer edit `~/.claude/settings.json` for its quota status line? The default here is no.
 
 Settled: the typed text is the message, two origins, main as the Claude Code pane, and our branch in corca-ai/overlord pinned by commit.
 The assumption most likely to change this choice is that a provider's session id is stable enough to address a session by; if it changes often, ac falls back to an asserted pane, and the deletions still hold.

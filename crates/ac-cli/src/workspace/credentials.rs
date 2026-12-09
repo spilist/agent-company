@@ -78,11 +78,3 @@ pub fn authenticate(root: &Path, token: &str) -> Option<String> {
     }
     Some(session.unwrap_or("commander").into())
 }
-
-pub fn matches_digest(root: &Path, actor: &str, digest: &str) -> bool {
-    let session = (actor != "commander").then_some(actor);
-    path(root, session)
-        .ok()
-        .and_then(|p| fs::read(p).ok())
-        .is_some_and(|bytes| storage::digest(&bytes) == digest)
-}

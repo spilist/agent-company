@@ -74,24 +74,10 @@ The commander decided on 2026-12-09 that panes, agent state, typing, the live te
 Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
 Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
 
-## Machine files
-
-The [read-only machine browser](<design/Machine Files Qualification.md>) is installed for one Linux host, with the original report → screenshot → source → conversation journey observed on desktop and mobile emulation.
-The [specification](<design/Machine Files.md>) and [runtime contract](<../crates/ac-cli/src/workspace/files/Files Contract.md>) own exposure, native browser authority and observation meaning.
-Choose a machine and exposed root, navigate its directory tree, and open files directly in the web workspace.
-Use browser-native display and playback, with additional renderers for selected formats such as Markdown.
-Keep Markdown source and rendered views connected to the original file, with relative links and assets resolved in that filesystem context.
-Offer opening or downloading formats the browser cannot display.
-
-Retain read-only browsing, load directory contents as needed and preserve navigation position when extending the qualified host boundary.
-Show the host, path, and observed version, and handle changed files and disconnected hosts explicitly.
-Keep active file content isolated from the application context and reuse established renderers.
-The initial qualification covers bounded large-directory work, native playback, relative links and reconnect; qualify physical mobile browsers and other hosts separately before extending those claims.
-
 ## Terminal integration
 
 Reuse the incoming terminal and mobile keyboard implementation when available.
 That implementation is overlord, and the page links to it instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
-Keep terminal sessions connected to their goals and conversations without blocking the earlier company or file-browser work.
+Keep terminal sessions connected to their goals and conversations without blocking the earlier company work.
 
 The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.

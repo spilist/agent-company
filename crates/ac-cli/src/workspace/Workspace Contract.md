@@ -34,7 +34,7 @@ It answers only a loopback IPv4 connection whose client socket the kernel's tabl
 Tailscale Serve, running as that user, sets the header from the tailnet identity and removes a copy supplied by the client; a tagged device, a public Funnel request and another tailnet or shared user carry no matching value.
 Every other local client, including one owned by the controller's own OS user and a browser page rebound to the loopback port, is refused whatever header it writes; a foreign Origin or a `Sec-Fetch-Site` other than `same-origin` is refused too.
 The login identifies a tailnet account, not a browser: any untagged device signed in to that account, and any page served from the same HTTPS origin, can obtain the credential, so the variable belongs only on an origin that serves nothing else.
-General workspace APIs use no ambient authentication cookie; the [machine-file contract](<files/Files Contract.md>) defines a narrowly scoped, revocable cookie for native file GET/HEAD only.
+Workspace APIs use no ambient authentication cookie.
 Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 
