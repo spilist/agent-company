@@ -149,7 +149,6 @@ pub fn threads(
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
         .collect();
     let journal = works(sources.journal);
-    let asked = asked(sources.questions);
     threads
         .into_iter()
         .map(|thread| {
@@ -174,7 +173,7 @@ pub fn threads(
                 .iter()
                 .find(|p| p.publication.thread == thread.id && p.head);
             let facts = generated::Thread {
-                asked: generated::asks_viewer(&thread.id, &asked),
+                asked: deciding(sources.questions).any(|q| q.question.thread == thread.id),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
                 outdated: asks(Asking::Stale),
@@ -211,13 +210,9 @@ pub fn threads(
         .collect()
 }
 
-fn asked(questions: &[QuestionView]) -> Vec<generated::Asked> {
-    let asked = |q: &QuestionView| generated::Asked {
-        question: q.question.id.clone(),
-        thread: q.question.thread.clone(),
-        state: q.state,
-    };
-    questions.iter().map(asked).collect()
+/// The questions the viewer must decide, in the order they were asked.
+fn deciding(questions: &[QuestionView]) -> impl Iterator<Item = &QuestionView> {
+    questions.iter().filter(|q| generated::decides(q.state))
 }
 
 fn works(journal: &Journal) -> Vec<generated::Work> {
@@ -236,18 +231,18 @@ pub fn decisions(
 ) -> Vec<Decision> {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    generated::decisions(&asked(questions))
-        .into_iter()
+    deciding(questions)
         .map(|asked| {
-            let target = threads.iter().find(|t| t.id == asked.thread);
+            let thread = &asked.question.thread;
+            let target = threads.iter().find(|t| t.id == *thread);
             Decision {
                 goal: generated::goal_of(
                     &target.and_then(|t| object(&t.target)),
                     &missions,
                     &works,
                 ),
-                question: asked.question,
-                thread: asked.thread,
+                question: asked.question.id.clone(),
+                thread: thread.clone(),
             }
         })
         .collect()

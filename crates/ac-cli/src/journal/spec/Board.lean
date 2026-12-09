@@ -140,7 +140,9 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
 /-- A question the viewer must decide: open, current and asked of the viewer. -/
 def decides (state : Asking) : Bool := state == .yours
 
-/-- A question as the board lists it: its id, its conversation and how it reads to the viewer. -/
+/-- A question as the board lists it: its id, its conversation and how it reads to the viewer.
+The list rules below are the model of what Rust does with `decides` over the stored questions;
+they are not translated, because a list of such records has more samples than the comparison takes. -/
 structure Asked where
   question : String
   thread : String
@@ -406,9 +408,6 @@ rust_module rules where
   emit_type Asking "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn asking
   emit_fn decides
-  emit_type Asked
-  emit_fn decisions
-  emit_fn asksViewer
   emit_fn goalOf
   emit_fn unsettled
   emit_fn undecided
