@@ -1,6 +1,6 @@
 pub(super) mod generated;
 mod mention;
-mod overlord;
+pub(super) mod overlord;
 mod render;
 mod store;
 mod types;

@@ -8,6 +8,11 @@ use std::{
 pub struct Claude;
 
 impl Agent for Claude {
+    fn interactive(&self, writable: &[PathBuf], prompt: &std::path::Path) -> super::Start {
+        let mode = ["--permission-mode", "dontAsk"];
+        super::start(&["claude"], writable, &mode, prompt)
+    }
+
     fn decode(&self, record: &Value) -> Result<Decoded> {
         Ok(Decoded {
             session: record["sessionId"].as_str().map(str::to_owned),

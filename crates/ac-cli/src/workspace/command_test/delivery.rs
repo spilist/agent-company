@@ -8,6 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "worker.rs"]
+mod worker;
+
 #[derive(Default)]
 struct Stand {
     panes: Vec<Value>,
@@ -59,6 +62,15 @@ impl Overlord {
             )
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
+        } else if head.starts_with("post /api/terminal-create ") {
+            let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            let scratch =
+                std::path::Path::new(sent["cwd"].as_str().unwrap()).with_file_name("scratch");
+            let record = std::fs::read_to_string(scratch.join("worker.json")).ok();
+            stand
+                .posts
+                .push((true, 201, json!({"sent":sent,"record":record})));
+            (200, json!({"pane":"%5"}))
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");

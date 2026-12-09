@@ -83,6 +83,11 @@ Marks: V read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.
 | 2 | The timer, the offered list, both capacity rules, the untaken-list rule, the check with its occurrence, and the import at exit | rust 100, lean 50, tla 60, rust-test 50, deploy 15, web 10 |
 | 3 | An ordered list `AC_WORKER_AGENTS`; an agent whose account has a window with nothing remaining is skipped until its `resets_at`, and an absent or failed reading is attempted | rust 30, lean 15 |
 
+Step 1 is built as the [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) states, and what it observed corrects this note in three places.
+Overlord lists the agent's pid and start time while an agent runs in a pane, so the recorded shell facts match only before and after it, and `enter` records its child's pid for the time between.
+Codex with the two added directories cannot write the worktree's own Git directory, so it commits only through plumbing commands and cannot switch the slot to its branch.
+Claude Code stops at a trust dialog for the added scratch folder on its first start in a slot, and overlord shows no question for it.
+
 Handwritten Rust is about 280 lines against the legacy's 195, of which the listing, the claim file and the transcript binding, 58 lines, are deleted by reuse; the models and tests have no legacy counterpart.
 The assumption most likely to change this is that overlord reports a certain session id within 90 seconds for an agent that `ac worker enter` runs as its child; if not, registration moves to the next pass and the prompt waits for the credential.
 

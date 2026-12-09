@@ -3,7 +3,11 @@ mod codex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, ffi::OsString, path::PathBuf};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -82,7 +86,26 @@ pub struct Located {
     pub kind: Option<&'static str>,
 }
 
+pub struct Start {
+    pub argv: Vec<OsString>,
+    pub exit: &'static str,
+}
+
+fn start(head: &[&str], writable: &[PathBuf], tail: &[&str], prompt: &Path) -> Start {
+    let mut argv: Vec<OsString> = head.iter().map(Into::into).collect();
+    for directory in writable {
+        argv.extend(["--add-dir".into(), directory.into()]);
+    }
+    argv.extend(tail.iter().map(Into::into));
+    argv.push(format!("Read the file {} and do what it says.", prompt.display()).into());
+    Start {
+        argv,
+        exit: "/exit",
+    }
+}
+
 pub trait Agent: Sync {
+    fn interactive(&self, writable: &[PathBuf], prompt: &Path) -> Start;
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;

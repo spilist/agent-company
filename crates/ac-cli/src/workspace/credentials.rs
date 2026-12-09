@@ -13,7 +13,7 @@ pub fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
-fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
+pub(super) fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
     match session {
         None => Ok(root.join("commander.key")),
         Some(session) => {

@@ -121,7 +121,7 @@ fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
 fn line(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
 }
-fn shared(directory: &Path) -> Result<String> {
+pub(crate) fn shared(directory: &Path) -> Result<String> {
     line(
         directory,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -161,7 +161,7 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     Ok(result)
 }
 
-fn uncommitted(tree: &Path) -> Result<String> {
+pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
     line(tree, &["status", "--porcelain", "--untracked-files=normal"])
 }
 
@@ -214,7 +214,7 @@ fn empty(scratch: &Path) -> Result<()> {
     Ok(fs::create_dir(scratch)?)
 }
 
-fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
+pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
     if owner.is_empty() || owner.chars().count() > 80 || owner.chars().any(char::is_control) {
         return Err("OWNER is one line of at most 80 characters".into());
     }
@@ -266,7 +266,7 @@ fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
     })
 }
 
-fn release(token: &str, discard: bool) -> Result<Value> {
+pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     let (number, generation) = token
         .split_once('.')
         .and_then(|(number, generation)| {
@@ -320,7 +320,7 @@ fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
-fn list() -> Result<Value> {
+pub(crate) fn list() -> Result<Value> {
     let root = root()?;
     locked(&root, |state| {
         let slots: Vec<_> = state
