@@ -40,7 +40,7 @@ fn agent(name: &str) -> Result<&'static dyn Agent> {
 }
 
 pub fn run(name: &str) -> Result<()> {
-    let adapter = agent(name)?;
+    agent(name)?;
     let pushed: Value = serde_json::from_reader(io::stdin().lock())?;
     let home = env::var_os("HOME").ok_or("HOME is unavailable")?;
     let state = state_root(&home);
@@ -54,7 +54,7 @@ pub fn run(name: &str) -> Result<()> {
             .as_secs()
             .try_into()?,
     };
-    let hook = adapter.hook(&pushed)?;
+    let hook = ac_agents::hook(&pushed)?;
     let output = match &hook {
         Some(hook) => handle(hook, name, &env)?,
         None => "{}\n".into(),

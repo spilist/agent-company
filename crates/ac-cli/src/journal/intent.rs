@@ -67,8 +67,7 @@ fn verified_event(
             rusqlite::params![sequence,EVENT_LIMIT], |row| row.get(0))?;
         let indexed: Event =
             serde_json::from_str(&encoded.ok_or("Source event exceeds the attestation limit")?)?;
-        let named = conversations::names_agents(&transaction)?;
-        let agent = conversations::agent_of(&transaction, named, sequence)?;
+        let agent = conversations::snapshot_agent(&transaction, &source.snapshot)?;
         drop(transaction);
         drop(archive);
         let (snapshot, session) = (&source.snapshot, &source.session);
@@ -117,12 +116,9 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
         .entries
         .into_iter()
         .filter_map(|entry| {
-            entry
-                .sources
-                .iter()
-                .find(|s| s.snapshot == source.snapshot)
-                .map(|s| s.line)
-                .map(|line| (line, entry.agent, entry.event))
+            let cited = |s: conversations::Source| (s.snapshot == source.snapshot).then_some(s);
+            let cited = entry.sources.into_iter().find_map(cited)?;
+            Some((cited.line, cited.agent, entry.event))
         })
         .collect();
     events.sort_by_key(|(line, ..)| *line);

@@ -1,4 +1,4 @@
-use super::{Agent, Base, Decoded, Event, Hook, Lineage, Marks, Result, Turn, Vars, required};
+use super::{Agent, Base, Decoded, Event, Lineage, Marks, Result, Turn, Vars, required};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,10 +53,6 @@ impl Agent for Codex {
         }
     }
 
-    fn hook(&self, pushed: &Value) -> Result<Option<Hook>> {
-        super::pushed(pushed)
-    }
-
     fn locate(&self, vars: &Vars, session: &str, _: Option<&str>) -> Result<PathBuf> {
         Ok(thread(vars, "rollout_path", session, 3)?.into())
     }
@@ -66,7 +62,7 @@ impl Agent for Codex {
     }
 
     fn session_kind(&self, vars: &Vars, session: &str, _: &super::Tail) -> &'static str {
-        match thread(vars, "source", session, 5).as_deref() {
+        match thread(vars, "source", session, 0).as_deref() {
             Ok("cli") => "interactive",
             Ok(source) if source == "exec" || source.starts_with('{') => "headless",
             _ => "unknown",
@@ -75,9 +71,7 @@ impl Agent for Codex {
 
     fn turns(&self, records: &[Value]) -> Vec<Turn> {
         let turn = |record: &Value| {
-            let spoken = record["type"] == "response_item";
-            let (kind, role, origin, content) =
-                spoken.then(|| said(&record["payload"]))?.ok()??;
+            let (kind, role, origin, content) = message(record).ok()??;
             let part = if role == "assistant" {
                 "output_text"
             } else {
@@ -146,11 +140,21 @@ fn message(record: &Value) -> Result<Option<Message<'_>>> {
     }
     let payload = &record["payload"];
     let kind = payload["type"].as_str().unwrap_or_default();
-    if kind == "message" {
-        if payload["channel"] == "analysis" || payload["phase"] == "analysis" {
-            return Ok(None);
-        }
-        said(payload)
+    if kind == "message"
+        && matches!(payload["role"].as_str(), Some("user" | "assistant"))
+        && payload["channel"] != "analysis"
+        && payload["phase"] != "analysis"
+    {
+        let content = payload["content"]
+            .as_array()
+            .ok_or("message content must be an array")?
+            .clone();
+        Ok(Some((
+            "message",
+            required(payload, "role")?,
+            origin(payload),
+            content,
+        )))
     } else if matches!(kind, "function_call" | "custom_tool_call")
         && matches!(
             payload["name"].as_str(),
@@ -171,24 +175,6 @@ fn message(record: &Value) -> Result<Option<Message<'_>>> {
     } else {
         Ok(None)
     }
-}
-
-fn said(payload: &Value) -> Result<Option<Message<'_>>> {
-    if payload["type"] != "message"
-        || !matches!(payload["role"].as_str(), Some("user" | "assistant"))
-    {
-        return Ok(None);
-    }
-    let content = payload["content"]
-        .as_array()
-        .ok_or("message content must be an array")?
-        .clone();
-    Ok(Some((
-        "message",
-        required(payload, "role")?,
-        origin(payload),
-        content,
-    )))
 }
 
 fn decode(record: &Value) -> Result<Option<Event>> {

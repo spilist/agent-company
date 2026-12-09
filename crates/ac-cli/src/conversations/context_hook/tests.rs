@@ -27,7 +27,7 @@ fn start(name: &str, session: &str, source: &str, env: &Env) -> String {
 }
 
 fn handle(pushed: &Value, name: &str, env: &Env) -> Result<String> {
-    let hook = agent(name)?.hook(pushed)?;
+    let hook = (agent(name)?, ac_agents::hook(pushed)?).1;
     hook.map_or(Ok("{}\n".into()), |hook| super::handle(&hook, name, env))
 }
 

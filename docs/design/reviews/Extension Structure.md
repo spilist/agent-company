@@ -34,3 +34,19 @@ The reviewer rebuilt the base and the head and ran 18 import and select steps, a
 - A stored row carries no adapter. Valid but Defer: step 2 adds a nullable `agent` column on `snapshots` without a schema version, before step 3 stores external rows.
 - Removing the old command names waits for the commander. Bundle Anyway: the removal is a branch stacked on this one, and this one keeps the names as aliases.
 - Hook generations built before the move list deleted files. Bundle Anyway: the development guide says they report stale until rebuilt.
+
+## Step 2
+
+Two independent reviewers examined commit `8512041` of the second migration step and both accepted it after named fixes; the operations officer decided the dispositions.
+They ran the hook 228 times with each binary, a real 25 MB Claude Code transcript and a real Codex rollout included, and only the error line for an unknown agent name differed; old and new binaries read and wrote one store in both directions, and ownership held in every recorded and unrecorded case tried.
+
+- An event's adapter was the greatest name recorded on any snapshot holding it, so a crafted file imported under another name took a person's row out of `statements` and refused it as a source through its legitimate snapshot. Act Before Ship: a row is read with the adapter of the cited snapshot, `statements` reads it through each snapshot that holds it, and the reviewer's case is a test.
+- Six security rules had no test that failed when the rule was removed: a recorded agent is never overwritten, both journal paths consult the recorded agent, a source needs the user role, a session identity mismatch is refused, and an unknown recorded name decodes nothing. Act Before Ship: one test each.
+- The Codex adapter's `locate` was not shown to ignore a path that core supplies or to read its home only from its own variables. Act Before Ship: tested; the fallback to the home folder stays, because that is where the CLI keeps its state when its own variable is unset.
+- Nothing ties a row that records a human origin to a real person beyond the imported file's own claims, so a crafted file imported under an adapter's name can source a grant or a main commission through local administration. Valid but Defer: this limit predates the step, which does not widen it, and [attested speech](<../Workspace Authority.md>) closes it.
+- The step kept four rules of the hook's earlier readers that differ from the archive, which left two meanings of what was said. Act Before Ship: the legacy runtime's own hook showed a queued human prompt as a user turn and had no rule for API error rows, analysis messages or sidechain rows, so the hook now shows a row exactly when an import would archive it, and the development guide states the four changes.
+- `hook` was a trait method with one shared implementation. Act Before Ship: it is a function of the adapter crate.
+- The Codex session kind waited up to five seconds on a busy database, for up to 12 sessions inside one hook. Act Before Ship: it does not wait and answers unknown; the wait was the database library's default and was there before the step as well.
+- The word check skipped every path containing `test` and allowed a persisted phrase in any file whose name ended alike. Act Before Ship: only named test files are skipped, a phrase is allowed only in its own file, and a test asserts both.
+- An adapter test repeated what a test through the real store pins. Act Before Ship: removed.
+- The note's call table described the design, not the contract as built, and `checkout` and `session_kind` cannot be asked of an external adapter. Act Before Ship: the table is updated, and the first commit of step 3 folds both into optional answers of `locate` and `turns`.

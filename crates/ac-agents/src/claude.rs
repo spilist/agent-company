@@ -1,4 +1,4 @@
-use super::{Agent, Decoded, Event, Hook, Lineage, Marks, Result, Tail, Turn, Vars, required};
+use super::{Agent, Decoded, Event, Lineage, Marks, Result, Tail, Turn, Vars, required};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -45,10 +45,6 @@ impl Agent for Claude {
             rollout: None,
             base: Err("this source records no selectable lineage".into()),
         }
-    }
-
-    fn hook(&self, pushed: &Value) -> Result<Option<Hook>> {
-        super::pushed(pushed)
     }
 
     fn locate(&self, _: &Vars, _: &str, transcript: Option<&str>) -> Result<PathBuf> {
@@ -99,9 +95,7 @@ impl Agent for Claude {
                 .as_str()
                 .or_else(|| row["logicalParentUuid"].as_str())
                 .and_then(|id| by_id.get(id).copied());
-            let assistant = row["type"] == "assistant";
-            let said = (assistant || row["type"] == "user").then(|| said(row, assistant));
-            if let Some(Ok(Some(("message", _, origin, content)))) = said {
+            if let Ok(Some(("message", _, origin, content))) = message(row) {
                 let text = super::text(&content, "text");
                 if !text.is_empty() {
                     turns.push(Turn { origin, text });
@@ -146,17 +140,15 @@ fn message(record: &Value) -> Result<Option<Message>> {
     if !(assistant || record["type"] == "user") || record["isSidechain"] == true {
         return Ok(None);
     }
-    let said = said(record, assistant)?;
-    Ok(said.filter(|_| record["isApiErrorMessage"] != true))
-}
-
-fn said(record: &Value, assistant: bool) -> Result<Option<Message>> {
     let blocks = match &record["message"]["content"] {
         Value::String(text) => vec![json!({"type": "text", "text": text})],
         Value::Array(blocks) => blocks.clone(),
         _ => return Err("message content must be text or an array".into()),
     };
     let has = |kind: &str| blocks.iter().any(|block| block["type"] == kind);
+    if record["isApiErrorMessage"] == true {
+        return Ok(None);
+    }
     if !assistant {
         // Tool results travel as user-role rows; like Codex tool outputs they are not messages.
         if blocks.iter().all(|block| block["type"] == "tool_result") {

@@ -42,7 +42,15 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
         .iter()
         .zip(mentions)
         .map(|(entry, mentions)| {
-            let marks = ac_agents::marks(entry.agent.as_deref(), &entry.event);
+            let read =
+                |source: &super::Source| ac_agents::marks(source.agent.as_deref(), &entry.event);
+            let owned = |marks: &ac_agents::Marks| *marks != Default::default();
+            let marks = entry
+                .sources
+                .iter()
+                .map(read)
+                .find(owned)
+                .unwrap_or_default();
             origin::Row {
                 person: marks.person,
                 marked: origin::marked(

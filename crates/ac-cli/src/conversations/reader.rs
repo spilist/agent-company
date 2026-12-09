@@ -24,12 +24,12 @@ pub(crate) fn names_agents(db: &Connection) -> Result<bool> {
     Ok(db.query_row(column, [], |row| row.get(0))?)
 }
 
-pub(crate) fn agent_of(db: &Connection, named: bool, sequence: i64) -> Result<Option<String>> {
-    if !named {
+pub(crate) fn snapshot_agent(db: &Connection, digest: &str) -> Result<Option<String>> {
+    if !names_agents(db)? {
         return Ok(None);
     }
-    let recorded = "SELECT max(s.agent) FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1";
-    Ok(db.query_row(recorded, [sequence], |row| row.get(0))?)
+    let recorded = "SELECT agent FROM snapshots WHERE digest = ?1";
+    Ok(db.query_row(recorded, [digest], |row| row.get(0))?)
 }
 
 pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
@@ -89,19 +89,21 @@ fn read_view(
     for row in rows {
         let (sequence, encoded) = row?;
         let event: Event = serde_json::from_str(&encoded)?;
-        let mut sources = transaction.prepare(
-            "SELECT snapshot, line FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line",
-        )?;
+        let mut sources = transaction.prepare(if named {
+            "SELECT o.snapshot, o.line, s.agent FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
+        } else {
+            "SELECT snapshot, line, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
+        })?;
         let sources = sources
             .query_map([sequence], |row| {
                 Ok(Source {
                     snapshot: row.get(0)?,
                     line: row.get(1)?,
+                    agent: row.get(2)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         entries.push(Entry {
-            agent: agent_of(&transaction, named, sequence)?,
             event,
             sources,
             selected: head.as_ref().map(|_| selected.contains(&sequence)),

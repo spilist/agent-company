@@ -82,7 +82,6 @@ pub trait Agent: Sync {
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
     fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
-    fn hook(&self, pushed: &Value) -> Result<Option<Hook>>;
     fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Result<PathBuf>;
     fn checkout(&self, _: &Vars, _: &str) -> Option<String> {
         None
@@ -133,7 +132,7 @@ pub fn record(recorded: Option<&str>, record: &Value) -> Result<Decoded> {
     agent.decode(record)
 }
 
-fn pushed(event: &Value) -> Result<Option<Hook>> {
+pub fn hook(event: &Value) -> Result<Option<Hook>> {
     let moment = match (event["hook_event_name"].as_str(), event["source"].as_str()) {
         (Some("UserPromptSubmit"), _) => Moment::Prompt,
         (Some("SessionStart"), Some("startup")) => Moment::Start,
