@@ -1,6 +1,7 @@
 This draft takes a new person from a machine with nothing of ac on it to one worker session that takes a task in their own repository, reports it and is closed.
 It follows the [onboarding walk](<design/qualification/Onboarding Walk.md>) of 2026-12-10, whose step numbers appear in brackets, and it is a draft until someone other than its author has followed it.
 Everything here runs on one Linux machine over loopback; the [operations guide](../web/Workspace.md) owns Tailscale, services, upgrades and the main role.
+[Install](Install.md) owns connecting any further machine, including how overlord is built and made a service, and how a session there registers.
 
 ## Before you start
 
@@ -12,7 +13,7 @@ Install these yourself; ac installs none of them.
 - [rustup](https://rustup.rs) and a C compiler.
 - Node.js with npm; the walk used 24.22.3 and the repository pins the version in `.node-version`.
 - tmux 3.2 or newer, and jq.
-- [Overlord](https://github.com/corca-ai/overlord), by its README; the walk used an installed binary and did not follow that README.
+- [Overlord](https://github.com/corca-ai/overlord); [Install](Install.md#overlord) builds it from source and runs it as a service.
 - Claude Code, logged in to your account; Codex has a worker adapter and was not walked.
 - Read access to the ac repository on GitHub, which is private.
 
@@ -139,5 +140,5 @@ ac slot release TOKEN
 ## Not covered
 
 This draft stops at the first report.
-Assessing a report, running a main session, delivering your messages to sessions, standing checks, more than one worker at a time and any second machine are in the [operations guide](../web/Workspace.md) and were not part of the walk.
+Assessing a report, running a main session, delivering your messages to sessions, standing checks and more than one worker at a time are in the [operations guide](../web/Workspace.md) and were not part of the walk; a second machine is in [Install](Install.md).
 An `ac init` command that would make the checks of this page before anything is claimed is [described in the walk](<design/qualification/Onboarding Walk.md#what-ac-init-would-do>) and does not exist.
