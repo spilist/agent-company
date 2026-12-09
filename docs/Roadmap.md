@@ -14,7 +14,7 @@ Use actual owned inputs and representative violations to qualify each tool befor
 | Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
 | Rust | Cargo-deny now checks advisories and sources; reconsider nextest and build/cache tools when a measured bottleneck justifies them. |
 | Web | Oxlint and rev-dep complement type, accessibility and browser checks; qualify tsrs when stable and useful for the Svelte integration. |
-| Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced. |
+| Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced; move the remaining domains to the [translated rules and single comparison](<design/Proofs Replace Tests.md>). |
 | Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
 | CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
 
