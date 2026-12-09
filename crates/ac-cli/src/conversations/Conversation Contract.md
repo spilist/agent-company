@@ -20,9 +20,13 @@ The crate exposes the trait, the registry and the record types and keeps each ad
 `decode` receives one complete source record and answers the session when the record names it, the event with the provider's content and record preserved, and the record's ordinal and rollback mark.
 `lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.
 `owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
-The archive records no adapter with a snapshot or an event, so three registry functions decide for stored rows exactly as the readers did before they moved.
-`marks` asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` decodes an exact source record with the Codex adapter alone.
-A row that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
+Every import records its adapter's registry name in the nullable `agent` column of `snapshots`, and an import of bytes that were recorded without one fills it in.
+The first import by a binary that knows the column adds it to an existing store, and the schema version stays, because a binary refuses every version it does not know.
+An older binary therefore reads and writes such a store as before: it ignores the column, and the snapshots it records have no adapter.
+An event's adapter is the one recorded on any snapshot that holds it, and the registry functions `marks`, `citable` and `record` ask that adapter alone, so a Claude Code record is read back exactly and can be admitted as a journal source.
+Without a recorded adapter they decide by row shape, exactly as the readers did before they moved.
+`marks` then asks the adapters in order which one owns the row: the Claude Code adapter owns a row with a `uuid` and a `sessionId`, and the Codex adapter owns a message or tool-call payload with an `id`; `citable` holds the journal's source rule; `record` then decodes an exact source record with the Codex adapter alone.
+A row with no recorded adapter that no adapter owns has no marks, so its sender is unknown, and it is never a person's source; a native workspace comment is not an adapter's row and keeps its own role check in the journal.
 Only adapters compiled into ac exist, so every record of a person comes from one, and [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) still decides what the marks mean.
 `hook` turns what a CLI's hook passed into one event: its moment (prompt, start, resume, clear or compact), the session, the CLI's turn identity when it has one, the prompt of a prompt moment, and the transcript path when the CLI supplies it; anything else the CLI reports is no event.
 `locate` answers the path of a session's append-only file, and an adapter reads its own home from its own environment variables through the lookup it is given, so the caller supplies no agent's home.
@@ -30,7 +34,7 @@ Only adapters compiled into ac exist, so every record of a person comes from one
 The pushed event carries neither: the [context hook](#context-hook-recovery) never asks the kind of the session that pushed it, the earlier rows it asks about were stored without one, and the checkout of the pushing session is the working directory that the entry script gives the hook process.
 `turns` answers the shown messages of the selected branch among the records it is given, oldest first, each with user, unknown or assistant origin, through the classifier `decode` uses but without the identity and time that only an archived event needs.
 Where the hook's earlier readers and the archive disagree, `turns` keeps the earlier rule: a Claude Code prompt queued while a turn ran is not shown, and an API error row or a Codex analysis-channel message can be the last assistant message.
-The adapter recorded with each snapshot, a noninteractive run and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
+A noninteractive run and external adapters are later steps of the [extension structure](<../../../../docs/design/Extension Structure.md>).
 
 ## Sources and reception
 

@@ -10,7 +10,7 @@ fn metadata_beyond_the_bounded_prelude_is_unavailable() {
     let digest = crate::storage::digest(data.as_bytes());
     let path = dir.path().join("sources").join(format!("{digest}.jsonl"));
     std::fs::write(&path, data.as_bytes()).unwrap();
-    let error = super::verify(dir.path(), &digest, "s", 66, None).unwrap_err();
+    let error = super::verify(dir.path(), &digest, "s", 66, None, None).unwrap_err();
     assert!(error.to_string().contains("first 64 records"));
 }
 
@@ -29,6 +29,6 @@ fn nonregular_source_is_rejected_without_waiting_for_a_writer() {
             .success()
     );
     let started = std::time::Instant::now();
-    assert!(super::verify(dir.path(), &digest, "session", 1, None).is_err());
+    assert!(super::verify(dir.path(), &digest, "session", 1, None, None).is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }

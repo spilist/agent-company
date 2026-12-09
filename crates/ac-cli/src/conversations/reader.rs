@@ -19,6 +19,19 @@ pub(crate) fn exact_index(db: &Connection) -> Result<bool> {
     }
 }
 
+pub(crate) fn names_agents(db: &Connection) -> Result<bool> {
+    let column = "SELECT count(*) FROM pragma_table_info('snapshots') WHERE name = 'agent'";
+    Ok(db.query_row(column, [], |row| row.get(0))?)
+}
+
+pub(crate) fn agent_of(db: &Connection, named: bool, sequence: i64) -> Result<Option<String>> {
+    if !named {
+        return Ok(None);
+    }
+    let recorded = "SELECT max(s.agent) FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1";
+    Ok(db.query_row(recorded, [sequence], |row| row.get(0))?)
+}
+
 pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
     read_view(root, session, around, false)
 }
@@ -71,6 +84,7 @@ fn read_view(
     let rows = query.query_map([session], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
+    let named = names_agents(&transaction)?;
     let mut entries = Vec::new();
     for row in rows {
         let (sequence, encoded) = row?;
@@ -87,6 +101,7 @@ fn read_view(
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         entries.push(Entry {
+            agent: agent_of(&transaction, named, sequence)?,
             event,
             sources,
             selected: head.as_ref().map(|_| selected.contains(&sequence)),

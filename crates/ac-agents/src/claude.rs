@@ -7,12 +7,6 @@ use std::{
 
 pub struct Claude;
 
-/// The original row of an event this adapter archived.
-pub(super) fn row(event: &Event) -> Option<&Value> {
-    let row = &event.record["payload"];
-    Claude.owns(row).then_some(row)
-}
-
 impl Agent for Claude {
     fn decode(&self, record: &Value) -> Result<Decoded> {
         Ok(Decoded {

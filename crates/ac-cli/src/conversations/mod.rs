@@ -18,7 +18,7 @@ use std::{
 
 pub use ac_agents::Event;
 pub(crate) use ac_agents::{citable, record as decode_record};
-pub(crate) use reader::exact_index;
+pub(crate) use reader::{agent_of, exact_index, names_agents};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Statement, statements};
@@ -35,6 +35,8 @@ pub struct Source {
 
 #[derive(Debug, Serialize)]
 pub struct Entry {
+    #[serde(skip)]
+    pub agent: Option<String>,
     pub event: Event,
     pub sources: Vec<Source>,
     pub selected: Option<bool>,

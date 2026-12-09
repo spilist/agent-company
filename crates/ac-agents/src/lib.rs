@@ -90,7 +90,9 @@ pub trait Agent: Sync {
     fn turns(&self, records: &[Value]) -> Vec<Turn>;
 }
 
-const AGENTS: [(&str, &dyn Agent); 2] = [("claude", &claude::Claude), ("codex", &codex::Codex)];
+type Named = (&'static str, &'static dyn Agent);
+
+static AGENTS: [Named; 2] = [("claude", &claude::Claude), ("codex", &codex::Codex)];
 
 pub fn ids() -> impl Iterator<Item = &'static str> {
     AGENTS.iter().map(|(id, _)| *id)
@@ -103,13 +105,16 @@ pub fn agent(name: &str) -> Option<&'static dyn Agent> {
         .map(|(_, agent)| *agent)
 }
 
-fn owner(event: &Event) -> Option<&'static dyn Agent> {
-    let owns = |(_, agent): &&(&str, &'static dyn Agent)| agent.owns(&event.record["payload"]);
-    AGENTS.iter().find(owns).map(|(_, agent)| *agent)
+fn owner(recorded: Option<&str>, event: &Event) -> Option<&'static Named> {
+    let owns = |(id, agent): &&Named| match recorded {
+        Some(name) => *id == name,
+        None => agent.owns(&event.record["payload"]),
+    };
+    AGENTS.iter().find(owns)
 }
 
-pub fn marks(event: &Event) -> Marks {
-    owner(event).map_or_else(Marks::default, |agent| {
+pub fn marks(recorded: Option<&str>, event: &Event) -> Marks {
+    owner(recorded, event).map_or_else(Marks::default, |(_, agent)| {
         agent.marks(&event.record["payload"])
     })
 }
@@ -117,13 +122,15 @@ pub fn marks(event: &Event) -> Marks {
 /// Whether journal admission may cite the event as a person's source. Codex events keep the
 /// role-only rule until their origin migration; a Claude Code event needs a recorded human origin;
 /// an event no adapter owns is never a source.
-pub fn citable(event: &Event) -> bool {
-    let owned = event.role == "user" && owner(event).is_some();
-    owned && (event.origin == "user" || claude::row(event).is_none())
+pub fn citable(recorded: Option<&str>, event: &Event) -> bool {
+    let owner = owner(recorded, event).filter(|_| event.role == "user");
+    owner.is_some_and(|(id, _)| event.origin == "user" || *id == "codex")
 }
 
-pub fn record(record: &Value) -> Result<Decoded> {
-    codex::Codex.decode(record)
+pub fn record(recorded: Option<&str>, record: &Value) -> Result<Decoded> {
+    let name = recorded.unwrap_or("codex");
+    let agent = agent(name).ok_or_else(|| format!("unknown agent {name}"))?;
+    agent.decode(record)
 }
 
 fn pushed(event: &Value) -> Result<Option<Hook>> {

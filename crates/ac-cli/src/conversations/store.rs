@@ -59,6 +59,9 @@ fn ingest(
     if !super::reader::exact_index(&transaction)? {
         return Err("Conversation occurrence index has an unexpected definition".into());
     }
+    if !super::reader::names_agents(&transaction)? {
+        transaction.execute_batch("ALTER TABLE snapshots ADD COLUMN agent TEXT")?;
+    }
     let action = if let Some((selected, expected)) = selection {
         let current: Option<String> = transaction
             .query_row(
@@ -83,9 +86,9 @@ fn ingest(
     for snapshot in snapshots {
         let placement = place(&transaction, &archive, snapshot, &mut created)?;
         transaction.execute(
-            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(digest) DO NOTHING",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records.len())?, i64::try_from(snapshot.events.len())?],
+            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
+            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records.len())?, i64::try_from(snapshot.events.len())?, snapshot.agent],
         )?;
         let mut inserted = 0;
         let mut replayed = 0;
