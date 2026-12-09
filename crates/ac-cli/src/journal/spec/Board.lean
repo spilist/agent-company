@@ -122,7 +122,7 @@ theorem unrelated_work_is_not_concerned (names : List String) (journal : List Wo
 /-- How a question reads to the one looking at it. -/
 inductive Asking where
   | answered | superseded | stale | waiting | yours
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def asking (answered superseded current mine : Bool) : Asking :=
   if answered then .answered
@@ -140,7 +140,7 @@ theorem only_the_respondent_of_a_current_open_question_is_asked
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- What a conversation shows as its standing on the board. -/
 inductive Status where
@@ -244,7 +244,7 @@ def Status.label (spoken : Bool) : Status → String
 /-- How a message stands against what has been adopted and interpreted so far. -/
 inductive Mark where
   | uncovered | recent | covered
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- `adopted` and `interpreted` count the messages the adopted knowledge and the latest
 interpretation read; `index` is the message's place in its conversation from zero. -/
@@ -267,7 +267,7 @@ theorem a_message_is_recent_exactly_within_adoption_and_from_the_count_interpret
 
 inductive Level where
   | ok | attention | unknown
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- The order standing conditions are listed in; lower comes first. -/
 def urgency : Level → Nat

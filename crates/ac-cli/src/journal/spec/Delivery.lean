@@ -5,7 +5,7 @@ namespace AcDelivery
 
 inductive Availability where
   | idle | busy | question | unavailable
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def canStart (availability : Availability) : Bool := availability == .idle
 
@@ -41,15 +41,15 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
 
 inductive Phase where
   | pending | uncertain | submitted | received | stale | retryable
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Action where
   | begin | submit | receive | invalidate | retry
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Guard where
   | identity | routed | resolver | notSubmitted | quiescent
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale, .retryable]
 def actions : List Action := [.begin, .submit, .receive, .invalidate, .retry]
@@ -130,7 +130,7 @@ theorem a_received_attempt_always_reads_as_received (current : Bool) :
 /-- What an attempt's reader is told beside its phase. -/
 inductive Note where
   | paused | unread | read | acknowledged | none
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def note (phase : Phase) (current received : Bool) : Note :=
   if current && phase == .uncertain && !received then .paused

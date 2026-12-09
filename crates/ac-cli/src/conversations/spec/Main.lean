@@ -41,7 +41,7 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (Translate.casesJson [("conversations", rules)]).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("conversations", rules)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: conversationspec generate | check-generated | cases"

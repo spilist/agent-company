@@ -191,7 +191,9 @@ test: .tools/lib/tla2tools.jar
 		for model in "$$spec"/*.tla; do [ -e "$$model" ] || continue; name="$$(basename "$$model" .tla)"; \
 			java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" "$(CURDIR)/$$model"; \
 		done; $(MAKE) --no-print-directory broken-models SPECS="$$spec"; fi
+	@$(MAKE) --no-print-directory formal
 	cargo test --locked --lib $(subst /,::,$(D))::
+	cargo test --locked --lib every_translated_rule
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
 verify:

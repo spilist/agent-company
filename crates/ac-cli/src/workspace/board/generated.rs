@@ -4,7 +4,7 @@ use crate::workspace::types::{Attention, Level};
 
 /// Work that no longer changes: accepted by its consumer or cancelled.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn finished(x: Phase) -> bool {
     match x {
         Phase::Accepted => true,
@@ -15,7 +15,7 @@ pub fn finished(x: Phase) -> bool {
 
 /// A goal is closed once it has work and all of it is finished.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn goal_closed(work: &[Phase]) -> bool {
     !work.is_empty() && work.iter().all(|&a| finished(a))
 }
@@ -23,7 +23,7 @@ pub fn goal_closed(work: &[Phase]) -> bool {
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
 /// `none` is a time that could not be read.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn earlier(frame: u64, x: Option<u64>) -> bool {
     match x {
         Some(entry) => entry < frame,
@@ -34,7 +34,7 @@ pub fn earlier(frame: u64, x: Option<u64>) -> bool {
 /// An interpretation stands while the conversation's basis is the one it read and every journal
 /// entry about the work it concerns was recorded before it.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn frame_current(basis: bool, frame: Option<u64>, entries: &[Option<u64>]) -> bool {
     basis && (match frame {
         Some(entry) => entries.iter().all(|&a| earlier(entry, a)),
@@ -52,22 +52,22 @@ pub struct Work {
 /// What an interpretation names: its conversation's target, its links, and what that conversation
 /// was interpreted into. `interpretations` pairs a conversation with the mission or task made from it.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn named(thread: &str, target: &Option<String>, links: &[String], interpretations: &[(String, String)]) -> Vec<String> {
     [[target.to_owned().into_iter().collect::<Vec<_>>(), links.to_owned()].concat(), (&interpretations.iter().filter(|&x_1| (*(&x_1.0) == *thread)).cloned().collect::<Vec<_>>()).iter().map(|x| x.1.to_owned()).collect::<Vec<_>>()].concat()
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn touches(names: &[String], work: &Work) -> bool {
-    names.iter().any(|candidate| *candidate == *(&work.task)) || names.iter().any(|candidate| *candidate == *(&work.mission))
+    names.iter().any(|candidate| *candidate == *(&work.task)) || names.iter().any(|candidate_1| *candidate_1 == *(&work.mission))
 }
 
 /// What an interpretation concerns: what it names, each named task's mission, and each named
 /// mission's tasks. Missions and tasks are told apart by the journal, not by how they were named:
 /// their ids are request keys, which the journal keeps distinct.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn concerned(names: &[String], journal: &[Work]) -> Vec<String> {
     [names.to_owned(), (&journal.iter().filter(|&work_1| touches(names, work_1)).cloned().collect::<Vec<_>>()).iter().flat_map(|work| vec![work.task.to_owned(), work.mission.to_owned()]).collect::<Vec<_>>()].concat()
 }
@@ -84,7 +84,7 @@ pub enum Asking {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> Asking {
     if answered {
         Asking::Answered
@@ -141,13 +141,13 @@ pub struct Thread {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn assessing(t: &Thread) -> bool {
     (t.phase == Some(Phase::Reported)) && t.consumer
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn status(t: &Thread) -> Status {
     if t.asked {
         Status::YourDecision
@@ -192,13 +192,13 @@ pub fn status(t: &Thread) -> Status {
 
 /// Whether the conversation is counted among those that need the viewer.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn needs_me(t: &Thread) -> bool {
     (t.asked || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn phase_label(x: Phase) -> String {
     match x {
         Phase::Ready => "Ready for pickup".to_owned(),
@@ -212,7 +212,7 @@ pub fn phase_label(x: Phase) -> String {
 
 /// The name a standing is reported under.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn status_name(x: Status) -> String {
     match x {
         Status::YourDecision => "your_decision".to_owned(),
@@ -233,7 +233,7 @@ pub fn status_name(x: Status) -> String {
 /// The words a standing is shown with; work the commander has spoken on is marked as work so its
 /// phase is not read as an answer to the message.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn status_label(spoken: bool, x: Status) -> String {
     match x {
         Status::YourDecision => "Your decision".to_owned(),
@@ -269,7 +269,7 @@ pub enum Mark {
 /// `adopted` and `interpreted` count the messages the adopted knowledge and the latest
 /// interpretation read; `index` is the message's place in its conversation from zero.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark {
     if adopted.is_some_and(|x_1| (x_1 <= index)) {
         Mark::Uncovered
@@ -282,7 +282,7 @@ pub fn mark(adopted: Option<u64>, interpreted: Option<u64>, index: u64) -> Mark 
 
 /// The order standing conditions are listed in; lower comes first.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn urgency(x: Level) -> u64 {
     match x {
         Level::Attention => 0,

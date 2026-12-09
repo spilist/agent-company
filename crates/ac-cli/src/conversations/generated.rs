@@ -7,7 +7,7 @@ pub enum Disposition {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn classify(present: bool, identical: bool) -> Disposition {
     if present {
         if identical {
@@ -28,7 +28,7 @@ pub enum HeadAction {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn classify_head(already_selected: bool, matches_expected: bool) -> HeadAction {
     if already_selected {
         HeadAction::Replay
@@ -46,7 +46,7 @@ pub enum RangeCheck {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn range_check_holds(check: RangeCheck, start: u64, stop: u64, available: u64) -> bool {
     match check {
         RangeCheck::StartsBeforeEnd => start < stop,
@@ -55,13 +55,13 @@ pub fn range_check_holds(check: RangeCheck, start: u64, stop: u64, available: u6
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn range_checks() -> Vec<RangeCheck> {
     vec![RangeCheck::StartsBeforeEnd, RangeCheck::EndsWithinSource]
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn valid_range(start: u64, stop: u64, available: u64) -> bool {
     (&range_checks()).iter().all(|&check| range_check_holds(check, start, stop, available))
 }
@@ -72,14 +72,14 @@ pub enum RetentionCheck {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn retention_check_holds(x: RetentionCheck, ordinal: u64, stop: u64) -> bool {
     ordinal < stop
 }
 
 /// Whether an event at `ordinal` lies before the cut at `stop`.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn before_cut(ordinal: u64, stop: u64) -> bool {
     retention_check_holds(RetentionCheck::BeforeEnd, ordinal, stop)
 }
@@ -107,7 +107,7 @@ pub enum Past {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn past_of(available: u64, stored: u64, tail_agrees: bool) -> Past {
     if available < stored {
         Past::Missing
@@ -123,7 +123,7 @@ pub fn past_of(available: u64, stored: u64, tail_agrees: bool) -> Past {
 /// `recorded`: the digest already has a record. `present`: the source has a container.
 /// `agrees`: the shorter of the recorded bytes and the incoming bytes is a prefix of the longer.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn store_action(recorded: bool, present: bool, stored: u64, incoming: u64, agrees: bool, past: Past) -> StoreAction {
     if recorded {
         StoreAction::Known
@@ -148,7 +148,7 @@ pub fn store_action(recorded: bool, present: bool, stored: u64, incoming: u64, a
 
 /// An unreferenced file refers to a container only when the container already holds all of it.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {
     agrees && (incoming <= stored)
 }
@@ -156,14 +156,14 @@ pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {
 /// The length to rebuild a damaged container to: the longest of its snapshots' original files
 /// that still verifies. Each original is given as its length and whether it verifies.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn rebuild_from(x: &[(u64, bool)]) -> Option<u64> {
     match &x[..] {
         [] => None,
         [(length, verifies), rest @ ..] => {
             if *verifies {
                 match rebuild_from(rest) {
-                    None => Some((*length)),
+                    None => Some(*length),
                     Some(best) => Some((*length).max(best)),
                 }
             } else {

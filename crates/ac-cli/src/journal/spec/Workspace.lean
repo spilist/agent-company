@@ -6,17 +6,17 @@ inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
   | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Guard where
   | authenticated | commander | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
   | lifecycle | enrolled | respondent
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Capability where
   | create | work | manage | assess | publish
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
@@ -69,8 +69,8 @@ theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent 
 def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
   subject && independent && complete && available && disposed && !blockers
 
-def reviewReady (required eligible : Nat) (blockers : Bool) : Bool :=
-  required ≤ 2 && eligible ≥ required && !blockers
+def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
+  needed ≤ 2 && eligible ≥ needed && !blockers
 
 theorem successful_checks_required (action : Action) (facts : Guard → Bool)
     (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :

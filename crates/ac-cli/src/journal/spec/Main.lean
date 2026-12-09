@@ -59,9 +59,9 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (Translate.casesJson [("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules),
-      ("files", AcMachineFiles.rules)]).compress
+      ("files", AcMachineFiles.rules)])).compress
     return 0
   | ["eval"] =>
     let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))

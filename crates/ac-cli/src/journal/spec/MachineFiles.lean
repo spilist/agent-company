@@ -10,14 +10,14 @@ structure Access where
   allowedPath : Bool
   confinedHandle : Bool
   supportedEntry : Bool
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def accessible (a : Access) : Bool :=
   a.authenticated && a.exposedRoot && a.allowedPath && a.confinedHandle && a.supportedEntry
 
 inductive Observation where
   | unavailable | missing | changed | observed
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def observe (reachable present stable : Bool) : Observation :=
   if !reachable then .unavailable
@@ -28,12 +28,12 @@ def observe (reachable present stable : Bool) : Observation :=
 /-- Token states describe metadata observations, not immutable-content proofs. -/
 inductive ExpectedVersion where
   | absent | invalid | different | matching
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Request where
   | metadata
   | content (version : ExpectedVersion)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def requestAllowed : Request → Bool
   | .metadata | .content .matching => true
@@ -94,11 +94,11 @@ theorem matching_content_witness :
 /-- Absent includes closed, expired and old-epoch identities; only reserve mints a fresh ID. -/
 inductive ViewState where
   | absent | reserved | active
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive ViewAction where
   | activate | renew | close
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Existing-ID transitions are atomic; authentication and expiry remain adapter facts. -/
 def viewStep : ViewState → ViewAction → Option ViewState

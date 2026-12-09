@@ -122,7 +122,7 @@ impl Facts {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn required(x: Action) -> Vec<Guard> {
     match x {
         Action::Register => vec![Guard::Commander],
@@ -160,7 +160,7 @@ pub fn required(x: Action) -> Vec<Guard> {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn guard_capability(x: Guard) -> Option<Capability> {
     match x {
         Guard::Create => Some(Capability::Create),
@@ -174,45 +174,45 @@ pub fn guard_capability(x: Guard) -> Option<Capability> {
 
 /// The delegated capability an action's decision rests on, if its rule names one.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn action_capability(a: Action) -> Option<Capability> {
     (&required(a)).iter().find_map(|&a_1| guard_capability(a_1))
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn allowed(action: Action, facts: &Facts) -> bool {
     facts.authenticated && (&required(action)).iter().all(|&a| facts.get(a))
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {
     ((actor && scope) && capability) && !revoked
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {
     (granted(actor, scope, capability, revoked) && generation) && enrolled
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {
     ((((subject && independent) && complete) && available) && disposed) && !blockers
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
-pub fn review_ready(required: u64, eligible: u64, blockers: bool) -> bool {
-    ((required <= 2) && (eligible >= required)) && !blockers
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn review_ready(needed: u64, eligible: u64, blockers: bool) -> bool {
+    ((needed <= 2) && (eligible >= needed)) && !blockers
 }
 
 /// A reading stands for the present only while its source keeps reporting: past its validity it
 /// is shown as unknown, whatever level it last carried.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn fresh(age: u64, valid: u64) -> bool {
     age <= valid
 }

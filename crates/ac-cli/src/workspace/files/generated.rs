@@ -55,13 +55,13 @@ pub enum ViewAction {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn accessible(a: &Access) -> bool {
     (((a.authenticated && a.exposed_root) && a.allowed_path) && a.confined_handle) && a.supported_entry
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn observe(reachable: bool, present: bool, stable: bool) -> Observation {
     if !reachable {
         Observation::Unavailable
@@ -75,7 +75,7 @@ pub fn observe(reachable: bool, present: bool, stable: bool) -> Observation {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn request_allowed(x: Request) -> bool {
     match x {
         Request::Metadata => true,
@@ -85,13 +85,13 @@ pub fn request_allowed(x: Request) -> bool {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn permitted(a: &Access, o: Observation, r: Request) -> bool {
     accessible(a) && ((o == Observation::Observed) && request_allowed(r))
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn bytes_readable(a: &Access, o: Observation, x: Request) -> bool {
     match x {
         Request::Metadata => false,
@@ -101,7 +101,7 @@ pub fn bytes_readable(a: &Access, o: Observation, x: Request) -> bool {
 
 /// Existing-ID transitions are atomic; authentication and expiry remain adapter facts.
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn view_step(x: ViewState, x_1: ViewAction) -> Option<ViewState> {
     match (x, x_1) {
         (_, ViewAction::Close) => Some(ViewState::Absent),
@@ -113,7 +113,7 @@ pub fn view_step(x: ViewState, x_1: ViewAction) -> Option<ViewState> {
 }
 
 #[rustfmt::skip]
-#[allow(clippy::all, unused_parens, unused_variables)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn view_authorizes(x: ViewState) -> bool {
     match x {
         ViewState::Active => true,

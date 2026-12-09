@@ -5,11 +5,11 @@ namespace AcPublication
 
 inductive File where
   | missing | matching | different
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Decision where
   | write | adopt | conflict | superseded
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def decide (current previous covered authorized reviewed : Bool) (file : File) : Decision :=
   if current && previous && covered && authorized && reviewed then
