@@ -61,7 +61,7 @@ pub fn host(base: &str) -> Result<String> {
 type Answer<T> = std::result::Result<T, String>;
 
 fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
-    let mut response = agent(10)
+    let mut response = agent(super::generated::answer_limit())
         .post(format!("{base}/api/{route}"))
         .header("x-overlord", "ac")
         .send_json(body)?;

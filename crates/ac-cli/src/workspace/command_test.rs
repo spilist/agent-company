@@ -438,11 +438,8 @@ fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_
         w.show()["threads"][0]["status"]["label"],
         "Work · In progress"
     );
-    w.apply(
-        "seen",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":"ws-request-task","comment":"request"}),
-    );
+    let read = w.show()["comments"][0]["source"]["snapshot"].clone();
+    w.apply("seen","worker-a",json!({"operation":"acknowledge","thread":"ws-request-task","comment":"request","digest":read}));
     w.apply("report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","summary":"Preserved and recovered.","evidence":[{"reference":"workspace:request","observation":"Original bytes match."}]}));
     assert_eq!(
         w.show()["threads"][0]["status"],
@@ -810,6 +807,9 @@ mod duty;
 
 #[path = "command_test/identity.rs"]
 mod identity;
+
+#[path = "command_test/drafts.rs"]
+mod drafts;
 
 #[cfg(unix)]
 #[test]

@@ -1,3 +1,4 @@
+mod amendments;
 mod authority;
 mod board;
 mod client;
@@ -5,6 +6,7 @@ mod conversation;
 mod credentials;
 mod delivery;
 mod describe;
+mod drafts;
 mod duty;
 mod generated;
 mod images;
@@ -35,6 +37,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("wiki", wiki::generated::rule),
             ("worker", worker::generated::rule),
             ("workspace", generated::rule),
+            ("compose", drafts::generated::rule),
         ],
     );
 }
@@ -122,10 +125,11 @@ pub fn run(args: &[String]) -> Result<()> {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["rules"] => print!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}",
             generated::RULES,
             wiki::RULES,
             delivery::RULES,
+            drafts::generated::RULES,
             duty::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,

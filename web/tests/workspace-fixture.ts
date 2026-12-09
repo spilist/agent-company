@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import type { Workspace } from '../src/workspace.ts';
+import { readFileSync } from 'node:fs';
+import type { Comment, Draft, Workspace } from '../src/workspace.ts';
 
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
@@ -63,15 +64,41 @@ export class Fixture {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
+  }
+  /** The new post-it input of a board, opened if it is closed. */
+  async fresh(page: Page, board = 'Main') {
+    const form = page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
+    const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+    if (await close.isVisible()) await close.click();
+    if (!await form.isVisible()) await page.getByRole('button', { name: `New post-it on ${board}`, exact: true }).click();
+    await expect(form).toBeVisible();
+    return form;
   }
   async say(page: Page, body = 'Make first use work without my help.') {
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill(body);
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const form = await this.fresh(page);
+    await form.getByRole('textbox', { name: 'New post-it', exact: true }).fill(body);
+    await form.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     return this.show().comments.at(-1)!.thread;
   }
+  /** Continues the open conversation from the input at its bottom. */
+  async reply(page: Page, body: string) {
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await pane.getByRole('textbox', { name: 'Message', exact: true }).fill(body);
+    await pane.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => this.show().comments.at(-1)?.body).toBe(body);
+  }
   thread(id: string) { return this.show().threads.find(t => t.id === id)!; }
+  /** A receiver's acknowledgement by hand of the text of a message as it reads now. */
+  read(actor: string, comment: Comment) { return this.apply(actor, { operation: 'acknowledge', thread: comment.thread, comment: comment.id, digest: comment.amended?.digest ?? comment.source.snapshot }); }
+  /** Keeps a draft as `actor` through the draft route, as another browser of that identity would. */
+  async keep(actor: string, id: string, revision: number, command: Record<string, unknown>): Promise<Draft> {
+    const token = readFileSync(join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`), 'utf8').trim();
+    const response = await fetch(`${this.origin}/agent-company/api/drafts/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ revision, command }) });
+    if (!response.ok) throw new Error(JSON.stringify(await response.json()));
+    return await response.json();
+  }
   async enroll() {
     await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: this.show().comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     const commission = this.show().commissions[0];

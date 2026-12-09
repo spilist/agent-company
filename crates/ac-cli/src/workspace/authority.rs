@@ -27,6 +27,18 @@ fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Cap
     )
 }
 
+pub fn acting(request: &Request, registered: &dyn Fn(&str) -> bool) -> Result<()> {
+    if let Some(acting) = &request.acting {
+        if request.actor != "administration" {
+            return Err("Only the administration key names an acting session".into());
+        }
+        if !generated::session_actor(acting, registered(acting)) {
+            return Err("The acting session is not a registered session".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn scope_matches(scope: &Scope, target: Option<&str>) -> bool {
     match scope {
         Scope::Company => true,

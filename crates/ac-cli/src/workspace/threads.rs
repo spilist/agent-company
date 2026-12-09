@@ -43,7 +43,7 @@ pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
 }
 pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
     let entries: Vec<(String, String)> = db
-        .prepare("SELECT id,digest FROM workspace_comments WHERE thread=?1 ORDER BY sequence")?
+        .prepare("SELECT id,COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id ORDER BY a.sequence DESC LIMIT 1),digest) FROM workspace_comments c WHERE thread=?1 ORDER BY sequence")?
         .query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(wiki::Coverage {

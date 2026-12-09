@@ -5,13 +5,13 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend
   deriving Repr, DecidableEq
 
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
-  | lifecycle | enrolled | respondent
+  | lifecycle | enrolled | respondent | author
   deriving Repr, DecidableEq
 
 inductive Capability where
@@ -20,10 +20,10 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
-  .lifecycle, .enrolled, .respondent]
+  .lifecycle, .enrolled, .respondent, .author]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .attestSource => [.commander]
@@ -36,6 +36,7 @@ def required : Action → List Guard
   | .context | .assign | .revise | .cancel | .hold => [.manage]
   | .comment | .acknowledge => [.participant]
   | .observe => [.session]
+  | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
   | .dispose => [.publish, .proposal]
   | .assess => [.assess]
@@ -106,6 +107,14 @@ theorem delegated_interpretation_witness :
 
 theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
     allowed .answer facts = false := by simp [allowed, required, h]
+
+/-- A sent message is corrected only by the identity that wrote it, so the commander's words are
+changed by the commander alone. -/
+theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts .author = false) :
+    allowed .amend facts = false := by simp [allowed, required, other]
+
+theorem an_author_amends_without_any_delegated_capability :
+    allowed .amend (fun g => g == .authenticated || g == .participant || g == .author) = true := by decide
 
 def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
   subject && independent && complete && available && disposed && !blockers
@@ -184,6 +193,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .observe => "Observe"
+  | .amend => "Amend"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -191,6 +201,7 @@ def Guard.name : Guard → String
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
+  | .author => "author"
 
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
@@ -232,7 +243,7 @@ def Action.fields : Action → List (String × String)
   | .assess => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("verdict", "crate::journal::Verdict"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
-  | .acknowledge => [("thread", "String"), ("comment", "String")]
+  | .acknowledge => [("thread", "String"), ("comment", "String"), ("digest", "String")]
   | .propose => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("markdown", "String"), ("critique", "super::wiki::Critique")]
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
   | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]
@@ -248,6 +259,7 @@ def Action.fields : Action → List (String × String)
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
   | .attestSource => [("source", "crate::journal::Source"), ("content_digest", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
+  | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
 
 def commandDescriptions : Lean.Json := Lean.Json.arr (actions.map fun a => Lean.Json.mkObj [
@@ -275,7 +287,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :

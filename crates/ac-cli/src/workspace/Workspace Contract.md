@@ -90,8 +90,23 @@ Input remains visibly unassigned when main has no binding.
 It accepts a nullable route and explicit named consumer.
 For delegated creation the body remains an assistant message; the mission's original user source comes from the creation grant, without relabeling the author's text.
 `discuss` opens a non-task target conversation; it can yield knowledge without task creation or completion.
-`comment` and `acknowledge` identify `thread`; an acknowledgement records receipt only.
+`comment` and `acknowledge` identify `thread`; an acknowledgement names the `digest` of the text its session read, the message's own or one amendment's, records receipt of that text only, and never lowers what the session already holds.
 Messages and source digests are immutable and ordered.
+`amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
+The stored message keeps its original body, source and digest, and each amendment is its own preserved record with its own digest; `show` gives the latest text as `body` and the original, the amendment's id, time and digest under `amended`.
+A conversation's coverage digest reads each message's latest text, so an amendment is new input: an earlier interpretation, proposal or question basis stops being current, while the number of messages and each message's place stay.
+An acknowledgement records which text its session holds, and `acknowledged_by` names only the sessions that hold the latest; the [delivery contract](<delivery/Delivery Contract.md>) states when a correction is delivered.
+An amendment is refused when its text is blank or the text the message already has, and when the message answers a question, because work may already rest on that answer: its author posts what changed, whoever asked replaces the question with one that names it in `supersedes`, and that question is answered.
+A workspace source names one text: a message as first sent, by its id and digest, or one amendment, by the amendment's id and digest.
+The commander's amendment is a statement by a person, so it is citable wherever a workspace user source is, and an interpretation made after a correction cites the amendment; an agent's amendment is not a user source.
+Intent keeps the text it cited: a mission revision's `original` is that text, and when the cited message has a later text the revision carries `amended` with the message and the latest amendment's id, time and digest.
+A draft is written text its author has not sent, kept in `workspace_drafts` outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery and is absent from the request log, so a removed or replaced draft leaves no text behind.
+The state and `show` carry `drafts` only for the identity that asks; each has its `id`, `revision`, the `comment` or `discuss` command that sends it, and when it was written and last changed.
+`PUT api/drafts/ID` with `revision` and `command` keeps a draft, as a new one with revision zero or in place of the revision read, and `DELETE api/drafts/ID?revision=N` removes it; both are refused when the draft changed since or belongs to another identity.
+A `comment` or `discuss` posted under a draft's id sends it: the posted command must equal the stored one, and the message and the draft's removal commit together, so a draft leaves exactly as stored and once.
+Keeping a draft also refuses an id over 96 bytes and an unknown image; no test holds those two refusals, and the send checks both again.
+A draft kept or removed changes the state tag of every identity, so every open page reads its own unchanged view once more and learns only that the store changed.
+One identity keeps at most 200 drafts, each within a message's size; [Compose.lean](<../journal/spec/Compose.lean>) holds who keeps, changes, removes and sends a draft and when an amendment is refused.
 Images are authenticated, content-addressed stored bytes linked to the preserved message; they can be downloaded through `workspace image` for agent inspection.
 `frame` records agent-authored title, summary, next condition and attention ownership against the exact thread basis.
 `interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
@@ -170,6 +185,8 @@ Historical heads remain visible but cannot be represented as current evidenced k
 
 Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
 Schema 12 reduces a delivery attempt to when it was sent and seen, as the [delivery contract](<delivery/Delivery Contract.md>) states.
+Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
+Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
 The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
@@ -183,6 +200,7 @@ The journal model governs task transitions; the publication model and its limits
 
 [HTTP/CLI process tests](command_test.rs) cover identity spoofing, scoped and revoked grants, competing pickup, stale bases, rollback, receipt replay, interrupted publication, writer acquisition in both orders, and stopped-server behavior.
 [Delegation observations](command_test/delegation.rs) positively reach technical assessment and adoption after initial grants and adopt a document without a task.
+[Draft observations](command_test/drafts.rs) keep, change, remove and send a draft, refuse another identity, a stale revision, a spent id and the two-hundred-and-first draft, and compare the message record before and after; [intent observations](command_test/intent.rs) cite an amendment, read the mark on earlier intent and refuse an amended answer.
 They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.

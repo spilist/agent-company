@@ -48,15 +48,14 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'I have linked the goal and will inspect the installation path.' });
     await expect(page.getByText('EARLIER INTERPRETATION · NEW CONTEXT')).toBeVisible();
     await f.frame(thread);
-    await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
-    await page.getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') });
+    await (await f.fresh(page)).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') });
     await expect(page.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
     const sibling = await f.say(page, 'A separate installation observation with an attachment.');
     expect(sibling).not.toBe(thread);
     await expect(page.getByAltText('Attached to this message')).toBeVisible();
     expect(f.show().comments.at(-1)!.images).toHaveLength(1);
     const before = f.thread(thread).basis;
-    await f.say(page, 'This correction belongs only to the second conversation.');
+    await f.reply(page, 'This correction belongs only to the second conversation.');
     expect(f.thread(thread).basis).toEqual(before);
     expect(f.show().journal.tasks).toHaveLength(1);
     expect(f.show().journal.tasks[0].id).toBe(task.result.object);
@@ -95,15 +94,17 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
   try {
     await f.start(); await f.connect(page);
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Written message', exact: true })).toContainText('Sending');
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeVisible();
     await page.getByRole('button', { name: 'Company and connection', exact: true }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.getByLabel('Access key', { exact: true }).fill(f.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
+    const held = (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true });
+    await held.fill('Held back'); await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
     await page.reload();
     await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
@@ -112,13 +113,13 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText(/^Updated /)).toBeVisible({ timeout: 15000 });
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
-    await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
+    await expect((await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true })).toHaveValue('');
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
   } finally { await f.close(); }
@@ -175,7 +176,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     await page.getByRole('button', { name: 'Download Markdown ↗', exact: true }).click();
     const downloaded = await downloadPromise;
     expect(await readFile((await downloaded.path())!, 'utf8')).toContain('canonical instruction');
-    await f.say(page, 'A new installer contradicts the previous conclusion.');
+    await f.reply(page, 'A new installer contradicts the previous conclusion.');
     await expect(page.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
     expect(f.show().journal.tasks).toHaveLength(0);
     expect(f.show().wiki.publications[0].id).toBe(published.key);
@@ -211,13 +212,13 @@ test('a shared question exposes every affected identity and context from the ove
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
     await page.getByRole('button', { name: 'Work & evidence', exact: true }).click();
     await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
-    await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not sent: AC_OVERLORD is not set')).toBeVisible();
+    await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not delivered: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await f.close(); }
 });
 
-for (const switchContext of [false, true]) test(`a successful receipt preserves a newer draft${switchContext ? ' after leaving and reopening the same conversation' : ' in the current conversation'}`, async ({ page }) => {
+for (const switchContext of [false, true]) test(`a message being sent leaves the input free for a newer draft${switchContext ? ' after leaving and reopening the same conversation' : ' in the current conversation'}`, async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page);
@@ -229,17 +230,21 @@ for (const switchContext of [false, true]) test(`a successful receipt preserves 
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await waiting;
+    const leaving = page.getByRole('group', { name: 'Written message', exact: true });
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
     if (switchContext) {
-      await page.getByRole('button', { name: 'New post-it ＋', exact: true }).click();
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('The submitted message.');
+      await expect(leaving).toContainText('The submitted message.');
+      await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
     } else await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
     const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
     release();
-    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+    await expect(leaving).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
@@ -342,7 +347,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const page = await known.newPage();
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New post-it on Main', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await f.say(page, 'Signed in by tailnet identity.');
     await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
@@ -354,7 +359,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const visitor = await other.newPage();
     await visitor.goto(`${f.origin}/agent-company/`);
     await expect(visitor.getByLabel('Access key', { exact: true })).toBeVisible();
-    await expect(visitor.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
+    await expect(visitor.getByRole('button', { name: 'New post-it on Main', exact: true })).toHaveCount(0);
     await other.close();
   } finally { await f.close(); }
 });

@@ -25,6 +25,8 @@ export interface MissionRevision {
   revision: number; title: string; intent: string; actor: string; recorded_at: string;
   source: { session: string; event: string; snapshot: string };
   original: Original; before: Original[]; after: Original[];
+  /** The later text of the cited message, when its author amended it after the text this revision cites. */
+  amended?: { message: string; id: string; at: string; digest: string };
 }
 export interface Journal {
   schema: 'ac.journal.v1'; store: string; observed_at: string;

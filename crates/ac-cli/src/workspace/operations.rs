@@ -50,14 +50,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
     let administrator = commander || request.actor == "administration";
-    if let Some(acting) = &request.acting {
-        if request.actor != "administration" {
-            return Err("Only the administration key names an acting session".into());
-        }
-        if !generated::session_actor(acting, registered(acting)) {
-            return Err("The acting session is not a registered session".into());
-        }
-    }
+    authority::acting(request, &registered)?;
     let assigned: Option<String> = if let Some(thread) = request.command.thread() {
         db.query_row(
             "SELECT session FROM workspace_threads WHERE id=?1",
@@ -89,6 +82,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     super::lifecycle::authority(db, request, &mut facts)?;
     facts.lifecycle &= commander || session;
     super::conversation::authority(db, request, &mut facts)?;
+    super::amendments::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), &facts) {
         return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
     }
@@ -239,6 +233,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
+        Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment {
             thread,
             body,
@@ -254,7 +249,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(json!({"thread":thread,"comment":request.key}))
         }
-        Command::Acknowledge { thread, comment } => {
+        Command::Acknowledge {
+            thread,
+            comment,
+            digest,
+        } => {
             if !session {
                 return Err("Only registered participants record delivery acknowledgements".into());
             }
@@ -266,7 +265,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if !exists {
                 return Err("Acknowledgement must identify a message in this conversation".into());
             }
-            db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at) VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",params![request.actor,comment,at])?;
+            let read = super::amendments::version(db, comment, digest)?;
+            let held = super::delivery::held(db, &request.actor, comment)?;
+            let holds = i64::try_from(super::delivery::generated::acknowledged(held, read))?;
+            db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",params![request.actor,comment,at,holds])?;
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {
@@ -452,6 +454,30 @@ fn append_with_images(
     if !body.is_empty() {
         content.insert(0, json!({"type":"text","text":body}));
     }
+    let (encoded, digest) = event(request, thread, body, content, at, None)?;
+    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![request.key,thread,request.actor,body,at,encoded,digest])?;
+    Ok(Source {
+        session: "ac.workspace".into(),
+        event: request.key.clone(),
+        snapshot: digest,
+    })
+}
+
+/// The preserved record of a message or of an amendment of the message `amends`, and its digest.
+pub(super) fn event(
+    request: &Request,
+    thread: &str,
+    body: &str,
+    content: Vec<Value>,
+    at: &str,
+    amends: Option<&str>,
+) -> Result<(String, String)> {
+    let mut record =
+        json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body});
+    if let Some(comment) = amends {
+        record["amends"] = json!(comment);
+    }
     let event = Event {
         id: request.key.clone(),
         timestamp: at.into(),
@@ -464,15 +490,9 @@ fn append_with_images(
         .into(),
         origin: "ac.workspace".into(),
         content,
-        record: json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body}),
+        record,
     };
     let encoded = serde_json::to_string(&event)?;
     let digest = storage::digest(encoded.as_bytes());
-    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![request.key,thread,request.actor,body,at,encoded,digest])?;
-    Ok(Source {
-        session: "ac.workspace".into(),
-        event: request.key.clone(),
-        snapshot: digest,
-    })
+    Ok((encoded, digest))
 }

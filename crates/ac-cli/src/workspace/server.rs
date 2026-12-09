@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderValue, Request as HttpRequest, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +25,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tower_http::services::ServeDir;
+
+mod drafts;
 
 struct App {
     root: PathBuf,
@@ -110,6 +112,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/state", get(snapshot))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
+        .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/wiki/{id}", get(document))
         .route(
