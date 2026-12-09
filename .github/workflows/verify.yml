@@ -28,7 +28,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: verify-${{ runner.os }}-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.lock') }}
+          key: verify-${{ runner.os }}-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: crates/ac-cli/src/**/spec/.lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('crates/ac-cli/src/**/spec/*.lean', 'crates/ac-cli/src/**/spec/lakefile.toml', 'crates/ac-cli/src/**/spec/lakefile.lean', 'crates/ac-cli/src/**/spec/lake-manifest.json') }}
+          restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version

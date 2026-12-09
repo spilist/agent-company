@@ -24,6 +24,7 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
+The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Versions
 
