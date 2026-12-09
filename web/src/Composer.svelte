@@ -42,7 +42,7 @@
   .composer { width: min(880px, 100%); background: #fff; padding: 8px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 6px; align-items: end; }
   .context { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: #666; font-size: 12px; line-height: 1.3; }.context > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.context strong { color: #1c1c1c; }.context button { margin-left: auto; border: 0; background: none; white-space: nowrap; padding: 0 4px; min-height: 0; color: #1a4fa0; font-size: 12px; }
   .input-row, .composer-foot { display: contents; }textarea { grid-column: 2; grid-row: 2; min-width: 0; min-height: 42px; max-height: 168px; field-sizing: content; resize: none; font-size: 15px; line-height: 1.4; padding: 9px 10px; border-radius: 10px; }textarea::placeholder { color: #777; }
-  .send, .attach { height: 42px; min-width: 42px; padding: 0; border-radius: 10px; font-size: 18px; line-height: 1; }.send { grid-column: 3; grid-row: 2; background: #1c1c1c; color: #fff; border-color: #1c1c1c; }.send:hover { background: #333; }.attach { grid-column: 1; grid-row: 2; background: #f6f6f6; }
+  .send, .attach { height: 42px; min-width: 42px; padding: 0; border-radius: 10px; font-size: 18px; line-height: 1; }.send { grid-column: 3; grid-row: 2; background: #1a5fb4; color: #fff; border-color: #1a5fb4; }.send:hover { background: #1a4fa0; }.attach { grid-column: 1; grid-row: 2; background: #f6f6f6; }
   input { display: none; }.hint { display: none; }.image-chip { grid-column: 2; justify-self: start; font-size: 12px; padding: 2px 5px; }.problem { grid-column: 1 / -1; margin: 4px 0 0; font-size: 13px; color: #b3261e; }
   @media (max-width: 650px) { textarea { font-size: 16px; } }
 </style>

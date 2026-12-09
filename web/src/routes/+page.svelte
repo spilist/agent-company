@@ -220,7 +220,7 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(body) { margin: 0; font: 15px/1.6 system-ui, sans-serif; color: #1c1c1c; background: #fff; }
+  :global(body) { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1c1c1c; background: #fff; }
   :global(button), :global(input), :global(textarea), :global(select) { font: inherit; }
   :global(button) { cursor: pointer; color: #1c1c1c; background: #fff; border: 1px solid #bbb; padding: 4px 12px; border-radius: 6px; }
   :global(button:hover) { background: #f6f6f6; }
@@ -228,8 +228,12 @@
   :global(input), :global(textarea), :global(select) { width: 100%; min-width: 0; color: #1c1c1c; background: #fff; border: 1px solid #bbb; border-radius: 6px; padding: 7px 9px; }
   :global(label) { display: grid; gap: 4px; font-size: 13px; }
   :global(a) { color: #1a4fa0; }
+  :global(summary) { list-style: none; }
+  :global(summary::-webkit-details-marker) { display: none; }
+  :global(summary::before) { content: '▸ '; color: #999; }
+  :global(details[open] > summary::before) { content: '▾ '; }
   :global(:focus-visible) { outline: 2px solid #1a4fa0; outline-offset: 2px; }
-  :global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+  :global(.prose) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   :global(.muted) { color: #666; font-size: 12px; line-height: 1.5; }
   :global(.primary) { background: #1c1c1c; color: #fff; border-color: #1c1c1c; }
   :global(code) { overflow-wrap: anywhere; }
