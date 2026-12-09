@@ -121,9 +121,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .nest("/agent-company/api", api)
         .nest_service(
             "/agent-company",
-            ServeDir::new(&assets).fallback(get(move |headers: axum::http::HeaderMap| {
-                page(index.clone(), headers)
-            })),
+            ServeDir::new(&assets)
+                .fallback(get(move |uri, headers| page(index.clone(), uri, headers))),
         )
         .layer(middleware::from_fn(headers));
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -302,14 +301,34 @@ async fn headers(request: HttpRequest<Body>, next: Next) -> Response {
     response
 }
 
-async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
+fn readable(path: &str) -> bool {
+    let mut bytes = path.bytes();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte != b'%' {
+            decoded.push(byte);
+            continue;
+        }
+        let digit = |byte: Option<u8>| byte.and_then(|byte| char::from(byte).to_digit(16));
+        match (digit(bytes.next()), digit(bytes.next())) {
+            (Some(high), Some(low)) => decoded.push((high * 16 + low) as u8),
+            _ => return false,
+        }
+    }
+    String::from_utf8(decoded).is_ok()
+}
+
+async fn page(index: Vec<u8>, uri: axum::http::Uri, headers: axum::http::HeaderMap) -> Response {
     let accept = headers
         .get("accept")
         .and_then(|accept| accept.to_str().ok());
-    if accept.is_some_and(|accept| accept.contains("text/html")) {
+    if !accept.is_some_and(|accept| accept.contains("text/html")) {
+        StatusCode::NOT_FOUND.into_response()
+    } else if readable(uri.path()) {
         axum::response::Html(index).into_response()
     } else {
-        StatusCode::NOT_FOUND.into_response()
+        let literal = format!("/agent-company{}", uri.path().replace('%', "%25"));
+        axum::response::Redirect::to(&literal).into_response()
     }
 }
 

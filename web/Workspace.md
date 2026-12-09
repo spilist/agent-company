@@ -197,6 +197,7 @@ A board's address is `/agent-company/BOARD` and a conversation's is `/agent-comp
 Selecting a board or conversation changes the address, so reload, a sent link and the browser's back keep the place.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
+It redirects an address whose percent-encoding cannot be decoded to the same text taken literally, which names nothing and so shows the notice.
 The zoom depth and open evidence sections survive refresh; pending write payloads and drafts survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 

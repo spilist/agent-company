@@ -329,24 +329,6 @@ def board (kind : String) (id : Option String) : String :=
   | some id => kind ++ ":" ++ id
   | none => kind
 
-/-- The board an address opens. `boards` pairs each thread with the board it is on now; an address
-with a thread opens that board, found by the thread's id alone, and otherwise the board it names. -/
-def opens (boards : List (String × String)) (named : String) : Option String → Option String
-  | some thread => boards.findSome? fun entry => if entry.1 == thread then some entry.2 else none
-  | none => some named
-
-theorem a_stale_board_in_an_address_resolves_by_its_thread (boards : List (String × String))
-    (named thread board : String) :
-    opens boards named (some thread) = some board ↔
-      ∃ before after, boards = before ++ (thread, board) :: after ∧ ∀ entry ∈ before, entry.1 ≠ thread := by
-  simp only [opens, List.findSome?_eq_some_iff]
-  constructor
-  · rintro ⟨before, ⟨id, place⟩, after, rfl, found, apart⟩
-    obtain ⟨rfl, rfl⟩ : id = thread ∧ place = board := by simpa using found
-    exact ⟨before, after, rfl, fun entry seen => by simpa using apart entry seen⟩
-  · rintro ⟨before, after, rfl, apart⟩
-    exact ⟨before, _, after, rfl, by simp, fun entry seen => by simpa using apart entry seen⟩
-
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level

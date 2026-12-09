@@ -37,7 +37,7 @@ test('a board and a conversation each have an address that survives reload, anot
     await expect(pane(phone)).toHaveCount(0);
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);
 
-    for (const address of ['main/no-such-conversation', 'session:nobody']) {
+    for (const address of ['main/no-such-conversation', 'session:nobody', 'main/%E0%A4%A', 'main/%FF']) {
       await phone.goto(root + address);
       await expect(phone.getByRole('status').filter({ hasText: 'Not found' })).toBeVisible();
       await expect(phone.getByRole('region', { name: 'Main whiteboard', exact: true })).toBeVisible();
