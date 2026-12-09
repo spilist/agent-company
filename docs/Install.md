@@ -22,7 +22,8 @@ Never copy a token, key or login from `MAIN` to `NEW`.
 |---|---|---|
 | `NEW` is not on the tailnet | Joining needs an account approval. | Run `sudo tailscale up` on `NEW` and approve it in the Tailscale admin console. |
 | `NEW` cannot read the private repositories | Git needs a credential that belongs to a person. | Run `gh auth login` on `NEW`, then `gh auth setup-git`. |
-| The coding CLI is not logged in | The login is the person's account. | Run `claude` on `NEW`, finish the login, theme and trust dialogs, then `/exit`. |
+| The coding CLI is not logged in | The login is the person's account. | Run the CLI on `NEW` and log in; `codex login` for Codex. |
+| The CLI asks whether to trust the repository | The answer is written into the CLI's own configuration file. | Accept it once by hand, or tell the agent to. |
 | Tailscale refuses `tailscale serve` | Serving needs root or an operator account. | Run `sudo tailscale serve --bg --https=7377 http://127.0.0.1:7378` on `NEW`, or `sudo tailscale set --operator=$USER` once. |
 | The workspace must learn the new session | Only the commander's credential registers a session or mints its key. | Run the commands of [Register the session](#register-the-session) on `MAIN`. |
 
@@ -117,43 +118,56 @@ Check that slots work there:
 ac slot list
 ```
 
-## Install the coding CLI
+## This machine's CLI and account
+
+Write down, for `NEW`, which coding CLIs it can run and under which account, because a worker's CLI is chosen by what the machine has and a commander's account limits differ by machine.
+Install a CLI only if the commander says to; most machines already have one.
+Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:
 
 ```sh
-curl -fsSL https://claude.ai/install.sh | bash
-~/.local/bin/claude --version
+ssh NEW 'command -v codex || echo not on PATH'
+ssh NEW 'zsh -ic "command -v codex"'
 ```
 
-Then take the third row of the table above.
-Make sure `~/.local/bin` is on `PATH` for the window that runs the CLI.
+| Machine | CLIs | Account |
+|---|---|---|
+| `MAIN` (`ceal-dev-linux`, narnia) | Claude Code, Codex | `codex1` |
+| `vinc` (`oc`) | Codex 0.175.0 at `~/.npm-global/bin/codex`; no Claude Code | `codex2`, a different account from `MAIN` |
+| `mc` | Codex, opencode | `codex2` |
+| `mcair` | Codex | `codex1`, the same account as `MAIN` |
+
+On `vinc` the `PATH` line for `~/.npm-global/bin` is only in `~/.zshrc` and `~/.bashrc`, so `command -v codex` finds nothing over plain `ssh`, while a tmux window's interactive shell finds it.
+`ac worker` and `ac worker enter` start the CLI through the pane's shell with only `PATH` and a few names kept, so the window must be started from an interactive shell, or `PATH` must be exported in the command that starts it.
+Where this table lives for later machines is not decided; this page keeps it until a configuration file exists.
 
 ## Start the session and register it
 
 `ac worker start` and `ac worker pass` start a window through the overlord of the machine they run on and write the credential into that machine's workspace store, so they cannot start a session on `NEW` from `MAIN` yet; the steps below do by hand what they do.
 The session starts idle, is registered by its overlord id, and is typed its prompt only after its credential exists.
 
-On `NEW`, claim a slot of the repository and start the CLI in a tmux window there:
+On `NEW`, claim a slot of the repository and start Codex in a tmux window there, with a first turn that does nothing, because overlord learns a Codex session's id only from its first turn:
 
 ```sh
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/.npm-global/bin:$HOME/.cargo/bin:$PATH"
 SLOT=$(ac slot claim ~/src/agent-company SESSION)
 TREE=$(echo "$SLOT" | jq -r .tree)
-tmux new-session -d -s factory -c "$TREE" "claude --dangerously-skip-permissions"
+tmux new-session -d -s factory -c "$TREE" "codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c 'tui.terminal_title=[\"spinner\",\"run-state\",\"thread-id\"]' 'Reply with the single word ready and do nothing else.'"
 tmux capture-pane -p -t factory | tail -20
 ```
 
-The first start in a folder asks whether to trust it, with the first choice selected: `tmux send-keys -t factory Enter` answers it.
-Overlord lists the session's id about two seconds after the CLI is idle:
+The first start in a repository asks `Trust this folder?` for the repository root, `~/src/agent-company`, and a `-c projects.…trust_level` override does not skip it.
+Answering it writes one table into the CLI's own `~/.codex/config.toml`, so it is a commander's decision; `tmux send-keys -t factory Enter` accepts the selected `Trust and continue`.
+Overlord lists the session's id after the first turn:
 
 ```sh
-curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq .
+curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq '.sessions[] | select(.tmux_session=="factory")'
 ```
 
-Read the entry whose directory is `TREE`; its session id is `PROVIDER` below.
+Read the entry's `session_id`, `PROVIDER` below.
 Tell the commander `SESSION`, `PROVIDER` and the task, and ask for the commands below, which run on `MAIN` because only the commander's credential registers a session:
 
 ```sh
-echo '{"key": "register-SESSION", "command": {"operation": "register", "session": "SESSION", "engine": "claude", "provider_session": "PROVIDER", "label": "SESSION on NEW"}}' > register.json
+echo '{"key": "register-SESSION", "command": {"operation": "register", "session": "SESSION", "engine": "codex", "provider_session": "PROVIDER", "label": "SESSION on NEW"}}' > register.json
 ac workspace apply http://127.0.0.1:4817/agent-company STORE/commander.key register.json
 ```
 
@@ -217,9 +231,9 @@ systemctl --user disable --now dev.overlord.daemon
 rm -rf ~/.config/systemd/user/dev.overlord.daemon.service ~/.config/systemd/user/dev.overlord.daemon.service.d
 systemctl --user daemon-reload
 sudo tailscale serve --https=7377 off
-rm -f ~/.local/bin/overlord ~/.cargo/bin/ac ~/.local/bin/claude
-rm -rf ~/.local/share/claude ~/.overlord ~/.cache/agent-company ~/src/overlord ~/src/agent-company
+rm -f ~/.local/bin/overlord ~/.cargo/bin/ac
+rm -rf ~/.overlord ~/.cache/agent-company ~/src/overlord ~/src/agent-company
 ```
 
 On `MAIN`, delete `peer-NEW.conf`, reload and restart the service, and revoke the session's grant.
-Rustup's pinned toolchain, the global npm cache and the Claude Code login stay; remove them only if nothing else uses them.
+The trust table that Codex added to `~/.codex/config.toml`, rustup's pinned toolchain and the global npm cache stay; remove them only if nothing else uses them.
