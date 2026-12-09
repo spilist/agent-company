@@ -75,7 +75,8 @@ Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace D
 
 To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
 Use the credential file's path, not its contents.
-The Codex app-server connector is removed: after upgrading, disable every `agent-company-delivery@SESSION` unit and delete its unit file and its env file, which holds `AC_CODEX_ENDPOINT`.
+The Codex app-server connector is removed: before upgrading, stop and disable every `agent-company-delivery@SESSION` unit, because the upgrade restarts active units and fails when one does not stay running.
+Then delete the `agent-company-delivery@.service` unit file, and delete the env file only of a session that has no `agent-company-pane@` unit, since the pane unit reads the same `delivery/NAME.env`.
 Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attempt stays recorded.
 
 `--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.

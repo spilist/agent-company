@@ -62,8 +62,6 @@ theorem uncertain_input_blocks_another_batch : blocks .uncertain true false = tr
 theorem submitted_input_blocks_another_batch : blocks .submitted true false = true := by rfl
 theorem separate_receipts_allow_new_input (phase : Phase) : blocks phase true true = false := by
   simp [blocks]
-theorem a_replaced_route_allows_new_input (phase : Phase) (received : Bool) :
-    blocks phase false received = false := by simp [blocks]
 
 def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Phase :=
   match phase, action with

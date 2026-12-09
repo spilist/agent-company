@@ -34,3 +34,17 @@ The author's dispositions below are in the revised note; the line estimates of t
 - The deletion table said "web 0" and missed about 1,150 lines. Act Before Ship: recounted per category with confidence, net about −1,950 before machine files.
 - The order of work began with the Linux port. Act Before Ship: step 0 deletes the native connector now, step 1 the retry path, and each code step removes more than it adds.
 - Keep record before send, hold and due, `mention.rs` with `SourceOrigin.lean`, and `finish`. Accepted as written.
+
+## Steps 0 and 1
+
+One fresh reviewer examined branch `overlord/step-0-1` at `16d67c1`, the deletion of the Codex app-server connector and of the retry path, and judged it mergeable after fixes.
+Fresh-Eye Satisfaction: parent-delegated.
+The reviewer ran mutants against the base and the branch; the parent counted the installed store read-only on 2026-12-09.
+
+- An attempt stored as `retryable` no longer loads and would fail every snapshot. Act Before Ship, without code: the installed store holds 28 `received` and 1 `stale` attempts and no other phase, and the delivery contract states the precondition.
+- The operations guide told the operator to disable the delivery units after upgrading and to delete their env files. Act Before Ship: the units are stopped and disabled before the upgrade, because the upgrade restarts active units and fails when `delivery watch` exits, and an env file is deleted only when no pane unit reads it.
+- Deleting the app-server tests removed the only process test of an uncertain attempt across a controller restart. Act Before Ship: the pane test now fails a paste, reads `uncertain` with the step reached, restarts the controller and sees no second send; it fails when a submit failure returns an error without recording the uncertain outcome.
+- The added theorem `a_replaced_route_allows_new_input` follows from the exact blocking equivalence. Act Before Ship: deleted.
+- "Recovery evidence" remained in the operating coverage. Bundle Anyway: removed.
+- Names with "native" remain in the store, the schema and the model. Valid but Defer: step 3 rewrites that store.
+- Thirteen mutants survive on both the base and the branch, among them the identity checks at `delivery/store.rs:327` and `:380`. Valid but Defer: known and carried, because step 3 replaces that store.

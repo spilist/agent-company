@@ -72,6 +72,7 @@ An interrupted attempt can receive its acknowledgement later without resending.
 An unresolved attempt is never sent again and has no retry.
 Reassignment gives the conversation a new route generation, and a separate acknowledgement of the attempt's messages stops it from blocking; either lets later input leave.
 The `recovery` column and the `retryable` phase value remain in the stored schema and are no longer read or written.
+An attempt stored as `retryable` must not exist before this revision is installed, because it would no longer load; the installed store holds none.
 
 Business authority, task generation and sortie checks remain in the [workspace contract](<../Workspace Contract.md>).
 A wake adds no authority.

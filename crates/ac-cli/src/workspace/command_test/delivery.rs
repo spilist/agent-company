@@ -210,7 +210,7 @@ fn new_provider_registration_cannot_claim_codex_delivery() {
 #[test]
 fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
     use std::os::unix::fs::PermissionsExt;
-    let w = Workspace::new();
+    let mut w = Workspace::new();
     w.open();
     let bin = w.directory.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -220,7 +220,7 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
     let ssh = "#!/bin/sh\nfor last; do :; done\nexec sh -c \"$last\"\n";
     // The stand-in pane shows pasted text on its input line until Enter arrives.
     let tmux = format!(
-        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \" $* \" in\n *' capture-pane '*) echo '%7 4242 0 0 claude'; cat '{screen}' ;;\n *' display-message '*) echo '%7 claude' ;;\n *' load-buffer '*) cat > '{log}.pasted' ;;\n *' paste-buffer '*) echo '❯ pasted' > '{screen}' ;;\n *' send-keys '*) echo '❯ ' > '{screen}' ;;\nesac\n",
+        "#!/bin/sh\nprintf '%s|' \"$@\" >> '{log}'\necho >> '{log}'\ncase \" $* \" in\n *' capture-pane '*) echo '%7 4242 0 0 claude'; cat '{screen}' ;;\n *' display-message '*) echo '%7 claude' ;;\n *' load-buffer '*) cat > '{log}.pasted' ;;\n *' paste-buffer '*) [ -e '{log}.fail' ] && exit 1; echo '❯ pasted' > '{screen}' ;;\n *' send-keys '*) echo '❯ ' > '{screen}' ;;\nesac\n",
         log = log.display(),
         screen = screen.display()
     );
@@ -229,7 +229,7 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
         fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
     }
     let target = "ma'in session:0.1";
-    let once = || {
+    let once = |w: &Workspace| {
         success(
             Command::new(env!("CARGO_BIN_EXE_ac"))
                 .args(["workspace", "delivery", "pane"])
@@ -245,14 +245,14 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
         )
     };
     fs::write(&screen, "❯ a person is typing\n").unwrap();
-    assert_eq!(once()["result"]["send"], false);
+    assert_eq!(once(&w)["result"]["send"], false);
     assert_eq!(
         w.show()["delivery"]["connectors"][0]["availability"],
         "busy"
     );
     assert!(!fs::read_to_string(&log).unwrap().contains("paste-buffer"));
     fs::write(&screen, "earlier output\n❯ \n").unwrap();
-    let recorded = once();
+    let recorded = once(&w);
     assert_eq!(recorded["result"]["delivery"]["phase"], "submitted");
     assert_eq!(
         recorded["result"]["delivery"]["native_id"],
@@ -273,7 +273,7 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
     );
     assert_eq!(calls.matches("paste-buffer").count(), 1);
     assert_eq!(
-        once()["result"]["send"],
+        once(&w)["result"]["send"],
         false,
         "an unacknowledged batch is not typed again"
     );
@@ -284,6 +284,20 @@ fn pane_connector_types_one_line_through_ssh_only_at_an_empty_prompt() {
             .count(),
         1
     );
+    let first = &recorded["result"]["delivery"];
+    apply(&w, "pane-read", "worker-a", received(first));
+    let later = json!({"operation":"comment","thread":"ws-request-task","body":"Later input"});
+    w.apply("after-pane", "commander", later);
+    fs::write(format!("{}.fail", log.display()), "").unwrap();
+    let failed = once(&w)["result"]["delivery"].clone();
+    assert_eq!(failed["phase"], "uncertain");
+    let problem = failed["problem"].as_str().unwrap();
+    assert!(problem.contains("Enter was not pressed"), "{failed}");
+    w.stop();
+    w.start();
+    assert_eq!(once(&w)["result"]["send"], false);
+    let calls = fs::read_to_string(&log).unwrap();
+    assert_eq!(calls.matches("paste-buffer").count(), 2);
 }
 
 #[test]
