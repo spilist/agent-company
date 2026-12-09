@@ -21,7 +21,7 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 
 ## Hosted measurement
 
-The private-repository runner has two vCPUs and left them idle during wait-bound tests, so Rust tests run with eight threads and Playwright with four workers.
+The private-repository runner has two vCPUs and left them idle during wait-bound tests, so the hosted workflow runs Rust tests with eight threads and Playwright with four workers, while local runs keep their defaults.
 
 | Step (seconds) | Before, main run 48209939361 | After, PR 60 run 48231153183 |
 |---|---|---|

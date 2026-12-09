@@ -210,7 +210,7 @@ verify:
 	@echo "== TLC models and broken variants =="; time $(MAKE) model-check
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
-	@echo "== Rust tests =="; time env RUST_TEST_THREADS=8 cargo test --locked
+	@echo "== Rust tests =="; time cargo test --locked
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural
