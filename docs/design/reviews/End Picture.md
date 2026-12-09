@@ -64,3 +64,13 @@ Main accepted every finding, and the revision after `d7c795a` answers them as fo
 - Less: the host rule and the old question 5 are deleted, the old question 1 is a notice under step 5, and the joined steps are split.
 - Not done: the embed statement made in the terminal is still in no workspace record, and the keyboard inside a frame stays untested until step 3.
 - After the review: the commander's comment `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` closed the self-check question, kept the comment handling question open and moved the composer into the post-it at step 2.
+
+### Recheck
+
+The reviewer's recheck at `6b0386f` closed all ten findings and raised five, each answered in the next revision, which also renumbers the steps so that the spike is step 1, addresses step 2 and decisions first step 3.
+
+- The phone back defect also applies inside the frame, since overlord pushes its list into the shared history (reasoned, not run). Act Before Ship: step 1's overlord change skips that push when framed, the phone test presses back, and "a narrow `/t/` shows no list" is marked as an inference the spike must observe.
+- The acceptance line counted the frame's own document load as a forbidden request. Act Before Ship: it now names overlord's `/api/` routes and keeps the `allowed_origins` check.
+- The recorded phone call had no rule for who may invoke it. Act Before Ship: a rule-placement row limits it to a session holding main's commission, and the page's token reaches no route that sends keys.
+- The draw-over risk had a mitigation in no step. Act Before Ship: step 1 removes `'unsafe-inline'` from ac's script policy, question 1 says what the commander accepts, the note states that a compromised page can point the frame at any pane and after step 4 ask for a shell, and that `X-Frame-Options` is dropped when an ancestor is configured.
+- The spike was third while the recommendation said first, and the note claimed the reviewer confirmed all overlord facts. Act Before Ship: the spike is step 1, the dependency sentence is corrected, and the confirmation is limited to the facts the record lists.

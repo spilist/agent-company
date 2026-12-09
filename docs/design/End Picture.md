@@ -6,7 +6,7 @@ On 2026-12-09 the commander wrote the end picture of ac as one web product with 
 He asked for an embed twice more: in comment `15bb4063-8a3f-448f-93eb-1e4132db912c`, written when the file link already existed, "왜 오버로드의 좋은 UI (모바일 키보드 포함) 은 전혀 안보이는 거지? 그게 핵심 중 하나인데", and in the terminal that day, "나는 오버로드 ui를 ac가 내장해서 하나로 다 통합하고 싶은데", which main relayed and no workspace record holds.
 Today the board and overlord are two pages joined by one file link, the board has no addresses, and parts of the picture exist under other names while others are missing.
 This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board embeds overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing, and its [review record](<reviews/End Picture.md>) holds what reshaped it.
-Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed the overlord facts at `c0ddd1c`, the legacy counts are unchecked, and each size is an estimate.
+Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed at `c0ddd1c` the overlord facts its record lists, the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
 
 ## Existing practice
 
@@ -66,7 +66,7 @@ Overlord's frontend is Svelte 5 with Vite and no SvelteKit, 86 files and about 1
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| A frame of overlord inside the board | A post-it and its terminal, file preview and overlord's keyboard on one screen; two origins kept, so the board cannot script the frame or send it keys. Costs a configured ancestor in overlord's frame rule, one `frame-src` in ac's policy, and one phone test of the keyboard inside a frame. | The rule is two lines (`http_util.rs:129-130`) and overlord already emits `frame-ancestors 'self' <origins>` for `/view/` and `/ext/` (`files_api.rs:179`); on a narrow screen `/t/` shows no list; its keyboard sets `inputmode="none"` (`Detail.svelte:569`), so the system keyboard should not disturb the frame, untested. |
+| A frame of overlord inside the board | A post-it and its terminal, file preview and overlord's keyboard on one screen; two origins kept, so the board cannot script the frame or send it keys. Costs a configured ancestor in overlord's frame rule, one `frame-src` in ac's policy, and one phone test of the keyboard inside a frame. | The rule is two lines (`http_util.rs:129-130`) and overlord already emits `frame-ancestors 'self' <origins>` for `/view/` and `/ext/` (`files_api.rs:179`); on a narrow screen `/t/` should show no list, an inference the spike must observe; its keyboard sets `inputmode="none"` (`Detail.svelte:569`), so the system keyboard should not disturb the frame, untested. |
 | Two origins joined by links | No overlord change for the link itself. It is not an embed: it is what he was looking at when he wrote that overlord's UI is not visible at all, and on a phone a direct load of `/t/` replaces the entry with `/` and pushes the terminal (`App.svelte:414-418`), so the first back shows overlord's list and only the second returns. | Kept as the fallback where the frame is refused, with an explicit return link. |
 | A same-origin proxy of overlord under ac | One origin and one address bar. Breaks on absolute paths, the Host and Origin allow-lists, absolute peer addresses and the service worker scope, and lets the board's origin send raw keys. | The tailnet login rule holds "only where the origin serves nothing but the workspace". |
 | Overlord's terminal as components or custom elements in ac | A native board terminal. `Detail.svelte` takes about 35 props from its `App`, and its calls would come from ac's origin, which must then be in `allowed_origins` and so may call `/api/keys`. | Overlord has no library entry. |
@@ -75,7 +75,10 @@ The frame changes the adoption's "links only" and keeps its "two origins".
 The board's origin can already make an agent act: a comment posted there is typed into the receiver's pane by ac's server, and the page holds the commander's bearer token.
 What it cannot do, with links or a frame, is send raw keys or reach a shell with no agent in between, because the ancestor is allowed only for framing and is never added to `allowed_origins`, whose members may call `/api/keys` (`routes.rs:131-147`).
 The one added risk is that a compromised board page draws over the frame to steer his taps into a terminal.
-That needs script running in the board first, which the page's escaping prevents and its policy does not (`script-src 'self' 'unsafe-inline'`, `server.rs:287`), and such a script can already post as the commander; the risk is accepted, and tightening the script policy is the mitigation.
+That needs script running in the board first, which the page's escaping prevents and its policy does not (`script-src 'self' 'unsafe-inline'`, `server.rs:287`), so step 1 also removes `'unsafe-inline'` from that policy.
+Such a script can already post as the commander; with the frame it can also point the frame at any pane, and after step 4 it can ask ac's server for a shell, which it still cannot type into.
+`X-Frame-Options` has no allow-list, so overlord drops that header when an ancestor is configured and relies on `frame-ancestors`.
+Overlord's narrow-screen route pushes its list into the history it shares with the board (`App.svelte:414-418`; reasoned, not run), so a framed page must skip that push or back leaves the post-it's terminal for the list.
 
 Terminal is a separate axis, not a zoom level.
 Levels 0 to 2 contain each other: a project holds boards and a board holds threads, so one address nests in the next.
@@ -97,25 +100,26 @@ Left to question 2, since the main board holds such conversations today.
 | Which board a thread's address names, and that a stale board segment resolves by the thread id to the current board | Lean | | |
 | Which questions level 0 lists first: current, waiting, with the connected identity as respondent | Lean | | |
 | Who may open a terminal from a post-it: the commander | Lean | | |
+| Who may make a phone call, step 13: a session holding main's commission, through its own credential; the page's token reaches no route that sends keys, so the commander orders main | Lean | | |
 | Reading the address, calling overlord and placing the frame | Handwritten | The browser and HTTP are outside the model. | The browser suite opens each address and the process test's stand-in overlord answers the create. |
 
 ## Recommendation
 
 Adopt the frame.
 
-1. The board becomes addressable, and a board segment is the target's id with its kind, since titles change.
+1. The spike comes first, since it carries the riskiest assumption and his core request: overlord's frame rule, ac's `frame-src`, then one test on his phone of overlord's keyboard and of back inside the frame.
 2. Overlord stays its own origin and is framed where a record meets a live pane or a file: a post-it's session, its terminal, a stored path.
-3. The spike comes first: the two header lines and `frame-src`, then one test on his phone of overlord's keyboard inside the frame.
+3. The board becomes addressable, and a board segment is the target's id with its kind, since titles change.
 4. The board then takes overlord's tokens, shows its own specimens in an atlas page beside `/design`, and puts overlord's keyboard under its composer.
 5. Every other element he asked for has a step or a question below.
 
-Steps, each judged on the phone; steps 1 and 2 depend on nothing, and the rest follow the spike in 3.
+Steps, each judged on the phone; steps 2 and 3 depend on nothing and are built beside the spike, and steps 4 and 6 need the spike's result.
 
 | Step | What the commander sees | Size | Deletes |
 |---|---|---|---|
-| 1 | `/agent-company/<board>/<thread>` opens that post-it, reload stays there and a link can be sent; the thread id alone finds its board | web 60, rust 15, lean 15 | `selected` and `target` in `ac.canvas` |
-| 2 | Level 0 starts with the decisions waiting for him, each answerable in place with its age and goal, and boards drawn by address level; the composer sits inside the post-it it writes to and a board has only a separate "new post-it" entry, judged on desktop and phone | web 90, lean 10 | The **Needs me** filter, the depth switch, `depth` in `ac.canvas` and the page-wide composer row |
-| 3 | A post-it with a live session shows that pane framed under it, with overlord's keyboard; tested once on his phone | overlord 20, rust 30, web 30 | Nothing |
+| 1 | A post-it with a live session shows that pane framed under it, with overlord's keyboard; he types with it and presses back once on his phone | overlord 30 (the configured ancestor, no `X-Frame-Options` then, no list push when framed), rust 40 with the script policy, web 30 | Nothing |
+| 2 | `/agent-company/<board>/<thread>` opens that post-it, reload stays there and a link can be sent; the thread id alone finds its board | web 60, rust 15, lean 15 | `selected` and `target` in `ac.canvas` |
+| 3 | Level 0 starts with the decisions waiting for him, each answerable in place with its age and goal, and boards drawn by address level; the composer sits inside the post-it it writes to and a board has only a separate "new post-it" entry, judged on desktop and phone | web 90, lean 10 | The **Needs me** filter, the depth switch, `depth` in `ac.canvas` and the page-wide composer row |
 | 4 | A post-it's terminal button opens a shell in that frame; a stored path opens its preview there, and the pane's drawer is the file explorer | rust 60, web 20 | The new-tab file link |
 | 5 | The board in overlord's tokens, and `/agent-company/design/` with post-it, decision and goal row from the test fixture | web 400, mostly replacing 220 colour literals | Those literals and the sizes typed into the page's styles |
 | 6 | Overlord's keyboard under the composer on a touch screen | overlord pull request for a package entry and its own variables, web 150 for caret, `inputmode` and Hangul glue | Nothing |
@@ -129,8 +133,8 @@ Steps, each judged on the phone; steps 1 and 2 depend on nothing, and the rest f
 | 14 | Statistics from worker and journal records on the index | not sized | Nothing |
 | 15 | The browser suite at phone width against the installed build with a throwaway store, as a standing check | not sized | Nothing |
 
-Step 2 moves the composer because he found the comment UI "very strange" in comment `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512`: on desktop he could not find where a comment goes, and did not imagine that the one composer row writes to whatever is open in the side pane.
-Step 3 passes `/api/terminal-create` and the session's pane through ac's server, so its Rust serves the link fallback too.
+Step 3 moves the composer because he found the comment UI "very strange" in comment `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512`: on desktop he could not find where a comment goes, and did not imagine that the one composer row writes to whatever is open in the side pane.
+Steps 1 and 4 pass the session's pane and `/api/terminal-create` through ac's server, so their Rust serves the link fallback too.
 Step 5 ends the white dashboard look of the [visual language](<Workspace Visual Language.md>) he asked for on 2026-12-08, since "the style itself is overlord's" and overlord is dark only; Tufte's and Few's rules stay, as rules about ink and not palette.
 Step 5 takes the 13 variables of `/ext/theme.css`; the keyboard also reads `--accent-fg`, `--accent-strong`, the safe-area variables and its own sizes from `web/src/app.css`, which step 6 brings.
 Step 7 puts the quote in the comment's body, so no record changes; inside the frame he copies text and writes on the post-it beside it.
@@ -138,17 +142,17 @@ Step 15 differs from main's proposal of a worker driving the real store: the vis
 
 Questions only the commander can answer:
 
-1. "하나로 다 통합": what must one product mean on the phone: the terminal on the post-it's screen (recommended, steps 3 and 4), one address bar, or one look? One address bar is the proxy, which is not recommended.
+1. "하나로 다 통합": what must one product mean on the phone: the terminal on the post-it's screen (recommended, steps 1 and 4), one address bar, or one look? One address bar is the proxy, which is not recommended; with the frame you accept that a board page whose escaping fails could draw over the terminal to steer your taps, point it at any pane or open a shell, though never type by itself.
 2. Areas and free-topic whiteboards: now, or when a conversation fits no goal, session, document or main? Recommended: later; the main board holds them today.
 3. Is the cron with a member skill the best form, as you doubted? Recommended: yes with one change: of 257 legacy timer-started sessions 232 opened no pull request, so a session starts only when the offered list changed.
 4. Comment handling, which you want to discuss again: should main or each receiver handle a comment? You said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that you do not know yet, so it stays open; showing on each of your comments what became of it, from existing records (answered, became a condition, became work, declined with a reason), serves either answer and is recommended.
 
 Closed by the same comment: periodic devices run separately and only let main and the team know the situation, and do not always notify main; so the n-hourly self-check of S15 is a task or a separate run that leaves its result on the board, and main is not woken.
 
-The assumption most likely to change this is that overlord's keyboard works inside a frame on his phone; if it does not, steps 3 and 4 open overlord by link with a return link, and the rest stands.
+The assumption most likely to change this is that overlord's keyboard works inside a frame on his phone; if it does not, steps 1 and 4 open overlord by link with a return link, and the rest stands.
 
 ## Acceptance
 
-- On the phone the commander opens a sent address of a post-it, answers a decision from level 0, opens the terminal on the post-it's screen, types a command with overlord's keyboard and sees the post-it throughout.
+- On the phone the commander opens a sent address of a post-it, answers a decision from level 0, opens the terminal on the post-it's screen, types a command with overlord's keyboard, presses back without landing on overlord's list, and sees the post-it throughout.
 - After step 5 the board and overlord read as one product to him, and the atlas page shows each board specimen from the fixture.
-- No request from ac's origin reaches an overlord route, and overlord's allowed origins do not contain ac's, checked by the browser suite's network log and overlord's own test.
+- No request from ac's origin reaches overlord's `/api/` routes, the frame's own document load being the only request to overlord, and overlord's allowed origins do not contain ac's, checked by the browser suite's network log and overlord's own test.
