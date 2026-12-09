@@ -21,13 +21,22 @@ test('a board and a conversation each have an address that survives reload, anot
     await page.goBack();
     await expect(pane(page)).toBeVisible();
     await expect(page).toHaveURL(`${root}main/${thread}`);
+    await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(page).toHaveURL(root);
 
+    const entries = await page.evaluate(() => history.length);
     const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'session', id: 'fixture-codex' }, body: 'A conversation on another board.', session: null })).result.thread;
+    await expect(page.locator(`[data-thread="${other}"]`)).toBeVisible();
+    expect(await page.evaluate(() => history.length)).toBe(entries);
     const phone = await device();
+    await phone.goto(root);
+    const before = await phone.evaluate(() => history.length);
     await phone.goto(`${root}main/${other}`);
     await expect(pane(phone)).toContainText('A conversation on another board.');
     await expect(phone).toHaveURL(`${root}session:fixture-codex/${other}`);
-    await phone.goto(`${root}session:fixture-codex`);
+    expect(await phone.evaluate(() => history.length)).toBe(before + 1);
+    await phone.goto(`${root}session%3Afixture-codex`);
     await expect(phone.getByRole('region', { name: 'fixture-codex whiteboard', exact: true })).toBeInViewport();
     await expect(pane(phone)).toHaveCount(0);
     await expect(phone).toHaveURL(`${root}session:fixture-codex`);
@@ -43,9 +52,12 @@ test('a board and a conversation each have an address that survives reload, anot
       await expect(phone.getByRole('region', { name: 'Main whiteboard', exact: true })).toBeVisible();
       await expect(pane(phone)).toHaveCount(0);
     }
+    await phone.getByRole('button', { name: 'Go to the boards', exact: true }).click();
+    await expect(phone.getByRole('status').filter({ hasText: 'Not found' })).toHaveCount(0);
+    await expect(phone).toHaveURL(root);
     const html = { accept: 'text/html' };
     expect((await phone.request.get(`${root}api/nothing`, { headers: html })).status()).toBe(404);
-    expect((await phone.request.get(`${root}_app/nothing.js`)).status()).toBe(404);
+    for (const accept of ['*/*', 'application/json']) expect((await phone.request.get(`${root}main/${thread}`, { headers: { accept } })).status()).toBe(404);
     expect((await phone.request.get(`${root}_app/version.json`, { headers: html })).headers()['content-type']).toContain('json');
   } finally { await f.close(); }
 });

@@ -323,12 +323,6 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
-/-- The board a thread's address names: its target's kind, then the target's id when it has one. -/
-def board (kind : String) (id : Option String) : String :=
-  match id with
-  | some id => kind ++ ":" ++ id
-  | none => kind
-
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
@@ -359,7 +353,6 @@ rust_module rules where
   emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn mark
   emit_fn urgency
-  emit_fn board
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++

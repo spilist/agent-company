@@ -38,7 +38,7 @@
   const root = resolve('/');
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
-  const place = $derived(selectedThread ? [selectedThread.board, selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
+  const place = $derived(selectedThread ? [targetKey(selectedThread.target), selectedThread.id] : target.kind === 'main' ? [] : [targetKey(target)]);
   const address = $derived(root + place.map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/'));
   const context = $derived(selectedThread ? `thread.${selectedThread.id}` : `board.${targetKey(target)}`);
   const contextTitle = $derived(data ? selectedThread ? threadTitle(data, selectedThread) : parentTitle(data, target) : 'Main');
@@ -176,7 +176,7 @@
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (!data || landing || address === location.pathname || (lost && !place.length)) return;
-    lost = false; history.pushState(history.state, '', address);
+    lost = false; history[place[1] && here()[1] === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
   });
   $effect(() => {
     const element = dock; if (!element) return;
@@ -191,7 +191,7 @@
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => { if (e.key === 'Escape') { close(); showCompany = false; } }} />
 <div class="shell">
-  <header class="topbar"><a class="wordmark" href={resolve('/')}>Agent Company</a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
+  <header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data) return; e.preventDefault(); lost = false; selected = ''; target = { kind: 'main' }; }}>Agent Company</a><div class="connection"><span class="dot" class:online={connected}></span><span>{connected ? `Updated ${updated}` : data ? 'Disconnected · showing last observation' : 'Your shared workspace'}</span>{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>
   {#if needsLogin || !data}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
