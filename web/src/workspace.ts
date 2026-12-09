@@ -15,7 +15,7 @@ export interface Frame { id: string; thread: string; actor: string; basis: Knowl
 export interface Goal { mission: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean }[] }
 export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
-export type Depth = 'overview' | 'working' | 'evidence';
+export type Depth = 'overview' | 'working';
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; interpretations: Interpretation[];

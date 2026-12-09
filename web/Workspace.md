@@ -25,7 +25,7 @@ A bound, authorized, running receiver interprets the preserved conversation into
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
-**Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
+**Overview** and **Working** set how much each post-it shows, not where you are; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
@@ -194,7 +194,12 @@ Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete
 [SvelteKit's static adapter](https://svelte.dev/docs/kit/adapter-static) builds the client and prerendered connection page; Rust serves the assets and API, so a Node server is not needed at runtime.
 The Vite configuration owns the `/agent-company` base path and generated script CSP hashes.
 The UI polls one consistent projection every three seconds while visible and keeps boards and conversations in stable identity order.
-The active selection and open evidence sections survive refresh; pending write payloads and drafts survive reload.
+A board's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `main` or the target's kind and id, such as `task:ID`; level 0 and the Main board share `/agent-company/`.
+Selecting a board or conversation changes the address, so reload, a sent link and the browser's back keep the place.
+A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows the boards with a not-found notice.
+The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
+An address with a malformed percent-encoding does not open the page.
+The zoom depth and open evidence sections survive refresh; pending write payloads and drafts survive reload.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.

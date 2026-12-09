@@ -32,7 +32,7 @@ test('the board and conversation follow the reported currency of an interpretati
     if (path === 'api/state') await route.fulfill({ json: data });
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) { commands.push(path); await route.fulfill({ status: 405 }); }
-    else await route.fulfill({ path: resolve('dist/workspace', path || 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('read-only-browser-test');
