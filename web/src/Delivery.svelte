@@ -18,7 +18,7 @@
     <div class="attempt">
       <p class="status"><strong>{attempt.label}</strong><span class="muted">{attempt.messages.length} {attempt.messages.length === 1 ? 'message' : 'messages'} · {data.sessions.find(s => s.id === attempt.session)?.label ?? attempt.session}</span></p>
       {#if attempt.note === 'paused'}
-        <p>Automatic resend is paused. A manager must establish that the old sender and any in-flight request can no longer submit, and that no submission occurred.</p>
+        <p>This attempt is not sent again. Later input leaves once the conversation is reassigned or these messages are acknowledged.</p>
       {:else if attempt.note === 'unread'}<p class="muted">The provider accepted the notification. The session has not confirmed reading its messages.</p>
       {:else if attempt.note === 'read'}<p class="muted">The session acknowledged this batch after reading. Work completion and knowledge adoption are separate.</p>
       {:else if attempt.note === 'acknowledged'}<p class="muted">The messages have been acknowledged separately; this is not a native delivery receipt.</p>{/if}
@@ -27,7 +27,6 @@
         <dl><dt>Attempt</dt><dd><code>{attempt.id}</code></dd><dt>Route generation</dt><dd>{attempt.generation}</dd><dt>Provider session</dt><dd><code>{attempt.provider_session}</code></dd><dt>Batch digest</dt><dd><code>{attempt.digest}</code></dd></dl>
         {#if attempt.native_id}<p>Provider submission: <code>{attempt.native_id}</code></p>{/if}
         {#if attempt.received_at}<p>Receipt recorded: {new Date(attempt.received_at).toLocaleString()}</p>{/if}
-        {#if attempt.recovery}<p>Retry authorized by {attempt.recovery.actor} at {new Date(attempt.recovery.recorded_at).toLocaleString()}.</p><p>Non-submission: {attempt.recovery.non_submission.observation} <code>{attempt.recovery.non_submission.reference}</code></p><p>Old sender retired: {attempt.recovery.quiescence.observation} <code>{attempt.recovery.quiescence.reference}</code></p>{/if}
       </details>
     </div>
   {/each}

@@ -36,7 +36,7 @@ bindings:
   verification: ../crates/ac-cli/src/journal/command_test.rs
   contract: ../crates/ac-cli/src/journal/Journal Contract.md
 - concept: thread
-  scope: Typed task, document, mission, session and main conversations with source-backed delegation, routing and explicit inbox pickup; the session binding owns native delivery.
+  scope: Typed task, document, mission, session and main conversations with source-backed delegation, routing and explicit inbox pickup; the session binding owns delivery.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Workspace.lean
   generated_code: ../crates/ac-cli/src/workspace/generated.rs
   storage: ../crates/ac-cli/src/workspace/store.rs
@@ -49,11 +49,11 @@ bindings:
   storage: ../crates/ac-cli/src/workspace/wiki/publication.rs
   contract: ../crates/ac-cli/src/workspace/wiki/Wiki Contract.md
 - concept: session
-  scope: Local Codex native queue delivery with controller-owned uncertainty, routing fences and authenticated batch receipt; live qualification and installation evidence are tracked separately from Claude, SSH and main lifecycle.
+  scope: Local delivery to a CLI open in a terminal pane with controller-owned uncertainty, routing fences and authenticated batch receipt; live qualification and installation evidence are tracked separately from SSH and main lifecycle.
   semantics_and_proofs: ../crates/ac-cli/src/journal/spec/Delivery.lean
   generated_code: ../crates/ac-cli/src/workspace/delivery/generated.rs
   storage: ../crates/ac-cli/src/workspace/delivery/store.rs
-  adapter: ../crates/ac-cli/src/workspace/delivery/native.rs
+  adapter: ../crates/ac-cli/src/workspace/delivery/pane.rs
   verification: ../crates/ac-cli/src/workspace/command_test/delivery.rs
   contract: ../crates/ac-cli/src/workspace/delivery/Delivery Contract.md
 title: The company

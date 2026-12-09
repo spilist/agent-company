@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, authority, operations::nonblank, store, threads, types::Capability},
+    workspace::{Result, operations::nonblank, store, threads},
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -24,9 +24,9 @@ fn routed(db: &Connection, delivery: &Delivery) -> Result<bool> {
 
 fn load(db: &Connection, id: &str) -> Result<Attempt> {
     let row = db.query_row(
-        "SELECT document,phase,native_id,submitted_at,received_at,problem,recovery FROM workspace_deliveries WHERE id=?1",
+        "SELECT document,phase,native_id,submitted_at,received_at,problem FROM workspace_deliveries WHERE id=?1",
         [id],
-        |r| Ok((r.get::<_, String>(0)?,r.get::<_, String>(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get::<_, Option<String>>(6)?)),
+        |r| Ok((r.get::<_, String>(0)?,r.get::<_, String>(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
     )?;
     let delivery: Delivery = serde_json::from_str(&row.0)?;
     let received: i64 = db.query_row("SELECT COUNT(*) FROM workspace_acknowledgements WHERE session=?1 AND comment IN (SELECT json_extract(value,'$.id') FROM json_each(?2,'$.messages'))",params![delivery.session,row.0],|r|r.get(0))?;
@@ -44,7 +44,6 @@ fn load(db: &Connection, id: &str) -> Result<Attempt> {
         submitted_at: row.3,
         received_at: row.4,
         problem: row.5,
-        recovery: row.6.map(|v| serde_json::from_str(&v)).transpose()?,
     })
 }
 
@@ -126,12 +125,7 @@ impl Waiting {
 }
 
 fn unresolved(attempt: &Attempt) -> bool {
-    generated::blocks(
-        attempt.phase,
-        attempt.current,
-        attempt.messages_received,
-        attempt.phase == Phase::Retryable && attempt.native_id.is_some(),
-    )
+    generated::blocks(attempt.phase, attempt.current, attempt.messages_received)
 }
 
 pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
@@ -302,7 +296,6 @@ fn poll(
         &Facts {
             identity: identity(db, actor, &delivery),
             routed: routed(db, &delivery)?,
-            ..Facts::default()
         },
     )
     .ok_or("Delivery identity or routing changed")?;
@@ -311,9 +304,8 @@ fn poll(
 }
 
 fn transition(db: &Connection, attempt: &Attempt, action: Action, facts: Facts) -> Result<Phase> {
-    let phase = generated::step(attempt.phase, action, &facts).ok_or(
-        "Delivery transition rejected; inspect identity, routing, state and recovery evidence",
-    )?;
+    let phase = generated::step(attempt.phase, action, &facts)
+        .ok_or("Delivery transition rejected; inspect identity, routing and state")?;
     db.execute(
         "UPDATE workspace_deliveries SET phase=?2 WHERE id=?1",
         params![attempt.delivery.id, phase_name(phase)?],
@@ -321,27 +313,14 @@ fn transition(db: &Connection, attempt: &Attempt, action: Action, facts: Facts) 
     Ok(phase)
 }
 
-fn evidence(value: &Option<journal::Evidence>) -> Result<bool> {
-    if let Some(evidence) = value {
-        nonblank(&evidence.reference, "Recovery evidence reference")?;
-        nonblank(&evidence.observation, "Recovery evidence observation")?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
 fn change(db: &Connection, actor: &str, command: &Command, at: &str) -> Result<Value> {
-    let (Command::Record { delivery, .. }
-    | Command::Received { delivery, .. }
-    | Command::Retry { delivery, .. }) = command
-    else {
+    let (Command::Record { delivery, .. } | Command::Received { delivery, .. }) = command else {
         unreachable!()
     };
     let attempt = load(db, delivery)?;
     let facts = Facts {
         identity: identity(db, actor, &attempt.delivery),
         routed: attempt.current,
-        ..Facts::default()
     };
     match command {
         Command::Record { outcome, .. } => {
@@ -360,7 +339,7 @@ fn change(db: &Connection, actor: &str, command: &Command, at: &str) -> Result<V
                     }
                     if attempt.native_id.is_none() {
                         transition(db, &attempt, Action::Submit, facts)?;
-                        db.execute("UPDATE workspace_deliveries SET native_id=?2,submitted_at=?3,problem=?4 WHERE id=?1",params![delivery,submission,at,if attempt.phase==Phase::Retryable {Some("Recovery conflict: native acceptance arrived after an assertion of non-submission")} else {None}])?;
+                        db.execute("UPDATE workspace_deliveries SET native_id=?2,submitted_at=?3,problem=NULL WHERE id=?1",params![delivery,submission,at])?;
                     }
                 }
                 Outcome::Uncertain { problem } => {
@@ -388,34 +367,6 @@ fn change(db: &Connection, actor: &str, command: &Command, at: &str) -> Result<V
                     params![delivery, at],
                 )?;
             }
-        }
-        Command::Retry {
-            non_submission,
-            quiescence,
-            ..
-        } => {
-            let authority = authority::find(
-                db,
-                actor,
-                Some(&threads::target(db, &attempt.delivery.thread)?.key()),
-                Capability::Manage,
-            )?;
-            transition(
-                db,
-                &attempt,
-                Action::Retry,
-                Facts {
-                    resolver: authority.is_some(),
-                    not_submitted: evidence(non_submission)?,
-                    quiescent: evidence(quiescence)?,
-                    ..facts
-                },
-            )?;
-            let record = json!({"actor":actor,"authority":authority,"recorded_at":at,"non_submission":non_submission,"quiescence":quiescence});
-            db.execute(
-                "UPDATE workspace_deliveries SET recovery=?2 WHERE id=?1",
-                params![delivery, record.to_string()],
-            )?;
         }
         Command::Poll { .. } => unreachable!(),
     }

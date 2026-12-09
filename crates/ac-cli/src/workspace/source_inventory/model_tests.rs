@@ -34,7 +34,6 @@ fn statement_origin_decisions_match_the_lean_contract() {
             "submitted",
             "received",
             "stale",
-            "retryable",
             "unrecognized",
         ] {
             cases.push(json!({"check":"standing","table_read":bit(0),"recorded":bit(1),"same_session":bit(2),"phase":phase}));

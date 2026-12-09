@@ -40,30 +40,28 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   · exact Or.inr (by omega)
 
 inductive Phase where
-  | pending | uncertain | submitted | received | stale | retryable
+  | pending | uncertain | submitted | received | stale
   deriving Repr, DecidableEq
 
 inductive Action where
-  | begin | submit | receive | invalidate | retry
+  | begin | submit | receive | invalidate
   deriving Repr, DecidableEq
 
 inductive Guard where
-  | identity | routed | resolver | notSubmitted | quiescent
+  | identity | routed
   deriving Repr, DecidableEq
 
-def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale, .retryable]
-def actions : List Action := [.begin, .submit, .receive, .invalidate, .retry]
-def guards : List Guard := [.identity, .routed, .resolver, .notSubmitted, .quiescent]
+def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale]
+def actions : List Action := [.begin, .submit, .receive, .invalidate]
+def guards : List Guard := [.identity, .routed]
 
-def blocks (phase : Phase) (current received conflict : Bool) : Bool :=
-  current && (conflict || (!received && (phase == .uncertain || phase == .submitted)))
+def blocks (phase : Phase) (current received : Bool) : Bool :=
+  current && !received && (phase == .uncertain || phase == .submitted)
 
-theorem uncertain_input_blocks_another_batch : blocks .uncertain true false false = true := by rfl
-theorem submitted_input_blocks_another_batch : blocks .submitted true false false = true := by rfl
-theorem separate_receipts_allow_new_input (phase : Phase) : blocks phase true true false = false := by
+theorem uncertain_input_blocks_another_batch : blocks .uncertain true false = true := by rfl
+theorem submitted_input_blocks_another_batch : blocks .submitted true false = true := by rfl
+theorem separate_receipts_allow_new_input (phase : Phase) : blocks phase true true = false := by
   simp [blocks]
-theorem a_recovery_conflict_blocks_new_input (phase : Phase) (received : Bool) :
-    blocks phase true received true = true := by simp [blocks]
 
 def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Phase :=
   match phase, action with
@@ -71,13 +69,10 @@ def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Pha
   | .uncertain, .submit => if facts .identity then some .submitted else none
   | .received, .submit => if facts .identity then some .received else none
   | .stale, .submit => if facts .identity then some .stale else none
-  | .retryable, .submit => if facts .identity then some .retryable else none
   | .uncertain, .receive | .submitted, .receive =>
     if facts .identity then some (if facts .routed then .received else .stale) else none
   | .pending, .invalidate | .uncertain, .invalidate | .submitted, .invalidate =>
     if !facts .routed then some .stale else none
-  | .uncertain, .retry =>
-    if facts .resolver && facts .notSubmitted && facts .quiescent && facts .routed then some .retryable else none
   | _, _ => none
 
 theorem begin_requires_current_identity (phase : Phase) (facts : Guard → Bool)
@@ -100,12 +95,6 @@ theorem receipt_requires_current_identity (phase : Phase) (facts : Guard → Boo
     facts .identity = true ∧ facts .routed = true := by
   cases phase <;> cases hi : facts .identity <;> cases hr : facts .routed <;>
     simp_all [step]
-
-theorem retry_requires_separate_authority_and_evidence (phase : Phase) (facts : Guard → Bool)
-    (h : step phase .retry facts = some .retryable) :
-    phase = .uncertain ∧ facts .resolver = true ∧ facts .notSubmitted = true ∧
-      facts .quiescent = true ∧ facts .routed = true := by
-  cases phase <;> simp_all [step, Bool.and_eq_true]
 
 theorem receipt_can_reconcile_a_lost_submission_response :
     step .uncertain .receive (fun _ => true) = some .received := by rfl
@@ -141,36 +130,32 @@ def note (phase : Phase) (current received : Bool) : Note :=
 
 theorem resend_is_said_to_pause_only_where_the_attempt_blocks (phase : Phase) (current received : Bool)
     (said : note phase current received = .paused ∨ note phase current received = .unread) :
-    blocks phase current received false = true := by
+    blocks phase current received = true := by
   revert said; cases phase <;> cases current <;> cases received <;> decide
 
 def Phase.label : Phase → String
   | .pending => "Delivery pending" | .uncertain => "Delivery uncertain"
   | .submitted => "Notification accepted" | .received => "Received by session"
-  | .stale => "Stale route" | .retryable => "Retry authorized"
+  | .stale => "Stale route"
 
 def Phase.name : Phase → String
   | .pending => "Pending" | .uncertain => "Uncertain" | .submitted => "Submitted"
-  | .received => "Received" | .stale => "Stale" | .retryable => "Retryable"
+  | .received => "Received" | .stale => "Stale"
 def Action.name : Action → String
   | .begin => "Begin" | .submit => "Submit" | .receive => "Receive"
-  | .invalidate => "Invalidate" | .retry => "Retry"
+  | .invalidate => "Invalidate"
 def Guard.name : Guard → String
-  | .identity => "identity" | .routed => "routed" | .resolver => "resolver"
-  | .notSubmitted => "not_submitted"
-  | .quiescent => "quiescent"
+  | .identity => "identity" | .routed => "routed"
 
-def combinations : List (Phase × Action × Bool × Bool × Bool × Bool × Bool) :=
+def combinations : List (Phase × Action × Bool × Bool) :=
   phases.flatMap fun p => actions.flatMap fun a => [false,true].flatMap fun i =>
-  [false,true].flatMap fun r => [false,true].flatMap fun o => [false,true].flatMap fun e =>
-  [false,true].map fun q => (p,a,i,r,o,e,q)
+  [false,true].map fun r => (p,a,i,r)
 
-def facts (i r o e q : Bool) : Guard → Bool
-  | .identity => i | .routed => r | .resolver => o | .notSubmitted => e
-  | .quiescent => q
+def facts (i r : Bool) : Guard → Bool
+  | .identity => i | .routed => r
 
 def readable : String :=
-  "A new native attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. A deliberate retry of an uncertain attempt requires current routing, manage authority, and separate recorded assertions of non-submission and permanent quiescence of the old sender and in-flight effect. These assertions are not proved by their input format. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
+  "A new attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. An unresolved attempt is never sent again; reassignment or a separate acknowledgement of its messages lets later input leave. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
 
 /-- The words an attempt is shown with: one left unresolved on a replaced route reads as stale. -/
 def label (phase : Phase) (current : Bool) : String := (shown phase current).label
@@ -178,12 +163,11 @@ def label (phase : Phase) (current : Bool) : String := (shown phase current).lab
 theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
     due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
 
-theorem an_attempt_blocks_exactly_on_the_current_route_with_a_conflict_or_an_unreceived_open_phase
-    (phase : Phase) (current received conflict : Bool) :
-    blocks phase current received conflict = true ↔
-      current = true ∧ (conflict = true ∨
-        (received = false ∧ (phase = .uncertain ∨ phase = .submitted))) := by
-  cases phase <;> cases current <;> cases received <;> cases conflict <;> decide
+theorem an_attempt_blocks_exactly_on_the_current_route_with_an_unreceived_open_phase
+    (phase : Phase) (current received : Bool) :
+    blocks phase current received = true ↔
+      current = true ∧ received = false ∧ (phase = .uncertain ∨ phase = .submitted) := by
+  cases phase <;> cases current <;> cases received <;> decide
 
 rust_module rules where
   emit_type Availability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
@@ -208,15 +192,13 @@ def rustSource : String :=
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 def tlaSource : String :=
   "---- MODULE DeliveryRules ----\n" ++
-  "Step(phase, action, identity, routed, resolver, notSubmitted, quiescent) == CASE\n" ++
-  String.intercalate "\n  [] " (combinations.filterMap fun (p,a,i,r,o,e,q) =>
-    match step p a (facts i r o e q) with
+  "Step(phase, action, identity, routed) == CASE\n" ++
+  String.intercalate "\n  [] " (combinations.filterMap fun (p,a,i,r) =>
+    match step p a (facts i r) with
     | none => none
     | some next => some (
       "    phase = \"" ++ p.name.toLower ++ "\" /\\ action = \"" ++ a.name.toLower ++
       "\" /\\ identity = " ++ tlaBool i ++ " /\\ routed = " ++ tlaBool r ++
-      " /\\ resolver = " ++ tlaBool o ++ " /\\ notSubmitted = " ++ tlaBool e ++
-      " /\\ quiescent = " ++ tlaBool q ++
       " -> \"" ++ next.name.toLower ++ "\"")) ++ "\n  [] OTHER -> \"rejected\"\n====\n"
 
 end AcDelivery

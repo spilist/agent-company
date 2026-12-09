@@ -14,7 +14,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const thread = snapshot.threads.find(t => t.id === threadId)!;
     const message = snapshot.comments.find(c => c.thread === threadId)!;
     thread.session = 'fixture-codex';
-    const attempt: DeliveryAttempt = { id: 'attempt', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: message.id, digest: message.source.snapshot }], digest: 'digest', created_at: new Date().toISOString(), phase: 'submitted', label: 'Notification accepted', note: 'unread', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null, recovery: null };
+    const attempt: DeliveryAttempt = { id: 'attempt', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: message.id, digest: message.source.snapshot }], digest: 'digest', created_at: new Date().toISOString(), phase: 'submitted', label: 'Notification accepted', note: 'unread', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null };
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
     const note = page.locator(`[data-thread="${threadId}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
@@ -36,13 +36,9 @@ test('latest input updates on both surfaces and does not inherit another attempt
     attempt.messages = [{ id: 'older', digest: 'older' }];
     snapshot.delivery.pending.push({ thread: threadId, session: thread.session!, count: 2, blocked_by: attempt.id });
     await check('Waiting behind an earlier uncertain delivery');
-    attempt.phase = 'retryable';
-    await check('Waiting behind an earlier recovery conflict');
     snapshot.delivery.pending = [];
-    await check('Delivery recovery conflict; inspect evidence');
-    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    attempt.messages = [{ id: message.id, digest: message.source.snapshot }]; message.body = 'Seen exact conflict';
-    await observed; await expect(note.locator('h3')).toHaveText('Seen exact conflict'); await check('Delivery recovery conflict; inspect evidence');
+    attempt.messages = [{ id: message.id, digest: message.source.snapshot }];
+    await check('Delivery uncertain; inspect evidence');
     message.acknowledged_by.push('fixture-codex');
     await check('Read by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
@@ -175,10 +171,10 @@ test('long card title and recovery status remain readable at both depths and wid
     const threadId = await f.say(page, 'A very long original message title that should remain readable even while delivery recovery requires careful attention');
     const snapshot = f.show(); const thread = snapshot.threads.find(t => t.id === threadId)!;
     thread.session = 'fixture-codex';
-    snapshot.delivery.attempts.push({ id: 'blocked', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: 'earlier', digest: 'earlier' }], digest: 'batch', created_at: new Date().toISOString(), phase: 'retryable', label: 'Retry authorized', note: 'none', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null, recovery: null });
+    snapshot.delivery.attempts.push({ id: 'blocked', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: 'earlier', digest: 'earlier' }], digest: 'batch', created_at: new Date().toISOString(), phase: 'uncertain', label: 'Delivery uncertain', note: 'paused', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null });
     snapshot.delivery.pending.push({ thread: threadId, session: thread.session, count: 1, blocked_by: 'blocked' });
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
-    await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('recovery conflict');
+    await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('an earlier uncertain delivery');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Pending local input');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
