@@ -4,7 +4,7 @@ import type { Comment, Condition, Draft, KnowledgeBasis, Outbox, Question, Threa
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
 const source = { session: 'atlas', event: 'atlas', snapshot: 'atlas' };
 const basis = (count: number): KnowledgeBasis => ({ context_revision: 1, coverage: { last_message: null, count, digest: 'atlas' }, previous: null, task: null, mission_revision: null });
-const thread = (id: string, label: string, needs_me: boolean, count: number, frame: boolean | null = null): Thread => ({ id, target: { kind: 'session', id: 'atlas' }, revision: 1, generation: 0, session: 'atlas-owner', route_role: null, coverage: basis(count).coverage, basis: basis(count), status: { state: 'open', label, needs_me }, interpretation: frame === null ? null : { frame: `${id}-frame`, current: frame } });
+const thread = (id: string, label: string, needs_me: boolean, count: number, frame: boolean | null = null): Thread => ({ id, target: { kind: 'session', id: 'atlas' }, revision: 1, generation: 0, session: 'atlas-owner', route_role: null, coverage: basis(count).coverage, basis: basis(count), status: { state: 'open', label, needs_me, also_needs_me: false }, interpretation: frame === null ? null : { frame: `${id}-frame`, current: frame } });
 const comment = (sequence: number, thread: string, actor: string, body: string, mark: Comment['mark'] = 'covered', more: Partial<Comment> = {}): Comment => ({ sequence, id: `atlas-comment-${sequence}`, thread, actor, body, recorded_at: at(sequence), source, acknowledged_by: actor === 'commander' ? ['atlas-owner'] : [], images: [], mark, ...more });
 const question = (sequence: number, state: Question['state'], options: string[] = []): Question => ({ id: `atlas-comment-${sequence}`, thread: 'atlas-decision', actor: 'atlas-owner', basis: basis(2), response_basis: basis(2), body: '', options, respondent: state === 'waiting' ? 'atlas-judge' : 'commander', affects: [], supersedes: null, recorded_at: at(sequence), answer: state === 'answered' ? 'atlas-answer' : null, superseded_by: null, current: state !== 'answered', state });
 const condition = (subject: string, level: Condition['level'], summary: string, occurrence: Condition['occurrence'] = null): Condition => ({ session: 'atlas-watch', subject, level, reported: level, stale: false, summary, since: at(1), observed_at: at(30), valid_seconds: 600, occurrence });
@@ -32,6 +32,7 @@ export const ATLAS: Workspace = {
     comment(10, 'atlas-done', 'commander', 'Rename the worker branch after merge and confirm the slot is released.'),
   ],
   questions: [{ ...question(5, 'yours', ['Installation only', 'Whole first use']), body: 'Which scope is reserved for this observation?' }],
+  decisions: [{ question: 'atlas-comment-5', thread: 'atlas-decision', goal: 'atlas-goal' }],
   goals: [
     { mission: 'atlas-goal', title: 'First use works', closed: false, met: 1, dropped: 0, untouched: false, work: [
       { task: 'atlas-task-1', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false },
@@ -46,6 +47,18 @@ export const ATLAS: Workspace = {
     condition('runner', 'unknown', ''), condition('main branch', 'ok', ''), condition('disk', 'ok', '61% used'),
   ],
 };
+/** The clock the decision specimens are drawn at, so their waiting times do not move. */
+export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
+const waiting = (id: string, thread: string, recorded_at: string, body: string, options: string[]): Question => ({ ...question(5, 'yours', options), id, thread, recorded_at, body });
+/** Level 0's first section with one decision, with several and something else that needs the viewer, and with none. */
+export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
+  ['one', ATLAS],
+  ['several', { ...ATLAS,
+    threads: ATLAS.threads.map(t => t.id === 'atlas-done' ? { ...t, status: { state: 'your_assessment', label: 'Your assessment', needs_me: true, also_needs_me: true } } : t),
+    questions: [waiting('atlas-wait-1', 'atlas-aged', '2026-12-09T09:10:00.000Z', '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까? 금요일 전에 정해져야 합니다.', []), ...ATLAS.questions, waiting('atlas-wait-3', 'atlas-plain', '2026-12-11T12:30:00.000Z', 'Keep the installer log after a successful run?', ['Keep for a week', 'Keep the last three', 'Delete at once'])],
+    decisions: [{ question: 'atlas-wait-1', thread: 'atlas-aged', goal: null }, ...ATLAS.decisions, { question: 'atlas-wait-3', thread: 'atlas-plain', goal: 'atlas-goal-new' }] }],
+  ['none', { ...ATLAS, decisions: [] }],
+];
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });
 export const atlasOutbox = (items: Draft[]): Outbox => ({ items, locked: null, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
 

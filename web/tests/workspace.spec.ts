@@ -130,20 +130,21 @@ test('bound inline choices remain current across sibling input but reject new in
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const q = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
-    await expect(page.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
-    await page.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
+    await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
+    await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
-    await expect(page.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
+    await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Unrelated sibling input', session: null });
     expect(f.show().questions[0].current).toBe(true);
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
-    await page.getByRole('button', { name: 'Installation only', exact: true }).click();
+    await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(page.getByText(/New input changed this question/)).toBeVisible();
     expect(f.show().questions[0].answer).toBeNull();
     await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Updated scope after considering the new constraint?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: q.key });
-    await expect(page.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Installation only', exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
+    await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
     expect(f.show().questions[1].answer).toBeTruthy();
     expect(f.show().comments.at(-1)!.actor).toBe('commander');
@@ -195,18 +196,18 @@ test('a shared question exposes every affected identity and context from the ove
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'shared-rule', reference: `docs/${'long-reference-'.repeat(30)}.md`, version: 'fixture-v1', anchor: null }, body: 'One shared deployment rule', session: 'fixture-codex' });
     await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: `fixture-v${i}`, anchor: `Retained context for responsibility ${i}.` })), supersedes: null });
-    await expect(page.getByText('One shared choice affects 100 related responsibilities.')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('One shared choice affects 100 related responsibilities.')).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(page.getByText('Shared choice · 100 affected · inspect ↗')).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
-    await page.getByText('Affected responsibilities · 100', { exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Open synthetic-responsibility-\d+ board/ })).toHaveCount(100);
-    await expect(page.getByText('Observed version: fixture-v99', { exact: true })).toBeVisible();
-    await expect(page.getByText('Retained context for responsibility 99.', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Open synthetic-responsibility-99 board ↗', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Affected responsibilities · 100', { exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: /^Open synthetic-responsibility-\d+ board/ })).toHaveCount(100);
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Observed version: fixture-v99', { exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Retained context for responsibility 99.', { exact: true })).toBeVisible();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Open synthetic-responsibility-99 board ↗', exact: true }).click();
     await expect(page.getByRole('region', { name: 'synthetic-responsibility-99 whiteboard', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: /Needs me/ }).click();
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('reserved choice');
     await expect(page.getByText('Showing 1 of 2 conversations · 1 hidden by this view.', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Show everything', exact: true }).click();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
@@ -252,7 +253,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
   } finally { await f.close(); }
 });
 
-test('Needs me includes the named human consumer and excludes an unrelated technical assessment', async ({ page }) => {
+test('what needs the commander lists the result they are named to judge and not an unrelated technical assessment', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); await f.say(page); await f.enroll();
@@ -263,11 +264,11 @@ test('Needs me includes the named human consumer and excludes an unrelated techn
       await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the named consumer.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
     }
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Needs me 1$/ })).toBeVisible();
-    await page.getByRole('button', { name: /^Needs me 1$/ }).click();
-    await expect(page.getByRole('button', { name: 'Open conversation: Deliver Human review result', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open conversation: Deliver Technical review result', exact: true })).toHaveCount(0);
-    await expect(page.getByText('Your assessment', { exact: true })).toBeVisible();
+    const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    await expect(waiting).toContainText('1 waiting for you');
+    await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
+    await waiting.getByRole('link').click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Deliver Human review result', { exact: true }).first()).toBeVisible();
   } finally { await f.close(); }
 });
 
