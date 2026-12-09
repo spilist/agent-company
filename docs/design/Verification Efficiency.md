@@ -40,3 +40,14 @@ Reconsider concurrency if a hosted runner has insufficient memory or measured wa
 
 A full `make verify` succeeds with all normal and broken models, Rust tests and browser checks, and reports phase times.
 Compare observed elapsed time and target directory size before and after on the same machine; hosted cache performance requires a CI run.
+
+## Review
+
+Two independent read-only shipment reviews examined commit `ede83a0` before the repair.
+The gate and concurrency review blocked on the immutable Cargo cache key; it did not inspect TLC internals or run CI.
+The cache and resource review blocked on that key and on parallel TLC processes sharing extracted temporary modules; it did not run verification or hosted CI.
+The parent accepted both findings and repaired them in `fcab716`.
+The cache reviewer then passed those two repairs at `fcab716`, without running the pipeline or hosted CI.
+Concurrent invocations of the same model in one slot still share its metadata and temporary paths, as they already shared metadata before this change.
+The Cargo cache remains immutable for ordinary source changes under the same key; changing that policy is deferred until hosted cache transfer cost is measured.
+The review also identified that this change does not itself cap future handwritten source growth; the parent retains that limitation rather than introduce an unmodeled line-count rule.
