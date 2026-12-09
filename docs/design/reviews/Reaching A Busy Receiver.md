@@ -34,4 +34,14 @@ Fresh-Eye Satisfaction: parent-delegated.
 - The open question on the stop. Act Before Ship: decided, a stop with pending input continues the turn, and no question remains.
 - Whether `PostToolBatch` runs inside subagents is not documented. Bundle Anyway: acceptance records it, with the event a subagent's stop arrives as.
 
-No reviewer has examined the revised note.
+## The implementation
+
+Two independent reviewers, arranged by the delegating session, examined the implementation at commit `752c430`, one for correctness and one for size, and both adopted it with changes.
+Fresh-Eye Satisfaction: parent-delegated.
+
+- The note still called the hook behaviour read and unobserved. Act Before Ship: it now states what one throwaway session showed and what that run did not cover.
+- Marker sync removed every file it did not want, so a second controller sharing the runtime directory could wipe live markers. Act Before Ship: it removes only markers naming its own endpoint, under test.
+- A `Stop` carrying an agent id could claim. Act Before Ship: any moment a subagent raised is refused, under test.
+- Two mutants survived, a reserve not applied to the batch and a hook claim that takes any due conversation. Act Before Ship: both are killed by the process test.
+- Two limits were unstated. Act Before Ship: the note names the skipped rows typed later out of order and the words shown as handed that never arrived.
+- Size. Act Before Ship: two helpers are inlined, the theorem restating two definitions and the Lean first line are removed, a test that slept eight seconds, one assertion and one helper are dropped, and two contract sentences that repeated the note are cut.
