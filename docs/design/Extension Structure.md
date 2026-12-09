@@ -61,8 +61,8 @@ Adopt the first option; the table places each responsibility and six cases by pr
 | Quota | Collects and shows | `exhausted` with the reported reset, as the outcome of a run that has no pane | Rotate carriers by quota before a measured need |
 | Notifications | Pushes to a person; state transitions to notifiers | May become one notifier instead of polling, then reads `/api/sessions` since the event has no session id; not built until polling is measured to cost | Wake a session for a standing condition |
 | Hooks | Its state hooks and status line | The context hook; one package ships both and neither reads the other's | Name an agent in either core |
-| Starting or resuming an agent in a pane, with its permission mode, model and sandbox | By hand today; when automated, creates the pane | Registers the session | Start interactive sessions from ac |
-| Case: a new worker pane; a resume after a crash | Creates or shows the pane and its new session id | Registers or relieves, and reads the old transcript through `locate` and `decode` | |
+| Starting or resuming an agent in a pane, with its permission mode, model and sandbox | Observes the pane, reports its agent and session id, and types into it; a person may still start one by hand | Records the start, runs `tmux new-session` with the adapter's argv on the default server, registers the session overlord reports, and ends it, as [worker sessions](<Worker Sessions.md>) ports from the legacy | Create an agent's pane through overlord, whose `terminal-create` makes an empty shell and takes no command |
+| Case: a new worker pane; a resume after a crash | Shows the pane and its new session id | Starts the pane, registers or relieves, and reads the old transcript through `locate` and `decode` | |
 | Case: quota to choose an agent; pause all | `/api/quotas`; a person interrupts a turn there | Reads quota when it chooses and keeps none; holds every delivery | Build a second stop switch |
 | Case: a transcript on the phone; an agent asks an agent | The live screen; types the delivery | The archived conversation on its page; the comment, its routing and its record | |
 
