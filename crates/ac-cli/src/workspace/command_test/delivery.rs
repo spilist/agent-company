@@ -330,3 +330,6 @@ fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_
     assert_eq!(view["delivery"]["attempts"], json!([]));
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
 }
+
+#[path = "idle.rs"]
+mod idle;

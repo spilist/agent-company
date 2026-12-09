@@ -16,6 +16,7 @@
   let error = $state('');
   let connectionError = $state('');
   let updated = $state('');
+  let tag = '';
   let selected = $state('');
   let target = $state<Target>({ kind: 'main' });
   let depth = $state<Depth>('working');
@@ -56,11 +57,13 @@
     const observationEpoch = commitEpoch;
     const controller = new AbortController(); observation = controller;
     try {
-      const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}`, ...(data && tag ? { 'If-None-Match': tag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       if (response.status === 401) { rejected = true; token = ''; sessionStorage.removeItem('ac.workspace.access'); }
-      if (!response.ok) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
-      const snapshot: Workspace = await response.json();
+      const unchanged = response.status === 304 && data;
+      if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
+      const snapshot: Workspace = unchanged || await response.json();
       if (controller.signal.aborted) return;
+      tag = response.headers.get('ETag') ?? '';
       if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
       data = snapshot; connected = true; needsLogin = false; connectionError = ''; updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

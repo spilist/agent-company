@@ -33,6 +33,20 @@ pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
+pub fn revision(root: &Path) -> io::Result<u32> {
+    let mut head = [0; 28];
+    io::Read::read_exact(
+        &mut fs::File::open(root.join("journal.sqlite3"))?,
+        &mut head,
+    )?;
+    if head[18] == 2 {
+        return Err(io::Error::other(
+            "A write-ahead journal keeps no change counter",
+        ));
+    }
+    Ok(u32::from_be_bytes([head[24], head[25], head[26], head[27]]))
+}
+
 pub fn open_regular(
     path: &Path,
     follow_symlink: bool,

@@ -218,6 +218,29 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     })
 }
 
+pub fn tag(root: &Path, view: &str) -> Result<String> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    let conditions = serde_json::to_string(&super::readings::all(&tx)?)?;
+    let count = serde_json::to_string(&super::duty::count(&tx)?)?;
+    let files: Vec<_> = tx
+        .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .map(|path| {
+            Ok(fs::symlink_metadata(root.join(path?))
+                .map(|file| (file.len(), file.modified().ok()))
+                .ok())
+        })
+        .collect::<Result<_>>()?;
+    let revision = storage::revision(root).map_or_else(
+        |_| format!("{:?}", std::time::SystemTime::now()),
+        |revision| revision.to_string(),
+    );
+    Ok(storage::digest(
+        format!("{view}{revision}{conditions}{count}{files:?}").as_bytes(),
+    ))
+}
+
 pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
     journal::store::load(
         db,
