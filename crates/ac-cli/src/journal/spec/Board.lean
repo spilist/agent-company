@@ -160,7 +160,7 @@ task it is about. -/
 def goalOf (target : Option String) (missions : List String) (journal : List Work) : Option String :=
   match target with
   | some id =>
-    if missions.contains id then some id
+    if !(missions.filter (· == id)).isEmpty then some id
     else journal.findSome? fun work => if work.task == id then some work.mission else none
   | none => none
 
@@ -189,7 +189,7 @@ theorem a_question_about_a_goal_or_its_work_belongs_to_that_goal (id : String)
     (goal = id ∧ id ∈ missions) ∨ ∃ work ∈ journal, work.task = id ∧ work.mission = goal := by
   simp only [goalOf] at found
   split at found
-  · next named => exact Or.inl ⟨by simpa using found.symm, by simpa using named⟩
+  · next named => exact Or.inl ⟨by simpa using found.symm, by simpa [List.filter_eq_nil_iff] using named⟩
   · obtain ⟨work, recorded, about⟩ := List.exists_of_findSome?_eq_some found
     split at about
     · next named => exact Or.inr ⟨work, recorded, by simpa using named, by simpa using about⟩

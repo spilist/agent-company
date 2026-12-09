@@ -51,7 +51,7 @@ test('level 0 starts with the decisions waiting for the commander, and an answer
     const judged = (await f.apply('fixture-codex', { operation: 'open', title: 'Human review result', body: 'Deliver the human review result', requirements: 'Inspect the actual result.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
     const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: f.thread(judged).basis.task!.expected });
     await f.apply('fixture-codex', { operation: 'report', task: judged, expected: f.thread(judged).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the commander.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
-    expect(f.show().decisions).toEqual([{ question: one, thread: first, goal: null }, { question: two, thread: task, goal: goal.result.object }, { question: three, thread: other, goal: null }]);
+    expect(f.show().decisions!).toEqual([{ question: one, thread: first, goal: null }, { question: two, thread: task, goal: goal.result.object }, { question: three, thread: other, goal: null }]);
     await expect(cards(page)).toHaveCount(3);
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     await expect(cards(page).nth(1).getByText('Goal First use works')).toBeVisible();

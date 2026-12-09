@@ -6,7 +6,7 @@
   let { data, root, send, disabled, open, visit, at }: { data: Workspace; root: string; send: Submit; disabled: boolean; open: (thread: string) => void; visit: (target: Target) => void; at?: number } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
-  const cards = $derived(data.decisions.flatMap(listed => {
+  const cards = $derived((data.decisions ?? []).flatMap(listed => {
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
     return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal) }] : [];
   }));

@@ -137,7 +137,7 @@ pub fn asks_viewer(thread: &str, questions: &[Asked]) -> bool {
 pub fn goal_of(target: &Option<String>, missions: &[String], journal: &[Work]) -> Option<String> {
     match target {
         Some(id) => {
-            if missions.iter().any(|candidate| *candidate == *id) {
+            if !(&missions.iter().filter(|&x| (*x == *id)).cloned().collect::<Vec<_>>()).is_empty() {
                 Some(id.to_owned())
             } else {
                 journal.iter().find_map(|work| (if *(&work.task) == *id {

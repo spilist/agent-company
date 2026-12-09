@@ -21,7 +21,7 @@ export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: 
 export type Depth = 'overview' | 'working';
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions: Decision[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
