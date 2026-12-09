@@ -10,7 +10,7 @@ fn a_typed_text_names_its_delivery_through_wrapping_collapsed_whitespace_and_a_c
     assert_eq!(named(&wrapped), ["delivery-0123abcd"]);
     assert_eq!(
         named(
-            "<pasted_content id=\"f2b2\"> Agent Company delivery delivery-0123abcd Conversation t (task). 3 earlier comm…"
+            "<wrapped id=\"f2b2\"> Agent Company delivery delivery-0123abcd Conversation t (task). 3 earlier comm…"
         ),
         ["delivery-0123abcd"]
     );

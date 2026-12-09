@@ -16,9 +16,9 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   · exact Or.inl h
   · exact Or.inr (by omega)
 
-/-- Whether a pane overlord lists runs a registered session: its agent is the registered engine
-and its session the registered provider session. -/
-def runs (engine provider agent session : String) : Bool := agent == engine && session == provider
+/-- Whether a pane overlord lists runs a registered session: its session is the registered
+provider session. -/
+def runs (provider session : String) : Bool := session == provider
 
 /-- Whether overlord's word for a pane's state says its agent waits for a new message. -/
 def isIdle (state : String) : Bool := state == "idle"
@@ -162,7 +162,7 @@ def Status.name : Status → String
   | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered engine with the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due

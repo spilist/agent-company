@@ -1,6 +1,6 @@
 use super::{
     generated::{self, Receiver},
-    mention, overlord, render,
+    overlord, render,
     types::*,
 };
 use crate::{
@@ -241,10 +241,10 @@ fn note(db: &Connection, session: &str, receiver: Receiver, detail: String) -> R
     Ok(())
 }
 
-fn runs(session: &Session, provider: &str, pane: &overlord::Pane) -> bool {
+fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
         .as_deref()
-        .is_some_and(|id| generated::runs(&session.engine, provider, &pane.agent, id))
+        .is_some_and(|id| generated::runs(provider, id))
 }
 
 fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
@@ -254,13 +254,12 @@ fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
         [],
     )?;
     for delivery in open {
-        let session = store::load_session(db, &delivery.session)?;
         if panes.iter().any(|pane| {
+            let named = pane.latest_request.as_deref().unwrap_or_default();
             generated::seen(
-                runs(&session, &delivery.provider_session, pane),
+                runs(&delivery.provider_session, pane),
                 pane.state_approx,
-                mention::named(pane.latest_request.as_deref().unwrap_or_default())
-                    .contains(&delivery.id),
+                named.contains(&delivery.id),
             )
         }) {
             db.execute(
@@ -320,7 +319,7 @@ fn serve(
     let matching: Vec<&overlord::Pane> = answer
         .unwrap_or_default()
         .iter()
-        .filter(|pane| runs(&session, &session.provider_session, pane))
+        .filter(|pane| runs(&session.provider_session, pane))
         .collect();
     let facts: Vec<generated::Pane> = matching
         .iter()

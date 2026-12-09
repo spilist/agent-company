@@ -1,11 +1,11 @@
-Delivery types a conversation's unread input, once, into the CLI pane that runs the assigned Codex or Claude Code session, through the overlord daemon on the controller's host.
+Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host.
 The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records the choice and what it replaced; the [Lean definition](../../journal/spec/Delivery.lean) holds the rules, `ac workspace rules` renders them, and the [operations guide](../../../../../web/Workspace.md#deliver-input-through-overlord) owns setup.
 
 ## Readiness and selection
 
 The controller holds `AC_OVERLORD`; without it nothing is sent and pending input says so.
-Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `agent`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
-A receiver is ready when overlord answered and exactly one pane has the registered engine as `agent` and the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
+Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
+A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
 Each other case is its own reason, stored once per change with overlord's state word or error and shown beside the pending input: unconfigured, unanswered, unmatched, ambiguous, approximate, busy or question.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
 A conversation is due when the commander or a session of a provider engine wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
@@ -24,7 +24,8 @@ A text holds the oldest unread messages that fit 12288 bytes, at most fifty, and
 The attempt, with its pane and provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
 Overlord answers 409 when the pane no longer runs that session, is not idle or holds a draft; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
 Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, and it is never typed again; its sender or a person posts again.
-An attempt is seen when a pane that runs its session, not approximate, shows a `latest_request` naming its id; the receiver acknowledges nothing.
+An attempt is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id; the receiver acknowledges nothing.
+ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
 Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
 

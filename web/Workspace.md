@@ -54,9 +54,9 @@ The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines c
 
 The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is sent and pending input reads "Not sent: AC_OVERLORD is not set".
-A receiver is a registered Codex or Claude Code session whose `provider_session` is the provider's own session id and whose CLI runs in a pane of the default tmux server; no pane, host, unit or credential is configured for it.
-Claude Code needs nothing more: overlord lists it with its session id about two seconds after it starts.
-Start a Codex receiver as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because overlord learns its thread only at its first turn and types only while the pane title names the registered thread.
+A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
+Overlord lists Claude Code with its session id about two seconds after it starts.
+Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
 Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
 The typed text is the message: the line `Agent Company delivery ID`, the conversation, then each unread message with its author, time and id above its quoted body, at most fifty messages and 12 KiB.

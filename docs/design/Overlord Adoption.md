@@ -69,13 +69,13 @@ Stopping there was dropped because two programs would judge pane state by differ
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A receiver is `ready` exactly when overlord answered, exactly one pane has the registered provider session as `session_id` and the registered engine as `agent`, `state` is `idle` and not approximate, no question is pending, and the input box check passes; this replaces the four-valued `Availability` | Lean | | |
+| A receiver is `ready` exactly when overlord answered, exactly one pane has the registered provider session as `session_id`, `state` is `idle` and not approximate, no question is pending, and the input box check passes; this replaces the four-valued `Availability` | Lean | | |
 | A send is claimed for a conversation that is due and a session that is ready and has no attempt that is unseen and younger than 30 seconds; hold, due, ordering and batch size stay as they are | Lean | | |
 | An attempt has two facts, `sent_at` and `seen_at`; phases, `blocks`, `stale`, invalidation, retry and the conflict rule are removed, and the input label becomes unassigned, waiting, sent or seen | Lean | | |
 | `sent_at` and the acknowledgement of the batch for that session commit before the request, and no interleaving of a controller stop, a late answer and an observation sends an attempt twice | TLA+ | | |
 | Which messages the typed text holds, their order, the byte limit, the fallback line, quoting of bodies and removal of control characters | Handwritten | It is text assembly for a terminal; the model holds only which messages are selected. | Unit tests of the renderer: a body cannot forge a header or end a bracketed paste, and an oversize message becomes the fallback line. |
 | `seen_at` is set when a matched pane's `latest_request` names the delivery id | Handwritten | It is a word match on text a provider wrapped; Lean holds which pane counts, and `SourceOrigin.lean` already proves what such a row means. | The mention tests gain overlord's cut form. |
-| The HTTP boundary: two requests, strict parsing of the seven fields, time limits, that a 409 undoes the record and that any other failure is an unready observation or an unseen attempt | Handwritten | Sockets and time limits are outside the model. | One process test against a stand-in overlord. |
+| The HTTP boundary: two requests, strict parsing of the six fields, time limits, that a 409 undoes the record and that any other failure is an unready observation or an unseen attempt | Handwritten | Sockets and time limits are outside the model. | One process test against a stand-in overlord. |
 
 Asking overlord only while input is pending or an attempt is unseen is one `if` in the loop, not a rule.
 
@@ -90,7 +90,7 @@ The commander confirmed the simplified delivery in this section: the typed text 
 |---|---|---|---|
 | Panes, agent detection and state, questions, live terminal, typing mechanics, files and editor, push, quotas, multi-host view | overlord | | |
 | Conversations and originals, authority, journal, board, duty; hold, due, ordering, batches | ac | nothing | unaffected |
-| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions?watcher=1` every two seconds while input is pending or an attempt is in flight: `pane`, `agent`, `state`, `state_approx`, `pending_questions`, `session_id`, `latest_request` | No answer in 2 s, or a field that does not parse, is not ready; nothing is recorded as sent, and the conversation shows the reason and overlord's own state word. |
+| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions?watcher=1` every two seconds while input is pending or an attempt is in flight: `pane`, `state`, `state_approx`, `pending_questions`, `session_id`, `latest_request` | No answer in 2 s, or a field that does not parse, is not ready; nothing is recorded as sent, and the conversation shows the reason and overlord's own state word. |
 | The record of what ac sent | ac | The attempt with `sent_at`, host, pane and provider session, and the acknowledgement of its messages for that session, commit before the request; the typed text names the delivery id | unaffected |
 | The send | ac asks, overlord types | `POST /api/keys` with `X-Overlord` and `{"pane","text","submit":true,"id":DELIVERY,"expect_session_id","expect_idle":true}` | A 409 is "not now": the record is removed and the messages stay pending for the next reading. No answer in 10 s or any other error leaves the attempt sent and not seen; it is never sent again. |
 | That the provider took it | ac | `latest_request` naming the id sets `seen_at`; the archive attributes a row naming a recorded delivery to ac with or without it | Never seen stays "sent, not seen" on the page, and the sender or a person posts again. |
@@ -111,7 +111,7 @@ The whole row names a recorded delivery, so the archive never reads it as a pers
 
 The controller holds `AC_OVERLORD=http://127.0.0.1:7378`; without it nothing is sent and pending input says so.
 The loop runs inside the controller, so the connector processes, their credentials for sending, the `/delivery` routes and the request replay table have no caller.
-A registered session's `provider_session` equals overlord's `session_id`; that and the engine are resolved on every observation, so host and pane are never configured.
+A registered session's `provider_session` equals overlord's `session_id`; it is resolved on every observation, so host and pane are never configured, and ac holds nothing about a particular agent CLI.
 Registration stays an explicit act under [workspace authority](<Workspace Authority.md>); its env file, unit and pane target disappear.
 The relieve skill reads `delivery.receivers` in place of a unit and connector report.
 The commander decided that main becomes the Claude Code pane `claude-agent-company` through `relieve`.

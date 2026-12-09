@@ -6,7 +6,6 @@ use std::time::Duration;
 #[derive(Deserialize)]
 pub struct Pane {
     pub pane: String,
-    pub agent: String,
     pub state: String,
     pub state_approx: bool,
     pub pending_questions: u64,

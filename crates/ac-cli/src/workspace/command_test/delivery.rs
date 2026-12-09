@@ -163,7 +163,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let idle = |more: Value| own("idle", more);
     let strangers = vec![
         pane("%7", "codex", "thread-b", "idle", json!({})),
-        pane("%8", "claude", OWN, "idle", json!({})),
+        pane("%8", "other", "thread-worker-b", "idle", json!({})),
         pane("%9", "codex", "", "idle", json!({"session_id":null})),
     ];
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
@@ -228,9 +228,9 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let text = second["text"].as_str().unwrap();
     assert!(text.contains("). 1 earlier comments"), "{text}");
     assert!(text.ends_with(", message second:\n> second\n"), "{text}");
-    let cut = json!({"latest_request":format!("<pasted_content id=\"f2b2\"> Agent Company delivery {} Conversation…", second["id"].as_str().unwrap())});
+    let cut = json!({"latest_request":format!("<wrapped id=\"f2b2\"> Agent Company delivery {} Conversation…", second["id"].as_str().unwrap())});
     let foreign = pane("%7", "codex", "thread-b", "idle", cut.clone());
-    let other = pane("%8", "claude", OWN, "idle", cut.clone());
+    let other = pane("%8", "other", "thread-worker-b", "idle", cut.clone());
     let mut guess = own("working", cut.clone());
     guess["state_approx"] = json!(true);
     stand.set(vec![foreign, other, guess]);
