@@ -293,43 +293,66 @@ pub fn tick(root: &Path, base: Option<&str>) -> Result<()> {
     let mut db = storage::database(&path)?;
     observe(&db, panes)?;
     for session in waiting {
-        let session = store::load_session(&db, &session)?;
-        let matching: Vec<&overlord::Pane> = panes
-            .iter()
-            .filter(|pane| runs(&session, &session.provider_session, pane))
-            .collect();
-        let facts: Vec<generated::Pane> = matching
-            .iter()
-            .map(|p| generated::Pane {
-                idle: generated::is_idle(&p.state),
-                approximate: p.state_approx,
-                asked: p.pending_questions > 0,
-            })
-            .collect();
-        let known = generated::receiver(base.is_some(), matches!(observed, Some(Ok(_))), &facts);
-        let mut detail = match known {
-            Receiver::Unanswered => problem.clone(),
-            Receiver::Busy => matching[0].state.clone(),
-            _ => String::new(),
-        };
-        if let (Some(base), [pane], true) =
-            (base, &matching[..], generated::sendable(known, &[], true))
-            && let Some((id, text)) = claim(&mut db, root, &session, known, &pane.pane)?
-        {
-            match overlord::keys(base, &pane.pane, &session.provider_session, &id, &text) {
-                Ok(None) => {}
-                Ok(Some(refusal)) => {
-                    undo(&mut db, &session.id, &id)?;
-                    detail = refusal;
-                }
-                Err(error) => eprintln!(
-                    "Agent Company delivery {id} has no answer ({error}); it is not sent again"
-                ),
-            }
+        let answered = matches!(observed, Some(Ok(_)));
+        if let Err(error) = serve(
+            &mut db,
+            root,
+            base,
+            answered.then_some(panes),
+            &problem,
+            &session,
+        ) {
+            eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
-        note(&db, &session.id, known, detail)?;
     }
     Ok(())
+}
+
+fn serve(
+    db: &mut Connection,
+    root: &Path,
+    base: Option<&str>,
+    answer: Option<&[overlord::Pane]>,
+    problem: &str,
+    session: &str,
+) -> Result<()> {
+    let session = store::load_session(db, session)?;
+    let matching: Vec<&overlord::Pane> = answer
+        .unwrap_or_default()
+        .iter()
+        .filter(|pane| runs(&session, &session.provider_session, pane))
+        .collect();
+    let facts: Vec<generated::Pane> = matching
+        .iter()
+        .map(|p| generated::Pane {
+            idle: generated::is_idle(&p.state),
+            approximate: p.state_approx,
+            asked: p.pending_questions > 0,
+        })
+        .collect();
+    let known = generated::receiver(base.is_some(), answer.is_some(), &facts);
+    let mut detail = match known {
+        Receiver::Unanswered => problem.to_owned(),
+        Receiver::Busy => matching[0].state.clone(),
+        _ => String::new(),
+    };
+    if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, &[], true))
+        && let Some((id, text)) = claim(db, root, &session, known, &pane.pane)?
+    {
+        match overlord::keys(base, &pane.pane, &session.provider_session, &id, &text) {
+            Ok(None) => {}
+            Ok(Some(refusal)) => {
+                undo(db, &session.id, &id)?;
+                detail = refusal;
+            }
+            Err(error) => {
+                eprintln!(
+                    "Agent Company delivery {id} has no answer ({error}); it is not sent again"
+                )
+            }
+        }
+    }
+    note(db, &session.id, known, detail)
 }
 
 #[cfg(test)]
