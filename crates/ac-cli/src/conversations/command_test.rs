@@ -189,7 +189,7 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     let workspace = directory.path().join("workspace");
     fs::create_dir(&workspace).unwrap();
     let db = rusqlite::Connection::open(workspace.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL, phase TEXT NOT NULL); INSERT INTO workspace_deliveries VALUES ('delivery-1', '{\"provider_session\":\"statement-session\"}', 'received');").unwrap();
+    db.execute_batch("CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL); INSERT INTO workspace_deliveries VALUES ('delivery-1', '{\"provider_session\":\"statement-session\"}');").unwrap();
     drop(db);
     let deliveries = ["--deliveries", workspace.to_str().unwrap()];
     let sent = ac(&[

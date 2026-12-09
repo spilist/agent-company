@@ -61,7 +61,6 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
-       ac workspace delivery --help
        ac workspace watch --help
        ac workspace upgrade --help
        ac workspace admin-apply STORE REQUEST.json
@@ -131,7 +130,6 @@ pub fn run(args: &[String]) -> Result<()> {
             duty::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
-        ["delivery", tail @ ..] => delivery::run(tail)?,
         ["watch", tail @ ..] => watch::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,

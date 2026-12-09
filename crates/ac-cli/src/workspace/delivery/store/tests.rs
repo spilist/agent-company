@@ -1,0 +1,46 @@
+use super::{Attempt, Delivery, unseen};
+use rusqlite::Connection;
+use serde_json::json;
+
+#[test]
+fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seconds() {
+    let db = Connection::open_in_memory().unwrap();
+    let old = concat!("PRAGMA foreign_keys = OFF;", include_str!("../schema.sql"));
+    db.execute_batch(old).unwrap();
+    let document = json!({"id":"d","session":"s","provider_session":"p","thread":"t","generation":2,"messages":[{"id":"m","digest":"x"}],"digest":"batch","created_at":"2026-12-05T00:00:00.000Z"}).to_string();
+    db.execute_batch(&format!(
+        "INSERT INTO workspace_deliveries VALUES ('read','t','s',2,'{document}','received','native-1','2026-12-05T00:00:01.000Z','2026-12-05T00:00:02.000Z',NULL,NULL);
+         INSERT INTO workspace_deliveries VALUES ('old','t','s',1,'{document}','stale',NULL,NULL,NULL,'gone',NULL);
+         INSERT INTO workspace_connectors VALUES ('s','{{}}');"
+    ))
+    .unwrap();
+    db.execute_batch(include_str!("../overlord.sql")).unwrap();
+    let mut rows = db
+        .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries ORDER BY rowid")
+        .unwrap();
+    let rows: Vec<Attempt> = rows
+        .query_map([], |r| {
+            let delivery = serde_json::from_str::<Delivery>(&r.get::<_, String>(0)?).unwrap();
+            Ok(Attempt {
+                delivery,
+                sent_at: r.get(1)?,
+                seen_at: r.get(2)?,
+                problem: r.get(3)?,
+            })
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let kept = json!({"id":"d","session":"s","provider_session":"p","thread":"t","generation":2,"messages":[{"id":"m","digest":"x"}]});
+    let mut read = kept.clone();
+    read["sent_at"] = json!("2026-12-05T00:00:01.000Z");
+    read["seen_at"] = json!("2026-12-05T00:00:02.000Z");
+    let mut stale = kept;
+    stale["sent_at"] = json!("2026-12-05T00:00:00.000Z");
+    stale["seen_at"] = json!(null);
+    assert_eq!(serde_json::to_value(&rows).unwrap(), json!([read, stale]));
+    let tables: i64 = db.query_row("SELECT (SELECT COUNT(*) FROM workspace_receivers)+(SELECT COUNT(*) FROM sqlite_schema WHERE name='workspace_delivery_requests')", [], |r| r.get(0)).unwrap();
+    assert_eq!(tables, 0);
+    db.execute("UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-29.5 seconds') WHERE id='old'", []).unwrap();
+    assert_eq!(unseen(&db, "s").unwrap(), [29]);
+}

@@ -27,7 +27,7 @@
   <div class="pane-body">
     {#if mode === 'conversation'}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
-      <InputStatus {data} {thread} {connected} {pending} {busy} evidence={() => mode = 'evidence'} />
+      <InputStatus {data} {thread} {connected} {pending} {busy} />
       <Conversation {data} {thread} {send} {disabled} {loadImage} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
     {:else}

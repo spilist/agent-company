@@ -25,23 +25,23 @@ An unresolved attempt already has two exits without retry: reassignment gives th
 
 ### Overlord
 
-Read from source at `e7654c2`, eight commits by one author, MIT, a binary crate with no `[lib]`; the Linux port is `9d61291`, pull request corca-ai/overlord#1, CI green, not installed here, and nothing was run.
+Read from source and then qualified by hand on this host on 2026-12-09 at `eb7226a` of our branch `ac`; the branch has since moved to `a4156ab`, where the guards belong to each agent's adapter and the request fields are unchanged; one author, MIT, a binary crate with no `[lib]`.
 
 - `GET /api/sessions` returns `host`, `now` and, per pane, `pane`, `agent`, `pid`, `state` (`idle`, `working`, `needs_you`, or `running` when unknown), `state_approx`, `pending_questions`, `latest_request` and `session_id` (`src/daemon/scan.rs:196-246`); the scan is cached 800 ms (`scan.rs:177`), and without `?watcher=1` a read starts quota collection.
-- `session_id` for Claude Code is `sessionId` in `~/.claude/sessions/<pid>.json`, accepted when pid matches and birth time is within ten seconds, and absent when the file's status is unrecognised or older than the process (`src/file_state/sessions.rs:68-111`).
-- For Codex it is the thread id of the rollout the process itself holds open, once that rollout has a turn event; a pane known only by title or matched only by working directory has none or is marked `state_approx` (`src/file_state/codex.rs:38-90`).
+- `session_id` for Claude Code is `sessionId` in `~/.claude/sessions/<pid>.json`; a new CLI is listed with it within about two seconds, and it equals the provider session ac registers (`src/file_state/sessions.rs:68-111`).
+- For Codex it is the thread id of the rollout the process itself holds open: null until the first turn, only for a CLI started as `codex --no-daemon`, and certain only while the pane title names the thread (`-c 'tui.terminal_title=["spinner","run-state","thread-id"]'`).
 - `codex app-server` is not classified as an agent, and the terminal client attached to one holds no rollout, so such a session is never matched.
 - Pending questions are tracked for Codex only; for Claude Code a question is `needs_you`.
-- `latest_request` is whitespace-collapsed and cut to 240 characters; text starting with an injected-message tag, and a prompt Claude Code queued during a turn, never appear in it (`src/file_state/parse.rs:69-134`).
-- `POST /api/keys` takes `pane`, `text` up to 16 KiB, `submit` and `id`; it pastes with bracketed paste, sleeps 150 ms and sends Enter without reading the screen, under one lock for all panes (`src/daemon/input.rs:50-66,81-104,134`).
-- Every POST to it counts as a person being present, and state-change pushes for every pane are dropped for the next 12 s (`src/daemon/routes.rs:199-201`, `src/push.rs:28-31,345-352`).
-- Access: `Host` must be loopback at the listen port or a `--peer` host, a request without `Origin` passes, a POST needs an `X-Overlord` header of any value, and there is no login (`routes.rs:90-110`, `http_util.rs:87-90`, `mod.rs:63-93`).
+- `latest_request` is whitespace-collapsed and cut to 240 characters; it shows a typed text's first line about one second after the request, even when the turn ends before `working` is seen, behind about 27 characters of Claude Code's paste wrapper; text starting with an injected-message tag, and a prompt Claude Code queued during a turn, never appear in it (`src/file_state/parse.rs:69-134`).
+- `POST /api/keys` takes `pane`, `text` up to 16 KiB, `submit`, `id`, `expect_session_id` and `expect_idle`; it pastes with bracketed paste, sleeps 150 ms and sends Enter, one request at a time, byte-exact up to at least 12 KiB (`src/daemon/input.rs`).
+- A guard that fails answers 409 and types nothing, and ac treats any 409 alike; an `id` seen among the last 256 types nothing again, and a POST without `Origin` no longer holds back pushes.
+- Access: `Host` must be loopback at the listen port or a `--peer` host, a POST needs an `X-Overlord` header of any value, and a loopback connection is accepted only from the daemon's own OS user or the proxy's with the configured login (`routes.rs:90-110`, `src/daemon/peer.rs`).
   `/api/keys` also runs tmux prefix commands, `/api/terminal-create` opens a shell, and `/api/file` writes.
 - It talks only to the default tmux server; there is no socket option (`src/tmux.rs:38-50`).
 - Files: the pane gives only the base for relative names, and absolute and `~/` paths anywhere are served and writable; text and source stop at 2 MiB, images and PDF at 16 MiB, HTML at 32 MiB, with no `Range` and no media types; source types on a dot-path outside the pane's directory are refused (`src/files.rs:11-13,87-110`).
 - The page route is `/t/<host>/<pane number>` (`web/src/route.ts:36-46`), and the page refuses framing.
 - Its installer adds a status line to `~/.claude/settings.json` unless `NO_STATUSLINE=1` and names the host by `hostname -s`, which here differs from the tailnet machine name.
-- Not in its source: any reading of the input box, any guard on `/api/keys` by state or session, any check of who connects.
+- Claude Code records a multi-line paste as `<pasted_content id="…">` around the text, with tabs turned into four spaces.
 
 ### This host
 
@@ -69,20 +69,20 @@ Stopping there was dropped because two programs would judge pane state by differ
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A receiver is `ready` exactly when overlord answered, exactly one pane has the registered provider session as `session_id` and the registered engine as `agent`, `state` is `idle` and not approximate, no question is pending, and the input box check passes; this replaces the four-valued `Availability` | Lean | | |
+| A receiver is `ready` exactly when overlord answered, exactly one pane has the registered provider session as `session_id`, `state` is `idle` and not approximate, no question is pending, and the input box check passes; this replaces the four-valued `Availability` | Lean | | |
 | A send is claimed for a conversation that is due and a session that is ready and has no attempt that is unseen and younger than 30 seconds; hold, due, ordering and batch size stay as they are | Lean | | |
 | An attempt has two facts, `sent_at` and `seen_at`; phases, `blocks`, `stale`, invalidation, retry and the conflict rule are removed, and the input label becomes unassigned, waiting, sent or seen | Lean | | |
 | `sent_at` and the acknowledgement of the batch for that session commit before the request, and no interleaving of a controller stop, a late answer and an observation sends an attempt twice | TLA+ | | |
 | Which messages the typed text holds, their order, the byte limit, the fallback line, quoting of bodies and removal of control characters | Handwritten | It is text assembly for a terminal; the model holds only which messages are selected. | Unit tests of the renderer: a body cannot forge a header or end a bracketed paste, and an oversize message becomes the fallback line. |
-| `seen_at` is set when a matched pane's `latest_request`, or later an archived row, names the delivery id | Handwritten | It is a word match on text a provider wrapped; `SourceOrigin.lean` already proves what such a row means. | The mention tests gain overlord's cut form. |
-| The HTTP boundary: two requests, strict parsing of the five fields, time limits, and that any failure is an unready observation or an unseen attempt | Handwritten | Sockets and time limits are outside the model. | One process test against a stand-in overlord. |
+| `seen_at` is set when a matched pane's `latest_request` names the delivery id | Handwritten | It is a word match on text a provider wrapped; Lean holds which pane counts, and `SourceOrigin.lean` already proves what such a row means. | The mention tests gain overlord's cut form. |
+| The HTTP boundary: two requests, strict parsing of the six fields, time limits, that a 409 undoes the record and that any other failure is an unready observation or an unseen attempt | Handwritten | Sockets and time limits are outside the model. | One process test against a stand-in overlord. |
 
 Asking overlord only while input is pending or an attempt is unseen is one `if` in the loop, not a rule.
 
 ## Recommendation
 
 Adopt the first option on our branch of overlord, pinned by commit.
-The simplified delivery in this section is recommended, commander to confirm.
+The commander confirmed the simplified delivery in this section: the typed text is the message, an attempt has `sent_at` and `seen_at` only, and nothing is resent.
 
 ### Boundary
 
@@ -90,17 +90,17 @@ The simplified delivery in this section is recommended, commander to confirm.
 |---|---|---|---|
 | Panes, agent detection and state, questions, live terminal, typing mechanics, files and editor, push, quotas, multi-host view | overlord | | |
 | Conversations and originals, authority, journal, board, duty; hold, due, ordering, batches | ac | nothing | unaffected |
-| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions?watcher=1` every two seconds while input is pending or an attempt is unseen: `pane`, `agent`, `state`, `state_approx`, `pending_questions`, `session_id`, `latest_request` | No answer in 2 s, or a field that does not parse, is not ready; nothing is recorded as sent, the conversation shows the reason and overlord's own state word, and a standing condition `overlord` turns unknown. |
+| Whether a receiver can take input now | ac decides, overlord observes | `GET /api/sessions?watcher=1` every two seconds while input is pending or an attempt is in flight: `pane`, `state`, `state_approx`, `pending_questions`, `session_id`, `latest_request` | No answer in 2 s, or a field that does not parse, is not ready; nothing is recorded as sent, and the conversation shows the reason and overlord's own state word. |
 | The record of what ac sent | ac | The attempt with `sent_at`, host, pane and provider session, and the acknowledgement of its messages for that session, commit before the request; the typed text names the delivery id | unaffected |
-| The send | ac asks, overlord types | `POST /api/keys` with `X-Overlord` and `{"pane","text","submit":true,"id":DELIVERY,"expect_session_id"}` | No answer in 10 s or any error leaves the attempt sent and not seen; it is never sent again. |
-| That the provider took it | ac | `latest_request` naming the id sets `seen_at`; so does the later archive import | Never seen stays "sent, not seen" on the page, and the sender or a person posts again. |
+| The send | ac asks, overlord types | `POST /api/keys` with `X-Overlord` and `{"pane","text","submit":true,"id":DELIVERY,"expect_session_id","expect_idle":true}` | A 409 is "not now": the record is removed and the messages stay pending for the next reading. No answer in 10 s or any other error leaves the attempt sent and not seen; it is never sent again. |
+| That the provider took it | ac | `latest_request` naming the id sets `seen_at`; the archive attributes a row naming a recorded delivery to ac with or without it | Never seen stays "sent, not seen" on the page, and the sender or a person posts again. |
 
 A controller stop between the record and the request also reads "sent, not seen"; that is the accepted cost of never typing twice.
 There is no receipt by the receiver, no `delivery read`, no batch digest and no credential path in a pane.
 
 ### The typed text
 
-The first line is the notice `Agent Company delivery` followed by the delivery id, then the conversation's label and id, and the count of earlier comments with `ac workspace show` as the way to read them.
+The first line is the notice `Agent Company delivery` followed by the delivery id, then the conversation's id and kind, and the count of earlier comments with `ac workspace show` as the way to read them.
 Then each selected message, oldest first: a header with actor and time, marked automated when its author is not a person or an agent session, and the body with every line quoted so that a body cannot write a header.
 Control characters other than newline and tab are removed, so a body cannot end the paste.
 No standing instruction and no earlier comments are included.
@@ -111,23 +111,23 @@ The whole row names a recorded delivery, so the archive never reads it as a pers
 
 The controller holds `AC_OVERLORD=http://127.0.0.1:7378`; without it nothing is sent and pending input says so.
 The loop runs inside the controller, so the connector processes, their credentials for sending, the `/delivery` routes and the request replay table have no caller.
-A registered session's `provider_session` equals overlord's `session_id`; that and the engine are resolved on every observation, so host and pane are never configured.
+A registered session's `provider_session` equals overlord's `session_id`; it is resolved on every observation, so host and pane are never configured, and ac holds nothing about a particular agent CLI.
 Registration stays an explicit act under [workspace authority](<Workspace Authority.md>); its env file, unit and pane target disappear.
-`ac workspace relieve` checks that the incoming session is observed as one matching pane within ten seconds, in place of its unit and connector report.
+The relieve skill reads `delivery.receivers` in place of a unit and connector report.
 The commander decided that main becomes the Claude Code pane `claude-agent-company` through `relieve`.
 `conversation-main-b`, `delivery-codex`, `conversation-main-a` and `main-codex` are retired as receivers: no conversation is routed to them, their units are removed, and they read as unmatched; a Codex receiver is a direct `codex` in a pane on the default tmux server, as `codex-worker` is.
 Agent panes run on the default tmux server, which needs no code; the `agent-company` socket goes with the sessions on it.
-Whether `/clear`, resume or compaction change a provider's session id is not verified; if one does, the session reads unmatched until registered again, where today's pane address would have kept delivering.
+`/clear` gives Claude Code a new session id under the same process, while `/compact` and resume keep it; after `/clear` the registered session reads unmatched and its input waits until a session is registered with the new id, because ac does not rebind.
 
 ### Before overlord types for ac
 
 | Change to overlord | Needed before | Why | Size |
 |---|---|---|---|
-| Linux support | anything | Done in pull request #1; not installed. | done |
-| Connection check: accept a loopback connection only from the daemon's own OS user or the proxy's, and on the proxy's require `Tailscale-User-Login` to equal a configured login | install on this host | Nine accounts share the machine and the tailnet has two user identities; whoever reaches the port types into agents that run without permission prompts, and so runs commands as the commander's OS user. ac does this for its identity route: `owner` reads `/proc/net/tcp` for the socket's user (`crates/ac-cli/src/workspace/server.rs:157-200`, `AC_IDENTITY_PROXY_UID`). | About 60 lines, Linux only, plus a tailnet rule limiting port 7377. |
-| `expect_session_id` on `/api/keys` | any delivery | A CLI that exits between the observation and the request would have the text pasted into its shell and Enter run it. | About 15 lines. |
-| Input box check, under a per-pane lock and not the global one | step 3, since main is a pane a person types in | A draft glued to ac's batch is archived as ac's words, which breaks the recording rule; overlord is not the only typist, because a tmux client bypasses its lock and its page sends each keystroke as its own request. ac's leftover text after a failed Enter reads as a draft until a person clears it, as today. | About 200 lines moved from `pane.rs`. |
-| A request without `Origin` does not count as a person present | not blocking | Each delivery would otherwise drop the commander's phone pushes for 12 s on that host. | About 3 lines. |
+| Linux support | anything | Pull request #1. | done |
+| Connection check: accept a loopback connection only from the daemon's own OS user or the proxy's, and on the proxy's require `Tailscale-User-Login` to equal a configured login | install on this host | Nine accounts share the machine and the tailnet has two user identities; whoever reaches the port types into agents that run without permission prompts, and so runs commands as the commander's OS user. ac does this for its identity route: `owner` reads `/proc/net/tcp` for the socket's user (`crates/ac-cli/src/workspace/server.rs:157-200`, `AC_IDENTITY_PROXY_UID`). | done |
+| `expect_session_id` on `/api/keys` | any delivery | A CLI that exits between the observation and the request would have the text pasted into its shell and Enter run it. | done |
+| Input box check, under a per-pane lock and not the global one | step 3, since main is a pane a person types in | A draft glued to ac's batch is archived as ac's words, which breaks the recording rule; overlord is not the only typist, because a tmux client bypasses its lock and its page sends each keystroke as its own request. ac's leftover text after a failed Enter reads as a draft until a person clears it, as today. | done, as `expect_idle` |
+| A request without `Origin` does not count as a person present | not blocking | Each delivery would otherwise drop the commander's phone pushes for 12 s on that host. | done |
 
 Without the connection check, the [attested commander speech](<Workspace Authority.md>) stops at whoever can reach main's pane, because that design makes the pane the commander's fallback voice.
 Dropped from the first draft: a duplicate-id answer and an API version, because ac sends each id once, parses its fields strictly and pins the installed commit.
@@ -170,12 +170,12 @@ The commander uses two origins, ac on 443 and overlord on 7377, with links only;
 |---|---|---|
 | 0 | Now, without overlord: relieve main to the Claude Code pane, then delete `native.rs`, the Codex arms of `client.rs`, its unit, `command_test/delivery.rs` lines 247-446, `tungstenite` and its guide section | about −400 |
 | 1 | Delete the never-used retry path: `Retry`, its evidence, the `retryable` phase and the conflict rule, in Rust, Lean, TLA+, page and tests; reassignment and separate acknowledgement remain as exits | about −200 |
-| 2 | Connection check and `expect_session_id` on our overlord branch, install with `NO_STATUSLINE=1` and the tailnet machine name, then qualify by hand on a throwaway pane: multi-line paste size, Enter timing, `latest_request` showing the id for both engines, session id across `/clear`, resume and compaction | a qualification record, about +40 |
-| 3 | After the input box check: one ac change to the overlord client with the simplified delivery; stop and remove the pane units and env files in the same upgrade, old senders quiet before the new one starts | about −1,350 |
+| 2 | Connection check, `expect_session_id` and the input box check on our overlord branch, installed with `NO_STATUSLINE=1` and the tailnet machine name, then qualified by hand on a throwaway pane | done on 2026-12-09 |
+| 3 | One ac change to the overlord client with the simplified delivery; the pane units are stopped and disabled before the upgrade | about −900 measured |
 | 4 | Machine files, after the commander's answer | about −3,200 |
 | 5 | Other hosts through `/api/peers`, only where the connection check is installed | about +30 |
 
-Rollback at any step is the previous release with its units; an attempt already recorded as sent is not typed again in either direction.
+Rollback of steps 0 and 1 is the previous release with its units; step 3 changes the store one-way, so its rollback is the backup taken by the upgrade, which loses what was recorded since, and its soft rollback is unsetting `AC_OVERLORD`.
 
 ### Risks and questions
 
@@ -186,12 +186,11 @@ Rollback at any step is the previous release with its units; an attempt already 
 
 Questions only the commander can answer:
 
-1. Confirm that the typed text is the message, with no receipt by the receiver.
-2. May `.json` and `.log` evidence be opened through an agent, or moved out of a dot-path, so that machine files can be deleted?
-3. Is every tailnet node and user yours? There are two user identities over eight nodes; the connection check is recommended either way.
-4. May overlord's installer edit `~/.claude/settings.json` for its quota status line? The default here is no.
+1. May `.json` and `.log` evidence be opened through an agent, or moved out of a dot-path, so that machine files can be deleted?
+2. Is every tailnet node and user yours? There are two user identities over eight nodes; the connection check is recommended either way.
+3. May overlord's installer edit `~/.claude/settings.json` for its quota status line? The default here is no.
 
-Settled without asking: two origins, main as the Claude Code pane, and our branch in corca-ai/overlord pinned by commit.
+Settled: the typed text is the message, two origins, main as the Claude Code pane, and our branch in corca-ai/overlord pinned by commit.
 The assumption most likely to change this choice is that a provider's session id is stable enough to address a session by; if it changes often, ac falls back to an asserted pane, and the deletions still hold.
 
 This design follows [company and conversations](<../adr/Company and Conversations.md>) and replaces the adapter half and the receipt protocol of [workspace delivery](<Workspace Delivery.md>); the [delivery class](<Delivery Class.md>), the [duty run](<Duty Run.md>) and the boundaries of the [interactive runtime migration](<Interactive Runtime Migration.md>) stand.
@@ -201,8 +200,8 @@ This design follows [company and conversations](<../adr/Company and Conversation
 After step 3, in `make verify`:
 
 - The differential test compares the generated `ready` and claim rules with the Lean evaluator over every combination of their facts.
-- TLC checks the reduced `Delivery.tla`, and a variant that sends before it records must fail.
-- One process test with a stand-in overlord: a pane that is not ready gets no POST; a ready one gets exactly one, carrying `X-Overlord`, the delivery id and the expected session; a late answer leaves the attempt sent and not seen and a restarted controller sends nothing more; a second batch for the same session waits until the first is seen or 30 seconds pass; a stopped stand-in leaves input pending with the reason; one session id on two panes is not ready.
+- TLC checks the reduced `Delivery.tla`, and variants that send before they record, undo without an answer or share a session must fail.
+- Process tests with a stand-in overlord: a pane that is not ready gets no POST; a ready one gets exactly one, carrying `X-Overlord`, the delivery id and the expected session; a refusal leaves the input pending; a failed answer leaves the attempt sent and not seen and a restarted controller sends nothing more; a second batch for the same session waits until the first is seen or 30 seconds pass; a stand-in that does not answer leaves input pending with the reason; one session id on two panes is not ready.
 - `git grep -n '"tmux"' crates/ac-cli/src`, `git grep -n tungstenite crates/ac-cli` and `git grep -n 'delivery read' crates web` print nothing, and `ls deploy` shows no pane or delivery unit.
 - `git diff --shortstat` of steps 0, 1, 3 and 4 each shows more deletions than insertions.
 

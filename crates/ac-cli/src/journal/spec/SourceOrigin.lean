@@ -1,5 +1,4 @@
 import Lean
-import Delivery
 import Translate
 
 namespace AcSourceOrigin
@@ -34,18 +33,12 @@ inductive Standing where
   | unrecorded | claimed | foreign | uncertain
   deriving Repr, DecidableEq
 
-/-- Whether a stored phase name says the provider took the delivery. -/
-def certain (phase : String) : Bool := phase == "submitted" || phase == "received"
-
-#guard AcDelivery.phases.all fun phase =>
-  certain phase.name.toLower == (phase == .submitted || phase == .received)
-
-/-- What the delivery table records about an identity a row names; `phase` is the stored name. -/
-def standing (tableRead recorded sameSession : Bool) (phase : String) : Standing :=
+/-- What the delivery table records about an identity a row names. -/
+def standing (tableRead recorded sameSession : Bool) : Standing :=
   if !tableRead then .uncertain
   else if !recorded then .unrecorded
   else if !sameSession then .foreign
-  else if certain phase then .claimed else .uncertain
+  else .claimed
 
 inductive Claim where
   | none | sent | doubtful
@@ -127,12 +120,11 @@ theorem a_provider_mark_is_never_sent_or_a_person (person : Bool) (claim : Claim
     senderOf person true claim ≠ .sentByAc ∧ senderOf person true claim ≠ .person := by
   cases person <;> cases claim <;> decide
 
-theorem claimed_needs_a_certain_delivery_of_the_same_session
-    (tableRead recorded sameSession : Bool) (phase : String) :
-    standing tableRead recorded sameSession phase = .claimed ↔
-      tableRead = true ∧ recorded = true ∧ sameSession = true ∧ certain phase = true := by
-  cases tableRead <;> cases recorded <;> cases sameSession <;> cases sure : certain phase <;>
-    simp [standing, sure]
+theorem claimed_needs_a_recorded_delivery_of_the_same_session
+    (tableRead recorded sameSession : Bool) :
+    standing tableRead recorded sameSession = .claimed ↔
+      tableRead = true ∧ recorded = true ∧ sameSession = true := by
+  cases tableRead <;> cases recorded <;> cases sameSession <;> decide
 
 theorem a_foreign_uncertain_or_repeated_mention_is_doubtful (standing : Standing) (seen : Bool)
     (h : standing = .foreign ∨ standing = .uncertain ∨ (standing = .claimed ∧ seen = true)) :
@@ -226,8 +218,8 @@ theorem a_marked_row_recording_a_person_is_unknown (claim : Claim) :
     senderOf true true claim = .unknown := by
   cases claim <;> decide
 
-theorem no_readable_table_is_uncertain (recorded sameSession : Bool)
-    (phase : String) : standing false recorded sameSession phase = .uncertain := rfl
+theorem no_readable_table_is_uncertain (recorded sameSession : Bool) :
+    standing false recorded sameSession = .uncertain := rfl
 
 theorem only_an_unrecorded_mention_claims_nothing (standing : Standing) (seen : Bool) :
     mentionClaim standing seen = .none ↔ standing = .unrecorded := by
@@ -290,7 +282,6 @@ rust_module rules where
   emit_type Sender "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Claim "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn certain
   emit_fn standing
   emit_fn mentionClaim
   emit_fn merge

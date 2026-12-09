@@ -24,13 +24,13 @@ The Goals line lists goals that still have unfinished work; goals whose every ta
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
-The server reports each conversation's standing, whether its interpretation is still current, and each question's, message's and delivery attempt's reading for the connected identity; the page shows them without deriving them.
+The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
 **Overview**, **Working** and **Evidence** expose different depths; opening a conversation retains the surrounding board and its arrangement.
 **Needs me** and search state their omitted scope.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
 Technical assessment remains distinct from human acceptance.
-The company panel shows current main ownership, observed availability and authority; agents administer those records through authenticated commands.
+The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
 ## Use a delegated CLI
 
@@ -50,38 +50,32 @@ Use the current thread basis returned by the snapshot when proposing knowledge, 
 A session takes the main role with the `relieve` skill in `.agents/skills/relieve`, which sends `revoke_commission`, `commission`, `bind` and `hold` in order; the [relief design](<../docs/design/Relief.md>) records why it is not one operation.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
-## Connect a CLI open in a terminal
+## Deliver input through overlord
 
-The receiver is the CLI open in a tmux pane on the controller's host.
-Register the actual provider UUID and bootstrap its session credential, find its pane with `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index} #{pane_current_command}'`, then name it:
+The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
+Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is sent and pending input reads "Not sent: AC_OVERLORD is not set".
+A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
+Overlord lists Claude Code with its session id about two seconds after it starts.
+Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
+Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
+Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
+The typed text is the message: the line `Agent Company delivery ID`, the conversation, then each unread message with its author, time and id above its quoted body, at most fifty messages and 12 KiB.
+The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
+A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
+The page shows a message as written, waiting with the reason, sent, or seen; a text that stays "sent, not seen" may not have arrived, so its sender or a person posts again.
+`/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
-```sh
-ac workspace delivery pane "$ENDPOINT" "$CREDENTIAL_FILE" %12
-```
+Upgrade in this order:
 
-`--socket NAME` selects a non-default tmux server, and `--once` as the last option performs one observation and at most one submission.
-At start the connector resolves the target to that one pane and the program running in it, and refuses a pane that runs a shell.
-It follows the pane through window moves and renumbering, and reports it unavailable once the pane closes or runs a different program; restart the connector to enroll a pane again.
-The connector reads the pane's screen every two seconds and types only at an empty input prompt on a screen that is still and shows neither work in progress nor a question.
-A draft on the input line, a dialog, a running turn, a person scrolling the pane and an unrecognized screen leave the input pending; the connector never clears, answers or edits anything.
-The reason input is not being typed is the connector's detail on the workspace page and in `ac workspace show`.
-It pastes the one-line notification, presses Enter only once the text is seen on the input line, and records the submission once the text has left it.
-The receiver reads the supplied ac command's result, then explicitly runs its `receipt_command` when present.
-The browser distinguishes pending input, provider submission acceptance, receiver acknowledgement, stale routing and uncertainty.
-Last-observed availability is timestamped and does not prove current liveness.
-Any failure after the claim is recorded as uncertain with the step that was reached and is not typed again; when the text was pasted and Enter was not pressed, the text stays on the input line for a person to submit or clear.
-The pane is the operator's assertion: nothing verifies that the CLI in it is the registered session, so a different session started under the same program name in that pane receives the input, and two connectors must not share a pane.
-Screens of Codex and Claude Code have been [checked](<../docs/design/Workspace Delivery Qualification.md#terminal-panes>); other engines are refused until theirs are.
+1. Run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists; the upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
+2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not sent".
+3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation, what must not be typed: whatever stays unread is typed once its receiver is ready.
+4. Add the overlord check below to the host's standing checks; it is required, because an unreachable overlord otherwise shows only beside pending input.
+5. Set `AC_OVERLORD`, restart `agent-company-workspace`, and reload every open workspace page.
+6. Delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.
 
-To supervise it, install [`agent-company-pane@.service`](../deploy/agent-company-pane@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_PANE` to `~/.config/agent-company/delivery/NAME.env`, and enable `agent-company-pane@NAME`.
-Use the credential file's path, not its contents.
-The Codex app-server connector is removed: before upgrading, stop and disable every `agent-company-delivery@SESSION` unit, because the upgrade restarts active units and fails when one does not stay running.
-Then delete the `agent-company-delivery@.service` unit file, and delete the env file only of a session that has no `agent-company-pane@` unit, since the pane unit reads the same `delivery/NAME.env`.
-Stop it with `systemctl --user stop agent-company-pane@NAME`; an uncertain attempt stays recorded.
-
-`--ssh HOST` runs the same tmux commands on another host, but no delivery through it has been observed.
-The receiver runs the read and receipt commands the notification names, so that host needs `ac` and the credential file at the same paths as the connector's host and must reach the endpoint itself, through HTTPS or a forwarded loopback port.
-The connector opens an SSH connection for every read, so configure connection sharing for that host, and under a user service give it a key that needs no agent.
+The store upgrade is one-way: going back means restoring the backup taken by the upgrade and losing what was recorded since.
+Unsetting `AC_OVERLORD` and restarting stops all typing without going back.
 
 ## Show standing conditions
 
@@ -98,7 +92,8 @@ Each command prints at most one summary line and exits 0 when nothing needs atte
 
 ```json
 {"every_seconds": 60, "valid_seconds": 600, "unknown_seconds": 900, "settle_seconds": 300, "checks": [
-  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]}
+  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]},
+  {"subject": "overlord", "owner": "SESSION", "command": ["sh", "-c", "curl -fsS -m 5 -H 'X-Overlord: ac' -o /dev/null 'http://127.0.0.1:7378/api/sessions?watcher=1' || { echo 'overlord does not answer'; exit 1; }"]}
 ]}
 ```
 
@@ -127,10 +122,10 @@ To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "com
 
 ## Hold automated input
 
-A process registered with an engine outside the providers, such as `systemd`, posts automated input with `comment` like any other identity.
+A process registered with one of ac's reporter engines, `watch` or `systemd`, posts automated input with `comment` like any other identity; any other engine is an agent, whose input never waits.
 For automated input that may wait, give its conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
 Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
-Create that conversation with `discuss` on the receiving session, and write its first comment as the standing instruction: every later delivery read shows that comment first, then the batch and a few comments before it.
+Create that conversation with `discuss` on the receiving session and state in its first comment what it is for; a typed text carries only the new messages and the number of earlier ones, which the receiver reads with `ac workspace show`.
 The conversation's `hold_seconds` in `ac workspace show` confirms the hold, pending input reports `due_at` while it waits on purpose, and the conversation's delivery panel on the page shows the same time.
 A hold is at most 86400 seconds, and `seconds` 0 removes it.
 

@@ -116,9 +116,9 @@ receipt or show output. A stale head is rejected; inspect it before choosing aga
 
 statements reads every archived user message of SESSION, rewound branches included, and keeps
 those whose provider row records a person, carries no provider mark and names no delivery. A
-message naming a delivery that WORKSPACE_STORE (default STORE) records as submitted to or received
-by that session is sent by ac, once per delivery; a repeated, foreign-session or uncertain delivery,
-a row without any mark, and any named delivery when no delivery table can be read are unknown.
+message naming a delivery that WORKSPACE_STORE (default STORE) records for that session is sent by
+ac, once per delivery; a repeated or foreign-session delivery, a row without any mark, and any
+named delivery when no delivery table can be read are unknown.
 --sender prints another class instead. Plain output is a heading line `## TIME EVENT_ID` and the
 text in a fence longer than any backtick run in it; --json prints an array of time, event and text.
 Without a delivery table one line on stderr says so. The provider's record of a person is not

@@ -48,12 +48,11 @@ Add multiple hosts, CI resource coordination, and product adapters through the s
 
 Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
 The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
-The Codex app-server connector is removed under the [overlord adoption](<design/Overlord Adoption.md>).
-A [terminal connector](<design/Workspace Delivery Qualification.md#terminal-panes>) now types isolated input into Claude Code and Codex CLIs open in tmux panes, holding back for a draft.
-The installed workspace has delivered once each to one enrolled Claude Code pane and one enrolled Codex pane.
-Next deliver over SSH to an authorized host, and check OpenCode and Muse screens.
+Under the [overlord adoption](<design/Overlord Adoption.md>) the controller types unread input into Claude Code and Codex panes through the local overlord daemon, and the pane connectors, their units and the receipt protocol are removed.
+Overlord was qualified by hand on this host; the installed workspace has not yet delivered through it.
+Next install that release, then reach other hosts through overlord's peers.
 A conversation can carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
-The installed workspace held three probe events for a minute and delivered them to an enrolled Codex pane as one batch.
+The installed workspace held three probe events for a minute and delivered them to a Codex pane as one batch, under the earlier connector.
 The page opens from the commander's [tailnet identity](<design/reviews/Tailnet Identity.md>) without a typed access key.
 The commander set the direction for the legacy watch loop on 2026-12-08: main's first duty is conversation with the commander, and most of what that loop sends to main is not an event that needs a turn.
 In its last seven days the loop passed 2,570 lines to main, of which 207 were the commander's comments.

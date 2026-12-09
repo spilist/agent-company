@@ -302,7 +302,6 @@ impl Workspace {
         fixture
     }
     fn start(&mut self) {
-        // Keep other fixtures from selecting this port until this server binds it.
         static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _start = START.lock().unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -320,6 +319,8 @@ impl Workspace {
             let uid = std::fs::metadata(self.directory.path()).unwrap().uid();
             server.env("AC_IDENTITY_PROXY_UID", uid.to_string());
         }
+        let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
+        server.env("AC_OVERLORD", overlord.unwrap_or_default());
         let files = self.directory.path().join("files.json");
         if files.exists() {
             server.env("AC_FILES_CONFIG", files);
@@ -1142,7 +1143,6 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     std::fs::write(assets.join("index.html"), "page").unwrap();
     let log = root.join("systemctl.log");
     let fake = root.join("systemctl");
-    // The second unit is inactive on the first two checks, like a connector waiting for its restart.
     std::fs::write(&fake, format!("#!/bin/sh\necho \"$*\" >> {log}\ncase \"$2\" in\n  list-units) printf 'agent-company-workspace.service loaded active running x\\nagent-company-watch@a.service loaded active running y\\n' ;;\n  is-active) [ \"$4\" = agent-company-watch@a.service ] && [ \"$(grep -c 'is-active --quiet agent-company-watch' {log})\" -lt 2 ] && exit 3; [ -e {down} ] && exit 3 ;;\nesac\nexit 0\n", log = log.display(), down = root.join("down").display())).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let upgrade = |revision: &str| {

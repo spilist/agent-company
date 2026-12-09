@@ -8,10 +8,11 @@ A relief is four existing requests in order; the [relief design](../../../docs/d
 
 ## Before
 
-`STORE` is `AC_STORE` in `~/.config/agent-company/workspace.env`, `ENDPOINT` is `AC_WORKSPACE_ENDPOINT` in `~/.config/agent-company/delivery/ME.env`, and `ac` is `STORE/runtime/current/ac`.
+`STORE` is `AC_STORE` and `ENDPOINT` is `http://AC_BIND/agent-company`, both from `~/.config/agent-company/workspace.env`, and `ac` is `STORE/runtime/current/ac`.
 Never print a credential file; pass its path.
 
-- `ME` is this session's registered identity: `ac workspace show ENDPOINT STORE/commander.key` lists it under `sessions` with this conversation as its `provider_session`, and the `detail` of its entry in `delivery.connectors` names the pane that `tmux display-message -p '#{pane_id}'` prints here.
+- `ME` is this session's registered identity: `ac workspace show ENDPOINT STORE/commander.key` lists it under `sessions` with this conversation's provider session id as its `provider_session`.
+  If no entry has that id, as after `/clear`, which starts a new provider session, stop: nothing rebinds a session, input for the old registration waits, and the commander registers this session with `register` first.
 - The source is the commander's own statement that assigns this session.
   Import this session's log and read the statement as [development](../../../docs/Development.md#working) says, with `--sender person`; take `SNAPSHOT` from `ac conversations history STORE PROVIDER_SESSION EVENT`.
   Without such a statement, stop and ask the commander.

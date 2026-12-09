@@ -1,20 +1,5 @@
 // Generated from journal/spec/Delivery.lean.
-pub const RULES: &str = "A new attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. An unresolved attempt is never sent again; reassignment or a separate acknowledgement of its messages lets later input leave. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Availability {
-    Idle,
-    Busy,
-    Question,
-    Unavailable,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn can_start(availability: Availability) -> bool {
-    availability == Availability::Idle
-}
+pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n";
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
@@ -24,310 +9,208 @@ pub fn due(hold: u64, age: u64, direct: bool) -> bool {
     direct || (hold <= age)
 }
 
+/// An author is automated when its session's engine is one of ac's own reporter kinds; every
+/// other engine is an agent, so a new agent needs no change here.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn automated(engine: &str) -> bool {
+    (*engine == *(&"watch".to_owned())) || (*engine == *(&"systemd".to_owned()))
+}
+
+/// Whether a pane overlord lists runs a registered session: its session is the registered
+/// provider session.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn runs(provider: &str, session: &str) -> bool {
+    *session == *provider
+}
+
+/// Whether overlord's word for a pane's state says its agent waits for a new message.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn is_idle(state: &str) -> bool {
+    *state == *(&"idle".to_owned())
+}
+
+/// What overlord reports of a pane that runs the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pane {
+    pub idle: bool,
+    pub approximate: bool,
+    pub asked: bool,
+}
+
+/// What the controller knows of a receiver; only `ready` permits a send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Phase {
-    Pending,
-    Uncertain,
-    Submitted,
-    Received,
-    Stale,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Action {
-    Begin,
-    Submit,
-    Receive,
-    Invalidate,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum Guard {
-    Identity,
-    Routed,
-}
-
-/// The facts a decision reads, one for each guard.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Facts {
-    pub identity: bool,
-    pub routed: bool,
+pub enum Receiver {
+    Unconfigured,
+    Unanswered,
+    Unmatched,
+    Ambiguous,
+    Approximate,
+    Busy,
+    Question,
+    Occupied,
+    Ready,
 }
 
 #[rustfmt::skip]
-impl Facts {
-    #[allow(dead_code)]
-    pub fn get(&self, guard: Guard) -> bool {
-        match guard {
-            Guard::Identity => self.identity,
-            Guard::Routed => self.routed,
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) -> Receiver {
+    if !configured {
+        Receiver::Unconfigured
+    } else if !answered {
+        Receiver::Unanswered
+    } else {
+        match &panes[..] {
+            [] => Receiver::Unmatched,
+            [pane, rest @ ..] => {
+                if !rest.is_empty() {
+                    Receiver::Ambiguous
+                } else if pane.approximate {
+                    Receiver::Approximate
+                } else if !pane.idle {
+                    Receiver::Busy
+                } else if pane.asked {
+                    Receiver::Question
+                } else if flying {
+                    Receiver::Occupied
+                } else {
+                    Receiver::Ready
+                }
+            }
         }
     }
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn blocks(phase: Phase, current: bool, received: bool) -> bool {
-    (current && !received) && ((phase == Phase::Uncertain) || (phase == Phase::Submitted))
-}
-
-/// How an attempt reads to a person: one left unresolved on a route that has since been replaced
-/// reads as stale, whatever phase it stopped in.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn shown(phase: Phase, current: bool) -> Phase {
-    if !current && ((phase == Phase::Uncertain) || (phase == Phase::Submitted)) {
-        Phase::Stale
-    } else {
-        phase
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn phase_label(x: Phase) -> String {
+pub fn receiver_label(x: Receiver) -> String {
     match x {
-        Phase::Pending => "Delivery pending".to_owned(),
-        Phase::Uncertain => "Delivery uncertain".to_owned(),
-        Phase::Submitted => "Notification accepted".to_owned(),
-        Phase::Received => "Received by session".to_owned(),
-        Phase::Stale => "Stale route".to_owned(),
+        Receiver::Unconfigured => "Not sent: AC_OVERLORD is not set".to_owned(),
+        Receiver::Unanswered => "Waiting: overlord did not answer".to_owned(),
+        Receiver::Unmatched => "Waiting: the session id changed or its pane closed; register the session again".to_owned(),
+        Receiver::Ambiguous => "Waiting: more than one pane runs the registered session".to_owned(),
+        Receiver::Approximate => "Waiting: overlord is not certain which session the pane runs".to_owned(),
+        Receiver::Busy => "Waiting: the receiver is not idle".to_owned(),
+        Receiver::Question => "Waiting: the receiver has a question open".to_owned(),
+        Receiver::Occupied => "Waiting: another delivery to this session is in flight".to_owned(),
+        Receiver::Ready => "Waiting to send".to_owned(),
     }
 }
 
-/// The words an attempt is shown with: one left unresolved on a replaced route reads as stale.
+/// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn label(phase: Phase, current: bool) -> String {
-    phase_label(shown(phase, current))
+pub fn in_flight(age: u64) -> bool {
+    age < 30
 }
 
-/// What an attempt's reader is told beside its phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Note {
-    Paused,
-    Unread,
-    Read,
-    Acknowledged,
-    None,
+/// Whether a session has an attempt in flight, from the ages of its unseen attempts.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn occupied(unseen: &[u64]) -> bool {
+    !unseen.iter().all(|&age| !in_flight(age))
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn note(phase: Phase, current: bool, received: bool) -> Note {
-    if (current && (phase == Phase::Uncertain)) && !received {
-        Note::Paused
-    } else if (current && (phase == Phase::Submitted)) && !received {
-        Note::Unread
-    } else if phase == Phase::Received {
-        Note::Read
-    } else if received {
-        Note::Acknowledged
-    } else {
-        Note::None
-    }
+pub fn sendable(known: Receiver, owed: bool) -> bool {
+    (known == Receiver::Ready) && owed
 }
 
+/// An attempt counts as seen when a pane that certainly runs its session shows a request naming
+/// it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn step(phase: Phase, action: Action, facts: &Facts) -> Option<Phase> {
-    match (phase, action) {
-        (Phase::Pending, Action::Begin) => {
-            if facts.identity && facts.routed {
-                Some(Phase::Uncertain)
+pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
+    (matched && !approximate) && named
+}
+
+/// The bytes of one typed text.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn limit() -> u64 {
+    12288
+}
+
+/// The most messages one typed text holds.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn most() -> u64 {
+    50
+}
+
+/// The bytes left for messages under a heading of that size.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn budget(heading: u64) -> u64 {
+    limit().saturating_sub(heading)
+}
+
+/// A message this large cannot be typed even alone and is replaced by a line naming it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn oversize(heading: u64, size: u64) -> bool {
+    budget(heading) < size
+}
+
+/// How many of the oldest unread messages leave together, from their sizes as typed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
+    match &x[..] {
+        [] => 0,
+        [size, rest @ ..] => {
+            if (0 < room) && ((*size) <= left) {
+                batch(left.saturating_sub(*size), room.saturating_sub(1), rest).checked_add(1).expect("a number past a u64")
             } else {
-                None
+                0
             }
         }
-        (Phase::Uncertain, Action::Submit) => {
-            if facts.identity {
-                Some(Phase::Submitted)
-            } else {
-                None
-            }
-        }
-        (Phase::Received, Action::Submit) => {
-            if facts.identity {
-                Some(Phase::Received)
-            } else {
-                None
-            }
-        }
-        (Phase::Stale, Action::Submit) => {
-            if facts.identity {
-                Some(Phase::Stale)
-            } else {
-                None
-            }
-        }
-        (Phase::Uncertain, Action::Receive) => {
-            if facts.identity {
-                Some(if facts.routed {
-                    Phase::Received
-                } else {
-                    Phase::Stale
-                })
-            } else {
-                None
-            }
-        }
-        (Phase::Submitted, Action::Receive) => {
-            if facts.identity {
-                Some(if facts.routed {
-                    Phase::Received
-                } else {
-                    Phase::Stale
-                })
-            } else {
-                None
-            }
-        }
-        (Phase::Pending, Action::Invalidate) => {
-            if !facts.routed {
-                Some(Phase::Stale)
-            } else {
-                None
-            }
-        }
-        (Phase::Uncertain, Action::Invalidate) => {
-            if !facts.routed {
-                Some(Phase::Stale)
-            } else {
-                None
-            }
-        }
-        (Phase::Submitted, Action::Invalidate) => {
-            if !facts.routed {
-                Some(Phase::Stale)
-            } else {
-                None
-            }
-        }
-        (_, _) => None,
     }
 }
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Availability {
+impl crate::test_lean::Case for Pane {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { idle: crate::test_lean::Case::read(&value[0]), approximate: crate::test_lean::Case::read(&value[1]), asked: crate::test_lean::Case::read(&value[2]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.idle), crate::test_lean::Case::show(&self.approximate), crate::test_lean::Case::show(&self.asked)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Receiver {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
-            "Idle" => Self::Idle,
+            "Unconfigured" => Self::Unconfigured,
+            "Unanswered" => Self::Unanswered,
+            "Unmatched" => Self::Unmatched,
+            "Ambiguous" => Self::Ambiguous,
+            "Approximate" => Self::Approximate,
             "Busy" => Self::Busy,
             "Question" => Self::Question,
-            "Unavailable" => Self::Unavailable,
+            "Occupied" => Self::Occupied,
+            "Ready" => Self::Ready,
             other => panic!("{other}"),
         }
     }
     fn show(&self) -> serde_json::Value {
         match self {
-            Self::Idle => serde_json::json!(["Idle"]),
+            Self::Unconfigured => serde_json::json!(["Unconfigured"]),
+            Self::Unanswered => serde_json::json!(["Unanswered"]),
+            Self::Unmatched => serde_json::json!(["Unmatched"]),
+            Self::Ambiguous => serde_json::json!(["Ambiguous"]),
+            Self::Approximate => serde_json::json!(["Approximate"]),
             Self::Busy => serde_json::json!(["Busy"]),
             Self::Question => serde_json::json!(["Question"]),
-            Self::Unavailable => serde_json::json!(["Unavailable"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Phase {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Pending" => Self::Pending,
-            "Uncertain" => Self::Uncertain,
-            "Submitted" => Self::Submitted,
-            "Received" => Self::Received,
-            "Stale" => Self::Stale,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Pending => serde_json::json!(["Pending"]),
-            Self::Uncertain => serde_json::json!(["Uncertain"]),
-            Self::Submitted => serde_json::json!(["Submitted"]),
-            Self::Received => serde_json::json!(["Received"]),
-            Self::Stale => serde_json::json!(["Stale"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Action {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Begin" => Self::Begin,
-            "Submit" => Self::Submit,
-            "Receive" => Self::Receive,
-            "Invalidate" => Self::Invalidate,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Begin => serde_json::json!(["Begin"]),
-            Self::Submit => serde_json::json!(["Submit"]),
-            Self::Receive => serde_json::json!(["Receive"]),
-            Self::Invalidate => serde_json::json!(["Invalidate"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Guard {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Identity" => Self::Identity,
-            "Routed" => Self::Routed,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Identity => serde_json::json!(["Identity"]),
-            Self::Routed => serde_json::json!(["Routed"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Facts {
-    fn read(value: &serde_json::Value) -> Self {
-        Self { identity: crate::test_lean::Case::read(&value[0]), routed: crate::test_lean::Case::read(&value[1]) }
-    }
-    fn show(&self) -> serde_json::Value {
-        serde_json::json!([self.identity, self.routed])
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Note {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Paused" => Self::Paused,
-            "Unread" => Self::Unread,
-            "Read" => Self::Read,
-            "Acknowledged" => Self::Acknowledged,
-            "None" => Self::None,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Paused => serde_json::json!(["Paused"]),
-            Self::Unread => serde_json::json!(["Unread"]),
-            Self::Read => serde_json::json!(["Read"]),
-            Self::Acknowledged => serde_json::json!(["Acknowledged"]),
-            Self::None => serde_json::json!(["None"]),
+            Self::Occupied => serde_json::json!(["Occupied"]),
+            Self::Ready => serde_json::json!(["Ready"]),
         }
     }
 }
@@ -337,14 +220,21 @@ impl crate::test_lean::Case for Note {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "can_start" => can_start(Case::read(&args[0])).show(),
         "due" => due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "blocks" => blocks(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "shown" => shown(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "phase_label" => phase_label(Case::read(&args[0])).show(),
-        "label" => label(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "note" => note(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "step" => step(Case::read(&args[0]), Case::read(&args[1]), &<Facts>::read(&args[2])).show(),
+        "automated" => automated(&<String>::read(&args[0])).show(),
+        "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
+        "is_idle" => is_idle(&<String>::read(&args[0])).show(),
+        "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
+        "receiver_label" => receiver_label(Case::read(&args[0])).show(),
+        "in_flight" => in_flight(Case::read(&args[0])).show(),
+        "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
+        "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "seen" => seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "limit" => limit().show(),
+        "most" => most().show(),
+        "budget" => budget(Case::read(&args[0])).show(),
+        "oversize" => oversize(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
         _ => return None,
     })
 }

@@ -140,7 +140,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     std::os::unix::fs::symlink(&release, &link)?;
     fs::rename(&link, runtime.join("current"))?;
     all("start")?;
-    // A connector that starts before the controller listens exits and is restarted by its unit,
+    // A reporter that starts before the controller listens exits and is restarted by its unit,
     // so each unit gets that one cycle before it is judged.
     let wait = std::env::var("AC_UPGRADE_WAIT_SECONDS")
         .ok()

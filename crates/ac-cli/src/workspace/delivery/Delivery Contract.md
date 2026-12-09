@@ -1,96 +1,46 @@
-Local Codex and Claude Code delivery turns persisted workspace input into typed input for the idle CLI open in a terminal pane and a separate authenticated receipt.
-The [design](<../../../../../docs/design/Workspace Delivery.md>) records alternatives and the [specification review](<../../../../../docs/design/reviews/Workspace Delivery Specification.md>) retains the original blocks and repair passes.
-The [Lean definition](../../journal/spec/Delivery.lean) generates transition and batch-exclusion predicates; `ac workspace rules` renders their reference.
+Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host.
+The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records the choice and what it replaced; the [Lean definition](../../journal/spec/Delivery.lean) holds the rules, `ac workspace rules` renders them, and the [operations guide](../../../../../web/Workspace.md#deliver-input-through-overlord) owns setup.
 
-## Controller and connector
+## Readiness and selection
 
-The controller selects immutable message IDs and digests from another actor's unacknowledged input, under the assigned session and current route generation.
-The database transaction records uncertainty before returning one permission to send.
-A replay returns the original claim without another permission; a lost claim response is not retried by the connector.
-An unresolved current batch blocks another batch for that route, while other conversations progress independently.
-Existing authenticated message acknowledgements allow later input to progress without asserting that this particular notification was received.
-Old notifications expose that distinction and must not execute an already acknowledged batch again.
+The controller holds `AC_OVERLORD`; without it nothing is sent and pending input says so.
+Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
+A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
+Each other case is its own reason, stored once per change with overlord's state word or error and shown beside the pending input: unconfigured, unanswered, unmatched, ambiguous, approximate, busy, question, or occupied while an earlier text to that session is in flight.
+ac decides busy, approximate and question itself before asking, although overlord would refuse them too, so that a receiver that is plainly not ready costs no record and undo at every reading.
+The pane and host are never configured, and nothing rebinds a session whose provider session changed.
+A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
+An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
+A send needs a ready receiver, a due conversation and no attempt for that session that is unseen and younger than thirty seconds.
+Among due conversations those without a hold or with direct input go first, then the one whose unread input is oldest, and one reading sends at most one text to a session.
 
-The local connector uses its private session credential.
-Only an observed idle provider permits a new claim; busy, question and unavailable states retain the input for a later poll without invoking a model.
-Submission is not assumed idempotent, so an uncertain send is never repeated automatically.
-The connector does not resume a session, alter its model, answer a question or open the workspace database.
-Its last observation and timestamp are evidence of a check, not proof of current liveness.
-The adapter does not treat provider acceptance as a receiver's receipt.
-The Codex app-server connector and its `delivery watch` command are removed; a session that was served only by it has no connector and its input stays pending.
+## The typed text
 
-## Delivery class
+The first line is `Agent Company delivery` and the delivery id; the second names the conversation, its kind and the number of earlier comments, which the receiver reads with `ac workspace show`.
+Each selected message follows, oldest first: a line with its author, time and id, marked automated when its author is, then its body with every line quoted.
+Control characters other than newline and tab and the Unicode line separators are removed, so a body can neither write a header nor end the paste.
+A text holds the oldest unread messages that fit 12288 bytes, at most fifty, and a message that cannot fit alone is replaced by one line naming its id, size and `ac workspace show`.
 
-A conversation carries a hold, zero by default, set by the manage-level `hold` operation; the [proposal](<../../../../../docs/design/Delivery Class.md>) records its basis, alternatives and review.
-A claim needs an observed idle receiver and a due conversation.
-A conversation is due when the commander or a session of a provider engine, currently Codex and Claude Code, wrote any of its unread input, or when its oldest unread message is at least as old as its hold.
-Input from an identity registered with any other engine waits, so a new agent engine must join that list before its input is treated as direct.
-A conversation without a hold, and a stored time that cannot be read, are due: the rule fails toward delivering.
-New arrivals do not move the oldest message, so steady input cannot postpone a batch, and everything that arrived meanwhile leaves in that batch.
-Among due conversations those without a hold or with direct input are claimed first, then the one whose unread input is oldest.
-Each poll claims one conversation, so held input can wait longer than its hold behind steady unheld input.
-Due is computed from the controller's clock when a connector polls; a poll that finds nothing due records its observation and claims nothing.
-Setting a hold leaves the route generation alone, so a delivery in flight stays current and reassignment or a successor's binding keeps the hold.
-Pending input reports `due_at` while it is held, and a blocking attempt is reported beside it.
-Each attempt in the snapshot and in a delivery read carries a `label`, its display wording, and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; an attempt left uncertain or submitted on a replaced route is labelled stale.
-A batch holds at most fifty messages, oldest first.
-A delivery read of a task conversation returns every comment.
-A read of any other conversation returns its first comment, marked as the standing instruction, the selected messages and up to twenty comments before them, with the numbers of earlier and later comments not shown.
-Its receipt instruction says that the batch is to be considered together, that automated sources report observations and not the commander's instructions, and that the conversation's coverage describes more than was shown.
-A rollback from schema 9 needs the backup taken before the upgrade, because the earlier build refuses the store.
-An urgent claim does not carry another conversation's held input, input cannot reach a receiver inside a turn, and no message supersedes another.
+## Record, send and seen
 
-## Terminal connector
-
-`delivery pane` serves the original delivery shape: a CLI left open in a tmux pane receives typed input.
-The engine-specific part is one [screen reader](pane.rs); claim, uncertainty and receipt are the controller rules above.
-At start it resolves the operator's target once to tmux's own pane id and the pane's foreground program, and refuses a shell.
-Every later call addresses that id, and a closed pane or a different foreground program is an unavailable observation, so a renumbered window, a changed focus or a CLI that exited to its shell cannot redirect typing.
-It reads a styled capture of the pane and reports idle only for an empty input prompt at the foot of a screen that shows neither work in progress nor a question and did not change between two reads.
-Dim placeholder text and the blank cursor cell are not input; any other text on the input line is a person's draft, and a draft, a dialog, a running turn, a pane in tmux copy mode and an unrecognized screen all leave input pending.
-After the claim it reads the screen again, loads the notification as one line into a named buffer, pastes it as a bracketed paste, and sends Enter as a separate key only when the input line now shows text, because a CLI can ignore an Enter that arrives inside a paste and a paste can go unseen.
-Acceptance is recorded with the pane and process identity once the text has left the input line.
-Every failure after the claim is uncertain, names the step reached, and is never typed again, including a failure before anything was typed.
-Screen observation and typing are not atomic: a keystroke between them joins the same input line, and the provider owns that ordering.
-The pane names a terminal, not a provider session; the binding between the two is an operator assertion that this adapter does not verify beyond the program name.
-A draft that starts on a continuation line under an empty first line is not recognized.
-Over SSH each tmux call is one quoted remote command with a five-second connection limit and a ten-second run limit; an unreachable host is an unavailable observation.
-The SSH path is implemented and undemonstrated: the notification names the connector host's executable, endpoint and credential path, which the remote host must also provide.
-The connector serves engines whose screens have been checked, currently Codex and Claude Code, and it checks the registered engine label, not the program in the pane.
-
-## Reading and recovery
-
-The notification contains a delivery identity and a read-only ac command, without copying comment text into executable instructions.
-The read returns the exact batch and its digest, the current conversation, current task basis, and an acknowledgement command when applicable.
-The model reads that tool result before explicitly acknowledging the batch.
-Fetching alone changes nothing; a receipt is the intended authenticated session's reading assertion, not proof of comprehension, work completion or knowledge incorporation.
-Receipt checks current routing and acknowledges only the selected messages.
-Later input remains eligible for another batch; stale routing acknowledges none.
-
-Submission observations can arrive after receipt or route closure without undoing that stronger state.
-An interrupted attempt can receive its acknowledgement later without resending.
-An unresolved attempt is never sent again and has no retry.
-Reassignment gives the conversation a new route generation, and a separate acknowledgement of the attempt's messages stops it from blocking; either lets later input leave.
-The `recovery` column and the `retryable` phase value remain in the stored schema and are no longer read or written.
-An attempt stored as `retryable` must not exist before this revision is installed, because it would no longer load; the installed store holds none.
-
-Business authority, task generation and sortie checks remain in the [workspace contract](<../Workspace Contract.md>).
-A wake adds no authority.
-No claim of exactly-once business execution or eventual delivery through an unavailable provider is made.
+The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
+Overlord answers 409 when it would not type, whatever its reason; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
+While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted; the removal also drops an acknowledgement the receiver made of those messages in that moment, which is accepted too.
+Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again.
+The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing.
+Overlord cuts `latest_request` to 240 characters, so the id leads the text; a person who types the id into that pane also marks it seen, which only shortens the thirty seconds and is accepted.
+ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
+The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
+Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
 
 ## Persistence and verification
 
-Schema 5 adds delivery attempts, command receipts and connector observations without rewriting schema-4 rows.
-Idle polling updates one observation per session rather than growing an idle command ledger.
-The controller retains its existing writer lock and commits delivery decisions through the same authenticated HTTP boundary.
-Restore the consistent prior store and matching release when rolling back a schema upgrade.
+Schema 12 rebuilds `workspace_deliveries` with `sent_at` and `seen_at` in place of `phase`, `native_id`, `submitted_at`, `received_at`, `problem` and `recovery`.
+An earlier attempt keeps its row and document: `sent_at` is its submission time, or its creation time when it had none, and `seen_at` is its receipt time; its phase, provider submission, problem and recovery are dropped and remain in the backup taken before the upgrade.
+The connector observations and `workspace_delivery_requests`, the earlier claims and receipts, are dropped, and the observation table becomes `workspace_receivers`.
+Schema 12 is one-way: an earlier build refuses the store, and restoring that backup loses what was recorded since; unsetting `AC_OVERLORD` stops all typing without a rollback.
 
-The transition, batch-exclusion, due and reading rules are translated from their Lean definitions and compared with them over every input by the workspace's single rule comparison.
-The availability predicate is also generated and compared across all four observations.
-The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its submission action does not model late-result preservation.
-Lean and direct evaluation cover preservation of received and stale states after late submission observations.
-A process test drives the terminal connector through stand-in `ssh` and `tmux` commands: a draft leaves input pending, an empty prompt receives one bracketed paste and a separate Enter with the target quoted through the remote shell, and an unacknowledged batch is not typed again.
-[HTTP process tests](../command_test/delivery.rs) cover competing claims, claim replay, wrong identity, stale routing, later input and read-before-ack.
-Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
-The earlier failed operating windows remain closed; this observation does not establish successor takeover or sustained company autonomy.
-The [operations guide](../../../../../web/Workspace.md) owns setup commands.
+Lean proves, as equivalences, when a receiver is ready, when a session is occupied, when input is sendable, which messages a text selects, which authors are automated and when input is due; the rules are translated to Rust and compared with their definitions by the workspace's single rule comparison.
+The [bounded model](../../journal/spec/Delivery.tla) checks that no interleaving of a controller stop, a late answer, a refusal and expiry types a message twice, types before the record or leaves two attempts in flight; three broken variants, sending before recording, undoing without an answer and sharing a session, must each fail.
+Unit tests cover the renderer and the migration, and [process tests](../command_test/delivery.rs) drive the controller against a stand-in overlord through each waiting reason, a refusal, one send, a restart, expiry, seen, a held batch and a failed request.
+No test reaches a real daemon or pane; overlord's own behaviour was qualified by hand, as the adoption design records.

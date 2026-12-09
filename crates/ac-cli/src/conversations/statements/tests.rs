@@ -187,7 +187,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         print,
         shape("typed", "repeated", 10, &notice("delivery-a")),
         shape("typed", "foreign", 11, &notice("delivery-b")),
-        shape("queued-attachment", "uncertain", 12, &notice("delivery-c")),
+        shape("queued-attachment", "unseen", 12, &notice("delivery-c")),
         shape("typed", "quoted", 13, &notice("delivery-unrecorded")),
         shape(
             "queued-attachment",
@@ -220,13 +220,13 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     delivery_store(
         &store,
         &[
-            ("delivery-a", SESSION, "received"),
-            ("delivery-b", "another-session", "received"),
-            ("delivery-c", SESSION, "uncertain"),
-            ("delivery-d", SESSION, "submitted"),
-            ("delivery-e", SESSION, "received"),
-            ("delivery-f", SESSION, "received"),
-            ("delivery-g", SESSION, "received"),
+            ("delivery-a", SESSION),
+            ("delivery-b", "another-session"),
+            ("delivery-c", SESSION),
+            ("delivery-d", SESSION),
+            ("delivery-e", SESSION),
+            ("delivery-f", SESSION),
+            ("delivery-g", SESSION),
         ],
     );
     let events = |sender| -> Vec<String> {
@@ -245,15 +245,8 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         "rewound",
         "continued",
     ];
-    let sent = ["delivered", "delivered-busy", "pair"];
-    let unknown = [
-        "repeated",
-        "foreign",
-        "uncertain",
-        "half",
-        "mixed",
-        "after-mixed",
-    ];
+    let sent = ["delivered", "unseen", "delivered-busy", "pair"];
+    let unknown = ["repeated", "foreign", "half", "mixed", "after-mixed"];
     assert_eq!(events(Sender::Person), person);
     assert_eq!(events(Sender::SentByAc), sent);
     assert_eq!(events(Sender::Automated), ["print"]);

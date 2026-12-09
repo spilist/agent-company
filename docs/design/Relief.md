@@ -41,8 +41,8 @@ The new commission copies the previous scope and capabilities and cites the comm
 The revocation and the commission are recorded under the key file's name, `commander` today and `administration` once workspace authority is implemented; the bind and the hold are recorded under the incoming session's own name.
 
 Limits: the post is vacant between revocation and bind, and a conversation opened on main in that interval has no receiver until the bind reroutes it.
-The skill checks the store, not a receiver: whether the incoming session can hear is left to the overlord client that replaces the connector units.
-The incoming session's connector delivers every comment of main's conversations that the session has not acknowledged.
+The skill checks the store, not a receiver: whether the incoming session can hear is what the controller's overlord client reports under `delivery.receivers`.
+The controller types to the incoming session every comment of main's conversations that the session has not acknowledged.
 Reopen the atomic operation if a relief is observed to lose input during the vacancy, or if an existing operation stops being able to do its step.
 
 ## Acceptance

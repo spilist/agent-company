@@ -14,58 +14,44 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const thread = snapshot.threads.find(t => t.id === threadId)!;
     const message = snapshot.comments.find(c => c.thread === threadId)!;
     thread.session = 'fixture-codex';
-    const attempt: DeliveryAttempt = { id: 'attempt', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: message.id, digest: message.source.snapshot }], digest: 'digest', created_at: new Date().toISOString(), phase: 'submitted', label: 'Notification accepted', note: 'unread', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null };
+    snapshot.delivery.receivers = [];
+    const attempt: DeliveryAttempt = { id: 'attempt', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: message.id, digest: message.source.snapshot }], sent_at: new Date().toISOString(), seen_at: null };
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
     const note = page.locator(`[data-thread="${threadId}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Waiting to send');
     let observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    snapshot.delivery.attempts.push({ ...attempt, id: 'stale', generation: thread.generation + 1 }); message.body = 'Seen stale route';
-    await observed; await expect(note.locator('h3')).toHaveText('Seen stale route'); await check('Waiting to send');
-    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
-    snapshot.delivery.attempts.push({ ...attempt, id: 'wrong-digest', messages: [{ id: message.id, digest: 'other' }] }); message.body = 'Seen wrong digest';
-    await observed; await expect(note.locator('h3')).toHaveText('Seen wrong digest'); await check('Waiting to send');
-    snapshot.delivery.attempts.push(attempt);
-    await check('Notification accepted; not yet read');
-    snapshot.delivery.attempts.push({ ...attempt, id: 'same-time-later', phase: 'uncertain' });
-    await check('Delivery uncertain; inspect evidence');
-    snapshot.delivery.attempts.pop();
-    attempt.phase = 'uncertain';
-    await check('Delivery uncertain; inspect evidence');
-    attempt.messages = [{ id: 'older', digest: 'older' }];
-    snapshot.delivery.pending.push({ thread: threadId, session: thread.session!, count: 2, blocked_by: attempt.id });
-    await check('Waiting behind an earlier uncertain delivery');
-    snapshot.delivery.pending = [];
-    attempt.messages = [{ id: message.id, digest: message.source.snapshot }];
-    await check('Delivery uncertain; inspect evidence');
-    message.acknowledged_by.push('fixture-codex');
-    await check('Read by fixture-codex');
+    snapshot.delivery.attempts.push({ ...attempt, id: 'other-receiver', session: 'another-session' }, { ...attempt, id: 'other-message', messages: [{ id: 'older', digest: 'older' }] }); message.body = 'Seen other attempts';
+    await observed; await expect(note.locator('h3')).toHaveText('Seen other attempts'); await check('Waiting to send');
+    snapshot.delivery.receivers.push({ session: thread.session, receiver: 'busy', label: 'Waiting: the receiver is not idle', detail: 'working', observed_at: new Date().toISOString() });
+    await check('Waiting: the receiver is not idle · working');
+    snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
+    await check('Sent; not yet seen');
+    attempt.problem = 'overlord answered 500';
+    await check('Sent; not yet seen · overlord answered 500');
+    await pane.getByRole('button', { name: 'Work & evidence', exact: true }).click();
+    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Sent; not seen · overlord answered 500 attempt');
+    await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
+    attempt.seen_at = new Date().toISOString();
+    await check('Seen by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     thread.session = 'fixture-claude'; message.body = 'Reassigned receiver';
     await observed; await expect(note.locator('h3')).toHaveText('Reassigned receiver'); await check('Waiting to send');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
-    await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Read by fixture-codex');
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 1000 });
-      const bounds = await note.getByLabel('Latest input delivery').evaluate(el => {
-        const item = el.getBoundingClientRect(); const parent = el.closest('.note')!.getBoundingClientRect();
-        return item.top >= parent.top && item.bottom <= parent.bottom && item.left >= parent.left && item.right <= parent.right;
-      });
-      expect(bounds).toBe(true);
-    }
+    await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Seen by fixture-codex');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await check('Message receipt unknown');
-    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Read by fixture-codex');
+    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
     await page.reload();
     await check('Message receipt unknown');
   } finally { await f.close(); }
 });
 
-test('real controller delivery changes the visible message state without navigation', async ({ page }) => {
+test('the real controller changes the visible message state without navigation', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
@@ -75,17 +61,12 @@ test('real controller delivery changes the visible message state without navigat
     const note = page.locator(`[data-thread="${thread}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Waiting to send');
-    const poll = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Isolated browser fixture' });
-    expect(poll.send).toBe(true);
-    await check('Delivery uncertain; inspect evidence');
-    await f.deliver({ operation: 'record', delivery: poll.delivery.id, outcome: { kind: 'accepted', submission: 'fixture-native' } });
-    await check('Notification accepted; not yet read');
-    await f.deliver({ operation: 'received', delivery: poll.delivery.id, digest: poll.delivery.digest });
-    await check('Read by fixture-codex');
+    await check('Not sent: AC_OVERLORD is not set');
+    await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: f.show().comments.find(c => c.thread === thread)!.id });
+    await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separately posted reply' });
     await expect(pane.getByText('A separately posted reply')).toBeVisible();
-    await check('Read by fixture-codex');
+    await check('Seen by fixture-codex');
   } finally { await f.close(); }
 });
 
@@ -129,13 +110,13 @@ test('lost response keeps the prior message status even after the new message ap
     const earlier = f.show().comments.find(c => c.thread === thread)!;
     await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: earlier.id });
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.getByLabel('Latest input delivery')).toContainText('Read by fixture-codex');
+    await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Committed with lost receipt');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
-    await expect(pane.getByLabel('Latest input delivery')).toContainText('Last saved message: Read by fixture-codex');
+    await expect(pane.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
   } finally { await f.close(); }
 });
 
@@ -163,7 +144,7 @@ test('an earlier actor response cannot erase another actor saved input', async (
   } finally { release(); await f.close(); }
 });
 
-test('long card title and recovery status remain readable at both depths and widths', async ({ page }) => {
+test('long card title and waiting reason remain readable at both depths and widths', async ({ page }) => {
   test.setTimeout(45000);
   const f = new Fixture();
   try {
@@ -171,10 +152,9 @@ test('long card title and recovery status remain readable at both depths and wid
     const threadId = await f.say(page, 'A very long original message title that should remain readable even while delivery recovery requires careful attention');
     const snapshot = f.show(); const thread = snapshot.threads.find(t => t.id === threadId)!;
     thread.session = 'fixture-codex';
-    snapshot.delivery.attempts.push({ id: 'blocked', thread: threadId, session: thread.session, provider_session: 'test-fixture-codex', generation: thread.generation, messages: [{ id: 'earlier', digest: 'earlier' }], digest: 'batch', created_at: new Date().toISOString(), phase: 'uncertain', label: 'Delivery uncertain', note: 'paused', current: true, messages_received: false, native_id: 'native', submitted_at: null, received_at: null, problem: null });
-    snapshot.delivery.pending.push({ thread: threadId, session: thread.session, count: 1, blocked_by: 'blocked' });
+    snapshot.delivery.receivers = [{ session: thread.session, receiver: 'ambiguous', label: 'Waiting: more than one pane runs the registered session', detail: '', observed_at: new Date().toISOString() }];
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
-    await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('an earlier uncertain delivery');
+    await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('more than one pane runs');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Pending local input');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -213,8 +193,6 @@ test('a new comment on accepted work is tracked separately from completion', asy
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); await f.say(page, 'Initial standing instruction'); await f.enroll();
-    const earlier = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Isolated fixture' });
-    await f.deliver({ operation: 'received', delivery: earlier.delivery.id, digest: earlier.delivery.digest });
     const opened = await f.apply('fixture-codex', { operation: 'open', title: 'Completed earlier work', body: 'Original task', requirements: 'Preserve the accepted result.', session: 'fixture-codex', consumer: 'commander' });
     const thread = opened.result.object;
     const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: f.thread(thread).basis.task!.expected });
@@ -228,17 +206,11 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await expect(card.locator('.status')).toHaveText('Work · Complete');
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Waiting to send');
-    const polled = await f.deliver({ operation: 'poll', provider_session: 'test-fixture-codex', availability: 'idle', detail: 'Isolated fixture' });
-    expect(polled.delivery.thread).toBe(thread);
-    await check('Delivery uncertain');
-    await f.deliver({ operation: 'record', delivery: polled.delivery.id, outcome: { kind: 'accepted', submission: 'fixture-native' } });
-    await check('Notification accepted; not yet read');
-    await f.deliver({ operation: 'received', delivery: polled.delivery.id, digest: polled.delivery.digest });
-    await check('Read by fixture-codex');
+    await check('Not sent: AC_OVERLORD is not set');
+    await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: f.show().comments.at(-1)!.id });
+    await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
     await expect(card.locator('.status')).toHaveText('Work · Complete');
-    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 1000 }); await check('Read by fixture-codex'); }
   } finally { await f.close(); }
 });

@@ -61,20 +61,21 @@ pub(super) fn containers(root: &Path) -> Vec<(i64, i64, Option<i64>)> {
         .unwrap()
 }
 
-/// Writes a workspace store whose delivery table holds `(id, provider session, phase)` rows.
-pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str, &str)]) {
+/// Writes a workspace store whose delivery table holds `(id, provider session)` rows.
+pub(super) fn delivery_store(root: &Path, deliveries: &[(&str, &str)]) {
     let connection = Connection::open(root.join("journal.sqlite3")).unwrap();
     connection
         .execute_batch(concat!(
             "PRAGMA foreign_keys = OFF;",
-            include_str!("../workspace/delivery/schema.sql")
+            include_str!("../workspace/delivery/schema.sql"),
+            include_str!("../workspace/delivery/overlord.sql")
         ))
         .unwrap();
-    for (id, session, phase) in deliveries {
+    for (id, session) in deliveries {
         connection
             .execute(
-                "INSERT INTO workspace_deliveries (id, thread, session, generation, document, phase) VALUES (?1, 'thread', 'registered', 1, ?2, ?3)",
-                rusqlite::params![id, json!({"id": id, "provider_session": session}).to_string(), phase],
+                "INSERT INTO workspace_deliveries (id, thread, session, generation, document, sent_at) VALUES (?1, 'thread', 'registered', 1, ?2, 'now')",
+                rusqlite::params![id, json!({"id": id, "provider_session": session}).to_string()],
             )
             .unwrap();
     }

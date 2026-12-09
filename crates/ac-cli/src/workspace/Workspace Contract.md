@@ -144,7 +144,7 @@ The authenticated commander can retrieve one retained assertion by ID with `sour
 The authenticated commander is making a retained assertion, not supplying cryptographic proof of a person; local administrative writes and other session credentials cannot make this assertion.
 This observation does not enable the admission gate or change existing grants, commissions or accepted facts; internal attribution and conflict handling remain to be implemented before that gate is activated.
 Reading it does not claim work, wake a model or establish that a provider is online.
-The separate [delivery connector](<delivery/Delivery Contract.md>) can notify an enrolled local Codex session and record its explicit receipt after a content read.
+[Delivery](<delivery/Delivery Contract.md>) types unread input into the pane that runs the assigned session, through overlord, and records it before it is sent.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
 
 ## Migration
@@ -160,6 +160,7 @@ Migration resolves legacy pending attempts to terminal `superseded` with an unkn
 Historical heads remain visible but cannot be represented as current evidenced knowledge.
 
 Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
+Schema 12 reduces a delivery attempt to when it was sent and seen, as the [delivery contract](<delivery/Delivery Contract.md>) states.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
 The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
@@ -183,7 +184,7 @@ The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps liv
 Registered sessions carry a provider kind as an opaque identifier, not an adapter, execution path or authority.
 The [provider definition](../journal/spec/Provider.lean) generates its syntax predicate, checked by independent Lean evaluation.
 The commander may register an unknown syntactically valid kind; registration does not enable delivery or prove a provider is running.
-The existing delivery connector remains Codex-only and rejects other kinds before claiming input.
+Delivery types to whichever pane overlord reports as running the registered provider session; the kind is shown and decides nothing there.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
 Rollback to an older release and backup requires preservation and reconciliation of later work.
 

@@ -3,35 +3,12 @@ import Translate
 
 namespace AcDelivery
 
-inductive Availability where
-  | idle | busy | question | unavailable
-  deriving Repr, DecidableEq
-
-def canStart (availability : Availability) : Bool := availability == .idle
-
-theorem only_observed_idle_can_start (availability : Availability) :
-    canStart availability = true ↔ availability = .idle := by
-  cases availability <;> decide
-
 /-- A conversation is due when a non-automated author wrote unread input (`direct`) or its
 oldest unread input has waited at least the conversation's hold. -/
 def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
 
-def claimable (availability : Availability) (hold age : Nat) (direct : Bool) : Bool :=
-  canStart availability && due hold age direct
-
-theorem held_input_is_not_claimed_early (availability : Availability) (hold age : Nat)
-    (early : age < hold) : claimable availability hold age false = false := by
-  simp [claimable, due]; intro _; omega
-
-theorem direct_input_is_never_held (hold age : Nat) : due hold age true = true := by simp [due]
-
-theorem without_a_hold_every_input_is_due (age : Nat) (direct : Bool) :
-    due 0 age direct = true := by simp [due]
-
-theorem a_due_conversation_starts_as_before (availability : Availability) (hold age : Nat)
-    (direct : Bool) (isDue : due hold age direct = true) :
-    claimable availability hold age direct = canStart availability := by simp [claimable, isDue]
+theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
+    due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
 
 theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
     (isDue : due hold age direct = true) (after : age ≤ later) : due hold later direct = true := by
@@ -39,166 +16,183 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   · exact Or.inl h
   · exact Or.inr (by omega)
 
-inductive Phase where
-  | pending | uncertain | submitted | received | stale
+/-- An author is automated when its session's engine is one of ac's own reporter kinds; every
+other engine is an agent, so a new agent needs no change here. -/
+def automated (engine : String) : Bool := engine == "watch" || engine == "systemd"
+
+theorem only_the_reporter_kinds_are_automated (engine : String) :
+    automated engine = true ↔ engine = "watch" ∨ engine = "systemd" := by simp [automated]
+
+/-- Whether a pane overlord lists runs a registered session: its session is the registered
+provider session. -/
+def runs (provider session : String) : Bool := session == provider
+
+/-- Whether overlord's word for a pane's state says its agent waits for a new message. -/
+def isIdle (state : String) : Bool := state == "idle"
+
+/-- What overlord reports of a pane that runs the session. -/
+structure Pane where
+  idle : Bool
+  approximate : Bool
+  asked : Bool
+
+/-- What the controller knows of a receiver; only `ready` permits a send. -/
+inductive Receiver where
+  | unconfigured | unanswered | unmatched | ambiguous | approximate | busy | question | occupied
+  | ready
   deriving Repr, DecidableEq
 
-inductive Action where
-  | begin | submit | receive | invalidate
+def receiver (configured answered flying : Bool) (panes : List Pane) : Receiver :=
+  if !configured then .unconfigured
+  else if !answered then .unanswered
+  else match panes with
+    | [] => .unmatched
+    | pane :: rest =>
+      if !rest.isEmpty then .ambiguous
+      else if pane.approximate then .approximate
+      else if !pane.idle then .busy
+      else if pane.asked then .question
+      else if flying then .occupied
+      else .ready
+
+theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_question
+    (configured answered flying : Bool) (panes : List Pane) :
+    receiver configured answered flying panes = .ready ↔
+      configured = true ∧ answered = true ∧ flying = false ∧ ∃ pane, panes = [pane] ∧
+        pane.idle = true ∧ pane.approximate = false ∧ pane.asked = false := by
+  cases configured <;> cases answered <;> simp [receiver]
+  cases panes with
+  | nil => simp
+  | cons pane rest =>
+    obtain ⟨idle, approximate, asked⟩ := pane
+    cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
+
+/-- An unseen attempt of this age in seconds still keeps its session to itself. -/
+def inFlight (age : Nat) : Bool := decide (age < 30)
+
+/-- Whether a session has an attempt in flight, from the ages of its unseen attempts. -/
+def occupied (unseen : List Nat) : Bool := !unseen.all fun age => !inFlight age
+
+theorem a_session_is_occupied_exactly_while_an_unseen_attempt_is_in_flight (unseen : List Nat) :
+    occupied unseen = true ↔ ∃ age ∈ unseen, age < 30 := by simp [occupied, inFlight]
+
+def sendable (known : Receiver) (owed : Bool) : Bool := known == .ready && owed
+
+theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
+    (known : Receiver) (owed : Bool) :
+    sendable known owed = true ↔ known = .ready ∧ owed = true := by simp [sendable]
+
+/-- An attempt counts as seen when a pane that certainly runs its session shows a request naming
+it. -/
+def seen (matched approximate named : Bool) : Bool := matched && !approximate && named
+
+/-- The bytes of one typed text. -/
+def limit : Nat := 12288
+/-- The most messages one typed text holds. -/
+def most : Nat := 50
+
+/-- The bytes left for messages under a heading of that size. -/
+def budget (heading : Nat) : Nat := limit - heading
+
+/-- A message this large cannot be typed even alone and is replaced by a line naming it. -/
+def oversize (heading size : Nat) : Bool := decide (budget heading < size)
+
+/-- How many of the oldest unread messages leave together, from their sizes as typed. -/
+def batch (left room : Nat) : List Nat → Nat
+  | [] => 0
+  | size :: rest =>
+    if decide (0 < room) && decide (size ≤ left) then batch (left - size) (room - 1) rest + 1 else 0
+
+def selected (heading : Nat) (sizes : List Nat) : Nat := batch (budget heading) most sizes
+
+theorem a_message_joins_exactly_while_room_and_bytes_last (sizes : List Nat) :
+    ∀ left room index, index < batch left room sizes ↔
+      index < room ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ left := by
+  induction sizes with
+  | nil => simp [batch]
+  | cons size rest ih =>
+    intro left room index
+    by_cases fits : 0 < room ∧ size ≤ left
+    · cases index with
+      | zero => simp [batch, fits]
+      | succ index => simp [batch, fits, ih]; omega
+    · have none : batch left room (size :: rest) = 0 := by simp [batch]; omega
+      simp [none]; omega
+
+theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
+    (heading index : Nat) (sizes : List Nat) :
+    index < selected heading sizes ↔
+      index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
+  a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
+
+def Receiver.label : Receiver → String
+  | .unconfigured => "Not sent: AC_OVERLORD is not set"
+  | .unanswered => "Waiting: overlord did not answer"
+  | .unmatched => "Waiting: the session id changed or its pane closed; register the session again"
+  | .ambiguous => "Waiting: more than one pane runs the registered session"
+  | .approximate => "Waiting: overlord is not certain which session the pane runs"
+  | .busy => "Waiting: the receiver is not idle"
+  | .question => "Waiting: the receiver has a question open"
+  | .occupied => "Waiting: another delivery to this session is in flight"
+  | .ready => "Waiting to send"
+
+/-- How one message's delivery reads on the page. -/
+inductive Status where
+  | unassigned | waiting | sent | seen
   deriving Repr, DecidableEq
 
-inductive Guard where
-  | identity | routed
-  deriving Repr, DecidableEq
+def status (assigned acknowledged sent seen : Bool) : Status :=
+  if !assigned then .unassigned
+  else if sent && !seen then .sent
+  else if seen || acknowledged then .seen
+  else .waiting
 
-def phases : List Phase := [.pending, .uncertain, .submitted, .received, .stale]
-def actions : List Action := [.begin, .submit, .receive, .invalidate]
-def guards : List Guard := [.identity, .routed]
+theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
+    (assigned acknowledged sent seen : Bool) :
+    status assigned acknowledged sent seen = .sent ↔
+      assigned = true ∧ sent = true ∧ seen = false := by
+  cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
 
-def blocks (phase : Phase) (current received : Bool) : Bool :=
-  current && !received && (phase == .uncertain || phase == .submitted)
-
-theorem uncertain_input_blocks_another_batch : blocks .uncertain true false = true := by rfl
-theorem submitted_input_blocks_another_batch : blocks .submitted true false = true := by rfl
-theorem separate_receipts_allow_new_input (phase : Phase) : blocks phase true true = false := by
-  simp [blocks]
-
-def step (phase : Phase) (action : Action) (facts : Guard → Bool) : Option Phase :=
-  match phase, action with
-  | .pending, .begin => if facts .identity && facts .routed then some .uncertain else none
-  | .uncertain, .submit => if facts .identity then some .submitted else none
-  | .received, .submit => if facts .identity then some .received else none
-  | .stale, .submit => if facts .identity then some .stale else none
-  | .uncertain, .receive | .submitted, .receive =>
-    if facts .identity then some (if facts .routed then .received else .stale) else none
-  | .pending, .invalidate | .uncertain, .invalidate | .submitted, .invalidate =>
-    if !facts .routed then some .stale else none
-  | _, _ => none
-
-theorem begin_requires_current_identity (phase : Phase) (facts : Guard → Bool)
-    (h : step phase .begin facts = some .uncertain) :
-    phase = .pending ∧ facts .identity = true ∧ facts .routed = true := by
-  cases phase <;> simp_all [step, Bool.and_eq_true]
-
-theorem uncertain_cannot_begin_again (facts : Guard → Bool) :
-    step .uncertain .begin facts = none := by rfl
-
-theorem submitted_cannot_begin_again (facts : Guard → Bool) :
-    step .submitted .begin facts = none := by rfl
-
-theorem a_late_submission_receipt_does_not_undo_reading (facts : Guard → Bool)
-    (h : facts .identity = true) : step .received .submit facts = some .received := by
-  simp [step, h]
-
-theorem receipt_requires_current_identity (phase : Phase) (facts : Guard → Bool)
-    (h : step phase .receive facts = some .received) :
-    facts .identity = true ∧ facts .routed = true := by
-  cases phase <;> cases hi : facts .identity <;> cases hr : facts .routed <;>
-    simp_all [step]
-
-theorem receipt_can_reconcile_a_lost_submission_response :
-    step .uncertain .receive (fun _ => true) = some .received := by rfl
-
-theorem a_late_receipt_is_stale :
-    step .submitted .receive (fun g => g != .routed) = some .stale := by decide
-
-/-- How an attempt reads to a person: one left unresolved on a route that has since been replaced
-reads as stale, whatever phase it stopped in. -/
-def shown (phase : Phase) (current : Bool) : Phase :=
-  if !current && (phase == .uncertain || phase == .submitted) then .stale else phase
-
-theorem an_unresolved_attempt_on_a_replaced_route_reads_as_stale :
-    shown .uncertain false = .stale ∧ shown .submitted false = .stale := by decide
-
-theorem an_attempt_on_the_current_route_reads_as_its_phase (phase : Phase) :
-    shown phase true = phase := by simp [shown]
-
-theorem a_received_attempt_always_reads_as_received (current : Bool) :
-    shown .received current = .received := by cases current <;> decide
-
-/-- What an attempt's reader is told beside its phase. -/
-inductive Note where
-  | paused | unread | read | acknowledged | none
-  deriving Repr, DecidableEq
-
-def note (phase : Phase) (current received : Bool) : Note :=
-  if current && phase == .uncertain && !received then .paused
-  else if current && phase == .submitted && !received then .unread
-  else if phase == .received then .read
-  else if received then .acknowledged
-  else .none
-
-theorem resend_is_said_to_pause_only_where_the_attempt_blocks (phase : Phase) (current received : Bool)
-    (said : note phase current received = .paused ∨ note phase current received = .unread) :
-    blocks phase current received = true := by
-  revert said; cases phase <;> cases current <;> cases received <;> decide
-
-def Phase.label : Phase → String
-  | .pending => "Delivery pending" | .uncertain => "Delivery uncertain"
-  | .submitted => "Notification accepted" | .received => "Received by session"
-  | .stale => "Stale route"
-
-def Phase.name : Phase → String
-  | .pending => "Pending" | .uncertain => "Uncertain" | .submitted => "Submitted"
-  | .received => "Received" | .stale => "Stale"
-def Action.name : Action → String
-  | .begin => "Begin" | .submit => "Submit" | .receive => "Receive"
-  | .invalidate => "Invalidate"
-def Guard.name : Guard → String
-  | .identity => "identity" | .routed => "routed"
-
-def combinations : List (Phase × Action × Bool × Bool) :=
-  phases.flatMap fun p => actions.flatMap fun a => [false,true].flatMap fun i =>
-  [false,true].map fun r => (p,a,i,r)
-
-def facts (i r : Bool) : Guard → Bool
-  | .identity => i | .routed => r
+def Status.name : Status → String
+  | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
 def readable : String :=
-  "A new attempt requires the intended authenticated identity, current routing, an observed idle provider and a due conversation. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. Busy, question and unavailable observations leave input pending without claiming it. Before external I/O its state is uncertain. A claim replay never grants another submission. Submitted and uncertain attempts do not begin again. Only the intended session records receipt after reading; stale routing acknowledges no messages. An unresolved attempt is never sent again; reassignment or a separate acknowledgement of its messages lets later input leave. Provider acceptance, receiver receipt, work completion and knowledge incorporation are distinct.\n"
-
-/-- The words an attempt is shown with: one left unresolved on a replaced route reads as stale. -/
-def label (phase : Phase) (current : Bool) : String := (shown phase current).label
-
-theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
-    due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
-
-theorem an_attempt_blocks_exactly_on_the_current_route_with_an_unreceived_open_phase
-    (phase : Phase) (current received : Bool) :
-    blocks phase current received = true ↔
-      current = true ∧ received = false ∧ (phase = .uncertain ∨ phase = .submitted) := by
-  cases phase <;> cases current <;> cases received <;> decide
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
-  emit_type Availability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn canStart
   emit_fn due
-  emit_type Phase "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_type Guard "#[allow(dead_code)]"
-  emit_facts Guard
-  emit_fn blocks
-  emit_fn shown
-  emit_fn Phase.label
-  emit_fn label
-  emit_type Note "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn note
-  emit_fn step
+  emit_fn automated
+  emit_fn runs
+  emit_fn isIdle
+  emit_type Pane
+  emit_type Receiver "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn receiver
+  emit_fn Receiver.label
+  emit_fn inFlight
+  emit_fn occupied
+  emit_fn sendable
+  emit_fn seen
+  emit_fn limit
+  emit_fn most
+  emit_fn budget
+  emit_fn oversize
+  emit_fn batch
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust
 
-def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
-def tlaSource : String :=
-  "---- MODULE DeliveryRules ----\n" ++
-  "Step(phase, action, identity, routed) == CASE\n" ++
-  String.intercalate "\n  [] " (combinations.filterMap fun (p,a,i,r) =>
-    match step p a (facts i r) with
-    | none => none
-    | some next => some (
-      "    phase = \"" ++ p.name.toLower ++ "\" /\\ action = \"" ++ a.name.toLower ++
-      "\" /\\ identity = " ++ tlaBool i ++ " /\\ routed = " ++ tlaBool r ++
-      " -> \"" ++ next.name.toLower ++ "\"")) ++ "\n  [] OTHER -> \"rejected\"\n====\n"
+def bools : List Bool := [false, true]
+
+def tsSource : String :=
+  "// Generated from journal/spec/Delivery.lean.\n" ++
+  "export const inputStates = [" ++ String.intercalate ", " (bools.flatMap fun a =>
+    bools.flatMap fun k => bools.flatMap fun s => bools.map fun n =>
+      "'" ++ (status a k s n).name ++ "'") ++ "] as const;\n" ++
+  "export type InputState = typeof inputStates[number];\n" ++
+  "export const inputLabels: Record<InputState, string> = { unassigned: 'Written; no receiver assigned', waiting: 'Waiting to send', sent: 'Sent; not yet seen', seen: 'Seen by' };\n" ++
+  "export function inputState(assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
+  "  const index = Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
+  "  return inputStates[index]!;\n}\n"
 
 end AcDelivery
