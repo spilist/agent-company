@@ -1,6 +1,5 @@
 use super::*;
 use serde_json::json;
-use std::path::Path;
 
 #[test]
 fn only_a_user_event_of_a_known_adapter_is_a_source() {
@@ -22,7 +21,7 @@ fn only_a_user_event_of_a_known_adapter_is_a_source() {
 }
 
 #[test]
-fn the_codex_adapter_locates_a_session_in_its_own_home_and_ignores_a_path_it_is_given() {
+fn the_codex_adapter_answers_from_its_own_home_and_waits_once_on_a_locked_one() {
     let tmp = tempfile::tempdir().unwrap();
     let (home, own) = (tmp.path().join("home"), tmp.path().join("own"));
     for (folder, path) in [
@@ -36,21 +35,43 @@ fn the_codex_adapter_locates_a_session_in_its_own_home_and_ignores_a_path_it_is_
         );
         state.execute_batch(&rows).unwrap();
     }
-    let codex = agent("codex").unwrap();
-    let vars = |named: bool| {
-        move |name: &str| match name {
-            "HOME" => Some(home.clone().into()),
-            "CODEX_HOME" if named => Some(own.clone().into()),
-            _ => None,
-        }
+    let mut vars = Vars::from([("HOME".into(), home.into())]);
+    let located = |vars: &Vars| {
+        agent("codex")
+            .unwrap()
+            .locate(vars, "s", Some("/given"))
+            .path
     };
-    let located = |vars: &Vars| codex.locate(vars, "s", Some("/given"));
-    assert_eq!(
-        located(&vars.clone()(false)).unwrap(),
-        Path::new("/from-home")
+    assert_eq!(located(&vars), Some("/from-home".into()));
+    vars.insert("CODEX_HOME".into(), own.clone().into());
+    assert_eq!(located(&vars), Some("/from-own".into()));
+    assert_eq!(located(&Vars::new()), None);
+    let writer = rusqlite::Connection::open(own.join("state_5.sqlite")).unwrap();
+    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(located(&vars), None);
+    let waited = started.elapsed().as_millis();
+    assert!(
+        (2900..4900).contains(&waited),
+        "one wait of three seconds, not {waited} ms"
     );
-    assert_eq!(located(&vars(true)).unwrap(), Path::new("/from-own"));
-    assert!(located(&|_| None).is_err());
+}
+
+#[test]
+fn a_claude_code_session_is_interactive_headless_or_of_no_known_kind() {
+    let kind = |fields: Value| {
+        let mut row = json!({"type":"user", "uuid":"a", "message":{"content":"prompt"}});
+        row.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        agent("claude").unwrap().turns(&[row]).1
+    };
+    assert_eq!(kind(json!({"entrypoint":"cli"})), Some("interactive"));
+    assert_eq!(kind(json!({"promptSource":"sdk"})), Some("headless"));
+    assert_eq!(
+        (kind(json!({})), kind(json!({"type":"assistant"}))),
+        (None, None)
+    );
 }
 
 #[test]
