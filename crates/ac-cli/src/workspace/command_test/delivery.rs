@@ -155,67 +155,6 @@ fn delivery_routing_and_provider_identity_are_checked_at_receipt_and_claim() {
 }
 
 #[test]
-fn delivery_retry_requires_manage_authority_and_two_distinct_recovery_assertions() {
-    let w = Workspace::new();
-    w.open();
-    apply(&w, "paused-claimant", "worker-a", poll());
-    let no_submission = json!({"reference":"fixture:completed-claim","observation":"The old claim process exited and the native submission method was never invoked."});
-    let quiescence = json!({"reference":"fixture:joined-claimant","observation":"The old caller has terminated and there is no in-flight provider operation."});
-    let retry = json!({"operation":"retry","delivery":"paused-claimant","non_submission":no_submission,"quiescence":quiescence});
-    reject(&w, "ungranted-retry", "worker-a", retry.clone());
-    w.apply("manage-recovery","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":"task:ws-request-task"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Authorize this fixture recovery"}));
-    let mut incomplete = retry.clone();
-    incomplete["quiescence"] = Value::Null;
-    reject(&w, "old-caller-can-resume", "worker-a", incomplete);
-    let mut incomplete = retry.clone();
-    incomplete["non_submission"] = Value::Null;
-    reject(&w, "closed-socket-alone", "worker-a", incomplete);
-    assert_eq!(
-        apply(&w, "no-second-permission", "worker-a", poll())["send"],
-        false
-    );
-    assert_eq!(
-        apply(&w, "explicit-recovery", "worker-a", retry)["delivery"]["phase"],
-        "retryable"
-    );
-    let next = apply(&w, "replacement-claim", "worker-a", poll());
-    assert_eq!(next["send"], true);
-    assert_ne!(next["delivery"]["id"], "paused-claimant");
-    let conflict = apply(
-        &w,
-        "contradictory-native-evidence",
-        "worker-a",
-        json!({"operation":"record","delivery":"paused-claimant","outcome":{"kind":"accepted","submission":"unexpected-old-effect"}}),
-    );
-    assert_eq!(conflict["delivery"]["phase"], "retryable");
-    assert!(
-        conflict["delivery"]["problem"]
-            .as_str()
-            .unwrap()
-            .contains("Recovery conflict")
-    );
-    assert_eq!(
-        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
-        2
-    );
-    apply(
-        &w,
-        "replacement-read",
-        "worker-a",
-        received(&next["delivery"]),
-    );
-    w.apply("input-after-conflict", "commander", json!({"operation":"comment","thread":"ws-request-task","body":"New input cannot bypass contradictory recovery evidence."}));
-    assert_eq!(
-        apply(&w, "conflict-blocks-next", "worker-a", poll())["send"],
-        false
-    );
-    assert_eq!(
-        w.show()["delivery"]["pending"][0]["blocked_by"],
-        "paused-claimant"
-    );
-}
-
-#[test]
 fn separate_message_acknowledgement_allows_later_input_without_claiming_native_receipt() {
     let w = Workspace::new();
     w.open();

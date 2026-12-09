@@ -22,7 +22,7 @@
       const recent = data.comments.filter(c => c.thread === thread.id).at(-1);
       const title = threadTitle(data, thread);
       const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
-      const height = local || status?.blocker || status?.conflict || status?.noConnector || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
+      const height = local || status?.blocker || status?.noConnector || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
       const x = (index % 2) * 246; let y = 0;
       while (true) {
         const collisions = occupied.filter(other => x < other.x + 238 && x + 238 > other.x && y < other.y + other.height && y + height > other.y);

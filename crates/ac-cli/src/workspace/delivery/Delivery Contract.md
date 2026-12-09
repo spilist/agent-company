@@ -43,7 +43,7 @@ An urgent claim does not carry another conversation's held input, input cannot r
 ## Terminal connector
 
 `delivery pane` serves the original delivery shape: a CLI left open in a tmux pane receives typed input.
-The engine-specific part is one [screen reader](pane.rs); claim, uncertainty, receipt and recovery are the controller rules above.
+The engine-specific part is one [screen reader](pane.rs); claim, uncertainty and receipt are the controller rules above.
 At start it resolves the operator's target once to tmux's own pane id and the pane's foreground program, and refuses a shell.
 Every later call addresses that id, and a closed pane or a different foreground program is an unavailable observation, so a renumbered window, a changed focus or a CLI that exited to its shell cannot redirect typing.
 It reads a styled capture of the pane and reports idle only for an empty input prompt at the foot of a screen that shows neither work in progress nor a question and did not change between two reads.
@@ -69,11 +69,9 @@ Later input remains eligible for another batch; stale routing acknowledges none.
 
 Submission observations can arrive after receipt or route closure without undoing that stronger state.
 An interrupted attempt can receive its acknowledgement later without resending.
-Deliberate retry requires current manage authority and separate non-submission and quiescence evidence, each with a reference and observation.
-The old sender and any in-flight effect must be permanently unable to submit.
-An elapsed timeout, missing transcript, stopped process or closed socket alone cannot establish both assertions.
-The schema records operator assertions; it does not prove their truth.
-A late acceptance contradicting recovery evidence is retained visibly and blocks further batches for the current route.
+An unresolved attempt is never sent again and has no retry.
+Reassignment gives the conversation a new route generation, and a separate acknowledgement of the attempt's messages stops it from blocking; either lets later input leave.
+The `recovery` column and the `retryable` phase value remain in the stored schema and are no longer read or written.
 
 Business authority, task generation and sortie checks remain in the [workspace contract](<../Workspace Contract.md>).
 A wake adds no authority.
@@ -88,10 +86,10 @@ Restore the consistent prior store and matching release when rolling back a sche
 
 The transition, batch-exclusion, due and reading rules are translated from their Lean definitions and compared with them over every input by the workspace's single rule comparison.
 The availability predicate is also generated and compared across all four observations.
-The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its operator assertions are assumptions and its submission action does not model late-result preservation.
+The bounded model checks one batch's crash, delayed sender, reassignment and receipt orderings; its submission action does not model late-result preservation.
 Lean and direct evaluation cover preservation of received and stale states after late submission observations.
 A process test drives the terminal connector through stand-in `ssh` and `tmux` commands: a draft leaves input pending, an empty prompt receives one bracketed paste and a separate Enter with the target quoted through the remote shell, and an unacknowledged batch is not typed again.
-[HTTP process tests](../command_test/delivery.rs) cover competing claims, claim replay, wrong identity, stale routing, later input, read-before-ack and recovery evidence.
+[HTTP process tests](../command_test/delivery.rs) cover competing claims, claim replay, wrong identity, stale routing, later input and read-before-ack.
 Synthetic provider fixtures establish adapter behavior, not a live model's receipt.
 The earlier failed operating windows remain closed; this observation does not establish successor takeover or sustained company autonomy.
-The [operations guide](../../../../../web/Workspace.md) owns setup and recovery commands.
+The [operations guide](../../../../../web/Workspace.md) owns setup commands.

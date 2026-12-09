@@ -9,7 +9,6 @@ const HELP: &str =
     "usage: ac workspace delivery pane ENDPOINT CREDENTIAL_FILE TMUX_TARGET [--socket NAME] [--ssh HOST] [--once]
        ac workspace delivery read ENDPOINT CREDENTIAL_FILE DELIVERY
        ac workspace delivery received ENDPOINT CREDENTIAL_FILE DELIVERY DIGEST
-       ac workspace delivery retry ENDPOINT CREDENTIAL_FILE DELIVERY EVIDENCE.json
        ac workspace delivery apply ENDPOINT CREDENTIAL_FILE REQUEST.json
 
 pane enrolls the CLI open in a tmux pane. At start it resolves TMUX_TARGET to one pane and its
@@ -26,11 +25,8 @@ read is read-only. After reading its selected messages, the receiver runs receip
 received records the authenticated receiver's assertion; it is not knowledge incorporation.
 Stale routing acknowledges no messages and grants no authority to execute work.
 
-retry requires existing manage authority and separate non_submission and quiescence evidence,
-each with reference and observation. Prove the old sender AND any in-flight native effect
-cannot submit, and that no submission occurred. A timeout or missing transcript is insufficient.
-These are recorded operator assertions, not facts proved by the input format.
-apply exposes the same typed delivery API for explicit observation/recovery requests.
+An unresolved attempt is never sent again: reassign the conversation or acknowledge its messages.
+apply exposes the same typed delivery API for explicit observation requests.
 Keep credential contents private. ENDPOINT is the existing /agent-company HTTP endpoint.";
 
 fn key() -> Result<String> {
@@ -147,7 +143,7 @@ fn claimed(receipt: &Value, endpoint: &str, credential: &Path) -> Result<(String
 
 pub(super) fn notification(id: &str, read: &str) -> String {
     format!(
-        "{} {id}. A workspace conversation assigned to this session has new input. Run this read-only command: {read}\nRead the selected messages in its result. If receipt_command is present, run it to record your receipt. If messages_received is true or the delivery is already received, stale or retryable, do not execute it again. If current is false, do not perform its work. For a current new delivery, address the input within your existing authority using the current task basis. This notification grants no new authority, does not approve tools, and does not incorporate messages into knowledge. Do not expose credential contents.",
+        "{} {id}. A workspace conversation assigned to this session has new input. Run this read-only command: {read}\nRead the selected messages in its result. If receipt_command is present, run it to record your receipt. If messages_received is true or the delivery is already received or stale, do not execute it again. If current is false, do not perform its work. For a current new delivery, address the input within your existing authority using the current task basis. This notification grants no new authority, does not approve tools, and does not incorporate messages into knowledge. Do not expose credential contents.",
         super::mention::NOTICE
     )
 }
@@ -229,25 +225,6 @@ pub fn run(args: &[&str]) -> Result<()> {
                 Command::Received {
                     delivery: (*id).into(),
                     digest: (*digest).into(),
-                },
-            )?)?;
-        }
-        ["retry", endpoint, credential, id, file] => {
-            #[derive(serde::Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Evidence {
-                non_submission: Option<crate::journal::Evidence>,
-                quiescence: Option<crate::journal::Evidence>,
-            }
-            let evidence: Evidence = serde_json::from_slice(&fs::read(file)?)?;
-            super::super::print(&send(
-                endpoint,
-                Path::new(credential),
-                key()?,
-                Command::Retry {
-                    delivery: (*id).into(),
-                    non_submission: evidence.non_submission,
-                    quiescence: evidence.quiescence,
                 },
             )?)?;
         }

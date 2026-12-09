@@ -1,5 +1,4 @@
 use super::generated::Phase;
-use crate::journal::Evidence;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -24,11 +23,6 @@ pub enum Command {
     Received {
         delivery: String,
         digest: String,
-    },
-    Retry {
-        delivery: String,
-        non_submission: Option<Evidence>,
-        quiescence: Option<Evidence>,
     },
 }
 
@@ -83,7 +77,6 @@ pub struct Attempt {
     pub submitted_at: Option<String>,
     pub received_at: Option<String>,
     pub problem: Option<String>,
-    pub recovery: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
