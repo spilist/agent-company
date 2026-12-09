@@ -164,7 +164,7 @@
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     landing = here();
-    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); depth = ['overview', 'working', 'evidence'].includes(saved.depth) ? saved.depth : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
+    try { const saved = JSON.parse(localStorage.getItem('ac.canvas') ?? '{}'); depth = saved.depth === 'overview' ? 'overview' : 'working'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify());
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
@@ -202,7 +202,7 @@
       <Goals {data} focus={focusGoal} {open} />
       <Conditions {data} />
       <h1 class="workspace-title">Conversations</h1>
-      <div class="toolbar"><div class="view-switch" aria-label="Semantic zoom">{#each [['overview','Overview'],['working','Working'],['evidence','Evidence']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => { depth = key as Depth; if (key === 'evidence' && !selected && visible.flatMap(b => b.threads)[0]) open(visible.flatMap(b => b.threads)[0].id); }}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
+      <div class="toolbar"><div class="view-switch" aria-label="Detail">{#each [['overview','Overview'],['working','Working']] as [key,label]}<button class:active={depth === key} aria-pressed={depth === key} onclick={() => depth = key as Depth}>{label}</button>{/each}</div><button class="attention-filter" class:active={mine} aria-pressed={mine} onclick={() => mine = !mine}>Needs me <span>{attentionCount}</span></button><label class="search"><span>⌕</span><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></label></div>
       {#if mine || search}<p class="scope">Showing {data.threads.length - omitted} of {data.threads.length} conversations · {omitted} hidden by this view. <button onclick={() => { mine = false; search = ''; }}>Show everything</button></p>{/if}
       {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
       <div class="canvas" aria-label="Parent whiteboards">{#each visible as board (board.key)}<Whiteboard {data} {board} {depth} {selected} {open} {compose} {connected} {pending} {busy} />{/each}{#if !visible.length}<p class="empty-search">No conversations match this view. Hidden work has not been resolved.</p>{/if}</div>

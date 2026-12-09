@@ -81,7 +81,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath(`conversation-boards-${width}.png`), fullPage: true });
     }
-    await page.getByRole('button', { name: 'Evidence', exact: true }).click();
+    await page.locator(`[data-thread="${thread}"] .note-content`).click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
     expect(await page.evaluate(() => 'injected' in window)).toBe(false);
     expect(errors).toEqual([]);
