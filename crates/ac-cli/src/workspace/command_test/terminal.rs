@@ -37,6 +37,7 @@ impl Fake {
             while !done.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut request = Vec::new();
                         let mut chunk = [0; 4096];
@@ -232,7 +233,7 @@ fn temporary_terminal_records_one_attempt_per_key_and_exposes_uncertainty() {
     fake.state.lock().unwrap().response = 409;
     let lost = json!({"key":"uncertain-opening","thread":thread});
     let uncertain = request(&w.endpoint, &commander, lost.clone()).1;
-    assert_eq!(uncertain["status"], "uncertain");
+    assert_eq!(uncertain["status"], "uncertain", "{uncertain}");
     assert_eq!(uncertain["pane"], Value::Null);
     fake.state.lock().unwrap().response = 200;
     assert_eq!(request(&w.endpoint, &commander, lost.clone()).1, uncertain);

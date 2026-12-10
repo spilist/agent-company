@@ -172,7 +172,19 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         None => PathBuf::from(format!("look-{stamp}")),
     };
     let store = store.canonicalize()?;
-    if out.starts_with(&store) {
+    // Resolve the nearest existing ancestor before creating anything. This covers aliases such as
+    // /var -> /private/var and symlinked parents even when the capture folder does not exist.
+    let absolute = if out.is_absolute() {
+        out.clone()
+    } else {
+        std::env::current_dir()?.join(&out)
+    };
+    let ancestor = absolute
+        .ancestors()
+        .find(|path| path.exists())
+        .ok_or("Capture folder has no existing ancestor")?
+        .canonicalize()?;
+    if ancestor.starts_with(&store) {
         return Err(format!(
             "The capture folder {} is inside the store {}; nothing is captured",
             out.display(),

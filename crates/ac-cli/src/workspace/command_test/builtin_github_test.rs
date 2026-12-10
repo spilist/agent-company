@@ -60,7 +60,7 @@ fn builtin_provider_flow(mode: u8) {
         );
         w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     }
-    let root = w.directory.path().to_path_buf();
+    let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     fs::create_dir(&repo).unwrap();
     run(&repo, &["init", "-q"]);
