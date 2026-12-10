@@ -44,6 +44,7 @@ When the task cannot be taken, comment why and stop.
 - Work in this checkout on a new branch; nothing outside its tree is yours to change.
 - Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing to an outside service, spending money), stop and raise it as a `comment` on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
 - Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `make verify` once on the final candidate.
+- The final candidate is your work merged with the latest `origin/main`: fetch and merge it just before that `make verify`, and resolve conflicts, length limits and duplicate-code findings yourself, since a report that does not merge cleanly is not done.
 - How is yours to decide: your CLI's subagents for independent parts, or its non-interactive mode for a step that a fresh short context does cheaper.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
 - Read what a subagent returns before it enters your report; it is your result.
