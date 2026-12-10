@@ -80,7 +80,7 @@
     {#if visible('controls')}<section class="atlas-section" data-area="controls">{@render head('controls', 'Buttons, Chips & Notices')}
       <div class="frame narrow controls">
         <p class="typo-tag">buttons</p><div class="line"><button type="button">Write</button><button type="button" class="primary">Send</button><button type="button" disabled>Send</button><button type="button" class="toggle" class:on={pressed} aria-pressed={pressed} onclick={() => pressed = !pressed}>Overview</button><a href={resolve('/')}>Open the terminal</a></div>
-        <p class="typo-tag">chips</p><div class="line"><span class="chip">Open</span><span class="chip need">Needs you</span><span class="tag">SESSION</span><span class="state-work">Written; not sent</span><span class="state-need">Reported · waiting for your judgement</span><span class="state-err">▲ Needs attention</span><span class="state-done">Accepted</span></div>
+        <p class="typo-tag">chips</p><div class="line"><span class="chip">Open</span><span class="chip need">Needs you</span><span class="tag">SESSION</span><span class="state-work">Written; not sent</span><span class="state-need">Reported · waiting for your judgement</span><span class="state-err">Needs attention</span><span class="state-done">Accepted</span></div>
         <p class="typo-tag">input</p><label>Access key<input type="text" placeholder="Find a conversation" /></label>
         <p class="typo-tag">notices</p><p class="banner">Main has no active receiver. Your message stays on the board until an owner connects.</p><p class="problem">The written message was not kept; it is still in its input.</p>
       </div>
