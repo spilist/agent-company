@@ -14,7 +14,8 @@ const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK AGENT TA
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
 
-start, run in the repository, claims a work slot labelled NAME, records the start in the slot,
+start claims a work slot labelled NAME in the checkout of the repository TASK belongs to, as this
+machine's repositories.json maps it, whatever the directory it runs in, records the start in the slot,
 asks the overlord daemon at AC_OVERLORD for a window beside pane TARGET and types this program's
 path with `worker enter NAME` there. pass prints where the session stands and does one thing:
 registers NAME with the session id overlord reports, grants it work on TASK alone and assigns it
@@ -72,6 +73,18 @@ fn source(view: &Value, task: &Value) -> Result<Value> {
     Ok(last.ok_or("The mission has no revision")?["source"].clone())
 }
 
+/// The repository a task's worker starts in: the task's own, else its goal's, else the home one.
+fn repository(view: &Value, task: &Value) -> Result<String> {
+    let task =
+        named(&view["journal"]["tasks"], "id", task).ok_or("The workspace has no such task")?;
+    let mission = named(&view["journal"]["missions"], "id", &task["mission"]);
+    let slug = |value: Option<&Value>| value.and_then(|v| v.as_str()).map(str::to_owned);
+    Ok(super::repositories::generated::repository_of(
+        &slug(task.get("repository")),
+        &slug(mission.and_then(|m| m.get("repository"))),
+    ))
+}
+
 /// The task's own conversation, refused while another session is working the task.
 fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
     let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
@@ -111,7 +124,15 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
     ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
-    let claim = slots::claim(Path::new("."), name, "HEAD")?;
+    let slug = repository(&view, &json!(task))?;
+    let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
+        format!(
+            "This machine has no checkout for repository {slug}; map it in {}",
+            super::repositories::host_file()
+                .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
+        )
+    })?;
+    let claim = slots::claim(&checkout, name, "HEAD")?;
     let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
     let files = tree.join(".worker");
     let _ = fs::remove_dir_all(&files);

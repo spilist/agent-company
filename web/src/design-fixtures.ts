@@ -32,24 +32,27 @@ export const ATLAS: Workspace = {
     comment(10, 'atlas-done', 'commander', 'Rename the worker branch after merge and confirm the slot is released.'),
   ],
   questions: [{ ...question(5, 'yours', ['Installation only', 'Whole first use']), body: 'Which scope is reserved for this observation?' }],
-  decisions: [{ question: 'atlas-comment-5', thread: 'atlas-decision', goal: 'atlas-goal' }],
+  decisions: [{ question: 'atlas-comment-5', thread: 'atlas-decision', goal: 'atlas-goal', repository: 'ac' }],
   goals: [
-    { mission: 'atlas-goal', title: 'First use works', closed: false, met: 1, dropped: 0, untouched: false, work: [
-      { task: 'atlas-task-1', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] },
-      { task: 'atlas-task-2', title: 'Decide the scope of the repair', judge: 'commander', phase: 'reported', label: 'Reported', standing: 'Reported · waiting for your judgement', undecided: true, conditions: [{ text: 'The first line of what is asked', square: 'undecided' }] },
-      { task: 'atlas-task-3', title: 'Keep the failed caller', judge: 'atlas-judge', phase: 'accepted', label: 'Accepted', standing: 'Accepted', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'met' }] }] },
-    { mission: 'atlas-goal-new', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
-    { mission: 'atlas-goal-done', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
+    { mission: 'atlas-goal', repository: 'ac', title: 'First use works', closed: false, met: 1, dropped: 0, untouched: false, work: [
+      { task: 'atlas-task-1', repository: 'ac', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] },
+      { task: 'atlas-task-2', repository: 'ac', title: 'Decide the scope of the repair', judge: 'commander', phase: 'reported', label: 'Reported', standing: 'Reported · waiting for your judgement', undecided: true, conditions: [{ text: 'The first line of what is asked', square: 'undecided' }] },
+      { task: 'atlas-task-3', repository: 'ac', title: 'Keep the failed caller', judge: 'atlas-judge', phase: 'accepted', label: 'Accepted', standing: 'Accepted', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'met' }] }] },
+    { mission: 'atlas-goal-new', repository: 'overlord', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', repository: 'overlord', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
+    { mission: 'atlas-goal-done', repository: 'ac', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
   ],
-  repository: '/',
-  links: [{ group: 'Whiteboards', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
+  repositories: [
+    { slug: 'ac', remote: 'git@github.com:spilist/agent-company.git', actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: "The company's work" }, { id: 'board', name: 'The board' }] },
+    { slug: 'overlord', remote: null, actor: 'commander', reason: 'The terminals of every machine', recorded_at: at(5), checkout: true, areas: [] },
+  ],
+  links: [{ group: 'Whiteboards', repository: 'ac', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', repository: null, title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', repository: 'ac', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
   boards: { no_area: { goals: 3, threads: 4 }, list: [
-    { key: 'mission:atlas-goal', kind: 'goal', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
-    { key: 'mission:atlas-goal-new', kind: 'goal', title: 'The board reads as one product with overlord', threads: [], goals: [], readings: [] },
-    { key: 'area:company', kind: 'area', title: "The company's work", threads: [], goals: [], readings: ['deployment', 'runner', 'main branch', 'disk'] },
-    { key: 'area:board', kind: 'area', title: 'The board', threads: [], goals: [], readings: [] },
-    { key: 'other', kind: 'other', title: 'Everything else', threads: ['atlas-plain', 'atlas-done'], goals: [], readings: [] },
-    { key: 'mission:atlas-goal-done', kind: 'goal', title: 'Addresses survive reload', threads: [], goals: [], readings: [] },
+    { key: 'mission:atlas-goal', kind: 'goal', repository: 'ac', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
+    { key: 'mission:atlas-goal-new', kind: 'goal', repository: 'overlord', title: 'The board reads as one product with overlord', threads: [], goals: [], readings: [] },
+    { key: 'area:ac:company', kind: 'area', repository: 'ac', title: "The company's work", threads: [], goals: [], readings: ['deployment', 'runner', 'main branch', 'disk'] },
+    { key: 'area:ac:board', kind: 'area', repository: 'ac', title: 'The board', threads: [], goals: [], readings: [] },
+    { key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: ['atlas-plain', 'atlas-done'], goals: [], readings: [] },
+    { key: 'mission:atlas-goal-done', kind: 'goal', repository: 'ac', title: 'Addresses survive reload', threads: [], goals: [], readings: [] },
   ] },
   delivery: { attempts: [{ id: 'atlas-attempt', thread: 'atlas-decision', session: 'atlas-owner', provider_session: 'atlas-owner', generation: 0, messages: [{ id: 'atlas-comment-6', digest: 'atlas' }], sent_at: at(6), seen_at: null }], receivers: [], pending: [] },
   conditions: [
@@ -64,7 +67,7 @@ export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
   ['several', { ...ATLAS,
     threads: ATLAS.threads.map(t => t.id === 'atlas-done' ? { ...t, status: { state: 'your_assessment', label: 'Your assessment', needs_me: true, also_needs_me: true } } : t),
     questions: [waiting('atlas-wait-1', 'atlas-aged', '2026-12-09T09:10:00.000Z', '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까? 금요일 전에 정해져야 합니다.', []), ...ATLAS.questions, waiting('atlas-wait-3', 'atlas-plain', '2026-12-11T12:30:00.000Z', 'Keep the installer log after a successful run?', ['Keep for a week', 'Keep the last three', 'Delete at once'])],
-    decisions: [{ question: 'atlas-wait-1', thread: 'atlas-aged', goal: null }, ...ATLAS.decisions!, { question: 'atlas-wait-3', thread: 'atlas-plain', goal: 'atlas-goal-new' }] }],
+    decisions: [{ question: 'atlas-wait-1', thread: 'atlas-aged', goal: null, repository: null }, ...ATLAS.decisions!, { question: 'atlas-wait-3', thread: 'atlas-plain', goal: 'atlas-goal-new', repository: 'overlord' }] }],
   ['none', { ...ATLAS, decisions: [] }],
 ];
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });

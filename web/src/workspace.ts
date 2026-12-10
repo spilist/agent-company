@@ -1,4 +1,5 @@
 import { keyAction } from './compose.generated.ts';
+import { segment } from './repository.generated.ts';
 import type { Basis, Journal, Task } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
@@ -13,18 +14,20 @@ export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
-export interface Goal { mission: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[] }[] }
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[] }[] }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
-export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; title: string; threads: string[]; goals: string[]; readings: string[] }
+export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
 export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
-export interface Decision { question: string; thread: string; goal: string | null }
+export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
+/** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
+export interface Repository { slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
-  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repository?: string | null; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
+  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];
@@ -58,8 +61,15 @@ export function terminalLink(data: Workspace, thread: Thread, from: string): str
   const shown = data.panes?.[thread.id];
   return data.overlord && shown ? `${data.overlord}/t/${encodeURIComponent(shown.host)}/${encodeURIComponent(shown.pane.replace(/^%/, ''))}?from=${encodeURIComponent(from)}` : undefined;
 }
-/** The address of a whiteboard, or of a conversation on it, under the page's root. */
-export const addressOf = (root: string, key: string, thread?: string) => root + [key, ...(thread ? [thread] : [])].map(part => encodeURIComponent(part).replaceAll('%3A', ':')).join('/');
+/** The repository a whiteboard is drawn under; the board of everything else has none and belongs to the company. */
+export const repositoryOf = (data: Workspace, key: string): string => data.boards.list.find(b => b.key === key)?.repository ?? '';
+const part = (value: string) => encodeURIComponent(value).replaceAll('%3A', ':');
+/** The address of a repository, of a whiteboard under it, or of a conversation on the board: the company is the root. */
+export const addressOf = (data: Workspace, root: string, key: string, thread?: string) => root + [repositoryOf(data, key), key, thread ?? ''].filter(Boolean).map(part).join('/');
+/** The address of a repository's own screen. */
+export const repositoryAddress = (root: string, slug: string) => root + part(slug);
+/** Where an old address's first segment leads: a registered repository, a board key, or neither. */
+export const segmentOf = (data: Workspace, first: string | undefined) => first === undefined ? 'missing' : segment(data.repositories.some(r => r.slug === first), first === 'other' || first.includes(':'));
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
 export function threadTitle(data: Workspace, thread: Thread): string {
   const frame = frameOf(data, thread);

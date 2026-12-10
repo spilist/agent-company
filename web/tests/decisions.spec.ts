@@ -56,13 +56,13 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     const judged = (await f.apply('fixture-codex', { operation: 'open', title: 'Human review result', body: 'Deliver the human review result', requirements: 'Inspect the actual result.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
     const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: f.thread(judged).basis.task!.expected });
     await f.apply('fixture-codex', { operation: 'report', task: judged, expected: f.thread(judged).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the commander.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
-    expect(f.show().decisions!).toEqual([{ question: one, thread: first, goal: null }, { question: two, thread: task, goal: goal.result.object }, { question: three, thread: other, goal: null }]);
+    expect(f.show().decisions!).toEqual([{ question: one, thread: first, goal: null, repository: null }, { question: two, thread: task, goal: goal.result.object, repository: 'ac' }, { question: three, thread: other, goal: null, repository: null }]);
     await expect(cards(page)).toHaveCount(3);
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
     await expect(written.getByRole('button')).toHaveCount(0);
-    await expect(written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true })).toHaveAttribute('href', `/agent-company/mission:${goal.result.object}/${task}`);
+    await expect(written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
     await expect(also).toHaveAttribute('data-also', judged);
@@ -83,8 +83,8 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect([answer.thread, answer.actor, answer.body]).toEqual([other, 'commander', 'Keep the last three']);
 
     await written.getByRole('link', { name: 'First use works', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/agent-company/mission:${goal.result.object}$`));
-    await page.getByRole('link', { name: '← Company', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
+    await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
 
     let held = false;
     await page.route('**/api/commands', async route => { held = await cards(page).first().getByRole('button').first().isDisabled(); await f.apply('commander', { operation: 'comment', thread: first, body: 'The premise changed.' }); await route.continue(); }, { times: 1 });

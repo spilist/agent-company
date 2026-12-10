@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Comment, Draft, Workspace } from '../src/workspace.ts';
 
 const binary = resolve('../target/debug/ac');
@@ -46,8 +46,18 @@ export class Fixture {
       }
     }
   }
+  /** The file that maps each repository to its checkout on this machine: ac is this checkout, and overlord a folder with one area. */
+  repositories() {
+    const file = join(this.directory, 'repositories.json');
+    const other = join(this.directory, 'overlord');
+    mkdirSync(join(other, 'docs'), { recursive: true });
+    writeFileSync(join(other, 'docs/Areas.yaml'), 'areas:\n  - id: terminals\n    name: Terminals\n');
+    writeFileSync(join(other, 'docs/Panes.md'), 'The panes of every machine.\n');
+    writeFileSync(file, JSON.stringify({ ac: resolve('..'), overlord: other }));
+    return file;
+  }
   async serve() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
@@ -98,7 +108,14 @@ export class Fixture {
   async zoom(page: Page, board = 'Everything else', thread?: string) {
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();
-    await page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('link', { name: board, exact: true }).click();
+    const drawn = page.getByRole('region', { name: `${board} whiteboard`, exact: true });
+    // A goal or an area is drawn inside its repository; the board of everything else belongs to the company.
+    if (!await drawn.isVisible()) {
+      const home = page.getByRole('region', { name: 'ac repository', exact: true });
+      if (!await home.isVisible()) { await page.getByRole('link', { name: 'Agent Company', exact: true }).click(); await expect(home).toBeVisible(); }
+      if (!await drawn.isVisible()) await home.getByRole('link', { name: 'ac', exact: true }).click();
+    }
+    await drawn.getByRole('link', { name: board, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: board, exact: true })).toBeVisible();
     if (thread) await page.locator(`article[data-thread="${thread}"] .note-content`).click();
   }

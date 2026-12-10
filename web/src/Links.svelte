@@ -3,16 +3,16 @@
   let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
   const groups = $derived.by(() => {
     const found = new Map<string, Workspace['links']>();
-    for (const link of data.links ?? []) found.set(link.group, [...found.get(link.group) ?? [], link]);
+    for (const link of data.links ?? []) { const group = link.repository && link.group !== 'Whiteboards' ? `${link.group} · ${link.repository}` : link.group; found.set(group, [...found.get(group) ?? [], link]); }
     return [...found];
   });
-  const href = (link: Workspace['links'][number]) => link.board ? addressOf(root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
+  const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
 </script>
 <section class="links" aria-label="Main links">
   <h1>Main links</h1>
-  {#if data.repository}<p class="muted">Every address worth keeping, listed from the boards, the repository's documents and the wiki as they appear.</p>
-  {:else}<p class="muted">No repository is known to this server, so its documents are not listed; AC_REPOSITORY names one.</p>{/if}
+  {#if data.repositories.some(r => r.checkout)}<p class="muted">Every address worth keeping, listed from the boards, each repository's documents and the wiki as they appear.</p>
+  {:else}<p class="muted">This server maps no repository to a checkout, so no documents are listed; ~/.config/agent-company/repositories.json names them.</p>{/if}
   {#if data.overlord}<h2>Terminals</h2><p class="item"><a href={data.overlord}>Overlord</a><span>The terminal of every session</span></p>{/if}
   {#each groups as [group, links] (group)}
     <h2>{group}</h2>

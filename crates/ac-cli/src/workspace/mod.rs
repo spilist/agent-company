@@ -15,6 +15,7 @@ mod links;
 mod operations;
 mod provider;
 mod readings;
+mod repositories;
 mod server;
 mod source_inventory;
 mod store;
@@ -39,6 +40,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("worker", worker::generated::rule),
             ("workspace", generated::rule),
             ("compose", drafts::generated::rule),
+            ("repository", repositories::generated::rule),
         ],
     );
 }

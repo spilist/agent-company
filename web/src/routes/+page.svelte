@@ -10,7 +10,7 @@
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, keyOfTarget, placeOf, pressed, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, keyOfTarget, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -23,6 +23,8 @@
   let selected = $state('');
   // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
+  // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
+  let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
@@ -62,8 +64,9 @@
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
-  const address = $derived(place.length ? addressOf(root, place[0], place[1]) : root);
+  const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
+  const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
     get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
@@ -203,15 +206,20 @@
   function open(id: string) { selected = id; menu = false; }
   const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (key) view = view === 'links' ? 'boards' : view; scrollTo({ top: 0 }); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
+  function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollTo({ top: 0 }); }
+  function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollTo({ top: 0 }); }
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
-  function arrive([board, id]: string[]) {
+  // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
+  function arrive(parts: string[]) {
+    const known = segmentOf(data!, parts[0]) === 'repository';
+    const [slug, board, id] = known ? parts : ['', ...parts];
     const thread = id ? data!.threads.find(t => t.id === id) : undefined;
-    const found = !!board && data!.boards.list.some(b => b.key === board);
+    const found = !!board && data!.boards.list.some(b => b.key === board && (!slug || b.repository === slug));
     lost = id ? !thread : !!board && !found;
-    if (thread) { open(thread.id); zoomed = placeOf(data!, thread); }
-    else { selected = ''; zoomed = !id && found ? board : ''; }
+    if (thread) { open(thread.id); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
+    else { selected = ''; zoomed = !id && found ? board : ''; repo = found ? repositoryOf(data!, board) : slug; }
     if (!lost) history.replaceState(history.state, '', address);
   }
   onMount(() => {
@@ -229,7 +237,7 @@
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (!data || landing || address === location.pathname || (lost && !place.length)) return;
-    lost = false; history[place[1] && here()[1] === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
+    lost = false; history[place[1] && here().at(-1) === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
   });
   $effect(() => {
     const element = top; if (!element) return;
@@ -255,7 +263,7 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; selected = ''; zoomed = ''; }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}{#if data && !connected}<span class="dot"></span><span>Disconnected · showing last observation</span>{/if}{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
+  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; company(); }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}{#if data && !connected}<span class="dot"></span><span>Disconnected · showing last observation</span>{/if}{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -267,11 +275,12 @@
       {#if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}
-        {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} />{/if}
+        {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />{/if}
         {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-        <Plots {data} {root} {open} zoom={zoomTo} {outbox} {upload} {loadImage} />
+        {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+        <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
       {:else}
-        <Zoom {data} {root} board={zoomedBoard} up={() => zoomTo('')} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
+        <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}

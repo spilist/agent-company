@@ -1,126 +1,18 @@
 pub(super) mod generated;
+mod view;
+pub use view::*;
 
+use super::repositories::{Shown, generated as repository};
 use super::{Result, delivery, types::*, wiki::Wiki};
 use crate::journal::Journal;
 use generated::Asking;
 use rusqlite::Connection;
-use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// A conversation's standing for the one looking at it.
-#[derive(Debug, Serialize)]
-pub struct Status {
-    pub state: String,
-    pub label: String,
-    pub needs_me: bool,
-    /// Needs the viewer without holding a question for them; level 0 lists it beside the decisions.
-    pub also_needs_me: bool,
-}
-
-/// A question waiting for the viewer's decision, as level 0 lists it first.
-#[derive(Debug, Serialize)]
-pub struct Decision {
-    pub question: String,
-    pub thread: String,
-    /// The mission the question's conversation is about, directly or through its task.
-    pub goal: Option<String>,
-}
-
-/// The interpretation a conversation is read by, and whether it still stands.
-#[derive(Debug, Serialize)]
-pub struct Interpretation {
-    pub frame: String,
-    pub current: bool,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ThreadView {
-    #[serde(flatten)]
-    pub thread: Thread,
-    pub status: Status,
-    pub interpretation: Option<Interpretation>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Goal {
-    pub mission: String,
-    pub title: String,
-    pub closed: bool,
-    pub met: u64,
-    pub dropped: u64,
-    pub untouched: bool,
-    pub work: Vec<GoalWork>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct GoalWork {
-    pub task: String,
-    pub title: String,
-    pub judge: String,
-    pub phase: crate::journal::generated::Phase,
-    pub label: String,
-    pub standing: String,
-    pub undecided: bool,
-    /// The task's numbered completion conditions, each drawn as one square.
-    pub conditions: Vec<GoalCondition>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct GoalCondition {
-    pub text: String,
-    pub square: generated::Square,
-}
-
-/// One whiteboard of level 0: a goal's, an area's, or the one for everything else.
-#[derive(Debug, Serialize)]
-pub struct Whiteboard {
-    /// `mission:ID`, `area:ID` or `other`; the page's address of the board.
-    pub key: String,
-    pub kind: &'static str,
-    pub title: String,
-    pub threads: Vec<String>,
-    pub goals: Vec<String>,
-    /// The standing checks that belong here.
-    pub readings: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct NoArea {
-    pub goals: u64,
-    pub threads: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Boards {
-    pub list: Vec<Whiteboard>,
-    pub no_area: NoArea,
-}
-
-#[derive(serde::Deserialize)]
-struct Areas {
-    areas: Vec<Area>,
-}
-
-#[derive(serde::Deserialize)]
-struct Area {
-    id: String,
-    name: String,
-}
-
-/// The area that holds the standing checks of the legacy runtime: its evidence in `docs/Areas.yaml`
-/// names them as the conditions of the company's work.
+/// The area that holds the standing checks of the legacy runtime: its evidence in the home
+/// repository's `docs/Areas.yaml` names them as the conditions of the company's work.
 const READINGS_AREA: &str = "company";
-
-fn areas() -> Vec<(String, String)> {
-    let source = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/Areas.yaml"
-    ));
-    serde_saphyr::from_str::<Areas>(source)
-        .map(|areas| areas.areas.into_iter().map(|a| (a.id, a.name)).collect())
-        .unwrap_or_default()
-}
 
 /// The numbered lines of a task's requirements; a task with none is one condition, its title.
 pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
@@ -150,6 +42,7 @@ pub fn boards(
     threads: &[ThreadView],
     goals: &[Goal],
     readings: &[Condition],
+    repositories: &[Shown],
 ) -> Boards {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
@@ -163,6 +56,7 @@ pub fn boards(
             .map(|goal| Whiteboard {
                 key: format!("mission:{}", goal.mission),
                 kind: "goal",
+                repository: Some(goal.repository.clone()),
                 title: goal.title.clone(),
                 threads: threads
                     .iter()
@@ -175,30 +69,36 @@ pub fn boards(
             .collect()
     };
     let mut list = goal_boards(false);
-    for (id, name) in areas() {
-        let owned = |goal: &&Goal| {
-            generated::area_of(&Some(goal.mission.clone()), &claims).as_deref() == Some(&id)
-        };
-        list.push(Whiteboard {
-            key: format!("area:{id}"),
-            kind: "area",
-            title: name,
-            threads: vec![],
-            goals: goals
-                .iter()
-                .filter(owned)
-                .map(|g| g.mission.clone())
-                .collect(),
-            readings: if id == READINGS_AREA {
-                readings.iter().map(|r| r.subject.clone()).collect()
-            } else {
-                vec![]
-            },
-        });
+    for shown in repositories {
+        let slug = &shown.record.slug;
+        for area in &shown.areas {
+            let id = &area.id;
+            let owned = |goal: &&Goal| {
+                generated::area_of(&Some(goal.mission.clone()), &claims).as_deref() == Some(id)
+            };
+            list.push(Whiteboard {
+                key: repository::area_key(slug, id),
+                kind: "area",
+                repository: Some(slug.clone()),
+                title: area.name.clone(),
+                threads: vec![],
+                goals: goals
+                    .iter()
+                    .filter(owned)
+                    .map(|g| g.mission.clone())
+                    .collect(),
+                readings: if id == READINGS_AREA && *slug == repository::home() {
+                    readings.iter().map(|r| r.subject.clone()).collect()
+                } else {
+                    vec![]
+                },
+            });
+        }
     }
     list.push(Whiteboard {
         key: "other".into(),
         kind: "other",
+        repository: None,
         title: "Everything else".into(),
         threads: threads
             .iter()
@@ -404,10 +304,17 @@ pub fn decisions(
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
     deciding(journal, threads, questions)
-        .map(|(asked, thread)| Decision {
-            goal: generated::goal_of(&object(&thread.target), &missions, &works),
-            question: asked.question.id.clone(),
-            thread: thread.id.clone(),
+        .map(|(asked, thread)| {
+            let goal = generated::goal_of(&object(&thread.target), &missions, &works);
+            let mission = goal
+                .as_ref()
+                .and_then(|id| journal.missions.iter().find(|m| &m.id == id));
+            Decision {
+                repository: mission.map(|m| repository::repository_of(&None, &m.repository)),
+                goal,
+                question: asked.question.id.clone(),
+                thread: thread.id.clone(),
+            }
         })
         .collect()
 }
@@ -439,6 +346,10 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
                     let undecided = asked(false);
                     let square = generated::condition_square(task.state.phase, undecided);
                     GoalWork {
+                        repository: repository::repository_of(
+                            &task.repository,
+                            &mission.repository,
+                        ),
                         conditions: conditions_of(
                             &task.requirements().title,
                             &task.requirements().requirements,
@@ -458,6 +369,7 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
             Goal {
+                repository: repository::repository_of(&None, &mission.repository),
                 mission: mission.id.clone(),
                 title: mission.current().title.clone(),
                 closed: generated::goal_closed(&phases),

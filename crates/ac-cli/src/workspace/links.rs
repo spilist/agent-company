@@ -1,48 +1,14 @@
 //! The main links of the company: every address worth keeping, listed from what exists so that none is kept by hand.
 
-use super::Result;
 use super::board::Boards;
+use super::repositories::{Shown, checkout};
 use super::wiki::Wiki;
 use serde::Serialize;
 use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-
-/// The repository whose documents are listed; unset when no checkout is known.
-static REPOSITORY: OnceLock<PathBuf> = OnceLock::new();
+use std::path::Path;
 
 /// The most of a document read to describe it.
 const READ: u64 = 4096;
-
-/// Remembers the repository named by `AC_REPOSITORY`, or else the checkout whose `web/dist/workspace` is served.
-pub fn locate(assets: &Path) -> Result<()> {
-    let found = match std::env::var_os("AC_REPOSITORY").filter(|named| !named.is_empty()) {
-        Some(named) => Some(
-            Path::new(&named)
-                .canonicalize()
-                .ok()
-                .filter(|root| folder(&root.join("docs")))
-                .ok_or("AC_REPOSITORY must name a checkout with a docs folder")?,
-        ),
-        None => assets
-            .ends_with("web/dist/workspace")
-            .then(|| assets.ancestors().nth(3))
-            .flatten()
-            .filter(|root| folder(&root.join("docs")))
-            .map(Path::to_owned),
-    };
-    if let Some(root) = found {
-        let _ = REPOSITORY.set(root);
-    }
-    Ok(())
-}
-
-/// The repository whose documents are listed, if one is known.
-pub fn repository() -> Option<String> {
-    REPOSITORY
-        .get()
-        .map(|root| root.to_string_lossy().into_owned())
-}
 
 /// Whether a path is a directory itself, not a link to one.
 fn folder(path: &Path) -> bool {
@@ -59,6 +25,8 @@ fn start(path: &Path) -> String {
 #[derive(Debug, Serialize)]
 pub struct Link {
     pub group: &'static str,
+    /// The repository whose checkout the document is in.
+    pub repository: Option<String>,
     pub title: String,
     /// One line of what it is.
     pub text: String,
@@ -89,7 +57,7 @@ fn described(text: &str) -> String {
     plain.chars().take(140).collect()
 }
 
-fn documents(repository: &Path, links: &mut Vec<Link>) {
+fn documents(slug: &str, repository: &Path, links: &mut Vec<Link>) {
     for (group, inside) in [
         ("Documents", "docs"),
         ("Decisions", "docs/adr"),
@@ -117,6 +85,7 @@ fn documents(repository: &Path, links: &mut Vec<Link>) {
             let source = start(&path);
             links.push(Link {
                 group,
+                repository: Some(slug.to_owned()),
                 title: path
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -130,12 +99,13 @@ fn documents(repository: &Path, links: &mut Vec<Link>) {
     }
 }
 
-pub fn all(boards: &Boards, wiki: &Wiki) -> Vec<Link> {
+pub fn all(boards: &Boards, wiki: &Wiki, repositories: &[Shown]) -> Vec<Link> {
     let mut links: Vec<Link> = boards
         .list
         .iter()
         .map(|board| Link {
             group: "Whiteboards",
+            repository: board.repository.clone(),
             title: board.title.clone(),
             text: match board.kind {
                 "goal" => "A goal and its conversations".into(),
@@ -149,17 +119,21 @@ pub fn all(boards: &Boards, wiki: &Wiki) -> Vec<Link> {
         .collect();
     links.push(Link {
         group: "Pages",
+        repository: None,
         title: "Specimens".into(),
         text: "Every part of the board drawn from fixtures".into(),
         board: None,
         page: Some("design".into()),
         path: None,
     });
-    if let Some(repository) = REPOSITORY.get() {
-        documents(repository, &mut links);
+    for shown in repositories {
+        if let Some(root) = checkout(&shown.record.slug) {
+            documents(&shown.record.slug, &root, &mut links);
+        }
     }
     links.extend(wiki.publications.iter().filter(|p| p.head).map(|p| Link {
         group: "Wiki",
+        repository: None,
         title: p.publication.title.clone(),
         text: p.publication.path.clone(),
         board: None,
@@ -176,7 +150,7 @@ mod tests {
 
     fn listed(repository: &Path) -> Vec<(&'static str, String, String)> {
         let mut links = Vec::new();
-        documents(repository, &mut links);
+        documents("test", repository, &mut links);
         links
             .into_iter()
             .map(|link| (link.group, link.title, link.text))

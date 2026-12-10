@@ -1,0 +1,85 @@
+import Lean
+import Translate
+namespace AcRepository
+
+/-- The repository this checkout is, and the one every record made before repositories existed
+belongs to. -/
+def home : String := "ac"
+
+/-- Words an address already uses in the place of a repository's name. -/
+def reservedSlug (slug : String) : Bool := slug == "other" || slug == "design" || slug == "api"
+
+/-- Whether a name may be a repository's slug: lowercase letters, digits and single hyphens that
+begin with a letter (`shape`, from the provider-kind grammar), and none of the words addresses
+already use. A slug never holds a colon, so no board key is a slug. -/
+def slug (shape : Bool) (name : String) : Bool := shape && !reservedSlug name
+
+theorem a_reserved_word_is_never_a_slug (shape : Bool) (name : String)
+    (reserved : reservedSlug name = true) : slug shape name = false := by simp [slug, reserved]
+
+/-- The repository a task belongs to: the one it names, else its goal's, else the home repository.
+A record made before repositories existed names none, so it belongs to the home repository without
+being rewritten. -/
+def repositoryOf (task mission : Option String) : String :=
+  match task with
+  | some named => named
+  | none => match mission with
+    | some named => named
+    | none => home
+
+theorem a_task_that_names_a_repository_belongs_to_it (named : String) (mission : Option String) :
+    repositoryOf (some named) mission = named := by simp [repositoryOf]
+
+theorem a_task_without_a_name_belongs_to_its_goals_repository (named : String) :
+    repositoryOf none (some named) = named := by simp [repositoryOf]
+
+theorem a_record_that_names_nothing_belongs_to_the_home_repository :
+    repositoryOf none none = home := by simp [repositoryOf]
+
+/-- What the first segment of an address under the company's base is: a registered repository,
+a board of the company's old addresses (it holds a colon, or is `other`), or neither. -/
+inductive Segment where
+  | repository | board | missing
+  deriving Repr, DecidableEq
+
+def segment (listed board : Bool) : Segment :=
+  if listed then .repository else if board then .board else .missing
+
+theorem a_listed_slug_is_a_repository_even_if_it_looks_like_a_board (board : Bool) :
+    segment true board = .repository := by simp [segment]
+
+theorem an_unlisted_board_key_is_an_old_address (board : Bool) (unlisted : board = true) :
+    segment false board = .board := by simp [segment, unlisted]
+
+/-- The key of an area's whiteboard: areas belong to a repository, and two repositories may name
+the same area. The colon keeps it from being a slug. -/
+def areaKey (repository area : String) : String := "area:" ++ repository ++ ":" ++ area
+
+theorem an_area_key_starts_with_its_kind (repository area : String) :
+    areaKey repository area = "area:" ++ repository ++ ":" ++ area := rfl
+
+def Segment.name : Segment → String
+  | .repository => "repository" | .board => "board" | .missing => "missing"
+
+rust_module rules where
+  emit_fn home
+  emit_fn reservedSlug
+  emit_fn slug
+  emit_fn repositoryOf
+  emit_fn areaKey
+
+def bools : List Bool := [false, true]
+
+def tsSource : String :=
+  "// Generated from journal/spec/Repository.lean.\n" ++
+  "export const segments = [" ++ String.intercalate ", " (bools.flatMap fun l => bools.map fun b => "'" ++ (segment l b).name ++ "'") ++ "] as const;\n" ++
+  "export type Segment = typeof segments[number];\n" ++
+  "/** What the first segment of an address is: a registered repository, a board of an old address, or neither. */\n" ++
+  "export function segment(listed: boolean, board: boolean): Segment {\n" ++
+  "  return segments[Number(listed) * 2 + Number(board)]!;\n}\n" ++
+  "export const home = '" ++ home ++ "';\n"
+
+def rustSource : String :=
+  "// Generated from journal/spec/Repository.lean.\n" ++ rules.rust
+
+end AcRepository

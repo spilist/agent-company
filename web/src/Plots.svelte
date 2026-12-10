@@ -2,8 +2,8 @@
   import Squares from './Squares.svelte';
   import Composer from './Composer.svelte';
   import { written } from './input-status.ts';
-  import { addressOf, contextOf, lastWords, stamp, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, open, zoom, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  import { addressOf, repositoryAddress, repositoryOf, contextOf, lastWords, stamp, placeOf, targetKey, targetOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
+  let { data, root, open, zoom, enter, company, repo, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let composing = $state('');
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
   function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
@@ -19,12 +19,29 @@
   const wrong = (board: Whiteboard) => checks(board).filter(c => c.level !== 'ok');
   const needs = (board: Whiteboard) => notes(board).some(t => t.status.needs_me);
   const area = $derived(data.boards.no_area);
+  // The company shows one rectangle for each repository and the board of everything else; a repository shows its own boards.
+  const shown = $derived(repo ? data.boards.list.filter(b => b.repository === repo) : data.boards.list.filter(b => !b.repository));
+  const places = (slug: string) => data.boards.list.filter(b => b.repository === slug);
+  const open_goals = (slug: string) => data.goals.filter(g => g.repository === slug && !g.closed);
+  const carried = (slug: string) => places(slug).flatMap(notes);
+  const needing = (slug: string) => carried(slug).filter(t => t.status.needs_me).length + (data.decisions ?? []).filter(d => d.repository === slug).length;
 </script>
 
+{#if repo}<p class="up"><a href={root} onclick={e => inside(e, company)}>← Company</a></p><h1>{repo}</h1>{#if data.repositories.find(r => r.slug === repo)?.checkout === false}<p class="line">This server has no checkout of {repo}: its areas and documents are not read.</p>{/if}{/if}
 <div class="plots" aria-label="Whiteboards">
-  {#each data.boards.list as board (board.key)}
+  {#if !repo}
+    {#each data.repositories as repository (repository.slug)}
+      <section class="plot repository" data-repository={repository.slug} aria-label={`${repository.slug} repository`}>
+        <h2><a href={repositoryAddress(root, repository.slug)} onclick={e => inside(e, () => enter(repository.slug))}>{repository.slug}</a>{#if needing(repository.slug)}<span class="flag need" role="img" aria-label={`${needing(repository.slug)} need you`}>●</span>{/if}</h2>
+        <p class="line">{open_goals(repository.slug).length} open {open_goals(repository.slug).length === 1 ? 'goal' : 'goals'} · {carried(repository.slug).length} {carried(repository.slug).length === 1 ? 'conversation' : 'conversations'}{#if repository.areas.length}{' · '}{repository.areas.length} areas{/if}</p>
+        <ul class="lines">{#each open_goals(repository.slug).slice(0, 4) as goal (goal.mission)}<li><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a></li>{/each}</ul>
+        {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
+      </section>
+    {/each}
+  {/if}
+  {#each shown as board (board.key)}
     <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
-      <h2><a href={addressOf(root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">▲</span>{/if}</h2>
+      <h2><a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">▲</span>{/if}</h2>
       {#if board.kind === 'goal'}<p class="squares"><Squares squares={squares(board)} /></p>{/if}
       {#if board.kind === 'area'}
         {#if board.goals.length}<ul class="lines">{#each board.goals as id (id)}<li>{data.goals.find(g => g.mission === id)?.title}</li>{/each}</ul>{/if}
@@ -34,7 +51,7 @@
       {#if board.kind !== 'area'}
         <ul class="notes" aria-label="Conversations">
           {#each notes(board) as thread (thread.id)}
-            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}<span class="t">{threadTitle(data, thread)}</span>{#if lastWords(data, thread)}{@const said = lastWords(data, thread)!}<span class="last">{said.who} · {stamp(said.at)}: {said.line}</span>{/if}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
+            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}<span class="t">{threadTitle(data, thread)}</span>{#if lastWords(data, thread)}{@const said = lastWords(data, thread)!}<span class="last">{said.who} · {stamp(said.at)}: {said.line}</span>{/if}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
           {:else}<li class="line">No conversation yet.</li>{/each}
         </ul>
       {/if}
@@ -54,7 +71,9 @@
   h2 { margin: 0 0 4px; font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: none; }
   h2 a:hover { text-decoration: underline; }
-  .flag { margin-left: 6px; color: var(--err); }
+  .flag { margin-left: 6px; color: var(--err); }.flag.need { color: var(--need); }
+  .up { margin: 6px 0; }
+  h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   .squares { margin: 0 0 6px; }
   .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
