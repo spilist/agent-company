@@ -208,6 +208,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
                 images: None,
                 in_reply_to: None,
                 outcome: None,
+                reason: None,
             },
         };
         super::operations::append_comment(db, &request, &thread, &body, at)?;

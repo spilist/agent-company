@@ -295,6 +295,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     source,
                     "work",
                     &receipt.object,
+                    None,
                 )?;
             }
             Ok(doc)

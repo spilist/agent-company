@@ -23,7 +23,7 @@ export interface Decision { question: string; thread: string; goal: string | nul
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined'; reference: string }
+export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined'; reference: string; reason: string | null }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repository?: string | null; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };

@@ -13,5 +13,6 @@ CREATE TABLE IF NOT EXISTS workspace_message_outcomes (
     thread TEXT NOT NULL REFERENCES workspace_threads(id),
     source TEXT NOT NULL REFERENCES workspace_comments(id),
     kind TEXT NOT NULL,
-    reference TEXT NOT NULL
+    reference TEXT NOT NULL,
+    reason TEXT
 );

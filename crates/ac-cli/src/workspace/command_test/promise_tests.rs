@@ -18,6 +18,9 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     let view = w.show();
     assert_eq!(view["promises"][0]["status"], "open");
     assert_eq!(view["promises"][0]["overdue"], true);
+    assert_eq!(view["message_outcomes"][0]["source"], "intent");
+    assert_eq!(view["message_outcomes"][0]["kind"], "answered");
+    assert_eq!(view["message_outcomes"][0]["reference"], "promise-one");
     assert_eq!(
         view["comments"].as_array().unwrap().last().unwrap()["id"],
         "promise-one"
@@ -44,16 +47,21 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     w.reject("outcome-human", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"declined","reference":"intent"}));
     let (_, task) = create_work(&w, &main);
     w.apply("outcome-work", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"work","reference":task}));
-    assert_eq!(w.show()["message_outcomes"].as_array().unwrap().len(), 2);
+    assert_eq!(w.show()["message_outcomes"].as_array().unwrap().len(), 3);
 }
 
 #[test]
 fn explicit_replies_and_work_atomically_record_outcomes() {
     let w = Workspace::new();
     let main = start(&w);
-    w.apply("direct-reply", "worker-a", json!({"operation":"comment","thread":main,"body":"I cannot do that because the service is unavailable.","in_reply_to":"intent","outcome":"declined"}));
+    w.apply("direct-reply", "worker-a", json!({"operation":"comment","thread":main,"body":"I cannot do that because the service is unavailable.","in_reply_to":"intent","outcome":"declined","reason":"The service is unavailable."}));
     let view = w.show();
+    assert_eq!(
+        view["message_outcomes"][0]["reason"],
+        "The service is unavailable."
+    );
     assert_eq!(view["message_outcomes"][0]["kind"], "declined");
+    w.reject("no-reason", "worker-a", json!({"operation":"comment","thread":main,"body":"No.","in_reply_to":"intent","outcome":"declined"}));
     assert_eq!(view["message_outcomes"][0]["reference"], "direct-reply");
     w.reject("bad-source", "worker-a", json!({"operation":"comment","thread":main,"body":"This must roll back.","in_reply_to":"direct-reply"}));
     assert!(

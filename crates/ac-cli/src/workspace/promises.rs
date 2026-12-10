@@ -73,6 +73,15 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 "INSERT INTO workspace_promises(id,source,source_digest,deadline) VALUES (?1,?2,?3,?4)",
                 params![request.key, source, source_digest, deadline],
             )?;
+            link_outcome(
+                db,
+                &request.key,
+                thread,
+                source,
+                "answered",
+                &request.key,
+                None,
+            )?;
             Ok(json!({"thread":thread,"comment":request.key,"promise":request.key}))
         }
         Command::ResolvePromise {
@@ -118,8 +127,17 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             source,
             kind,
             reference,
+            reason,
         } => {
-            link_outcome(db, &request.key, thread, source, kind, reference)?;
+            link_outcome(
+                db,
+                &request.key,
+                thread,
+                source,
+                kind,
+                reference,
+                reason.as_deref(),
+            )?;
             Ok(json!({"thread":thread,"source":source,"kind":kind,"reference":reference}))
         }
         _ => Err("A promise operation is required".into()),
@@ -173,11 +191,12 @@ pub struct MessageOutcome {
     source: String,
     kind: String,
     reference: String,
+    reason: Option<String>,
 }
 
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
     let mut stmt = db.prepare(
-        "SELECT thread,source,kind,reference FROM workspace_message_outcomes ORDER BY rowid",
+        "SELECT thread,source,kind,reference,reason FROM workspace_message_outcomes ORDER BY rowid",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(MessageOutcome {
@@ -185,6 +204,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
             source: r.get(1)?,
             kind: r.get(2)?,
             reference: r.get(3)?,
+            reason: r.get(4)?,
         })
     })?;
     Ok(rows
@@ -202,6 +222,7 @@ pub fn link_outcome(
     source: &str,
     kind: &str,
     reference: &str,
+    reason: Option<&str>,
 ) -> Result<()> {
     let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
     if !generated::promise_allowed(source_valid, true, true) || !generated::outcome_kind(kind) {
@@ -209,6 +230,12 @@ pub fn link_outcome(
             "An outcome needs a commander message in this conversation and a valid outcome kind"
                 .into(),
         );
+    }
+    if !generated::outcome_reason(
+        kind == "declined",
+        reason.is_some_and(|s| !s.trim().is_empty()),
+    ) {
+        return Err("A declined outcome requires a nonblank reason".into());
     }
     let reference_valid: bool = if kind == "work" {
         db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
@@ -218,7 +245,7 @@ pub fn link_outcome(
     if !reference_valid {
         return Err("Outcome must reference an existing agent response or task created in this conversation".into());
     }
-    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,?4,?5)",params![id,thread,source,kind,reference])?;
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
     Ok(())
 }
 
@@ -243,6 +270,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         images,
         in_reply_to,
         outcome,
+        reason,
     } = &request.command
     else {
         return Err("A comment is required".into());
@@ -269,6 +297,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             source,
             outcome.as_deref().unwrap_or("answered"),
             &request.key,
+            reason.as_deref(),
         )?;
     }
     Ok(json!({"thread":thread,"comment":request.key}))

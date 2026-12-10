@@ -41,7 +41,7 @@
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
-        {#if outcomes.length}{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
+        {#if outcomes.length}{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
           <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
