@@ -1003,3 +1003,6 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
 mod reply_command;
 #[path = "command_test/upgrade_test.rs"]
 mod upgrade_test;
+
+#[path = "command_test/terminal.rs"]
+mod terminal;

@@ -26,6 +26,7 @@ mod drafts;
 pub(super) mod identity;
 mod repo_files;
 mod sidebar;
+mod terminal;
 
 struct App {
     root: PathBuf,
@@ -116,6 +117,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/sidebar", get(sidebar::snapshot))
+        .route("/terminal-open", post(terminal::open))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/commands", post(command))
@@ -344,6 +346,7 @@ async fn snapshot(
                 }
             }
         }
+        view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         Ok(json!({"tag": tag, "view": view}))
     })
     .await?;

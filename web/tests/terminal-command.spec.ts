@@ -31,3 +31,39 @@ test('a requested terminal command is visible and copyable on a phone', async ({
     await expect(pane.getByRole('alert')).toContainText('Copy failed');
   } finally { await f.close(); }
 });
+
+test('opening on a phone warns on a lost response and navigates in the same tab after a new request', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Login', session: 'fixture-codex' })).result.thread as string;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: aws sso login' });
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const state = await response.json(); state.overlord = f.origin;
+      await route.fulfill({ response, json: state, headers: { ...response.headers(), etag: '' } });
+    });
+    let calls = 0;
+    const keys: string[] = [];
+    await page.route('**/api/terminal-open', async route => {
+      const request = route.request().postDataJSON() as { key: string; thread: string };
+      expect(request.thread).toBe(thread); keys.push(request.key); calls++;
+      if (calls === 1) await route.abort();
+      else await route.fulfill({ json: { key: request.key, status: 'opened', host: 'local', pane: '%42' } });
+    });
+    await page.route('**/t/local/42?*', route => route.fulfill({ contentType: 'text/html', body: '<title>Terminal</title>' }));
+    await f.connect(page); await f.zoom(page, 'Everything else', thread);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await expect(pane.getByText('This machine only')).toBeVisible();
+    await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
+    await pane.getByRole('button', { name: 'Open terminal' }).click();
+    await expect(pane.getByRole('alert')).toContainText('A window may have opened');
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('A window may have opened');
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    await expect(page).toHaveURL(/\/t\/local\/42\?from=/);
+    expect(keys).toHaveLength(2); expect(keys[0]).not.toBe(keys[1]);
+    expect(decodeURIComponent(new URL(page.url()).searchParams.get('from')!)).toContain(thread);
+  } finally { await f.close(); }
+});

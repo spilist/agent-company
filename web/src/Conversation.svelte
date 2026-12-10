@@ -7,6 +7,10 @@
   import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { data, thread, send, disabled, upload, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   const comments = $derived(data.comments.filter(c => c.thread === thread.id));
+  const entries = $derived([
+    ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
+    ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
+  ].sort((a, b) => a.at.localeCompare(b.at)));
   let editing = $state('');
   let revision = $state('');
   let editComposing = $state('');
@@ -28,11 +32,13 @@
     else if (pressed(e) !== 'nothing') { e.preventDefault(); void amend(body); }
   }
   // The conversation opens at its latest message and follows a message that arrives, so a send is seen to land.
-  $effect(() => { if (comments.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
+  $effect(() => { if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !comments.length}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
-  {#each comments as message (message.id)}
+  {#if !comments.length && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#each entries as entry (entry.key)}
+    {#if entry.kind === 'message'}
+    {@const message = entry.value}
     {@const question = data.questions.find(q => q.id === message.id)}
     <article class="message" class:human={message.actor === 'commander'} class:uncovered={message.mark === 'uncovered'} aria-label={`Message from ${actorName(data, message.actor)}`}>
       <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></div></details></div>
@@ -58,6 +64,13 @@
       {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
     </article>
+    {:else}
+      {@const opening = entry.value}
+      <article class="message" aria-label="Terminal opening">
+        <div class="meta"><strong>{actorName(data, opening.actor)}</strong><time datetime={opening.recorded_at}>{clock(opening.recorded_at)}</time></div>
+        <p class="prose">{opening.status === 'opened' ? 'Opened a terminal on this machine.' : 'A terminal may have opened on this machine; check Overlord.'}</p>
+      </article>
+    {/if}
   {/each}
 </section>
 <style>

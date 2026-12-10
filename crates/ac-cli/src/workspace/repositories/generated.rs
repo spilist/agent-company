@@ -6,6 +6,14 @@ pub fn file_access(commander: bool, registered: bool, checkout: bool) -> bool {
     (commander && registered) && checkout
 }
 
+/// A new temporary terminal is limited to the commander, a single resolved registered
+/// repository, its local checkout and a local Overlord daemon. Existing receipts are read separately.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn terminal_access(commander: bool, registered: bool, checkout: bool, local_daemon: bool, unambiguous: bool) -> bool {
+    (((commander && registered) && checkout) && local_daemon) && unambiguous
+}
+
 /// Each filesystem component is normal and visible; the OS must separately refuse symlinks.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -68,6 +76,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "file_access" => file_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "terminal_access" => terminal_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "file_component" => file_component(Case::read(&args[0]), Case::read(&args[1])).show(),
         "home" => home().show(),
         "reserved_slug" => reserved_slug(&<String>::read(&args[0])).show(),
