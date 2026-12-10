@@ -1,4 +1,4 @@
-//! Incrementally pin and index append-only heads of one Claude transcript in a shared database.
+//! Incrementally pin and index append-only transcript heads in a shared database.
 //!
 //! A caller must authorize the capture before opening this database, scope access to it, and
 //! retain pinned sources for their consumers. This module does not attest
@@ -23,6 +23,7 @@ const LINE_LIMIT: usize = 4 * 1024 * 1024;
 const EVENT_LIMIT: usize = 262_144;
 const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 const HEAD_LIMIT: i64 = 4096;
+const SESSION_LIMIT: i64 = 16;
 const DB_LIMIT: i64 = 768 * 1024 * 1024;
 type CaptureState = (
     String,
@@ -35,9 +36,7 @@ type CaptureState = (
     Option<String>,
 );
 
-/// One shared database admits one session, at most 256 MiB of source bytes and 4096 pinned
-/// heads. A different session or full capacity is refused; retained heads are never evicted.
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS capture(id INTEGER PRIMARY KEY CHECK(id=1), path TEXT NOT NULL, stamp TEXT NOT NULL, session TEXT NOT NULL, tool TEXT NOT NULL, size INTEGER NOT NULL, offset INTEGER NOT NULL, hash BLOB NOT NULL, carry BLOB NOT NULL, complete INTEGER NOT NULL, digest TEXT); CREATE TABLE IF NOT EXISTS chunks(offset INTEGER PRIMARY KEY, bytes BLOB NOT NULL); CREATE TABLE IF NOT EXISTS rows(id TEXT PRIMARY KEY, body BLOB NOT NULL, finish INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS tools(id TEXT NOT NULL, row_id TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY(id,row_id)); CREATE TABLE IF NOT EXISTS heads(digest TEXT PRIMARY KEY, size INTEGER NOT NULL);";
+mod schema;
 
 #[cfg(unix)]
 fn stamp(m: &fs::Metadata) -> Result<String> {
@@ -86,19 +85,7 @@ pub fn start(db: &mut Connection, path: &Path, session: &str, tool: &str) -> Res
     if !crate::same_file(&meta, &fs::metadata(path)?) {
         return Err("Transcript changed before capture".into());
     }
-    // A shared rollback-journal database and a page limit bound the database and avoid an
-    // indefinitely retained WAL. One step writes at most one source chunk and its index.
-    let mode: String = db.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
-    if mode != "delete" && mode != "memory" {
-        return Err("Capture requires rollback journal mode".into());
-    }
-    let page: i64 = db.query_row("PRAGMA page_size", [], |r| r.get(0))?;
-    let pages = DB_LIMIT / page;
-    let actual: i64 = db.query_row(&format!("PRAGMA max_page_count={pages}"), [], |r| r.get(0))?;
-    if actual > pages {
-        return Err("Capture database already exceeds its capacity".into());
-    }
-    db.execute_batch(SCHEMA)?;
+    prepare(db)?;
     let tx = db.transaction()?;
     let wanted = (
         canonical,
@@ -109,8 +96,8 @@ pub fn start(db: &mut Connection, path: &Path, session: &str, tool: &str) -> Res
     );
     let existing: Option<(String, String, String, String, i64, bool)> = tx
         .query_row(
-            "SELECT path,stamp,session,tool,size,complete FROM capture WHERE id=1",
-            [],
+            "SELECT path,stamp,session,tool,size,complete FROM capture WHERE session=?1",
+            [session],
             |r| {
                 Ok((
                     r.get("path")?,
@@ -159,23 +146,35 @@ pub fn start(db: &mut Connection, path: &Path, session: &str, tool: &str) -> Res
                 return Err("Pinned source capacity is full".into());
             }
             let hash = Sha256::new().serialize();
-            tx.execute("UPDATE capture SET stamp=?1,tool=?2,size=?3,offset=0,hash=?4,carry=x'',complete=0,digest=NULL WHERE id=1",params![wanted.1,wanted.3,wanted.4,hash.as_slice()])?;
+            tx.execute("UPDATE capture SET stamp=?1,tool=?2,size=?3,offset=0,hash=?4,carry=x'',complete=0,digest=NULL WHERE session=?5",params![wanted.1,wanted.3,wanted.4,hash.as_slice(),session])?;
         }
     } else {
+        let count: i64 = tx.query_row("SELECT count(*) FROM capture", [], |r| r.get(0))?;
+        if count >= SESSION_LIMIT {
+            return Err("Pinned session capacity is full".into());
+        }
         let hash = Sha256::new().serialize();
-        tx.execute(
-            "INSERT INTO capture VALUES(1,?1,?2,?3,?4,?5,0,?6,x'',0,NULL)",
-            params![
-                wanted.0,
-                wanted.1,
-                wanted.2,
-                wanted.3,
-                wanted.4,
-                hash.as_slice()
-            ],
-        )?;
+        tx.execute("INSERT INTO capture(session,path,stamp,tool,size,offset,hash,carry,complete,digest) VALUES(?3,?1,?2,?4,?5,0,?6,x'',0,NULL)",params![wanted.0,wanted.1,wanted.2,wanted.3,wanted.4,hash.as_slice()])?;
     }
     tx.commit()?;
+    Ok(())
+}
+
+/// Apply the shared archive bounds and migrate any retained legacy head before reads or writes.
+pub fn prepare(db: &mut Connection) -> Result<()> {
+    // A shared rollback-journal database and a page limit bound the database and avoid an
+    // indefinitely retained WAL. One step writes at most one source chunk and its index.
+    let mode: String = db.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+    if mode != "delete" && mode != "memory" {
+        return Err("Capture requires rollback journal mode".into());
+    }
+    let page: i64 = db.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+    let pages = DB_LIMIT / page;
+    let actual: i64 = db.query_row(&format!("PRAGMA max_page_count={pages}"), [], |r| r.get(0))?;
+    if actual > pages {
+        return Err("Capture database already exceeds its capacity".into());
+    }
+    schema::setup(db)?;
     Ok(())
 }
 
@@ -184,11 +183,20 @@ pub fn start(db: &mut Connection, path: &Path, session: &str, tool: &str) -> Res
 /// pinning it. Appends between steps are allowed; a rewrite, a change during the final read,
 /// partial final line, oversized record or malformed JSON fails without advancing the cursor.
 pub fn advance(db: &mut Connection, path: &Path) -> Result<(u64, u64, Option<String>)> {
+    let path_key = path.canonicalize()?.to_string_lossy().into_owned();
     let tx = db.transaction()?;
+    let session: String = tx
+        .query_row(
+            "SELECT session FROM capture WHERE path=?1",
+            [&path_key],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or("Capture path is unknown")?;
     let (canonical, expected, size, offset, state, mut carry, done, digest): CaptureState = tx
         .query_row(
-            "SELECT path,stamp,size,offset,hash,carry,complete,digest FROM capture WHERE id=1",
-            [],
+            "SELECT path,stamp,size,offset,hash,carry,complete,digest FROM capture WHERE session=?1",
+            [&session],
             |r| {
                 Ok((
                     r.get(0)?,
@@ -210,7 +218,7 @@ pub fn advance(db: &mut Connection, path: &Path) -> Result<(u64, u64, Option<Str
     if offset > size || size > LIMIT {
         return Err("Invalid capture cursor".into());
     }
-    if path.canonicalize()?.to_string_lossy() != canonical {
+    if path_key != canonical {
         return Err("Capture path changed".into());
     }
     let mut file = File::open(path)?;
@@ -224,8 +232,8 @@ pub fn advance(db: &mut Connection, path: &Path) -> Result<(u64, u64, Option<Str
     file.seek(SeekFrom::Start(offset))?;
     let retained: Option<(i64, Vec<u8>)> = tx
         .query_row(
-            "SELECT offset,bytes FROM chunks WHERE offset=?1",
-            [i64::try_from(offset)?],
+            "SELECT offset,bytes FROM chunks WHERE session=?1 AND offset=?2",
+            params![&session, i64::try_from(offset)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -254,64 +262,47 @@ pub fn advance(db: &mut Connection, path: &Path) -> Result<(u64, u64, Option<Str
             return Err("Transcript does not extend its pinned prefix".into());
         }
     } else if !bytes.is_empty() {
+        let total: i64 = tx.query_row(
+            "SELECT COALESCE(sum(length(bytes)),0) FROM chunks",
+            [],
+            |r| r.get(0),
+        )?;
+        if total
+            .checked_add(i64::try_from(bytes.len())?)
+            .is_none_or(|n| n > LIMIT as i64)
+        {
+            return Err("Pinned source capacity is full".into());
+        }
         tx.execute(
-            "INSERT INTO chunks VALUES(?1,?2)",
-            params![i64::try_from(offset)?, &bytes],
+            "INSERT INTO chunks VALUES(?1,?2,?3)",
+            params![&session, i64::try_from(offset)?, &bytes],
         )?;
     }
-    if retained.is_some() {
-        let next = offset + bytes.len() as u64;
-        let complete = next == size;
-        let digest = complete.then(|| {
-            hash.clone()
-                .finalize()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        });
-        if let Some(digest) = &digest {
-            verify_live_prefix(&mut file, path, &expected, size, digest)?;
-        }
-        if let Some(digest) = &digest {
-            tx.execute(
-                "INSERT OR IGNORE INTO heads VALUES(?1,?2)",
-                params![digest, i64::try_from(size)?],
+    if retained.is_none() {
+        let line_start = offset
+            .checked_sub(carry.len() as u64)
+            .ok_or("Invalid capture carry")?;
+        carry.extend_from_slice(&bytes);
+        let mut consumed = 0;
+        let mut count: i64 = tx.query_row("SELECT count(*) FROM rows", [], |r| r.get(0))?;
+        while let Some(end) = carry[consumed..].iter().position(|b| *b == b'\n') {
+            let end = consumed + end + 1;
+            if end - consumed > LINE_LIMIT {
+                return Err("Transcript record exceeds the capture limit".into());
+            }
+            index(
+                &tx,
+                &session,
+                &carry[consumed..end],
+                line_start + end as u64,
+                &mut count,
             )?;
+            consumed = end;
         }
-        tx.execute(
-            "UPDATE capture SET offset=?1,hash=?2,complete=?3,digest=?4 WHERE id=1",
-            params![
-                i64::try_from(next)?,
-                hash.serialize().as_slice(),
-                complete,
-                digest
-            ],
-        )?;
-        tx.commit()?;
-        return Ok((next, size, digest));
-    }
-    let line_start = offset
-        .checked_sub(carry.len() as u64)
-        .ok_or("Invalid capture carry")?;
-    carry.extend_from_slice(&bytes);
-    let mut consumed = 0;
-    let mut count: i64 = tx.query_row("SELECT count(*) FROM rows", [], |r| r.get(0))?;
-    while let Some(end) = carry[consumed..].iter().position(|b| *b == b'\n') {
-        let end = consumed + end + 1;
-        if end - consumed > LINE_LIMIT {
+        carry.drain(..consumed);
+        if carry.len() > LINE_LIMIT {
             return Err("Transcript record exceeds the capture limit".into());
         }
-        index(
-            &tx,
-            &carry[consumed..end],
-            line_start + end as u64,
-            &mut count,
-        )?;
-        consumed = end;
-    }
-    carry.drain(..consumed);
-    if carry.len() > LINE_LIMIT {
-        return Err("Transcript record exceeds the capture limit".into());
     }
     let next = offset + bytes.len() as u64;
     let complete = next == size;
@@ -329,61 +320,85 @@ pub fn advance(db: &mut Connection, path: &Path) -> Result<(u64, u64, Option<Str
         verify_live_prefix(&mut file, path, &expected, size, digest)?;
     }
     if let Some(digest) = &digest {
-        tx.execute(
-            "INSERT OR IGNORE INTO heads VALUES(?1,?2)",
-            params![digest, i64::try_from(size)?],
-        )?;
+        pin_head(&tx, &session, digest, size)?;
     }
     tx.execute(
-        "UPDATE capture SET offset=?1,hash=?2,carry=?3,complete=?4,digest=?5 WHERE id=1",
+        "UPDATE capture SET offset=?1,hash=?2,carry=?3,complete=?4,digest=?5 WHERE session=?6",
         params![
             i64::try_from(next)?,
             hash.serialize().as_slice(),
             carry,
             complete,
-            digest
+            digest,
+            &session
         ],
     )?;
     tx.commit()?;
     Ok((next, size, digest))
 }
 
+fn pin_head(db: &Connection, session: &str, digest: &str, size: u64) -> Result<()> {
+    let exists: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM heads WHERE session=?1 AND digest=?2)",
+        params![session, digest],
+        |r| r.get(0),
+    )?;
+    let count: i64 = db.query_row("SELECT count(*) FROM heads", [], |r| r.get(0))?;
+    if !exists && count >= HEAD_LIMIT {
+        return Err("Pinned source capacity is full".into());
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO heads VALUES(?1,?2,?3)",
+        params![session, digest, i64::try_from(size)?],
+    )?;
+    Ok(())
+}
+
 /// Discard only an incomplete attempt after a changed source or abandoned caller. Pinned
 /// heads and their bytes remain. The next `start` rechecks the retained prefix from byte zero.
-pub fn discard_incomplete(db: &mut Connection) -> Result<()> {
+pub fn discard_incomplete(db: &mut Connection, session: &str) -> Result<()> {
     let tx = db.transaction()?;
-    let complete: bool =
-        tx.query_row("SELECT complete FROM capture WHERE id=1", [], |r| r.get(0))?;
+    let complete: bool = tx.query_row(
+        "SELECT complete FROM capture WHERE session=?1",
+        [session],
+        |r| r.get(0),
+    )?;
     if complete {
         return Err("A completed capture cannot be discarded".into());
     }
     let head: Option<(String, i64)> = tx
         .query_row(
-            "SELECT digest,size FROM heads ORDER BY size DESC LIMIT 1",
-            [],
+            "SELECT digest,size FROM heads WHERE session=?1 ORDER BY size DESC LIMIT 1",
+            [session],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     let size = head.as_ref().map_or(0, |(_, size)| *size);
     tx.execute(
-        "DELETE FROM tools WHERE row_id IN (SELECT id FROM rows WHERE finish>?1)",
-        [size],
+        "DELETE FROM tools WHERE session=?1 AND row_id IN (SELECT id FROM rows WHERE session=?1 AND finish>?2)",
+        params![session,size],
     )?;
-    tx.execute("DELETE FROM rows WHERE finish>?1", [size])?;
-    tx.execute("DELETE FROM chunks WHERE offset>=?1", [size])?;
+    tx.execute(
+        "DELETE FROM rows WHERE session=?1 AND finish>?2",
+        params![session, size],
+    )?;
+    tx.execute(
+        "DELETE FROM chunks WHERE session=?1 AND offset>=?2",
+        params![session, size],
+    )?;
     if let Some((digest, size)) = head {
         tx.execute(
-            "UPDATE capture SET size=?1,offset=?1,complete=1,digest=?2,carry=x'' WHERE id=1",
-            params![size, digest],
+            "UPDATE capture SET size=?1,offset=?1,complete=1,digest=?2,carry=x'' WHERE session=?3",
+            params![size, digest, session],
         )?;
     } else {
-        tx.execute("DELETE FROM capture WHERE id=1", [])?;
+        tx.execute("DELETE FROM capture WHERE session=?1", [session])?;
     }
     tx.commit()?;
     Ok(())
 }
 
-fn index(db: &Connection, line: &[u8], finish: u64, count: &mut i64) -> Result<()> {
+fn index(db: &Connection, session: &str, line: &[u8], finish: u64, count: &mut i64) -> Result<()> {
     let row: Value = serde_json::from_slice(line)?;
     let Some(id) = row["uuid"].as_str() else {
         if matches!(
@@ -398,8 +413,8 @@ fn index(db: &Connection, line: &[u8], finish: u64, count: &mut i64) -> Result<(
         return Err("Transcript has too many events".into());
     }
     db.execute(
-        "INSERT INTO rows VALUES(?1,?2,?3)",
-        params![id, line, i64::try_from(finish)?],
+        "INSERT INTO rows VALUES(?1,?2,?3,?4)",
+        params![session, id, line, i64::try_from(finish)?],
     )?;
     *count += 1;
     if let Some(blocks) = row["message"]["content"].as_array() {
@@ -407,54 +422,17 @@ fn index(db: &Connection, line: &[u8], finish: u64, count: &mut i64) -> Result<(
             let tool = block["id"]
                 .as_str()
                 .ok_or("Tool invocation has no identity")?;
-            db.execute("INSERT INTO tools VALUES(?1,?2,1) ON CONFLICT(id,row_id) DO UPDATE SET hits=hits+1", params![tool, id])?;
+            db.execute("INSERT INTO tools VALUES(?1,?2,?3,1) ON CONFLICT(session,id,row_id) DO UPDATE SET hits=hits+1", params![session,tool, id])?;
         }
     }
     Ok(())
 }
 
 mod resolve;
-pub use resolve::{SourcePrefix, sources};
+pub use resolve::{SourcePrefix, descendant_inputs, sources};
 
-/// Resolve a local transcript for this exact session under the controller's configured
-/// provider directory. Request-supplied values never select the trusted root.
-pub fn local_path(session: &str, input: &Path) -> Result<std::path::PathBuf> {
-    let configured = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty());
-    let home = std::env::var_os("HOME");
-    let projects = projects_root(
-        home.as_deref().map(Path::new),
-        configured.as_deref().map(Path::new),
-    )?;
-    local_path_under(&projects, session, input)
-}
-
-fn projects_root(home: Option<&Path>, configured: Option<&Path>) -> Result<std::path::PathBuf> {
-    let root = match configured {
-        Some(root) if root.is_absolute() => root.to_path_buf(),
-        Some(_) => return Err("Provider configuration directory must be absolute".into()),
-        None => home.ok_or("Home directory is unavailable")?.join(".claude"),
-    };
-    Ok(root.join("projects"))
-}
-
-fn local_path_under(projects: &Path, session: &str, input: &Path) -> Result<std::path::PathBuf> {
-    if session.is_empty()
-        || !session
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return Err("Invalid provider session identity".into());
-    }
-    let projects = projects.canonicalize()?;
-    let candidate = input.canonicalize()?;
-    if !candidate.starts_with(projects)
-        || candidate.file_name().and_then(|name| name.to_str())
-            != Some(format!("{session}.jsonl").as_str())
-    {
-        return Err("Transcript is outside the registered provider session".into());
-    }
-    Ok(candidate)
-}
+mod local;
+pub use local::local_path;
 
 #[cfg(test)]
 mod tests;

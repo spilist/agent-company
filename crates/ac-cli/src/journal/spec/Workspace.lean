@@ -439,22 +439,51 @@ def toolObservationReplayAllowed (samePayload isOpen : Bool) : Bool := samePaylo
 def toolClaimAllowed (live isOpen currentMain boundProvider unbound room : Bool) : Bool :=
   live && isOpen && currentMain && boundProvider && unbound && room
 
-/-- A capture can become available only after closure and validation of its source and scope. -/
-def toolPromotionAllowed (closed toolMatches headPinned classified scopeAllowed : Bool) : Bool :=
-  closed && toolMatches && headPinned && classified && scopeAllowed
+/-- A claimed capture may promote while its paired invocation is live or after it closes. -/
+def toolPromotionAllowed (receiptFenced toolMatches headPinned classified scopeAllowed : Bool) : Bool :=
+  receiptFenced && toolMatches && headPinned && classified && scopeAllowed
 
 /-- Pinned source pages belong to the commander, main, assignee and named consumer. -/
 def toolSourceAccess (commander main assignee consumer : Bool) : Bool :=
   commander || main || assignee || consumer
 
+/-- The whole causal prefix is scoped to commander and main; other roles get limited context. -/
+def toolSourceFullAccess (commander main : Bool) : Bool := commander || main
+
+/-- Only the assigned worker may mark its still-pending capture as timed out. -/
+def toolSourceTimeoutAllowed (assignee pending : Bool) : Bool := assignee && pending
+
+/-- A report must expose unresolved or unreceived later input. -/
+def followupReportClear (pending unknown unread : Bool) : Bool := !pending && !unknown && !unread
+
+/-- A receiver acknowledges exactly the readable immutable source it was due. -/
+def followupAckAllowed (currentRecipient matchesHead matchesDigest readable : Bool) : Bool :=
+  currentRecipient && matchesHead && matchesDigest && readable
+
+/-- A follow-up may be attributed only after ancestry, human origin and bytes are established. -/
+def followupSendable (descendant verifiedHuman sourceIntegrity : Bool) : Bool :=
+  descendant && verifiedHuman && sourceIntegrity
+
 theorem closed_invocation_never_accepts_a_claim (live currentMain boundProvider unbound room : Bool) :
     toolClaimAllowed live false currentMain boundProvider unbound room = false := by simp [toolClaimAllowed]
 
-theorem unresolved_source_never_promotes (closed toolMatches headPinned scopeAllowed : Bool) :
-    toolPromotionAllowed closed toolMatches headPinned false scopeAllowed = false := by simp [toolPromotionAllowed]
+theorem unresolved_source_never_promotes (receiptFenced toolMatches headPinned scopeAllowed : Bool) :
+    toolPromotionAllowed receiptFenced toolMatches headPinned false scopeAllowed = false := by simp [toolPromotionAllowed]
 
 theorem unrelated_participant_has_no_source_access :
     toolSourceAccess false false false false = false := by decide
+
+theorem worker_has_no_unrestricted_prefix : toolSourceFullAccess false false = false := by decide
+
+theorem timeout_requires_pending_assignment (assignee pending : Bool) :
+    toolSourceTimeoutAllowed assignee pending = true ↔ assignee = true ∧ pending = true := by
+  simp [toolSourceTimeoutAllowed]
+
+theorem unknown_followup_fences_report (pending unread : Bool) :
+    followupReportClear pending true unread = false := by simp [followupReportClear]
+
+theorem mismatched_head_cannot_be_acknowledged (recipient digest readable : Bool) :
+    followupAckAllowed recipient false digest readable = false := by simp [followupAckAllowed]
 
 theorem historical_source_wrong_digest_unknown (count last : Bool) :
     historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
@@ -491,6 +520,11 @@ rust_module rules where
   emit_fn toolClaimAllowed
   emit_fn toolPromotionAllowed
   emit_fn toolSourceAccess
+  emit_fn toolSourceFullAccess
+  emit_fn toolSourceTimeoutAllowed
+  emit_fn followupReportClear
+  emit_fn followupAckAllowed
+  emit_fn followupSendable
   emit_type Source
   emit_type Identity
   emit_fn identity

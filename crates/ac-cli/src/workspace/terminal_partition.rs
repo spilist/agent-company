@@ -19,9 +19,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     else {
         return Err("A terminal partition operation is required".into());
     };
-    let main = super::lifecycle::main_session(db)?.ok_or("No main session is bound")?;
-    if super::store::load_session(db, &main)?.provider_session != *session {
-        return Err("The main provider session changed".into());
+    if !super::main_history::includes(db, session)? {
+        return Err("The provider session has no recorded main binding".into());
     }
     let input = i64::try_from(*input)?;
     if input <= 0 {

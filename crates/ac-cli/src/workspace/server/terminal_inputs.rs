@@ -10,6 +10,8 @@ pub(super) struct Search {
     q: String,
     before: Option<i64>,
     session: Option<String>,
+    binding: Option<i64>,
+    binding_before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -71,13 +73,12 @@ pub(super) async fn search(
     blocking(move || {
         super::commander_only(&actor)?;
         let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let Some(main) = workspace::lifecycle::main_session(&db)? else {
-            return Ok(json!({"state":"unknown","reason":"No main session is bound","matches":[]}));
+        let (binding, next_binding_before) = workspace::main_history::select(&db, query.before.is_some(), query.binding, query.binding_before)?;
+        let Some(binding) = binding else {
+            return Ok(json!({"state":"unverified", "reason":"No further recorded main binding in this page", "matches":[], "next_binding_before":next_binding_before}));
         };
-        let session = workspace::store::load_session(&db, &main)?.provider_session;
-        if query.session.as_deref().is_some_and(|s| s != session) {
-            return Err("Main session changed; start the search again".into());
-        }
+        let session = binding.provider;
+        if (query.before.is_some() && query.session.is_none()) || query.session.as_deref().is_some_and(|s| s != session) { return Err("The main-binding cursor does not match the session".into()); }
         let mut result = find(&session, &query)?;
         if let Some(matches) = result["matches"].as_array_mut() {
             for input in matches {
@@ -93,6 +94,8 @@ pub(super) async fn search(
                 input["partition"] = json!(partition);
             }
         }
+        result["binding"] = json!(binding.sequence);
+        result["next_binding_before"] = if result["next_before"].is_null() { json!(if binding.sequence == 0 { workspace::main_history::history_start(&db)? } else { binding.sequence }) } else { Value::Null };
         Ok(result)
     })
     .await
@@ -100,7 +103,11 @@ pub(super) async fn search(
 
 fn find(session: &str, query: &Search) -> super::Result<Value> {
     let q = query.q.trim();
-    if q.chars().count() > 200 || query.before.is_some_and(|n| n <= 0) {
+    if q.chars().count() > 200
+        || query.before.is_some_and(|n| n <= 0)
+        || query.binding.is_some_and(|n| n < 0)
+        || query.binding_before.is_some_and(|n| n <= 0)
+    {
         return Err("Search requires at most 200 characters and a valid cursor".into());
     }
     let db = match conversations::input_db() {
@@ -178,6 +185,8 @@ mod tests {
             q: "문장".into(),
             before: None,
             session: None,
+            binding: None,
+            binding_before: None,
         };
         let first = page(&db, "s", &q).unwrap();
         assert_eq!(first["skipped_large"], 1);

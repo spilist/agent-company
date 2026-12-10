@@ -4,8 +4,16 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 /// Expose only associations for task threads visible in the caller's workspace projection.
-pub fn project(db: &rusqlite::Connection, threads: &[super::types::Thread]) -> Result<Vec<Value>> {
+pub fn project(
+    db: &rusqlite::Connection,
+    threads: &[super::types::Thread],
+    viewer: Option<&str>,
+) -> Result<Vec<Value>> {
     let mut result = Vec::new();
+    let full_access = super::generated::tool_source_full_access(
+        viewer == Some("commander"),
+        viewer.is_some() && super::lifecycle::main_session(db)?.as_deref() == viewer,
+    );
     for thread in threads {
         let super::types::Target::Task { id } = &thread.target else {
             continue;
@@ -26,7 +34,12 @@ pub fn project(db: &rusqlite::Connection, threads: &[super::types::Thread]) -> R
                 )
                 .optional()?;
             let mut source = if let Some((state, head, reason)) = claim {
-                json!({"state":state,"head":head,"reason":reason})
+                let scoped_state = if !full_access && state == "ready" {
+                    "partial"
+                } else {
+                    state.as_str()
+                };
+                json!({"state":scoped_state,"head":head,"reason":reason,"earlier_access_incomplete":!full_access})
             } else {
                 json!({"state":"unknown", "reason":"This work has no verified terminal source context"})
             };

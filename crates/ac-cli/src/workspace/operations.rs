@@ -291,6 +291,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             commit,
         } => {
             super::delivery::linked::enroll(db)?;
+            super::terminal_followup::enroll_route(db, task)?;
+            if !super::terminal_followup::report_clear(db, root, task, &request.actor)? {
+                return Err(
+                    "Later terminal context is pending or unread; receive it before reporting"
+                        .into(),
+                );
+            }
             if !super::delivery::linked::report_clear(db, task, &request.actor)? {
                 return Err(
                     "A linked source correction is pending or its historical basis is unknown; read or resolve it before reporting"

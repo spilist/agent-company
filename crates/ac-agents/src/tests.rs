@@ -93,6 +93,10 @@ fn a_hook_event_has_one_shape_and_the_rest_is_ignored() {
     assert_eq!(mid("Stop", json!({})), (Moment::Stop, false));
     assert_eq!(mid("PostToolBatch", json!({})), (Moment::Boundary, false));
     assert_eq!(
+        mid("PostToolUseFailure", json!({})),
+        (Moment::PostTool, false)
+    );
+    assert_eq!(
         mid("PostToolBatch", json!({"agent_id":"a"})),
         (Moment::Boundary, true)
     );

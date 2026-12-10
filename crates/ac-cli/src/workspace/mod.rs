@@ -40,6 +40,7 @@ mod landing;
 mod lifecycle;
 mod links;
 pub mod look;
+mod main_history;
 mod operations;
 mod owed;
 mod partition;
@@ -60,6 +61,7 @@ mod source_delivery;
 mod source_inventory;
 mod stats;
 mod store;
+mod terminal_followup;
 mod terminal_partition;
 mod threads;
 mod tool_hook;
@@ -130,6 +132,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK [OFFSET]
+       ac workspace task-followup ENDPOINT CREDENTIAL_FILE TASK ID [HEAD|- DIGEST]
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
@@ -158,6 +161,7 @@ Its observations do not establish human origin, current authority or a complete 
 source-digest validates a preserved event and computes the attestation content digest.
 source-observation retrieves a retained attestation for the authenticated commander.
 task-sources retrieves a scoped page of a delegated task's pinned input context.
+task-followup reads a retained later observation; pass its exact head (or -) and digest to acknowledge it.
 
 inbox filters the shared snapshot to a registered session's assignments.
 WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
@@ -400,6 +404,35 @@ pub fn run(args: &[String]) -> Result<()> {
                 Path::new(credential),
                 &format!("task-sources/{task}?offset={offset}"),
                 None,
+            )?)?;
+        }
+        ["task-followup", endpoint, credential, task, id] => {
+            crate::journal::store::validate_key(task)?;
+            crate::journal::store::validate_key(id)?;
+            print(&client::call(
+                endpoint,
+                Path::new(credential),
+                &format!("task-followups/{task}/{id}"),
+                None,
+            )?)?;
+        }
+        [
+            "task-followup",
+            endpoint,
+            credential,
+            task,
+            id,
+            head,
+            digest,
+        ] => {
+            crate::journal::store::validate_key(task)?;
+            crate::journal::store::validate_key(id)?;
+            let head = if *head == "-" { None } else { Some(*head) };
+            print(&client::json_call(
+                endpoint,
+                Path::new(credential),
+                &format!("task-followups/{task}/{id}"),
+                Some(&serde_json::json!({"head":head,"digest":digest})),
             )?)?;
         }
         ["inbox", endpoint, credential, session, tail @ ..] if tail.len() <= 1 => {

@@ -18,3 +18,11 @@ pub(super) async fn page(
     })
     .await
 }
+
+pub(super) async fn timeout(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Path(task): Path<String>,
+) -> ApiResult {
+    blocking(move || super::super::source_delivery::timeout(&app.root, &actor.0, &task)).await
+}

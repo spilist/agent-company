@@ -34,7 +34,7 @@ pub fn register(db: &Connection, actor: &str, observation: &Observation) -> Resu
     // Retain a bounded tombstone even when the invocation created no tasks: a
     // delayed duplicate pre-hook event must never reopen a completed tool.
     db.execute("INSERT OR IGNORE INTO workspace_tool_closed(actor,provider_session,tool_id) SELECT actor,provider_session,tool_id FROM workspace_tool_receipts WHERE closed=1 OR expires_at<unixepoch('now') LIMIT MAX(0,262144-(SELECT count(*) FROM workspace_tool_closed))", [])?;
-    db.execute("DELETE FROM workspace_tool_receipts WHERE (closed=1 OR expires_at<unixepoch('now')) AND EXISTS(SELECT 1 FROM workspace_tool_closed t WHERE t.actor=workspace_tool_receipts.actor AND t.provider_session=workspace_tool_receipts.provider_session AND t.tool_id=workspace_tool_receipts.tool_id) AND NOT EXISTS(SELECT 1 FROM workspace_tool_claims c WHERE c.invocation_token=workspace_tool_receipts.token AND c.state='pending')", [])?;
+    db.execute("DELETE FROM workspace_tool_receipts WHERE (closed=1 OR expires_at<unixepoch('now')) AND EXISTS(SELECT 1 FROM workspace_tool_closed t WHERE t.actor=workspace_tool_receipts.actor AND t.provider_session=workspace_tool_receipts.provider_session AND t.tool_id=workspace_tool_receipts.tool_id) AND NOT EXISTS(SELECT 1 FROM workspace_tool_claims c WHERE c.invocation_token=workspace_tool_receipts.token AND (c.state='pending' OR (c.state='unknown' AND c.reason='The paired tool completion was not observed'))) ", [])?;
     let closed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_tool_closed WHERE actor=?1 AND provider_session=?2 AND tool_id=?3)",params![actor,observation.session,observation.tool],|r|r.get(0))?;
     if closed {
         return Err("The tool invocation observation is closed".into());
@@ -62,6 +62,7 @@ pub fn register(db: &Connection, actor: &str, observation: &Observation) -> Resu
     getrandom::fill(&mut secret).map_err(|_| "Cannot generate tool receipt")?;
     let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
     db.execute("INSERT INTO workspace_tool_receipts(token,actor,provider_session,tool_id,transcript,command_digest,expires_at,closed) VALUES(?1,?2,?3,?4,?5,?6,unixepoch('now')+120,0)", params![token,actor,observation.session,observation.tool,observation.transcript,observation.command_digest])?;
+    super::terminal_followup::enqueue(db, &token)?;
     Ok(json!({"token":token}))
 }
 
@@ -115,6 +116,11 @@ pub fn claim(
 /// End the invocation at post-tool; a later child cannot reuse its token.
 pub fn close(db: &Connection, actor: &str, session: &str, tool: &str) -> Result<()> {
     db.execute("UPDATE workspace_tool_receipts SET closed=1 WHERE actor=?1 AND provider_session=?2 AND tool_id=?3",params![actor,session,tool])?;
+    let tasks: Vec<String> = db.prepare("SELECT task FROM workspace_tool_claims WHERE state='unknown' AND reason='The paired tool completion was not observed' AND invocation_token IN (SELECT token FROM workspace_tool_receipts WHERE actor=?1 AND provider_session=?2 AND tool_id=?3 AND closed=1)")?.query_map(params![actor,session,tool], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for task in &tasks {
+        super::terminal_followup::initial_retry(db, task)?;
+    }
+    db.execute("UPDATE workspace_tool_claims SET state='pending',reason=NULL WHERE state='unknown' AND reason='The paired tool completion was not observed' AND invocation_token IN (SELECT token FROM workspace_tool_receipts WHERE actor=?1 AND provider_session=?2 AND tool_id=?3 AND closed=1)",params![actor,session,tool])?;
     Ok(())
 }
 

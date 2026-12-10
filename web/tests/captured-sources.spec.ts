@@ -8,13 +8,14 @@ test('a task reads every scoped source page under one head and reports an incomp
     await f.start();
     const opened = await f.apply('commander', { operation: 'open', title: 'Captured source case', body: 'Show source context', requirements: 'Inspect context.', session: null, consumer: 'fixture-claude' });
     const task = opened.result.object as string;
-    let mode: 'ok' | 'changed' | 'denied' | 'pending' = 'ok';
+    let mode: 'ok' | 'changed' | 'denied' | 'pending' | 'restricted' = 'ok';
     await page.route(`**/api/task-sources/${task}?*`, async route => {
       if (mode === 'denied') { await route.fulfill({ status: 403 }); return; }
       if (mode === 'pending') { await route.fulfill({ json: { task, state: 'pending', reason: 'Capture is pending.' } }); return; }
+      if (mode === 'restricted') { await route.fulfill({ json: { task, state: 'partial', head: 'head', coverage: 'digest', count: 0, earlier_access_incomplete: true, nearest_input_unavailable: true, messages: [], next_offset: null } }); return; }
       const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
       const event = offset ? { id: 'two', timestamp: '2026-12-10T01:00:01Z', content: [{ type: 'text', text: 'Second part of the captured context.' }] } : { id: 'one', timestamp: '2026-12-10T01:00:00Z', content: [{ type: 'text', text: '상황판 아이콘이 토글되는 것처럼' }] };
-      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, messages: [event], next_offset: offset ? null : 1 } });
+      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, nearest_verified_input: { session: 'provider-session', event: 'two' }, messages: [event], next_offset: offset ? null : 1 } });
     });
     await f.connect(page);
     await page.getByRole('button', { name: 'Boards and decisions' }).click();
@@ -27,6 +28,8 @@ test('a task reads every scoped source page under one head and reports an incomp
     await captured.getByText('Read captured messages (2)').click();
     await expect(captured).toContainText('상황판 아이콘이 토글되는 것처럼');
     await expect(captured).toContainText('Second part of the captured context.');
+    await expect(captured).toContainText('Nearest verified human input before this tool call; relevance to this work is unknown');
+    await expect(captured).toContainText("The mission's cited source may establish delegation authority. Which message is this work's request is unknown.");
     mode = 'changed';
     await page.reload();
     await expect(captured).toContainText('Captured source context · unknown');
@@ -39,5 +42,11 @@ test('a task reads every scoped source page under one head and reports an incomp
     await captured.getByRole('button', { name: 'Retry source context' }).click();
     await expect(captured).toContainText('Captured source context · pending');
     await expect(captured).toContainText('Capture is pending.');
+    mode = 'restricted';
+    await captured.getByRole('button', { name: 'Retry source context' }).click();
+    await expect(captured).toContainText('Captured source context · partial');
+    await expect(captured).toContainText('Earlier inputs are not available to this identity');
+    await expect(captured).toContainText('The nearest input is unavailable because its origin could not be verified.');
+    await expect(captured).toContainText('Read captured messages (0)');
   } finally { await f.close(); }
 });

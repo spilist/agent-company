@@ -369,11 +369,11 @@ pub fn tool_claim_allowed(live: bool, is_open: bool, current_main: bool, bound_p
     ((((live && is_open) && current_main) && bound_provider) && unbound) && room
 }
 
-/// A capture can become available only after closure and validation of its source and scope.
+/// A claimed capture may promote while its paired invocation is live or after it closes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn tool_promotion_allowed(closed: bool, tool_matches: bool, head_pinned: bool, classified: bool, scope_allowed: bool) -> bool {
-    (((closed && tool_matches) && head_pinned) && classified) && scope_allowed
+pub fn tool_promotion_allowed(receipt_fenced: bool, tool_matches: bool, head_pinned: bool, classified: bool, scope_allowed: bool) -> bool {
+    (((receipt_fenced && tool_matches) && head_pinned) && classified) && scope_allowed
 }
 
 /// Pinned source pages belong to the commander, main, assignee and named consumer.
@@ -381,6 +381,41 @@ pub fn tool_promotion_allowed(closed: bool, tool_matches: bool, head_pinned: boo
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn tool_source_access(commander: bool, main: bool, assignee: bool, consumer: bool) -> bool {
     ((commander || main) || assignee) || consumer
+}
+
+/// The whole causal prefix is scoped to commander and main; other roles get limited context.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_source_full_access(commander: bool, main: bool) -> bool {
+    commander || main
+}
+
+/// Only the assigned worker may mark its still-pending capture as timed out.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_source_timeout_allowed(assignee: bool, pending: bool) -> bool {
+    assignee && pending
+}
+
+/// A report must expose unresolved or unreceived later input.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn followup_report_clear(pending: bool, unknown: bool, unread: bool) -> bool {
+    (!pending && !unknown) && !unread
+}
+
+/// A receiver acknowledges exactly the readable immutable source it was due.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn followup_ack_allowed(current_recipient: bool, matches_head: bool, matches_digest: bool, readable: bool) -> bool {
+    ((current_recipient && matches_head) && matches_digest) && readable
+}
+
+/// A follow-up may be attributed only after ancestry, human origin and bytes are established.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn followup_sendable(descendant: bool, verified_human: bool, source_integrity: bool) -> bool {
+    (descendant && verified_human) && source_integrity
 }
 
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
@@ -683,6 +718,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "tool_claim_allowed" => tool_claim_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "tool_promotion_allowed" => tool_promotion_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "tool_source_access" => tool_source_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "tool_source_full_access" => tool_source_full_access(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "tool_source_timeout_allowed" => tool_source_timeout_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "followup_report_clear" => followup_report_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "followup_ack_allowed" => followup_ack_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "followup_sendable" => followup_sendable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })

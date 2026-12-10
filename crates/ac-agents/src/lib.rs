@@ -235,7 +235,7 @@ pub fn hook(event: &Value) -> Result<Option<Hook>> {
         (Some("SessionStart"), _) => Moment::Other,
         (Some("PostToolBatch"), _) => Moment::Boundary,
         (Some("PreToolUse"), _) => Moment::PreTool,
-        (Some("PostToolUse"), _) => Moment::PostTool,
+        (Some("PostToolUse" | "PostToolUseFailure"), _) => Moment::PostTool,
         (Some("Stop"), _) => Moment::Stop,
         _ => return Ok(None),
     };

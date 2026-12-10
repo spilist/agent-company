@@ -240,6 +240,31 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         marker.exists(),
         "binding writes the main marker before returning"
     );
+    let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
+    let http: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let registered = http.post(format!("{}/api/tool-observations", w.endpoint))
+        .header("authorization", format!("Bearer {}",key.trim()))
+        .send_json(json!({"session":OWN,"tool":"failed-tool","transcript":"/tmp/fixture-transcript","command_digest":"a".repeat(64)})).unwrap();
+    assert!(registered.status().is_success());
+    quiet(
+        &w,
+        "PostToolUseFailure",
+        json!({"tool_use_id":"failed-tool"}),
+        "a failed tool still closes its invocation",
+    );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert!(
+        db.query_row(
+            "SELECT closed FROM workspace_tool_receipts WHERE tool_id='failed-tool'",
+            [],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    drop(db);
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");

@@ -32,6 +32,7 @@ mod repo_files;
 mod sidebar;
 mod source_delivery;
 mod terminal;
+mod terminal_followup;
 mod terminal_inputs;
 mod terminal_search;
 mod tool_receipts;
@@ -153,6 +154,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
+    if let Err(error) = super::source_delivery::prepare(&state.root) {
+        eprintln!("Agent Company could not prepare retained work sources: {error}");
+    }
     let worker_endpoint = format!("http://{address}/agent-company");
     every(
         2,
@@ -193,6 +197,14 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/task-sources/{task}", get(source_delivery::page))
+        .route(
+            "/task-sources/{task}/timeout",
+            post(source_delivery::timeout),
+        )
+        .route(
+            "/task-followups/{task}/{id}",
+            get(terminal_followup::read).post(terminal_followup::acknowledge),
+        )
         .route("/wiki/{id}", get(document))
         .route(
             "/images",

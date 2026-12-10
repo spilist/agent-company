@@ -239,7 +239,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         })
         .collect();
     let mut work_sources = super::work_sources::project(&tx, &interpretations)?;
-    work_sources.extend(super::source_capture::project(&tx, &threads)?);
+    work_sources.extend(super::source_capture::project(&tx, &threads, viewer)?);
     let delivery = super::delivery::project(&tx, session)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(

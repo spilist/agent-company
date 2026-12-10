@@ -51,13 +51,14 @@ pub(super) fn verify_live_prefix(
 
 // Index rows are external-boundary data: verify both the whole pinned bytes and the exact row
 // against the capture before returning any ancestry. Reads use one bounded chunk at a time.
-pub(super) fn verify_bytes(db: &Connection, size: i64, digest: &str) -> Result<()> {
+pub(super) fn verify_bytes(db: &Connection, session: &str, size: i64, digest: &str) -> Result<()> {
     if size < 0 || size as u64 > LIMIT {
         return Err("Invalid pinned source length".into());
     }
-    let mut query =
-        db.prepare("SELECT offset,bytes FROM chunks WHERE offset<?1 ORDER BY offset")?;
-    let mut rows = query.query([size])?;
+    let mut query = db.prepare(
+        "SELECT offset,bytes FROM chunks WHERE session=?1 AND offset<?2 ORDER BY offset",
+    )?;
+    let mut rows = query.query(rusqlite::params![session, size])?;
     let mut cursor = 0i64;
     let mut hash = Sha256::new();
     while let Some(row) = rows.next()? {
@@ -84,7 +85,7 @@ pub(super) fn verify_bytes(db: &Connection, size: i64, digest: &str) -> Result<(
     Ok(())
 }
 
-pub(super) fn verify_row(db: &Connection, finish: i64, row: &[u8]) -> Result<()> {
+pub(super) fn verify_row(db: &Connection, session: &str, finish: i64, row: &[u8]) -> Result<()> {
     let mut cursor = finish
         .checked_sub(i64::try_from(row.len())?)
         .ok_or("Invalid row boundary")?;
@@ -92,8 +93,8 @@ pub(super) fn verify_row(db: &Connection, finish: i64, row: &[u8]) -> Result<()>
     while checked < row.len() {
         let (offset, bytes): (i64, Vec<u8>) = db
             .query_row(
-                "SELECT offset,bytes FROM chunks WHERE offset<=?1 ORDER BY offset DESC LIMIT 1",
-                [cursor],
+                "SELECT offset,bytes FROM chunks WHERE session=?1 AND offset<=?2 ORDER BY offset DESC LIMIT 1",
+                rusqlite::params![session,cursor],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?

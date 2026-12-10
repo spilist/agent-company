@@ -114,6 +114,19 @@ pub(in crate::workspace) fn mark(
             owed.push(session.id);
         }
     }
+    for recipient in super::super::terminal_followup::recipients(db)? {
+        let session = store::load_session(db, &recipient)?;
+        if ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some())
+            && validate_key(&session.provider_session).is_ok()
+            && let Ok(credential) = credentials::file(root, &session.id)
+        {
+            wanted.insert(
+                session.provider_session,
+                format!("{own}{}\n", credential.display()),
+            );
+            owed.push(session.id);
+        }
+    }
     if let Some(main) = crate::workspace::lifecycle::main_session(db)? {
         let session = store::load_session(db, &main)?;
         validate_key(&session.provider_session)?;
@@ -139,7 +152,11 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
     let known = generated::Receiver::Ready;
     let text = attempts::claim(&mut db, root, (actor, provider, None), known, Some(limit))?;
-    Ok(json!({"text": text.map(|(_, text)| text)}))
+    let text = match text {
+        Some((_, text)) => Some(text),
+        None => super::super::terminal_followup::hand(&mut db, root, actor, provider, limit)?,
+    };
+    Ok(json!({"text": text}))
 }
 
 pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
