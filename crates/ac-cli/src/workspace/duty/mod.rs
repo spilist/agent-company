@@ -206,6 +206,9 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
                 thread: thread.clone(),
                 body: body.clone(),
                 images: None,
+                in_reply_to: None,
+                outcome: None,
+                reason: None,
             },
         };
         super::operations::append_comment(db, &request, &thread, &body, at)?;

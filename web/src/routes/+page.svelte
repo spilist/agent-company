@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
+  import Promises from '../Promises.svelte';
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
   import Decisions from '../Decisions.svelte';
@@ -279,6 +280,7 @@
         {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />{/if}
         {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
         {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+        <Promises {data} {open} />
         <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
       {:else}
         <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />

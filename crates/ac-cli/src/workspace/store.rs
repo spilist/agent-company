@@ -147,6 +147,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             .collect();
         comments.push(comment);
     }
+    let promises = super::promises::project(&tx, &threads)?;
+    let message_outcomes = super::promises::outcomes(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -245,6 +247,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         sessions,
         threads,
         comments,
+        promises,
+        message_outcomes,
         wiki,
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,
@@ -259,6 +263,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let tx = db.transaction()?;
     let conditions = serde_json::to_string(&super::readings::all(&tx)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
+    let overdue = super::promises::overdue_tag(&tx)?;
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -273,7 +278,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{files:?}").as_bytes(),
+        format!("{view}{revision}{conditions}{count}{overdue}{files:?}").as_bytes(),
     ))
 }
 

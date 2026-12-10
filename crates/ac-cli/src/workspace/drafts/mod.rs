@@ -79,6 +79,7 @@ pub fn keep(root: &Path, actor: &str, id: &str, expected: u64, command: Command)
             thread,
             body,
             images,
+            ..
         } => {
             threads::target(&tx, thread)?;
             (body, images)

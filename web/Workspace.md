@@ -79,6 +79,18 @@ Use the current thread basis returned by the snapshot when proposing knowledge, 
 A session takes the main role with the `relieve` skill in `.agents/skills/relieve`, which sends `revoke_commission`, `commission`, `bind` and `hold` in order; the [relief design](<../docs/design/Relief.md>) records why it is not one operation.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
+## Promises and outcomes
+
+When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:
+
+```sh
+ac workspace apply "$ENDPOINT" "$CREDENTIAL_FILE" promise.json
+```
+
+This records the words and promise together. On the first page, open promises are ordered by deadline and overdue ones are marked; the commander's message shows its promises and their outcomes. `ac workspace show` exposes the same records. To finish one, send `resolve_promise` with `thread`, `promise` (the promise comment ID), and either `evidence` (an existing task or comment ID, or a full 40-character Git commit ID) or `reason` (for withdrawal), leaving the other null. Resolution posts a comment in the conversation. Only the promise's owner may resolve it.
+
+On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise message_outcome` gives the operation fields.
+
 ## Deliver input through overlord
 
 The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.

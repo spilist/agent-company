@@ -12,6 +12,41 @@ pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.start();
 }
 
+#[test]
+fn schema16_upgrade_adds_promises_without_losing_main_tables() {
+    let mut w = Workspace::empty();
+    w.start();
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;").unwrap();
+    drop(db);
+    w.start();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        17
+    );
+    for table in [
+        "workspace_returns",
+        "workspace_repositories",
+        "workspace_promises",
+        "workspace_message_outcomes",
+    ] {
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                [table],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1,
+            "{table}"
+        );
+    }
+    assert_eq!(w.show()["promises"], json!([]));
+}
+
 fn fixture(root: &Path, input: &Value) {
     fs::create_dir_all(root).unwrap();
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
@@ -94,7 +129,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            17
         );
         for table in [
             "missions",
@@ -121,6 +156,8 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(migrated[1][5], old[1][5]); // immutable prepared document
         assert_eq!(migrated[1][4], "superseded");
         let view = w.show();
+        assert_eq!(view["promises"], json!([]));
+        assert_eq!(view["message_outcomes"], json!([]));
         assert_eq!(view["grants"], json!([]));
         assert_eq!(view["journal"]["tasks"].as_array().unwrap().len(), 2);
         let unrouted = view["threads"]
