@@ -16,7 +16,7 @@
   const holding = $derived(outbox.items.some(item => contextOf(item.command) === context));
   const drafting = $derived(composing || holding);
   // The input stays open while the board holds something written; the button then leads to it.
-  function startNote() { composing = holding || !drafting; compose(board); if (composing) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
+  function startNote() { composing = holding || !drafting; compose(board); if (composing) if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};

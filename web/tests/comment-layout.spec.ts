@@ -17,7 +17,8 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
-      await expect(note).toBeFocused();
+      if (!touch) await expect(note).toBeFocused();
+      else { await note.tap(); await expect(fresh.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
       expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
       await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh).toBeHidden();
@@ -28,7 +29,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await page.getByRole('button', { name: 'Whiteboards', exact: true }).focus();
       await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
-      await expect(note, 'and the button leads to it').toBeFocused();
+      if (!touch) await expect(note, 'and the button leads to it').toBeFocused();
 
       await open(page, 'Alpha plan');
       const form = pane(page).getByRole('form', { name: 'Message composer', exact: true });
@@ -36,6 +37,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(1);
       // A keyboard device is ready to type; a touch screen keeps its keyboard down until the input is touched.
       await expect(touch ? pane(page).getByRole('heading', { level: 2 }) : message(page)).toBeFocused();
+      if (touch) { await message(page).tap(); await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await form.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
       await expect.poll(async () => {
         const p = await box(pane(page)); const c = await box(form); const b = await box(pane(page).locator('.pane-body'));
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
