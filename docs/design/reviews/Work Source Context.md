@@ -20,3 +20,13 @@ Two fresh, parent-delegated reviewers independently reviewed [the exact subject]
 - Conversation-first-only was missing as a comparison. Disposition: added as an alternative with its terminal-input limitation.
 
 These dispositions describe changes made after review, not independent verification of those changes. A fresh review of the final candidate and the required experiments are still needed.
+
+## Shipment review of partial implementation
+
+Two fresh parent-delegated reviewers examined commit `83c880b964dc30425e753cc21d8512726614e447`; its bytes remain reachable in Git. Both delivered **BLOCK**, and the parent read both results. Neither reviewed the subsequent repairs. The intent reviewer did not inspect controller internals, models, migration or a live phone; the state reviewer did not inspect the phone or independently run the full suite.
+
+- The intent review found terminal capture, causal linkage and correction delivery absent. Disposition: still unmet; the partial implementation does not claim task completion.
+- The intent review found that the page did not identify the author or interpretive nature of a partition, and old message links looked current after an edit. Disposition: the page labels the author and proposal and marks edited-message link applicability unverified.
+- The state review found unbounded history and unscoped reads, destination changes not invalidating claims, and destination selection absent from rule placement. Disposition: repair these before relying on this candidate; verify the repaired version separately.
+
+Fresh-Eye Satisfaction: parent-delegated. Delivery of the reviews is not approval or consumer acceptance.

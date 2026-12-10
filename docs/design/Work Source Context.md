@@ -60,7 +60,8 @@ An isolated Claude Code 2.1.341 print session used one approved real-provider tu
 | Session binding, scope, receipt pinning and complete-page acknowledgement | Lean | | Controller tests for stale or foreign receipts, denied prefix and incomplete pages. |
 | Cross-session links and later correction routing | Lean | | Process test for proven links, unlinked input and report racing correction. |
 | Input capture, concurrent submission, creation, restart and replay ordering | TLA+ | | Process test across the hook, provider transcript and workspace transaction. |
-| Partition authority, coverage, revision and invalidation after amendment | Lean | | Controller and page test showing untouched and unknown spans, concurrent writes and stale digest. |
+| Partition authority, destination kind, coverage, revision and invalidation | Lean | | Controller and page test showing untouched and unknown spans, concurrent writes and stale digest. |
+| Destination lookup and version hashing | Handwritten | Database records and their changing bytes are external boundaries; the modeled destination rule consumes the lookup facts. | Controller tests for edited responses and changing destinations. |
 | Historic source candidate verified against saved coverage | Lean | | Boundary test with multiple amendments, same-time ambiguity and corruption. |
 | Detecting non-text parts in the external event format before claiming an amended source complete | Handwritten | Event JSON and attachment formats are adapter boundaries; absent a represented attachment the projection conservatively returns unknown. | Controller test with an image and amended message. |
 | Parsing provider logs and authenticating the local session boundary | Handwritten | Files, provider versions and operating-system processes are external to the model. | Adapter and real-session boundary tests including spoofed, queued, rewound and incomplete input. |

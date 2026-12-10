@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS workspace_partitions (
     previous TEXT REFERENCES workspace_partitions(id),
     actor TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    spans TEXT NOT NULL
+    spans TEXT NOT NULL,
+    versions TEXT NOT NULL
 );
 PRAGMA user_version = 20;

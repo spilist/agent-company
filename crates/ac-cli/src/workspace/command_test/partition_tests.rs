@@ -85,3 +85,49 @@ fn partitions_reject_splitting_utf8_and_do_not_claim_image_coverage() {
     let image_claim = json!({"operation":"partition","thread":main,"source":"partition-image","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":7,"kind":"unknown","reference":null,"reason":null}]});
     w.reject("partition-image-denied", "worker-a", image_claim);
 }
+
+#[test]
+fn destination_amendment_stales_a_claim() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply(
+        "partition-answer",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"First answer"}),
+    );
+    let view = w.show();
+    let message = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap();
+    let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"answered","reference":"partition-answer","reason":null}]});
+    w.apply("answer-claim", "worker-a", claim);
+    assert_eq!(w.show()["message_partitions"][0]["current"], true);
+    w.apply("answer-edit", "worker-a", json!({"operation":"amend","thread":main,"comment":"partition-answer","body":"Changed answer"}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], false);
+}
+
+#[test]
+fn partition_capacity_refuses_without_writing() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let view = w.show();
+    let message = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4096) INSERT INTO workspace_partitions(id,thread,source,source_digest,previous,actor,recorded_at,spans,versions) SELECT 'fixture-'||i,?1,'intent','old',NULL,'worker-a','fixture','[]','[]' FROM n", [&main]).unwrap();
+    let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":"fixture-4096","spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"unknown","reference":null,"reason":null}]});
+    w.reject("capacity-denied", "worker-a", claim);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        4096
+    );
+}

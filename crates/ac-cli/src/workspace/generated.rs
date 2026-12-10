@@ -370,6 +370,17 @@ pub fn partition_complete(finish: u64, total: u64) -> bool {
     finish == total
 }
 
+/// Destinations are an explicit unknown or an extant target; refusals need a reason.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn partition_destination(kind: &str, found: bool, empty_unknown: bool, has_reason: bool) -> bool {
+    if *kind == *(&"unknown".to_owned()) {
+        empty_unknown
+    } else {
+        (((((*kind == *(&"work".to_owned())) || (*kind == *(&"answered".to_owned()))) || (*kind == *(&"promise".to_owned()))) || (*kind == *(&"declined".to_owned()))) && found) && (!(*kind == *(&"declined".to_owned())) || has_reason)
+    }
+}
+
 /// A reconstructed historical source stands only when its entire saved coverage agrees.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -688,6 +699,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_basis" => partition_basis(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "partition_span" => partition_span(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
