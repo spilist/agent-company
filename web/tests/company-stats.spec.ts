@@ -41,7 +41,7 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 	try {
 		const index = await openIndex(page);
 		await expect(index).toContainText('Workers per task');
-		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 1/1 partial · 1 waits with a next worker');
+		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 1 wasted · 1/1 partial · 1 waits with a next worker');
 		await expect(index).toContainText('Waiting for main');
 		await expect(index).toContainText(waiting);
 		await expect(index).toContainText('기록 없음');

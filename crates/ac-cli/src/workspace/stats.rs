@@ -11,8 +11,12 @@
 //! report's time, shown only for a waiting report followed by another sortie of the
 //! same task. A partial report is a delivered report whose summary text marks itself
 //! partial, incomplete or unmet (`부분`, `미완`, `미충족`); the marker is the rule,
-//! not a judgement and not a count of wasted sessions. There is no per-sortie token
-//! record in the journal, so tokens are always `null` and the page shows `기록 없음`.
+//! not a judgement. A wasted session started but left nothing: either its
+//! sortie has no report (`without_report`) or it never took the task at all
+//! (a start in the worker ledger whose owner has no sortie on the task). A
+//! session that took and reported is not wasted, even without a commit.
+//! There is no per-sortie token record in the journal, so tokens are always
+//! `null` and the page shows `기록 없음`.
 
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;
@@ -77,6 +81,8 @@ pub struct TaskStats {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
+    /// Wasted sessions: `without_report` plus starts that never took the task.
+    pub wasted: u64,
     /// Delivered reports whose summary marks itself partial, by report id.
     pub partial_reports: Vec<String>,
 }
@@ -97,6 +103,8 @@ pub struct Totals {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
+    /// Wasted sessions: `without_report` plus starts that never took the task.
+    pub wasted: u64,
     pub partial_reports: u64,
     pub wait_gaps: u64,
 }
@@ -112,7 +120,9 @@ pub struct Stats {
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
-pub fn project(journal: &Journal) -> Stats {
+/// `starts` is the worker start ledger `(task, session name)`; a start with no
+/// sortie on its task never took it and counts as wasted.
+pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
         .tasks
         .iter()
@@ -186,6 +196,13 @@ pub fn project(journal: &Journal) -> Stats {
                 waiting,
                 uncertain,
                 without_report,
+                wasted: without_report
+                    + starts
+                        .iter()
+                        .filter(|(task_id, name)| {
+                            task_id == &task.id && !task.sorties.iter().any(|s| &s.owner == name)
+                        })
+                        .count() as u64,
                 partial_reports,
             }
         })
@@ -227,6 +244,7 @@ pub fn project(journal: &Journal) -> Stats {
             waiting: sum(|t| t.waiting),
             uncertain: sum(|t| t.uncertain),
             without_report: sum(|t| t.without_report),
+            wasted: sum(|t| t.wasted),
             partial_reports: sum(|t| t.partial_reports.len() as u64),
             wait_gaps: gaps.len() as u64,
         },
@@ -312,7 +330,7 @@ mod tests {
             tasks: vec![task(vec![("take-1", 0)], vec![])],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.totals.sorties, 1);
         assert_eq!(stats.totals.without_report, 1);
         let sortie = &stats.tasks[0].sorties[0];
@@ -335,7 +353,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.tasks[0].waiting, 1);
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.gaps.len(), 1);
@@ -367,7 +385,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.tasks[0].partial_reports, ["report-1"]);
         assert_eq!(stats.totals.partial_reports, 1);
         // The latest linked report is the end kind.
@@ -375,5 +393,31 @@ mod tests {
             stats.tasks[0].sorties[0].ended_by.as_deref(),
             Some("report")
         );
+    }
+
+    #[test]
+    fn wasted_counts_no_report_sorties_and_never_took_starts() {
+        let journal = Journal {
+            schema: "ac.journal.v1",
+            store: "test".into(),
+            observed_at: stamp(59),
+            missions: vec![],
+            tasks: vec![task(
+                vec![("take-1", 0), ("take-2", 10)],
+                vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
+            )],
+            entries: vec![],
+        };
+        // take-1 (owner "worker") never reported; take-2 reported; "ghost"
+        // started on task-a but took nothing.
+        let starts = vec![
+            ("task-a".to_owned(), "worker".to_owned()),
+            ("task-a".to_owned(), "ghost".to_owned()),
+            ("task-missing".to_owned(), "ghost".to_owned()),
+        ];
+        let stats = project(&journal, &starts);
+        assert_eq!(stats.tasks[0].without_report, 1);
+        assert_eq!(stats.tasks[0].wasted, 2);
+        assert_eq!(stats.totals.wasted, 2);
     }
 }

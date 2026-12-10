@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-fn held() -> Result<Vec<(String, Option<String>)>> {
+pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
     let list = slots::list()?;
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
@@ -26,7 +26,7 @@ fn held() -> Result<Vec<(String, Option<String>)>> {
     Ok(found)
 }
 
-fn prefix(task: &str) -> String {
+pub(crate) fn prefix(task: &str) -> String {
     format!("ar-{}-", &storage::digest(task.as_bytes())[..16])
 }
 
@@ -56,7 +56,7 @@ fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     Ok(db)
 }
 
-fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
+pub(crate) fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
     let db = attempts_db(store)?;
     let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
     row.map_or(Ok(true), |(deadline, now)| {
@@ -69,7 +69,7 @@ fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
 
 /// Only a definite failure with no held slot can refund the reservation. Record a bounded
 /// backoff atomically with that refund; the monotonically increasing name is never reused.
-fn failed_before_window(
+pub(crate) fn failed_before_window(
     store: &Path,
     task: &str,
     report: &str,
@@ -100,7 +100,7 @@ fn failed_before_window(
 
 /// Reserve a monotonically numbered name before making any external request. The store keeps one
 /// row per task: an interrupted launch consumes an attempt, and a changed basis resets the cap.
-fn reserve(
+pub(crate) fn reserve(
     store: &Path,
     task: &str,
     report: &str,

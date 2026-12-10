@@ -236,6 +236,16 @@ tmux kill-session -t factory
 ac slot release TOKEN
 ```
 
+## macOS (mc) and the seat loop
+
+The seat loop runs inside the workspace server process (`every` tick), so there is no separate timer or unit to install on any machine: when the server runs, the loop is ready, and the commander switch (`seat_loop` operation) turns it on or off. On macOS the server itself must run under launchd, like overlord does on Linux under systemd:
+
+- Keep the workspace under the user's home (`~/codes/agent-company`), the store under `~/Library/Application Support` or `~/.local/share/agent-company`, and `worker-agents.json` under `~/.config/agent-company`.
+- Run overlord as a launchd user agent in `~/Library/LaunchAgents`, and the workspace server the same way. No `/usr/sbin/ac` binary is used; `ac` is the user-built `~/.cargo/bin/ac` on `PATH`.
+- `ac workspace init` writes the machine file the same way as Linux. Deltas: launchd reaps `~/Library/LaunchAgents` instead of `systemctl --user`, and `tailscale serve` permissions follow the macOS operator model.
+
+That is all mc needs for the same loop; enabling the loop itself is main's step (`AC_SEAT_KEY`/`AC_SEAT_TARGET`, then the commander switch), not this page's.
+
 ## What does not exist yet
 
 These gaps required the manual steps named below for the remote handoff.

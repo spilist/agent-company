@@ -253,7 +253,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &repositories,
         &retro_threads,
     );
-    let stats = super::stats::project(&journal);
+    let stats = super::stats::project(&journal, &super::worker::seat::never_took(root));
     let mut hold_details = std::collections::HashMap::new();
     for thread in &threads {
         if let super::types::Target::Task { id } = &thread.thread.target

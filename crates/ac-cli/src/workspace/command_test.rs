@@ -733,6 +733,10 @@ mod brief;
 mod idle_offer_test;
 #[path = "command_test/retro.rs"]
 mod retro;
+#[path = "command_test/seat_loop.rs"]
+mod seat_loop;
+#[path = "command_test/seat_tick_test.rs"]
+mod seat_tick_test;
 #[path = "command_test/wip.rs"]
 mod wip;
 #[cfg(unix)]

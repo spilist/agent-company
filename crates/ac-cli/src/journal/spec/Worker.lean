@@ -23,6 +23,37 @@ def retryDelay (failures : Nat) : Nat :=
 
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
+/-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
+has no open predecessor question. No idle worker is required: a fresh mission with only
+ready work may still be picked. -/
+def seatCandidate (ready taken held predecessor : Bool) : Bool :=
+  ready && !taken && !held && !predecessor
+
+theorem a_seat_candidate_needs_all_four (ready taken held predecessor : Bool) :
+    seatCandidate ready taken held predecessor = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
+
+/-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
+nothing. Landing work awaiting assessment outranks a new start. -/
+inductive SeatAct where
+  | idle | start
+  deriving Repr, DecidableEq
+
+/-- A start needs an enabled loop, no landing pending, a free slot and takeable work. -/
+def seatAct (enabled landingPending freeSlot hasWork : Bool) : SeatAct :=
+  if enabled && !landingPending && freeSlot && hasWork then .start else .idle
+
+theorem a_disabled_loop_starts_nothing (landingPending freeSlot hasWork : Bool) :
+    seatAct false landingPending freeSlot hasWork = .idle := by simp [seatAct]
+
+theorem landing_outranks_a_new_start (enabled freeSlot hasWork : Bool) :
+    seatAct enabled true freeSlot hasWork = .idle := by simp [seatAct]
+
+theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bool)
+    (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
+    seatAct enabled false freeSlot hasWork = .start := by simp [seatAct, h, f, w]
+
 theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
   unfold retryDelay
   split <;> simp_all
@@ -161,6 +192,9 @@ rust_module rules where
   emit_fn retryAllowed
   emit_fn retryDelay
   emit_fn retryDue
+  emit_fn seatCandidate
+  emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn seatAct
   emit_type Facts
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

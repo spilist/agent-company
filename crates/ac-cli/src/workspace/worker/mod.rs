@@ -10,6 +10,7 @@ use reclaim::{base, conversation, held, named, repository, source};
 pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
+pub(super) mod seat;
 mod trust_alert;
 
 const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
@@ -96,6 +97,8 @@ fn start(
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
+    // Ledger for the wasted count, before any external request.
+    seat::record_start(store, name, task)?;
     let (base, store) = (base()?, fs::canonicalize(store)?);
     let starter = fs::read_to_string(by)?;
     let starter = starter.split_once(':').map(|(session, _)| session);

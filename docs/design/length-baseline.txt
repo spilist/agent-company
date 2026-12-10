@@ -8,8 +8,9 @@
 766 crates/ac-cli/src/workspace/command_test/builtin_github_test.rs
 526 crates/ac-cli/src/workspace/command_test/delegation.rs
 599 crates/ac-cli/src/workspace/command_test/delivery.rs
-975 crates/ac-cli/src/workspace/command_test.rs
+979 crates/ac-cli/src/workspace/command_test.rs
 585 crates/ac-cli/src/workspace/delivery/store.rs
 624 crates/ac-cli/src/workspace/landing/github_provider.rs
-503 crates/ac-cli/src/workspace/worker/mod.rs
+505 crates/ac-cli/src/workspace/server.rs
+506 crates/ac-cli/src/workspace/worker/mod.rs
 503 vendor/overlord/src/files.rs

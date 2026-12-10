@@ -45,6 +45,35 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
     deadline <= now
 }
 
+/// A ready task may be picked by the seat loop exactly when it is untaken, unheld and
+/// has no open predecessor question. No idle worker is required: a fresh mission with only
+/// ready work may still be picked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool) -> bool {
+    ((ready && !taken) && !held) && !predecessor
+}
+
+/// What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
+/// nothing. Landing work awaiting assessment outranks a new start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatAct {
+    Idle,
+    Start,
+}
+
+/// A start needs an enabled loop, no landing pending, a free slot and takeable work.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn seat_act(enabled: bool, landing_pending: bool, free_slot: bool, has_work: bool) -> SeatAct {
+    if ((enabled && !landing_pending) && free_slot) && has_work {
+        SeatAct::Start
+    } else {
+        SeatAct::Idle
+    }
+}
+
 /// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 /// whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
 /// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
@@ -201,6 +230,24 @@ pub fn standing_says(x: Standing) -> String {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for SeatAct {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Idle" => Self::Idle,
+            "Start" => Self::Start,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Idle => serde_json::json!(["Idle"]),
+            Self::Start => serde_json::json!(["Start"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
         Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]), assigned: crate::test_lean::Case::read(&value[10]), alive: crate::test_lean::Case::read(&value[11]) }
@@ -289,6 +336,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "retry_allowed" => retry_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retry_delay" => retry_delay(Case::read(&args[0])).show(),
         "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
