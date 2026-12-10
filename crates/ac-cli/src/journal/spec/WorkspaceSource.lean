@@ -31,12 +31,27 @@ def toolObservationAllowed (currentMain supported boundProvider validFields room
 /-- A supported main Bash tool runs only after its registration outcome is confirmed. -/
 def toolHookMayExecute (registrationConfirmed : Bool) : Bool := registrationConfirmed
 
+/-- A marked supported hook must agree with the controller and have a confirmed receipt. -/
+def toolHookMarkerAllowed (markerMatchesController registrationConfirmed : Bool) : Bool :=
+  markerMatchesController && registrationConfirmed
+
 /-- A repeated tool observation must preserve its entire original payload and stay open. -/
 def toolObservationReplayAllowed (samePayload isOpen : Bool) : Bool := samePayload && isOpen
 
 /-- A new task is attached only to the live matching invocation and available bounded queue. -/
 def toolClaimAllowed (live isOpen currentMain boundProvider unbound room : Bool) : Bool :=
   live && isOpen && currentMain && boundProvider && unbound && room
+
+/-- Finished tasks release active-claim capacity; an unfamiliar phase remains counted. -/
+def toolClaimCountsCapacity (phase : String) : Bool :=
+  !(phase == "accepted") && !(phase == "cancelled")
+
+/-- A permanent provider-session retirement needs commander authority and no outstanding work. -/
+def toolSessionRetirementAllowed (commander registered inactive noUnsettledReceipt noPendingClaim noPendingFollowup unconfirmedSafe : Bool) : Bool :=
+  commander && registered && inactive && noUnsettledReceipt && noPendingClaim && noPendingFollowup && unconfirmedSafe
+
+/-- A retired provider session cannot be bound or register another tool observation. -/
+def toolSessionAvailable (retired : Bool) : Bool := !retired
 
 /-- A claimed capture may promote while its paired invocation is live or after it closes. -/
 def toolPromotionAllowed (receiptFenced toolMatches headPinned classified scopeAllowed : Bool) : Bool :=
@@ -67,6 +82,21 @@ theorem closed_invocation_never_accepts_a_claim (live currentMain boundProvider 
     toolClaimAllowed live false currentMain boundProvider unbound room = false := by simp [toolClaimAllowed]
 
 theorem uncertain_registration_cannot_execute : toolHookMayExecute false = false := by decide
+
+theorem mismatched_marker_cannot_execute (registrationConfirmed : Bool) :
+    toolHookMarkerAllowed false registrationConfirmed = false := by simp [toolHookMarkerAllowed]
+
+theorem accepted_claim_does_not_count : toolClaimCountsCapacity "accepted" = false := by decide
+
+theorem cancelled_claim_does_not_count : toolClaimCountsCapacity "cancelled" = false := by decide
+
+theorem retired_session_unavailable : toolSessionAvailable true = false := by decide
+
+theorem noncommander_cannot_retire (registered inactive noUnsettledReceipt noPendingClaim noPendingFollowup unconfirmedSafe : Bool) :
+    toolSessionRetirementAllowed false registered inactive noUnsettledReceipt noPendingClaim noPendingFollowup unconfirmedSafe = false := by simp [toolSessionRetirementAllowed]
+
+theorem unconfirmed_claim_cannot_be_silently_abandoned (commander registered inactive noUnsettledReceipt noPendingClaim noPendingFollowup : Bool) :
+    toolSessionRetirementAllowed commander registered inactive noUnsettledReceipt noPendingClaim noPendingFollowup false = false := by simp [toolSessionRetirementAllowed]
 
 theorem unscoped_followup_cannot_be_sent (descendant human integrity : Bool) :
     followupSendable descendant human integrity false = false := by simp [followupSendable]

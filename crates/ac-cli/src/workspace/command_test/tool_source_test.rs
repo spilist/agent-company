@@ -7,6 +7,50 @@ mod tool_source_image_test;
 use tool_source_helpers as fixture;
 
 #[test]
+fn retired_inactive_session_reclaims_full_tool_history_without_reopening_it() {
+    let w = Workspace::new();
+    start(&w);
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<262144) INSERT INTO workspace_tool_closed SELECT 'worker-a','fixture-worker-a','closed-'||i FROM n; WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4096) INSERT INTO workspace_tool_receipts SELECT 'token-'||i,'worker-a','fixture-worker-a','uncompacted-'||i,'/tmp/log','digest',unixepoch('now')+120,1 FROM n;").unwrap();
+    drop(db);
+    let key = std::fs::read_to_string(w.credential("worker-b")).unwrap();
+    let http: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let observe = || {
+        http.post(format!("{}/api/tool-observations",w.endpoint)).header("authorization",format!("Bearer {}",key.trim())).send_json(json!({"session":"fixture-worker-b","tool":"fresh-tool","transcript":"/tmp/log","command_digest":"a".repeat(64)})).unwrap()
+    };
+    assert!(
+        !observe().status().is_success(),
+        "closed-history saturation must fail closed"
+    );
+    let retire = |actor: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "retire-tool-session"])
+            .arg(&w.endpoint)
+            .arg(w.credential(actor))
+            .arg("fixture-worker-a")
+            .output()
+            .unwrap()
+    };
+    assert!(!retire("worker-b").status.success());
+    let first = crate::success(retire("commander"));
+    assert_eq!(first["compacted_tombstones"], 262144);
+    assert_eq!(
+        crate::success(retire("commander")),
+        first,
+        "retirement replay must be stable"
+    );
+    assert!(
+        observe().status().is_success(),
+        "fresh session can resume capturing"
+    );
+    w.reject("bind-retired", "worker-a", binding(2, "worker-a"));
+}
+
+#[test]
 fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
     use crate::success;
     use sha2::{Digest, Sha256};
@@ -254,13 +298,41 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
         text.contains("unknown")
     });
     assert!(notified, "worker must receive the unknown-status notice");
+    w.reject("after-followup-handoff", "worker-d", report(&resumed));
+    let state = read(task);
+    let item = state["followups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["state"] == "unknown" && f["recipient"] == "worker-d")
+        .unwrap();
+    let detail = fixture::read_followup(&w, task, "worker-d", item);
+    assert_eq!(detail["state"], "unknown");
+    assert!(!detail.to_string().contains(correction));
+    w.reject("after-followup-read", "worker-d", report(&resumed));
+    fixture::ack_followup(&w, task, "worker-d", &detail);
     w.apply("after-followup", "worker-d", report(&resumed));
     let after = w
         .command("late-tool-open", "worker-b", open)
         .env("AC_WORK_SOURCE_RECEIPT", token)
         .output()
         .unwrap();
-    assert!(after.status.success());
+    let after = crate::success(after);
+    assert_eq!(after["source_context"]["state"], "unknown");
+    assert!(
+        after["source_context"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("expired, closed or did not match")
+    );
+    let unknown = read("ws-late-tool-open-task");
+    assert_eq!(unknown["state"], "unknown");
+    assert!(
+        unknown["reason"]
+            .as_str()
+            .unwrap()
+            .contains("expired, closed or did not match")
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row(
@@ -275,6 +347,10 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
 
 #[test]
 fn late_initial_source_is_verified_and_delivered_before_report() {
+    late_initial_source(false);
+}
+
+fn late_initial_source(image: bool) {
     use std::{
         io::Write,
         time::{Duration, Instant},
@@ -282,7 +358,13 @@ fn late_initial_source_is_verified_and_delivered_before_report() {
     let (mut w, transcript) = fixture::transcript_fixture();
     let text = "Original request: the icon toggles like a switch.";
     let command = "open work then wait for the worker";
-    let human = json!({"uuid":"original","parentUuid":null,"sessionId":"fixture-worker-b","timestamp":"2026-12-10T00:00:00Z","type":"user","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":text}});
+    let attachment = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=";
+    let content = if image {
+        json!([{"type":"text","text":text},{"type":"image","source":{"type":"base64","media_type":"image/png","data":attachment}}])
+    } else {
+        json!(text)
+    };
+    let human = json!({"uuid":"original","parentUuid":null,"sessionId":"fixture-worker-b","timestamp":"2026-12-10T00:00:00Z","type":"user","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":content}});
     std::fs::write(&transcript, format!("{human}\n")).unwrap();
     w.start();
     fixture::enroll(&w, "late-worker", "worker-d", "claude");
@@ -342,9 +424,17 @@ fn late_initial_source_is_verified_and_delivered_before_report() {
     loop {
         let value = read();
         if value["followups"].as_array().is_some_and(|items| {
-            items
-                .iter()
-                .any(|f| f["state"] == "ready" && f["recipient"] == "worker-d")
+            items.iter().any(|f| {
+                f["recipient"] == "worker-d"
+                    && if image {
+                        f["state"] == "unknown"
+                            && f["reason"]
+                                .as_str()
+                                .is_some_and(|reason| reason.contains("attachments"))
+                    } else {
+                        f["state"] == "ready"
+                    }
+            })
         }) {
             break;
         }
@@ -355,7 +445,7 @@ fn late_initial_source_is_verified_and_delivered_before_report() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let (prior, later): (String,String) = db.query_row("SELECT prior_tool,later_tool FROM workspace_terminal_followups WHERE task=?1 AND state='ready'",[task],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let (prior, later): (String,String) = db.query_row("SELECT prior_tool,later_tool FROM workspace_terminal_followups WHERE task=?1 AND state=?2",rusqlite::params![task,if image {"unknown"} else {"ready"}],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(
         prior, later,
         "this is the late initial path, not a descendant"
@@ -363,8 +453,28 @@ fn late_initial_source_is_verified_and_delivered_before_report() {
     drop(db);
     w.reject("late-before-handoff", "worker-d", report());
     let received = fixture::claim_text(&w, &http, &worker_key, "fixture-worker-d", |body| {
-        body.contains(text)
+        if image {
+            body.contains("task-sources") && body.contains("task-followup")
+        } else {
+            body.contains(text)
+        }
     });
     assert!(received, "worker must receive the original pinned input");
+    if image {
+        tool_source_image_test::inspect_and_ack(&w, &http, &worker_key, task, attachment, report());
+    } else {
+        w.reject("late-after-handoff-unacked", "worker-d", report());
+        let state = read();
+        let item = state["followups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["state"] == "ready" && f["recipient"] == "worker-d")
+            .unwrap();
+        let detail = fixture::read_followup(&w, task, "worker-d", item);
+        assert!(detail.to_string().contains(text));
+        w.reject("late-after-reading-unacked", "worker-d", report());
+        fixture::ack_followup(&w, task, "worker-d", &detail);
+    }
     w.apply("late-after-handoff", "worker-d", report());
 }

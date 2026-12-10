@@ -3,6 +3,17 @@ use super::Result;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
+/// A failed open-time association retains its specific capacity or receipt reason.
+pub(super) fn missing_reason(db: &rusqlite::Connection, task: &str) -> Result<Option<String>> {
+    let Some(key) = task
+        .strip_prefix("ws-")
+        .and_then(|s| s.strip_suffix("-task"))
+    else {
+        return Ok(None);
+    };
+    Ok(db.query_row("SELECT json_extract(receipt,'$.source_context.reason') FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.operation')='open'",[key],|r|r.get::<_,Option<String>>(0)).optional()?.flatten())
+}
+
 /// Expose only associations for task threads visible in the caller's workspace projection.
 pub fn project(
     db: &rusqlite::Connection,
@@ -41,7 +52,7 @@ pub fn project(
                 };
                 json!({"state":scoped_state,"head":head,"reason":reason,"earlier_access_incomplete":!full_access})
             } else {
-                json!({"state":"unknown", "reason":"This work has no verified terminal source context"})
+                json!({"state":"unknown", "reason":missing_reason(db,id)?.unwrap_or_else(|| "This work has no verified terminal source context".into())})
             };
             source["task"] = json!(id);
             source["thread"] = json!(thread.id);

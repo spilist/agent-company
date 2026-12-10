@@ -430,4 +430,19 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .unwrap()
             .contains("ac workspace show endpoint key")
     );
+    let intact = std::fs::read(&marker).unwrap();
+    let marked_bash = json!({"tool_name":"Bash","tool_use_id":"damaged-marker","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}});
+    std::fs::write(&marker, [0xff, 0xfe]).unwrap();
+    let damaged: Value =
+        serde_json::from_str(&said(hook(&w, "PreToolUse", marked_bash.clone()))).unwrap();
+    assert_eq!(damaged["hookSpecificOutput"]["permissionDecision"], "deny");
+    let as_text = String::from_utf8(intact.clone()).unwrap();
+    let truncated = as_text.lines().take(2).collect::<Vec<_>>().join("\n");
+    std::fs::write(&marker, format!("{truncated}\n")).unwrap();
+    let mismatch: Value = serde_json::from_str(&said(hook(&w, "PreToolUse", marked_bash))).unwrap();
+    assert_eq!(mismatch["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::write(&marker, format!("{truncated}\nunexpected-role\n")).unwrap();
+    let invalid: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"invalid-role","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}})))).unwrap();
+    assert_eq!(invalid["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::write(&marker, intact).unwrap();
 }

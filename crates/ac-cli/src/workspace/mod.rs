@@ -134,6 +134,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK [OFFSET]
        ac workspace task-followup ENDPOINT CREDENTIAL_FILE TASK ID [HEAD|- DIGEST]
+       ac workspace retire-tool-session ENDPOINT COMMANDER_CREDENTIAL PROVIDER_SESSION [--abandon-unconfirmed]
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
@@ -144,6 +145,10 @@ Ordinary apply sends key and command over HTTP; the credential determines the ac
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
 Retry identical keys and input after an uncertain response.
+retire-tool-session permanently refuses new hook receipts for an inactive provider session
+and reclaims its closed-tool tombstones after pending captures settle. Bind a fresh provider
+session before retiring the old one; pinned task source records are retained.
+--abandon-unconfirmed permanently leaves expired, unconfirmed source claims unknown.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 A condition's `occurrence` is open while it needs attention or stays unknown, and `waiting` says
@@ -241,6 +246,22 @@ pub fn run(args: &[String]) -> Result<()> {
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?
         ),
+        [
+            "retire-tool-session",
+            endpoint,
+            credential,
+            session,
+            tail @ ..,
+        ] if tail.is_empty() || tail == ["--abandon-unconfirmed"] => {
+            print(&client::json_call(
+                endpoint,
+                Path::new(credential),
+                "tool-observations/retire",
+                Some(
+                    &serde_json::json!({"session":session,"abandon_unconfirmed":!tail.is_empty()}),
+                ),
+            )?)?;
+        }
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
             let tool = if matches!(request.command, types::Command::Open { .. }) {

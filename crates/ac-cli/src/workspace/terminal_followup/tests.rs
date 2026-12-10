@@ -178,3 +178,46 @@ fn migration_purges_unscoped_later_text_and_revalidates_coverage() {
     assert_eq!(source, None);
     assert_eq!(heads, 0);
 }
+
+#[test]
+fn overflow_and_compacted_gaps_notify_until_explicit_exact_acknowledgment() {
+    let db = fixture();
+    let root = tempfile::tempdir().unwrap();
+    record_overflow(&db).unwrap();
+    assert!(recipients(&db).unwrap().contains(&"worker".to_string()));
+    let notice = notice::first(&db, "worker").unwrap().unwrap();
+    assert_eq!(notice.id, "overflow");
+    assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
+    acknowledge(
+        &db,
+        root.path(),
+        "t",
+        notice.id,
+        "worker",
+        None,
+        &notice.digest,
+    )
+    .unwrap();
+    assert!(notice::first(&db, "worker").unwrap().is_none());
+    db.execute(
+        "INSERT INTO workspace_terminal_followup_compacted VALUES('t',1,'old')",
+        [],
+    )
+    .unwrap();
+    let notice = notice::first(&db, "worker").unwrap().unwrap();
+    assert_eq!(notice.id, "compacted");
+    assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
+    assert!(acknowledge(&db, root.path(), "t", notice.id, "worker", None, "stale").is_err());
+    acknowledge(
+        &db,
+        root.path(),
+        "t",
+        notice.id,
+        "worker",
+        None,
+        &notice.digest,
+    )
+    .unwrap();
+    assert!(report_clear(&db, root.path(), "t", "worker").unwrap());
+    assert!(notice::first(&db, "worker").unwrap().is_none());
+}

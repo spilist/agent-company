@@ -68,15 +68,25 @@ pub(super) fn apply_with_tool(
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
+    let mut source_warning = None;
     if matches!(request.command, Command::Open { .. })
         && let Some(token) = tool
     {
         let task = format!("ws-{}-task", request.key);
         let digest = storage::digest(encoded.as_bytes());
-        let _ = super::tool_receipts::claim(&tx, &request.actor, token, &digest, &task)?;
+        if !super::tool_receipts::claim(&tx, &request.actor, token, &digest, &task)? {
+            source_warning = Some(if super::tool_receipts::active_claims(&tx)? >= 4096 {
+                "Active terminal-source capacity is full; complete or cancel active work before opening more. Source context for this task is unknown."
+            } else {
+                "The tool receipt was absent, expired, closed or did not match; source context for this task is unknown."
+            });
+        }
     }
     super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
+    if let Some(reason) = source_warning {
+        receipt["source_context"] = json!({"state":"unknown","reason":reason});
+    }
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);
     }

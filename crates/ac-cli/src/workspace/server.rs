@@ -194,6 +194,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         )
         .route("/tool-observations", post(tool_receipts::register))
         .route("/tool-observations/close", post(tool_receipts::close))
+        .route("/tool-observations/retire", post(tool_receipts::retire))
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))

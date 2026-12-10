@@ -116,6 +116,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if !journal::evidence(evidence) {
                 return Err("Binding requires retained enrollment or handoff evidence".into());
             }
+            let provider = super::store::load_session(db, session)?.provider_session;
+            let retired: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_retired_tool_sessions WHERE provider_session=?1)",[provider],|r|r.get(0))?;
+            if !super::generated::tool_session_available(retired) {
+                return Err("This provider session was permanently retired; register and bind a fresh provider session".into());
+            }
             let previous: Option<String> = db.query_row(
                 "SELECT session FROM workspace_commissions WHERE id=?1",
                 [commission],

@@ -439,8 +439,12 @@ rust_module rules where
   emit_fn historicalSourceKnown
   emit_fn toolObservationAllowed
   emit_fn toolHookMayExecute
+  emit_fn toolHookMarkerAllowed
   emit_fn toolObservationReplayAllowed
   emit_fn toolClaimAllowed
+  emit_fn toolClaimCountsCapacity
+  emit_fn toolSessionRetirementAllowed
+  emit_fn toolSessionAvailable
   emit_fn toolPromotionAllowed
   emit_fn toolSourceAccess
   emit_fn toolSourceFullAccess

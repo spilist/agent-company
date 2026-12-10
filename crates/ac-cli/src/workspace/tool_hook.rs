@@ -40,24 +40,42 @@ pub fn carry(event: &Value, token: &str) -> Option<String> {
 }
 
 /// Register the invocation with the authenticated controller before starting it.
-/// Failure leaves the command unchanged and its source unknown.
+/// Failure denies the active marked tool; a timed-out outcome remains uncertain.
 pub fn register(
     endpoint: &str,
     credential: &Path,
     hook: &ac_agents::Hook,
     event: &Value,
-) -> Option<String> {
-    let digest = command_digest(event)?;
-    let tool = event["tool_use_id"].as_str()?;
-    let transcript = hook.transcript.as_deref()?;
-    let (http, url, key) = client::connection(endpoint, credential, "tool-observations", 2).ok()?;
+) -> std::result::Result<String, String> {
+    let digest = command_digest(event).ok_or("Missing or oversized Bash command")?;
+    let tool = event["tool_use_id"]
+        .as_str()
+        .ok_or("Missing provider tool identity")?;
+    let transcript = hook
+        .transcript
+        .as_deref()
+        .ok_or("Missing provider transcript path")?;
+    let (http, url, key) = client::connection(endpoint, credential, "tool-observations", 2)
+        .map_err(|_| "Workspace controller or credential is unavailable")?;
     let mut response = http.post(&url).header("authorization",&key)
-        .send_json(serde_json::json!({"session":hook.session,"tool":tool,"transcript":transcript,"command_digest":digest})).ok()?;
+        .send_json(serde_json::json!({"session":hook.session,"tool":tool,"transcript":transcript,"command_digest":digest})).map_err(|_| "Receipt outcome is uncertain; restore the controller and retry")?;
     if !response.status().is_success() {
-        return None;
+        let error: Value = response.body_mut().read_json().unwrap_or_default();
+        return Err(error["error"]
+            .as_str()
+            .unwrap_or("Workspace rejected the source receipt")
+            .chars()
+            .take(400)
+            .collect());
     }
-    let result: Value = response.body_mut().read_json().ok()?;
-    carry(event, result["token"].as_str()?)
+    let result: Value = response
+        .body_mut()
+        .read_json()
+        .map_err(|_| "Receipt response is unreadable; retry")?;
+    let token = result["token"]
+        .as_str()
+        .ok_or("Receipt token is missing; retry")?;
+    carry(event, token).ok_or_else(|| "Receipt token is invalid; retry".into())
 }
 
 /// Close the invocation when the provider reports it completed.

@@ -159,37 +159,6 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text}))
 }
 
-pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let session = store::load_session(&db, actor)?;
-    if session.provider_session != provider {
-        return Err("The hook session does not match this credential".into());
-    }
-    if crate::workspace::lifecycle::main_session(&db)?.as_deref() != Some(actor) {
-        return Ok(json!({"owed":[]}));
-    }
-    let installed = fs::metadata(root.join("reply-hook-installed"))
-        .and_then(|m| m.modified())
-        .ok();
-    let grace = installed
-        .and_then(|at| at.elapsed().ok())
-        .is_none_or(|age| age < Duration::from_secs(180));
-    let mut entries = Vec::new();
-    for reply in crate::workspace::owed::all(&db)? {
-        if reply.session != actor {
-            continue;
-        }
-        let age: Option<i64> = db.query_row(
-            "SELECT unixepoch('now') - unixepoch(?1)",
-            [&reply.recorded_at],
-            |row| row.get(0),
-        )?;
-        entries.push(json!({"thread": reply.thread, "comment": reply.comment, "digest": reply.digest, "body": reply.body,
-            "recorded_at": reply.recorded_at, "old": !grace && age.is_none_or(|age| age >= 180)}));
-    }
-    Ok(json!({"owed":entries}))
-}
-
 fn safe_command(event: &Value) -> bool {
     if event["tool_name"].as_str() != Some("Bash") {
         return false;
@@ -305,13 +274,27 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let mut marker_lines = marker.lines();
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
-        let is_main = marker_lines.next() == Some("main");
-        let fenced_bash = is_main
-            && agent.tool_context()
+        let role = marker_lines.next();
+        let marker_valid = !endpoint.is_empty()
+            && !credential.is_empty()
+            && matches!(role, None | Some("main"))
+            && marker_lines.next().is_none();
+        let is_main = role == Some("main");
+        let marked_bash = agent.tool_context()
             && hook.moment == ac_agents::Moment::PreTool
             && event["tool_name"] == "Bash";
+        if !marker_valid {
+            return Some(if marked_bash {
+                deny_source(
+                    "Workspace hook marker is invalid; restore it before retrying this tool.",
+                )
+            } else {
+                warning("Workspace hook marker is invalid; monitoring coverage is unknown.")
+            });
+        }
+        let fenced_bash = is_main && marked_bash;
         let unavailable = |reason: &str| {
-            if fenced_bash {
+            if marked_bash {
                 deny_source(reason)
             } else if is_main {
                 warning(reason)
@@ -351,6 +334,16 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let Some(response) = query() else {
             return Some(failure());
         };
+        let Some(verified_main) = response["is_main"].as_bool() else {
+            return Some(unavailable(
+                "Workspace hook identity cannot be verified; restore the controller before retrying.",
+            ));
+        };
+        if !super::super::generated::tool_hook_marker_allowed(verified_main == is_main, true) {
+            return Some(unavailable(
+                "Workspace hook marker does not match the current session role; restore the marker before retrying.",
+            ));
+        }
         let Some(owed) = response["owed"].as_array() else {
             return Some(failure());
         };
@@ -415,12 +408,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             return Some(if fenced_bash {
                 let receipt =
                     super::super::tool_hook::register(endpoint, credential.as_ref(), hook, event);
-                if super::super::generated::tool_hook_may_execute(receipt.is_some()) {
+                if super::super::generated::tool_hook_may_execute(receipt.is_ok()) {
                     receipt.unwrap_or_default()
                 } else {
-                    deny_source(
-                        "Terminal input could not be registered; retry after the workspace controller is available.",
-                    )
+                    deny_source(&format!(
+                        "Terminal input could not be registered: {}",
+                        receipt.err().unwrap_or_else(|| "unknown error".into())
+                    ))
                 }
             } else {
                 String::new()
@@ -443,6 +437,14 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             && validate_key(&hook.session).is_ok()
             && folder().is_some_and(|path| path.join(&hook.session).exists());
         if marker_exists {
+            if agent.tool_context()
+                && hook.moment == ac_agents::Moment::PreTool
+                && event["tool_name"] == "Bash"
+            {
+                return deny_source(
+                    "Workspace hook marker is unreadable; restore it before retrying this tool.",
+                );
+            }
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()

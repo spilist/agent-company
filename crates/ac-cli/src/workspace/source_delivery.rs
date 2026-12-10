@@ -314,7 +314,7 @@ pub fn page(root: &Path, actor: &str, task: &str, offset: usize) -> Result<Value
     let claim: Option<PageClaim> = db.query_row("SELECT state,actor,provider_session,tool_id,head_digest,reason FROM workspace_tool_claims WHERE task=?1", [task], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional()?;
     let Some((state, source_actor, session, tool, head, reason)) = claim else {
         return Ok(
-            json!({"task":task,"state":"unknown","request_identification":"unknown","future_monitoring_unknown":true,"reason":"No tool receipt was associated with this work","followups":followups}),
+            json!({"task":task,"state":"unknown","request_identification":"unknown","future_monitoring_unknown":true,"reason":super::source_capture::missing_reason(&db,task)?.unwrap_or_else(|| "No tool receipt was associated with this work".into()),"followups":followups}),
         );
     };
     if !matches!(state.as_str(), "ready" | "partial") {

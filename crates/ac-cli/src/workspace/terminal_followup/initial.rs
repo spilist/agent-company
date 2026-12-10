@@ -106,6 +106,14 @@ pub(crate) fn initial_promoted(root: &Path, task: &str) -> Result<()> {
             tx.commit()?;
             return Ok(());
         }
+        unknown(
+            &tx,
+            &id,
+            Some(head),
+            "The late initial context contains attachments; read task sources and inspect them before acknowledging",
+        )?;
+        tx.commit()?;
+        return Ok(());
     }
     unknown(
         &tx,

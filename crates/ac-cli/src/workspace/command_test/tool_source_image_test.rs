@@ -1,6 +1,65 @@
 use super::*;
 
 #[test]
+fn late_initial_image_requires_explicit_ack_after_source_inspection() {
+    late_initial_source(true);
+}
+
+pub(super) fn inspect_and_ack(
+    w: &Workspace,
+    http: &ureq::Agent,
+    worker_key: &str,
+    task: &str,
+    attachment: &str,
+    report: Value,
+) {
+    w.reject("late-image-before-ack", "worker-d", report.clone());
+    let mut response = http
+        .get(format!("{}/api/task-sources/{task}?offset=0", w.endpoint))
+        .header("authorization", format!("Bearer {}", worker_key.trim()))
+        .call()
+        .unwrap();
+    let page: Value = response.body_mut().read_json().unwrap();
+    assert_eq!(
+        page["messages"][0]["content"][1]["source"]["data"],
+        attachment
+    );
+    let item = page["followups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["recipient"] == "worker-d")
+        .unwrap();
+    let id = item["id"].as_str().unwrap();
+    let endpoint = format!("{}/api/task-followups/{task}/{id}", w.endpoint);
+    let mut detail = http
+        .get(&endpoint)
+        .header("authorization", format!("Bearer {}", worker_key.trim()))
+        .call()
+        .unwrap();
+    let detail: Value = detail.body_mut().read_json().unwrap();
+    assert!(detail["head"].is_string() && detail["digest"].is_string());
+    let ack = json!({"head":detail["head"],"digest":detail["digest"]});
+    for field in ["head", "digest"] {
+        let mut stale = ack.clone();
+        stale[field] = json!("wrong");
+        let denied = http
+            .post(&endpoint)
+            .header("authorization", format!("Bearer {}", worker_key.trim()))
+            .send_json(stale)
+            .unwrap();
+        assert!(!denied.status().is_success());
+    }
+    w.reject("late-image-after-stale-ack", "worker-d", report);
+    let accepted = http
+        .post(&endpoint)
+        .header("authorization", format!("Bearer {}", worker_key.trim()))
+        .send_json(ack)
+        .unwrap();
+    assert!(accepted.status().is_success());
+}
+
+#[test]
 fn large_captured_image_reaches_only_the_assigned_worker() {
     let (mut w, transcript) = fixture::transcript_fixture();
     let image = "A".repeat(800_000);

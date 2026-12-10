@@ -4,28 +4,34 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 const DROP_FOLLOWUPS: &str = "DROP TABLE IF EXISTS workspace_terminal_followup_compacted_ack; DROP TABLE IF EXISTS workspace_terminal_followup_compacted; DROP TABLE IF EXISTS workspace_terminal_followup_receivers; DROP TABLE IF EXISTS workspace_terminal_followup_heads; DROP TABLE IF EXISTS workspace_terminal_followup_overflow_ack; DROP TABLE IF EXISTS workspace_terminal_followup_overflow; DROP TABLE IF EXISTS workspace_terminal_followups;";
+const DROP_RETIREMENT: &str = "DROP TABLE IF EXISTS workspace_retired_tool_sessions;";
 
-pub(super) fn upgrade_from_15(w: &mut Workspace) {
+fn prepare_downgrade(w: &mut Workspace) -> Connection {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(DROP_FOLLOWUPS).unwrap();
-    db.execute_batch(
-        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_returns; DROP TABLE workspace_promises; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=15;",
-    )
-    .unwrap();
+    db.execute_batch(DROP_RETIREMENT).unwrap();
+    db
+}
+
+fn downgrade(w: &mut Workspace, sql: &str) {
+    let db = prepare_downgrade(w);
+    db.execute_batch(sql).unwrap();
     drop(db);
     w.start();
+}
+
+pub(super) fn upgrade_from_15(w: &mut Workspace) {
+    downgrade(
+        w,
+        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
+    );
 }
 
 fn migrate_fixture(downgrade: &str) -> Workspace {
     let mut w = Workspace::empty();
     w.start();
-    w.stop();
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(DROP_FOLLOWUPS).unwrap();
-    db.execute_batch(downgrade).unwrap();
-    drop(db);
-    w.start();
+    self::downgrade(&mut w, downgrade);
     w
 }
 
@@ -35,9 +41,17 @@ fn open_upgraded(w: &mut Workspace) -> Connection {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     db
+}
+
+fn stopped_fixture() -> (Workspace, Connection) {
+    let mut w = Workspace::empty();
+    w.start();
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    (w, db)
 }
 
 #[test]
@@ -49,7 +63,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for table in [
         "workspace_returns",
@@ -240,7 +254,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -259,7 +273,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -278,7 +292,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row(
@@ -371,7 +385,7 @@ fn schema22_upgrade_adds_linked_correction_queue() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row(
@@ -391,7 +405,7 @@ fn schema23_upgrade_adds_terminal_interpretations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row(
@@ -413,7 +427,7 @@ fn schema24_upgrade_adds_tool_receipts() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM workspace_tool_receipts", [], |r| r
@@ -427,9 +441,7 @@ fn schema24_upgrade_adds_tool_receipts() {
 fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
     let mut w = Workspace::empty();
     w.start();
-    w.stop();
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(DROP_FOLLOWUPS).unwrap();
+    let db = prepare_downgrade(&mut w);
     db.execute_batch("PRAGMA user_version=25;").unwrap();
     db.execute("INSERT INTO workspace_tool_receipts VALUES ('token','actor','session','tool','transcript','digest',42,1)", []).unwrap();
     let before = rows(&db, "workspace_tool_receipts");
@@ -467,10 +479,8 @@ fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
 
 #[test]
 fn schema26_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
-    let mut w = Workspace::empty();
-    w.start();
-    w.stop();
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let (mut w, db) = stopped_fixture();
+    db.execute_batch(DROP_RETIREMENT).unwrap();
     db.execute_batch("DROP TABLE workspace_terminal_followup_compacted_ack; DROP TABLE workspace_terminal_followup_compacted; PRAGMA user_version=26;").unwrap();
     for (id, prior, later) in [("initial", "one", "one"), ("later", "one", "two")] {
         db.execute("INSERT INTO workspace_terminal_followups(id,task,invocation_token,source_actor,provider_session,prior_tool,later_tool,transcript,command_digest,state,head_digest,source_digest,source,reason) VALUES (?1,?1,?1,'actor','session',?2,?3,'transcript','command','ready','head','digest','source','reason')", [id, prior, later]).unwrap();
@@ -528,4 +538,44 @@ fn schema26_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
             0
         );
     }
+}
+
+#[test]
+fn schema27_upgrade_preserves_receipts_and_retirement_history() {
+    let (mut w, db) = stopped_fixture();
+    db.execute_batch("DROP TABLE workspace_retired_tool_sessions; PRAGMA user_version=27;")
+        .unwrap();
+    db.execute("INSERT INTO workspace_tool_receipts VALUES ('token','actor','session','tool','transcript','digest',42,1)", []).unwrap();
+    db.execute("INSERT INTO workspace_tool_claims VALUES ('task','token','actor','session','tool','transcript','digest','request','ready','head',NULL)", []).unwrap();
+    db.execute(
+        "INSERT INTO workspace_tool_closed VALUES ('actor','session','tool')",
+        [],
+    )
+    .unwrap();
+    let tables = [
+        "workspace_tool_receipts",
+        "workspace_tool_claims",
+        "workspace_tool_closed",
+    ];
+    let before: Vec<_> = tables.iter().map(|table| rows(&db, table)).collect();
+    drop(db);
+    let db = open_upgraded(&mut w);
+    for (table, expected) in tables.iter().zip(before) {
+        assert_eq!(rows(&db, table), expected, "{table}");
+    }
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_retired_tool_sessions",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    db.execute("INSERT INTO workspace_retired_tool_sessions VALUES ('session','actor','2026-12-11T00:00:00Z',1,1)", []).unwrap();
+    let retired = rows(&db, "workspace_retired_tool_sessions");
+    drop(db);
+    w.stop();
+    let db = open_upgraded(&mut w);
+    assert_eq!(rows(&db, "workspace_retired_tool_sessions"), retired);
 }

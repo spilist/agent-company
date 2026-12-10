@@ -8,6 +8,7 @@ use std::{path::Path, time::Duration};
 const ARCHIVE: &str = "terminal-source.sqlite3";
 const CAPACITY: i64 = 4096;
 mod compact;
+mod notice;
 type Candidate = (String, String, String, String, String, String, String);
 type ReadRow = (
     String,
@@ -259,74 +260,8 @@ fn capture(
     Ok(Some((head, if sendable { event } else { None }, partial)))
 }
 
-/// Atomically hand one complete bounded observation to its own recipient.
-pub(crate) fn hand(
-    db: &mut Connection,
-    root: &Path,
-    actor: &str,
-    provider: &str,
-    limit: u64,
-) -> Result<Option<String>> {
-    let tx = journal::store::begin(db)?;
-    let session = super::store::load_session(&tx, actor)?;
-    if session.provider_session != provider {
-        return Err("The hook session does not match this credential".into());
-    }
-    let row: Option<(String,String,String,Option<String>,String)> = tx.query_row("SELECT f.id,f.task,f.state,f.source,f.source_digest FROM workspace_terminal_followups f JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE r.session=?1 AND f.state IN ('ready','unknown') AND (r.acknowledged_digest IS NULL OR r.acknowledged_digest!=f.source_digest) ORDER BY f.rowid LIMIT 1",[actor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?;
-    let Some((id, task, state, source, digest)) = row else {
-        return Ok(None);
-    };
-    let text = if state == "ready" {
-        if !verify_source(&tx, root, &id)? {
-            return Err("Follow-up source could not be reverified".into());
-        }
-        let source = source.ok_or("A ready follow-up has no source")?;
-        if storage::digest(source.as_bytes()) != digest {
-            return Err("Follow-up source is damaged".into());
-        }
-        let event: ac_agents::Event = serde_json::from_str(&source)?;
-        if event
-            .content
-            .iter()
-            .any(|part| part["type"] != "text" || !part["text"].is_string())
-        {
-            return Err("Follow-up attachment coverage is unknown".into());
-        }
-        let body = event
-            .content
-            .iter()
-            .filter_map(|part| part["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        format!(
-            "Later terminal context for {task}; relevance is unverified and earlier context may be unknown. Source event: {}\n{body}\n",
-            event.id
-        )
-    } else {
-        if !verify_unknown(&tx, &id)? {
-            return Err("Unknown follow-up status is damaged".into());
-        }
-        format!(
-            "Later terminal context for {task} could not be verified; contents and relevance are unknown.\n"
-        )
-    };
-    if text.len() > usize::try_from(limit)? {
-        return Ok(Some(format!(
-            "Later terminal context for {task} exceeds this hook's limit. Read it using `ac workspace task-followup ENDPOINT CREDENTIAL {task} {id}` and acknowledge its exact head and digest after reading. It remains pending.\n"
-        )));
-    }
-    if !super::generated::followup_ack_allowed(true, true, true, true) {
-        return Ok(None);
-    }
-    tx.execute("UPDATE workspace_terminal_followup_receivers SET acknowledged_digest=?3 WHERE followup=?1 AND session=?2",params![id,actor,digest])?;
-    tx.commit()?;
-    Ok(Some(text))
-}
-
-pub(crate) fn recipients(db: &Connection) -> Result<Vec<String>> {
-    Ok(db.prepare("SELECT DISTINCT r.session FROM workspace_terminal_followups f JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.state IN ('ready','unknown') AND (r.acknowledged_digest IS NULL OR r.acknowledged_digest!=f.source_digest)")?
-        .query_map([],|r|r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
-}
+mod handoff;
+pub(crate) use handoff::{hand, recipients};
 
 pub(crate) fn status(db: &Connection, task: &str) -> Result<Vec<Value>> {
     let mut rows: Vec<Value> = db.prepare("SELECT f.id,f.state,f.head_digest,f.source_digest,f.reason,r.session,r.acknowledged_digest=f.source_digest FROM workspace_terminal_followups f LEFT JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.task=?1 AND f.state!='irrelevant' ORDER BY f.rowid")?

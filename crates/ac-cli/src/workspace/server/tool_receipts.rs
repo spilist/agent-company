@@ -37,3 +37,30 @@ pub(super) async fn close(
     })
     .await
 }
+
+#[derive(Deserialize)]
+pub(super) struct Retire {
+    session: String,
+    #[serde(default)]
+    abandon_unconfirmed: bool,
+}
+
+pub(super) async fn retire(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Json(request): Json<Retire>,
+) -> ApiResult {
+    blocking(move || {
+        let mut db = storage::database(&app.root.join("journal.sqlite3"))?;
+        let tx = journal::store::begin(&mut db)?;
+        let result = workspace::tool_receipts::retire(
+            &tx,
+            &actor.0,
+            &request.session,
+            request.abandon_unconfirmed,
+        )?;
+        tx.commit()?;
+        Ok(result)
+    })
+    .await
+}

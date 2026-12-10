@@ -362,6 +362,13 @@ pub fn tool_hook_may_execute(registration_confirmed: bool) -> bool {
     registration_confirmed
 }
 
+/// A marked supported hook must agree with the controller and have a confirmed receipt.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_hook_marker_allowed(marker_matches_controller: bool, registration_confirmed: bool) -> bool {
+    marker_matches_controller && registration_confirmed
+}
+
 /// A repeated tool observation must preserve its entire original payload and stay open.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -374,6 +381,27 @@ pub fn tool_observation_replay_allowed(same_payload: bool, is_open: bool) -> boo
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn tool_claim_allowed(live: bool, is_open: bool, current_main: bool, bound_provider: bool, unbound: bool, room: bool) -> bool {
     ((((live && is_open) && current_main) && bound_provider) && unbound) && room
+}
+
+/// Finished tasks release active-claim capacity; an unfamiliar phase remains counted.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_claim_counts_capacity(phase: &str) -> bool {
+    !(*phase == *(&"accepted".to_owned())) && !(*phase == *(&"cancelled".to_owned()))
+}
+
+/// A permanent provider-session retirement needs commander authority and no outstanding work.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_session_retirement_allowed(commander: bool, registered: bool, inactive: bool, no_unsettled_receipt: bool, no_pending_claim: bool, no_pending_followup: bool, unconfirmed_safe: bool) -> bool {
+    (((((commander && registered) && inactive) && no_unsettled_receipt) && no_pending_claim) && no_pending_followup) && unconfirmed_safe
+}
+
+/// A retired provider session cannot be bound or register another tool observation.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_session_available(retired: bool) -> bool {
+    !retired
 }
 
 /// A claimed capture may promote while its paired invocation is live or after it closes.
@@ -722,8 +750,12 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "tool_observation_allowed" => tool_observation_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "tool_hook_may_execute" => tool_hook_may_execute(Case::read(&args[0])).show(),
+        "tool_hook_marker_allowed" => tool_hook_marker_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tool_observation_replay_allowed" => tool_observation_replay_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tool_claim_allowed" => tool_claim_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "tool_claim_counts_capacity" => tool_claim_counts_capacity(&<String>::read(&args[0])).show(),
+        "tool_session_retirement_allowed" => tool_session_retirement_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "tool_session_available" => tool_session_available(Case::read(&args[0])).show(),
         "tool_promotion_allowed" => tool_promotion_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "tool_source_access" => tool_source_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "tool_source_full_access" => tool_source_full_access(Case::read(&args[0]), Case::read(&args[1])).show(),
