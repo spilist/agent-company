@@ -439,6 +439,11 @@ theorem a_partition_span_cannot_have_a_gap (cursor start finish total : Nat)
   simp [partitionSpan] at h
   exact h.1.1
 
+/-- Destinations are an explicit unknown or an extant target; refusals need a reason. -/
+def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) : Bool :=
+  if kind == "unknown" then emptyUnknown
+  else (kind == "work" || kind == "answered" || kind == "promise" || kind == "declined") && found && (!(kind == "declined") || hasReason)
+
 /-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
 def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
 
@@ -477,6 +482,7 @@ rust_module rules where
   emit_fn partitionBasis
   emit_fn partitionSpan
   emit_fn partitionComplete
+  emit_fn partitionDestination
   emit_fn historicalSourceKnown
   emit_type Source
   emit_type Identity

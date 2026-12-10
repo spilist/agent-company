@@ -9,7 +9,7 @@ test('phone shows a message partition and returns to unknown after an edit', asy
     await f.apply('fixture-codex', { operation: 'partition', thread: message.thread, source: message.id, digest: message.source.snapshot, previous: null, spans: [{ start: 0, end: new TextEncoder().encode(message.body).length, kind: 'unknown', reference: null, reason: null }] });
     await page.reload();
     await open(page, '첫째 둘째');
-    await expect(pane(page)).toContainText('Recorded parts');
+    await expect(pane(page)).toContainText('Proposed interpretation');
     await expect(pane(page)).toContainText('첫째 둘째” · unknown');
     await f.apply('commander', { operation: 'amend', thread: message.thread, comment: message.id, body: '수정된 글' });
     await page.reload();
