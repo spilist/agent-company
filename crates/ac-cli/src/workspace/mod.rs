@@ -35,6 +35,7 @@ mod owed;
 mod promises;
 mod provider;
 mod readings;
+mod reply_config;
 mod repositories;
 mod server;
 mod source_inventory;
@@ -102,7 +103,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
-reply and resolve read AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL from the environment.
+reply and resolve use the controller's current per-thread route, or the environment variables
+AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
@@ -188,10 +190,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [verb @ ("reply" | "resolve"), thread, body] => {
             crate::journal::store::validate_key(thread)?;
-            let endpoint = std::env::var("AC_WORKSPACE_ENDPOINT")
-                .map_err(|_| "Set AC_WORKSPACE_ENDPOINT to the workspace endpoint")?;
-            let credential = std::env::var("AC_SESSION_CREDENTIAL")
-                .map_err(|_| "Set AC_SESSION_CREDENTIAL to the session credential file")?;
+            let (endpoint, credential) = reply_config::read(thread)?;
             let key = match std::env::var("AC_REPLY_KEY") {
                 Ok(key) => key,
                 Err(std::env::VarError::NotPresent) => {

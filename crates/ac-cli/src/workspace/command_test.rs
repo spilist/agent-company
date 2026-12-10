@@ -1145,3 +1145,39 @@ fn reply_command_uses_configured_identity_and_replays_a_request() {
         1
     );
 }
+
+#[test]
+fn reply_command_uses_the_single_live_thread_route_without_environment() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let routes = w
+        .directory
+        .path()
+        .join("agent-company/replies")
+        .join(&thread);
+    std::fs::create_dir_all(&routes).unwrap();
+    let marker = format!("{}\n{}\n", w.endpoint, w.credential("worker-a").display());
+    std::fs::write(routes.join("controller-a"), &marker).unwrap();
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "reply", &thread, "Using the delivered route"])
+            .env("XDG_RUNTIME_DIR", w.directory.path())
+            .env_remove("AC_WORKSPACE_ENDPOINT")
+            .env_remove("AC_SESSION_CREDENTIAL")
+            .output()
+            .unwrap()
+    };
+    success(send());
+    assert!(
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["body"] == "Using the delivered route" && m["actor"] == "worker-a")
+    );
+    std::fs::write(routes.join("controller-b"), marker).unwrap();
+    let ambiguous = send();
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("Ambiguous reply route"));
+}
