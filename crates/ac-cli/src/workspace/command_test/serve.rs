@@ -267,6 +267,12 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
     std::fs::create_dir_all(checkout.join("docs")).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(checkout.join("docs/public.txt"), "public").unwrap();
+    std::fs::write(
+        checkout.join("docs/readme.md"),
+        "# Hello\n<script>alert(1)</script>",
+    )
+    .unwrap();
+    std::fs::write(checkout.join("docs/image.png"), b"\x89PNG\r\n\x1a\nfixture").unwrap();
     std::fs::write(checkout.join(".secret"), "hidden").unwrap();
     std::fs::write(outside.join("secret.txt"), "outside").unwrap();
     symlink(&outside, checkout.join("escape")).unwrap();
@@ -321,6 +327,28 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
             .any(|entry| [".secret", "escape", "link.txt"]
                 .contains(&entry["name"].as_str().unwrap()))
     );
+    let search: serde_json::Value = request("commander", "repo-files?repo=ac&q=public")
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert_eq!(search["entries"][0]["path"], "docs/public.txt");
+    let markdown: serde_json::Value =
+        request("commander", "repo-file?repo=ac&path=docs%2Freadme.md")
+            .body_mut()
+            .read_json()
+            .unwrap();
+    assert!(
+        markdown["html"]
+            .as_str()
+            .unwrap()
+            .contains("<h1>Hello</h1>")
+    );
+    assert!(!markdown["html"].as_str().unwrap().contains("<script>"));
+    let image: serde_json::Value = request("commander", "repo-file?repo=ac&path=docs%2Fimage.png")
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert_eq!(image["mime"], "image/png");
     let content: serde_json::Value =
         request("commander", "repo-file?repo=ac&path=docs%2Fpublic.txt")
             .body_mut()
