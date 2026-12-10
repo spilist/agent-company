@@ -113,6 +113,16 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
+    let worker_endpoint = format!("http://{address}/agent-company");
+    every(
+        2,
+        state.root.clone(),
+        "resume waiting workers",
+        move |store| super::worker::resume::configured(store, &worker_endpoint),
+    );
+    every(2, state.root.clone(), "integrate reported work", |store| {
+        super::landing::supervisor::configured(store)
+    });
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))

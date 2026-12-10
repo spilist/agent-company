@@ -96,9 +96,18 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
             sortie,
             summary,
             evidence,
+            commit,
             ..
         } => {
             text(summary, "Report summary")?;
+            if let Some(commit) = commit
+                && !((commit.len() == 40 || commit.len() == 64)
+                    && commit
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+            {
+                return Err("Report commit must be a full lowercase Git object ID".into());
+            }
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
@@ -108,6 +117,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 summary: summary.clone(),
                 resume_when: None,
                 evidence: evidence.clone(),
+                commit: commit.clone(),
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -134,6 +144,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 summary: reason.clone(),
                 resume_when: Some(resume_when.clone()),
                 evidence: vec![],
+                commit: None,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

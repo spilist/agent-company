@@ -9,6 +9,7 @@ use std::{
 };
 
 pub mod generated;
+pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
 mod trust_alert;
@@ -125,9 +126,15 @@ fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     Ok(agent.interactive(tree, &files.join("prompt.txt")))
 }
 
-fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
+fn start(
+    store: &Path,
+    endpoint: &str,
+    names: [&str; 5],
+    resume: Option<(&str, &str, Option<&str>)>,
+) -> Result<Value> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
+    let _launch_lock = resume::launch_lock(store, task, resume.is_some())?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
@@ -165,7 +172,14 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
                 .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
         )
     })?;
-    let claim = slots::claim(&checkout, name, "HEAD")?;
+    let commit = resume.and_then(|(_, _, commit)| commit).unwrap_or("HEAD");
+    if commit != "HEAD"
+        && !((commit.len() == 40 || commit.len() == 64)
+            && commit.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err("A repair must name the exact reported commit object".into());
+    }
+    let claim = slots::claim(&checkout, name, commit)?;
     let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
     let files = tree.join(".worker");
     let _ = fs::remove_dir_all(&files);
@@ -176,14 +190,22 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
         store.join(format!("credentials/{name}.key")),
     );
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
-    let prompt = format!(
+    let mut prompt = format!(
         "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
+    if let Some((report, _, Some(commit))) = resume {
+        prompt.push_str(&format!("This checkout starts at reported commit {commit} from {report}; read the task's repair instruction and retain that work.\n"));
+    }
     fs::write(files.join("prompt.txt"), prompt)?;
     let begun = begin(&json!(agent), &tree, &files)?;
     let cwd = begun.cwd.to_string_lossy();
     let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
     let mut record = json!({"task":task,"agent":agent,"request":request});
+    if let Some((report, trigger, commit)) = resume {
+        record["resume_report"] = json!(report);
+        record["resume_trigger"] = json!(trigger);
+        record["resume_commit"] = json!(commit);
+    }
     if let Some(binding) = binding {
         record["account_binding"] = serde_json::to_value(binding)?;
     }
@@ -351,7 +373,7 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
                 json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
             )?;
             if thread["session"] != json!(name) {
-                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task"});
+                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
                 send(starter, "assign", None, assign)?;
             }
             credentials::key(store, Some(name))?;
@@ -449,12 +471,18 @@ fn enter(name: &str) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
-        ["start", store, endpoint, key, name, task, agent, target] => {
-            start(Path::new(store), endpoint, [key, name, task, agent, target])?
-        }
-        ["start", store, endpoint, key, name, task, target] => {
-            start(Path::new(store), endpoint, [key, name, task, "", target])?
-        }
+        ["start", store, endpoint, key, name, task, agent, target] => start(
+            Path::new(store),
+            endpoint,
+            [key, name, task, agent, target],
+            None,
+        )?,
+        ["start", store, endpoint, key, name, task, target] => start(
+            Path::new(store),
+            endpoint,
+            [key, name, task, "", target],
+            None,
+        )?,
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
         ["--help" | "-h"] => {

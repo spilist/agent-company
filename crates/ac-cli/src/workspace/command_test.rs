@@ -374,6 +374,25 @@ impl Workspace {
 }
 
 #[test]
+fn report_records_full_commit_identity_and_rejects_abbreviations() {
+    let w = Workspace::new();
+    w.open();
+    w.apply(
+        "pickup-commit",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let report = |commit: &str| json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup-commit","summary":"Delivered.","evidence":[{"reference":"test","observation":"Result observed."}],"commit":commit});
+    w.reject("short-commit", "worker-a", report("abc123"));
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    w.apply("full-commit", "worker-a", report(commit));
+    assert_eq!(
+        w.show()["journal"]["tasks"][0]["reports"][0]["commit"],
+        commit
+    );
+}
+
+#[test]
 fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_review() {
     let w = Workspace::new();
     w.open();
@@ -751,6 +770,9 @@ mod migration;
 
 #[path = "command_test/delivery.rs"]
 mod delivery;
+
+#[path = "command_test/landing.rs"]
+mod landing;
 
 #[path = "command_test/conversation.rs"]
 mod conversation;

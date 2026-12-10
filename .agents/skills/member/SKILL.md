@@ -61,7 +61,7 @@ When the task cannot be taken, comment why and stop.
 
 1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
 2. Before reporting, have one fresh subagent compare what you built, seen as the commander will see it (on a phone where the task concerns the page), with his original words, and fix what departs.
-3. `report` with one `evidence` entry for each completion condition, the commit, command or file and what you observed there, and a `summary` that names any condition left unmet.
+3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
 With nothing produced, do not report: after a take send `wait`, before one a `comment`, stating plainly that nothing was produced, why, and what was tried.

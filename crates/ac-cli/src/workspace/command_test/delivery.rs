@@ -83,6 +83,15 @@ impl Overlord {
             (200, json!({"text":stand.screen}))
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":[]}))
+        } else if head.starts_with("get /api/quotas ") {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64;
+            (
+                200,
+                json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]}]}),
+            )
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {

@@ -466,3 +466,6 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         "no checkout for repository overlord",
     );
 }
+
+#[path = "worker_resume_test.rs"]
+mod worker_resume_test;

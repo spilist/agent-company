@@ -279,6 +279,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             sortie,
             summary,
             evidence,
+            commit,
         } => run(
             "",
             JournalCommand::Report {
@@ -287,6 +288,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 sortie: sortie.clone(),
                 summary: summary.clone(),
                 evidence: evidence.clone(),
+                commit: commit.clone(),
             },
         ),
         Command::Wait {
@@ -370,6 +372,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             expected,
             session,
             reason,
+            resume_report,
+            resume_trigger,
         } => {
             nonblank(reason, "Assignment rationale")?;
             let current: i64 = db.query_row(
@@ -383,6 +387,31 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if let Target::Task { id } = threads::target(db, thread)? {
                 let task: Task =
                     journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                match (resume_report, resume_trigger) {
+                    (Some(report), Some(trigger)) => {
+                        let repair = task.state.phase == journal::generated::Phase::Reported
+                            && trigger == &super::worker::resume::repair_key(&id, report)
+                            && task
+                                .reports
+                                .iter()
+                                .any(|r| r.id == *report && r.commit.is_some());
+                        if !(task.state.phase == journal::generated::Phase::Waiting || repair)
+                            || task.latest_report.as_deref() != Some(report)
+                            || !super::worker::resume::valid_trigger(db, &id, report, trigger)?
+                        {
+                            return Err(
+                                "Waiting report or restart trigger changed; read it again".into()
+                            );
+                        }
+                    }
+                    (None, None) => (),
+                    _ => {
+                        return Err(
+                            "Restart assignment requires both its waiting report and trigger"
+                                .into(),
+                        );
+                    }
+                }
                 let revision = task.requirements();
                 run(
                     "",
@@ -396,7 +425,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         reason: reason.clone(),
                     },
                 )?;
-            } else if expected.is_some() {
+            } else if expected.is_some() || resume_report.is_some() || resume_trigger.is_some() {
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
