@@ -45,6 +45,7 @@ export interface Workspace {
   conditions?: Condition[];
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
+  retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }

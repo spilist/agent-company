@@ -141,6 +141,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             label,
         } => authority::register(db, session, engine, provider_session, label, at),
         Command::Wip { .. } => super::wip::execute(db, request, at),
+        Command::Retro { .. } => super::retro::execute(db, request),
         Command::Open {
             title,
             body,
