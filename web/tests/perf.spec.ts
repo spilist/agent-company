@@ -46,16 +46,19 @@ test('felt speeds are measured at phone width on the served build', async ({ pag
     expect(boardOpen).toBeLessThan(30_000);
 
     // Composer: zoom, open the post-it input, type until the value shows.
+    // A per-probe nonce keeps the comment probe honest: the store copy may
+    // already contain the substring "hello" from earlier probes.
+    const nonce = `hello-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await f.zoom(page, 'Everything else');
     const t1 = Date.now();
     await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
     const box = page.getByRole('textbox', { name: 'New post-it', exact: true });
     await box.click();
-    await box.pressSequentially('hello', { delay: 0 });
-    await page.waitForFunction(() => {
+    await box.pressSequentially(nonce, { delay: 0 });
+    await page.waitForFunction(expected => {
       const el = document.querySelector('textarea[aria-label="New post-it"]');
-      return el && (el as HTMLTextAreaElement).value === 'hello';
-    });
+      return el && (el as HTMLTextAreaElement).value === expected;
+    }, nonce);
     const keyVisible = Date.now() - t1;
     expect(keyVisible).toBeGreaterThan(0);
     expect(keyVisible).toBeLessThan(30_000);
@@ -66,7 +69,7 @@ test('felt speeds are measured at phone width on the served build', async ({ pag
     let found = false;
     for (let i = 0; i < 50; i++) {
       const data = await (await fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}` } })).json();
-      if (JSON.stringify(data).includes('hello')) { found = true; break; }
+      if (JSON.stringify(data).includes(nonce)) { found = true; break; }
       await new Promise(done => setTimeout(done, 100));
     }
     expect(found).toBe(true);
@@ -89,18 +92,19 @@ test('the trend gate exits 1 exactly when a median crosses 1.5 times the previou
   });
   const now = Date.now();
   const prevAt = new Date(now - 36 * 3600_000).toISOString();
+  const prevAt2 = new Date(now - 37 * 3600_000).toISOString();
   const at = new Date(now).toISOString();
 
   const calm = trendCheck({
     ...base,
-    samples: [sample(prevAt, 1000), sample(at, 1400)],
+    samples: [sample(prevAt2, 1000), sample(prevAt, 1000), sample(at, 1400)],
   });
   expect(calm.code).toBe(0);
   expect(JSON.parse(calm.stdout).alerts).toEqual([]);
 
   const crossing = trendCheck({
     ...base,
-    samples: [sample(prevAt, 1000), sample(at, 2000)],
+    samples: [sample(prevAt2, 1000), sample(prevAt, 1000), sample(at, 2000)],
   });
   expect(crossing.code).toBe(1);
   expect(JSON.parse(crossing.stdout).alerts[0].metric).toBe('board_open_ms');

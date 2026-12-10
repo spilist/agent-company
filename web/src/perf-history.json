@@ -21,5 +21,7 @@
     }
   ],
   "alerts": [],
+  "prev_n": 0,
+  "prev_medians": null,
   "updated_at": "2026-12-10T22:05:00.000Z"
 }

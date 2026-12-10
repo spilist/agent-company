@@ -188,22 +188,23 @@ async function perfProbes(browser) {
     await drawn.getByRole('link', { name: 'Everything else', exact: true }).click();
     await page.getByRole('heading', { level: 1, name: 'Everything else', exact: true }).waitFor({ state: 'visible' });
   }
+  const nonce = `hello-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const tKey = Date.now();
   await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
   const box = page.getByRole('textbox', { name: 'New post-it', exact: true });
   await box.click();
-  await box.pressSequentially('hello', { delay: 0 });
-  await page.waitForFunction(() => {
+  await box.pressSequentially(nonce, { delay: 0 });
+  await page.waitForFunction(expected => {
     const el = document.querySelector('textarea[aria-label="New post-it"]');
-    return el && el.value === 'hello';
-  });
+    return el && el.value === expected;
+  }, nonce);
   perf.keyVisibleMs = Date.now() - tKey;
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const tComment = Date.now();
   let found = false;
   for (let i = 0; i < 50; i++) {
     const data = await state();
-    if (JSON.stringify(data).includes('hello')) { found = true; break; }
+    if (JSON.stringify(data).includes(nonce)) { found = true; break; }
     await new Promise(done => setTimeout(done, 100));
   }
   perf.commentMs = Date.now() - tComment;
@@ -253,13 +254,22 @@ async function main() {
   await writeFile(perfPath, JSON.stringify({ at: new Date().toISOString(), ...perf }, null, 2));
   // Fold the capture into the committed trend history hands free. A fold
   // failure (offline GitHub, missing checkout file) never fails the capture;
-  // the watch check runs the fold's --check between captures.
+  // a regression (exit 1 with alerts) is a signal, not an infra skip.
   try {
     const folded = execFileSync('node', [join(import.meta.dirname, 'scripts/perf-trend.mjs'), perfPath], { encoding: 'utf8' });
     console.log(`perf folded: ${folded.trim().split('\n')[0] ?? ''}`);
   } catch (error) {
-    const stdout = error.stdout ? String(error.stdout).split('\n')[0] : '';
-    console.log(`perf fold skipped: ${error.message}${stdout ? ` (${stdout})` : ''}`);
+    const raw = error.stdout ? String(error.stdout) : '';
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.alerts?.length) {
+        for (const a of parsed.alerts) console.log(`perf regression: ${a.metric} ${a.ratio}x (now ${a.now} vs prev median ${a.prev_median})`);
+      } else {
+        console.log(`perf fold skipped: ${error.message}`);
+      }
+    } catch {
+      console.log(`perf fold skipped: ${error.message}${raw ? ` (${raw.trim().split('\n')[0]})` : ''}`);
+    }
   }
   await writeFile(join(outdir, 'rules.json'), JSON.stringify(report, null, 2));
   const sections = report.screens.map(s => [`## ${s.screen} ${s.size}`, ...s.rules.map(r => `- ${r.pass ? 'pass' : 'FAIL'} ${r.rule}: ${r.actual}`)]);

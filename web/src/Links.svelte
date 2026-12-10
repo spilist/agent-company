@@ -15,7 +15,7 @@
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 ${seconds % 60}초` : `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds % 3600 / 60)}분`;
   const fmtMs = (ms: number | null) => ms === null ? 'no record' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
-  const perf = PERF as { samples?: { at: string; source: string; board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; verify_s?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null; ci_n?: number | null }[]; alerts?: { metric: string; now: number; prev_median: number; ratio: number; at: string }[] };
+  const perf = PERF as { samples?: { at: string; source: string; board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; verify_s?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null; ci_n?: number | null; ci_ids?: number[] }[]; alerts?: { metric: string; now: number; prev_median: number; ratio: number; at: string; n_prev?: number }[]; prev_n?: number; prev_medians?: { board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; verify_s?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null } | null };
   const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
@@ -118,12 +118,16 @@
     <h3>Performance trend</h3>
     {#if (perf.samples?.length ?? 0) > 0}
       {@const latest = perf.samples!.at(-1)!}
+      {@const pm = perf.prev_medians}
       <p class="muted">Felt speeds from installed-build captures; newest {latest.at}, source {latest.source}. Folded with <code>node web/scripts/perf-trend.mjs</code>. A median above 1.5 times its previous window is raised to main as an occurrence.</p>
-      <p class="item"><span>Board open</span><span>{fmtMs(latest.board_open_ms ?? null)}</span></p>
-      <p class="item"><span>Key input visible</span><span>{fmtMs(latest.key_ms ?? null)}</span></p>
-      <p class="item"><span>Comment delivered</span><span>{fmtMs(latest.comment_ms ?? null)}</span></p>
-      <p class="item"><span>make verify wall</span><span>{fmt(latest.verify_s ?? null)}</span></p>
-      <p class="item"><span>CI queue and run medians</span><span>{fmt(latest.ci_queue_s ?? null)} · {fmt(latest.ci_run_s ?? null)}{latest.ci_n ? ` · ${latest.ci_n} runs` : ''}</span></p>
+      <p class="item"><span>Board open</span><span>{fmtMs(latest.board_open_ms ?? null)}{pm?.board_open_ms != null ? ` · prev median ${fmtMs(pm.board_open_ms)}` : ''}</span></p>
+      <p class="item"><span>Key input visible</span><span>{fmtMs(latest.key_ms ?? null)}{pm?.key_ms != null ? ` · prev median ${fmtMs(pm.key_ms)}` : ''}</span></p>
+      <p class="item"><span>Comment delivered</span><span>{fmtMs(latest.comment_ms ?? null)}{pm?.comment_ms != null ? ` · prev median ${fmtMs(pm.comment_ms)}` : ''}</span></p>
+      <p class="item"><span>make verify wall</span><span>{fmt(latest.verify_s ?? null)}{pm?.verify_s != null ? ` · prev median ${fmt(pm.verify_s)}` : ''}</span></p>
+      <p class="item"><span>CI queue and run medians</span><span>{fmt(latest.ci_queue_s ?? null)} · {fmt(latest.ci_run_s ?? null)}{latest.ci_n ? ` · ${latest.ci_n} runs` : ''}{pm ? ` · prev medians ${fmt(pm.ci_queue_s ?? null)} / ${fmt(pm.ci_run_s ?? null)}` : ''}{latest.ci_ids?.length ? ` · runs ${latest.ci_ids.join(', ')}` : ''}</span></p>
+      {#if (perf.prev_n ?? 0) < 2}
+        <p class="muted">No prev window yet (2 needed, have {perf.prev_n ?? 0}).</p>
+      {/if}
       {#if (perf.alerts?.length ?? 0) > 0}
         {#each perf.alerts as alert (alert.metric)}
           <p class="item"><span>{alert.metric} regression</span><span>{alert.now} against a previous median of {alert.prev_median} ({alert.ratio}×) at {alert.at}</span></p>
