@@ -34,7 +34,7 @@ Write each request as a file in `.worker/` and send it with `AC workspace apply 
 
 1. `take` the task; `result.key` of its receipt is your sortie.
 2. Before any work, one `comment` on the task's thread: what you will do, why that moves the goal, and what done will look like for each condition.
-3. Before building, have one fresh subagent read the commander's original words that the task quotes or cites (read them from `show`, not from the requirements' paraphrase) beside your plan, and say where the plan departs from what he said; fix the plan or put the departure on the thread.
+3. Before building, leave the design on this thread in the [Design template](../../../.github/ISSUE_TEMPLATE/Design.md) shape (proposal plus 2 other alternatives, smaller alternative, Rule placement, acceptance), and [critique judgments](../critique/SKILL.md) via two fresh read-only reviews (read the commander's original words from `show` beside the plan; record unavailable and continue only after naming it on thread; a one-line typo or whitespace fix that changes no behavior may self-pass if the risk that makes it low is named; explain why a second review is not independent evidence).
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
 
 When the task cannot be taken, comment why and stop.
@@ -62,7 +62,7 @@ When the task cannot be taken, comment why and stop.
 ## Finish
 
 1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
-2. Before reporting, have one fresh subagent compare what you built, seen as the commander will see it (on a phone where the task concerns the page), with his original words, and fix what departs.
+2. Before reporting, leave [critique judgments](../critique/SKILL.md) of the diff via two fresh read-only reviews on this thread with what you built seen as the commander will see it (on a phone where the task concerns the page) and the commander's original words from `show` or named fallback where `show` lacks the record, and fix what departs.
 3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
