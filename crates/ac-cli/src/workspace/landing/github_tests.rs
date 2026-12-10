@@ -56,3 +56,40 @@ fn update_rejection_is_distinguished_from_unknown_transport_failure() {
     .unwrap();
     assert!(gh.update_branch(1, &"1".repeat(40)).is_err());
 }
+
+#[test]
+fn merge_rejections_are_distinct_from_uncertain_outcomes() {
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("gh");
+    let gh = GitHub {
+        repository: "o/r",
+        executable: &binary,
+    };
+    for status in [405, 409, 422] {
+        fs::write(
+            &binary,
+            format!("#!/bin/sh\ncat >/dev/null\necho 'rejected (HTTP {status})' >&2\nexit 1\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(gh.merge_head(1, &"1".repeat(40)).unwrap().is_none());
+    }
+    fs::write(
+        &binary,
+        "#!/bin/sh\ncat >/dev/null\necho 'network timeout' >&2\nexit 1\n",
+    )
+    .unwrap();
+    assert!(gh.merge_head(1, &"1".repeat(40)).is_err());
+    fs::write(
+        &binary,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\nprintf '%s' '{{\"merged\":true,\"sha\":\"{}\"}}'\n",
+            "2".repeat(40)
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        gh.merge_head(1, &"1".repeat(40)).unwrap(),
+        Some("2".repeat(40))
+    );
+}

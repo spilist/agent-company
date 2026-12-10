@@ -96,6 +96,8 @@ impl GitHub<'_> {
             self.repo()?,
             "--limit",
             "100",
+            "--commit",
+            head,
             "--json",
             "headSha,status,conclusion,databaseId,workflowDatabaseId",
         ]);
@@ -147,12 +149,9 @@ impl GitHub<'_> {
         })
     }
 
-    /// Update branch; only an explicit GitHub 409/422 is a definite rejection.
-    pub fn update_branch(&self, number: u64, head: &str) -> Result<bool> {
-        if number == 0 || !super::oid(head) {
-            return Err("Invalid update request".into());
-        }
-        let path = format!("repos/{}/pulls/{number}/update-branch", self.repo()?);
+    /// Mutation failures are only definitive when GitHub returned a known rejection status.
+    /// A timeout, truncated output or other transport error leaves the outcome unknown.
+    fn mutation(&self, path: &str, body: Value, reject_405: bool) -> Result<Option<Value>> {
         let mut command = Command::new("sh");
         command
             .arg("-c")
@@ -165,45 +164,63 @@ impl GitHub<'_> {
                 "github.com",
                 "--method",
                 "PUT",
-                &path,
+                path,
                 "--input",
                 "-",
             ]);
         let output = super::bounded_nested(
             command,
-            &serde_json::to_vec(&json!({"expected_head_sha":head}))?,
+            &serde_json::to_vec(&body)?,
             std::time::Duration::from_secs(15),
         )?;
         let output = String::from_utf8(output)?;
         let (body, exit) = output
             .rsplit_once("\n__AC_EXIT_")
-            .ok_or("Update result unknown")?;
+            .ok_or("GitHub mutation result unknown")?;
         if exit == "0" {
-            return Ok(true);
+            return Ok(Some(serde_json::from_str(body)?));
         }
-        if body.contains("(HTTP 409)") || body.contains("(HTTP 422)") {
-            return Ok(false);
+        if body.contains("(HTTP 409)")
+            || body.contains("(HTTP 422)")
+            || (reject_405 && body.contains("(HTTP 405)"))
+        {
+            return Ok(None);
         }
-        Err("GitHub update outcome unknown; retain pending marker".into())
+        Err("GitHub mutation outcome unknown; retain pending marker".into())
     }
 
-    pub fn merge_head(&self, number: u64, head: &str) -> Result<String> {
+    /// Explicit 409/422 responses establish that the branch update was rejected.
+    pub fn update_branch(&self, number: u64, head: &str) -> Result<bool> {
+        if number == 0 || !super::oid(head) {
+            return Err("Invalid update request".into());
+        }
+        let path = format!("repos/{}/pulls/{number}/update-branch", self.repo()?);
+        Ok(self
+            .mutation(&path, json!({"expected_head_sha":head}), false)?
+            .is_some())
+    }
+
+    /// None is a confirmed rejection; Err is an uncertain outcome and must keep the fence.
+    pub fn merge_head(&self, number: u64, head: &str) -> Result<Option<String>> {
         if number == 0 || !super::oid(head) {
             return Err("Invalid merge request".into());
         }
-        let response = self.request(
-            "PUT",
-            &format!("repos/{}/pulls/{number}/merge", self.repo()?),
-            Some(json!({"sha":head,"merge_method":"merge"})),
-        )?;
+        let path = format!("repos/{}/pulls/{number}/merge", self.repo()?);
+        let Some(response) =
+            self.mutation(&path, json!({"sha":head,"merge_method":"merge"}), true)?
+        else {
+            return Ok(None);
+        };
         if response["merged"] != true {
             return Err("GitHub did not confirm merge".into());
         }
-        Ok(response["sha"]
-            .as_str()
-            .filter(|s| super::oid(s))
-            .ok_or("Merged SHA missing")?
-            .into())
+        Ok(Some(
+            response["sha"]
+                .as_str()
+                .filter(|s| super::oid(s))
+                .ok_or("Merged SHA missing")?
+                .into(),
+        ))
     }
 }
 

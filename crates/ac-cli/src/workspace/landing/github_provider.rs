@@ -466,7 +466,13 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             }
             round.state = "merging".into();
             config.save_round(&round)?;
-            gh.merge_head(number, head)?;
+            if gh.merge_head(number, head)?.is_none() {
+                // A definitive rejection had no merge effect. Changed heads or bases start
+                // another update round; an unchanged rejected round requests repair.
+                round.state = "rejected".into();
+                round.head = head.into();
+                config.save_round(&round)?;
+            }
             Ok(json!({"ok":true}))
         }
         Some("prepare_install") => {

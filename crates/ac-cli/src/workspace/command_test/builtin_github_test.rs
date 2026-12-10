@@ -139,7 +139,7 @@ os.execv(real,[real]+a)
 import json,pathlib,subprocess,sys
 p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
 head={head:?}; updated={updated:?}; changed={changed:?}; updated_again={updated_again:?}; base={base:?}; merged={merged:?}; mode={mode}
-s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'updates':0,'runs':0,'changed':False,'needs_update':True}}
+s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'updates':0,'runs':0,'changed':False,'needs_update':True,'merge_rejected':False}}
 args=sys.argv[1:]
 with trace.open('a') as f: f.write(json.dumps(args)+'\n')
 def save(): p.write_text(json.dumps(s))
@@ -147,6 +147,7 @@ def pull():
  return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'behind' if s['needs_update'] else 'clean','head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
+ assert '--commit' in args and args[args.index('--commit')+1]==s['head']
  s['runs']+=1
  tested=s['head']
  # Simulate another push while the first successful result is being fetched.
@@ -174,7 +175,11 @@ else:
   save(); result={{'message':'Successfully queued update'}}
  elif path.endswith('/merge') and method=='PUT':
   body=json.load(sys.stdin); assert body['sha']==s['head'] and body['merge_method']=='merge'
-  assert mode in (0,2), 'failed or cancelled CI must not merge'
+  if mode==6:
+   s['merge_rejected']=True; save(); print('Method Not Allowed (HTTP 405)',file=sys.stderr); sys.exit(1)
+  if mode==7 and not s['changed']:
+   s.update(head=changed,changed=True,needs_update=True); save(); print('Conflict (HTTP 409)',file=sys.stderr); sys.exit(1)
+  assert mode in (0,2,7), 'failed or cancelled CI must not merge'
   assert not counter.exists(), 'merge was repeated'; counter.write_text('1')
   s['merged']=True; save(); subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged]); result={{'merged':True,'sha':merged}}
  else: raise Exception((method,path))
@@ -205,7 +210,7 @@ print(json.dumps(result))
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    let stand = if matches!(mode, 1 | 3 | 4 | 5) {
+    let stand = if matches!(mode, 1 | 3 | 4 | 5 | 6) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -317,7 +322,7 @@ print(json.dumps(result))
         observed["updates"].as_u64().unwrap() >= 1,
         "PR must be updated before merge"
     );
-    if mode == 2 {
+    if mode == 2 || mode == 7 {
         assert!(
             observed["updates"].as_u64().unwrap() >= 2,
             "head change must restart update"
@@ -378,4 +383,14 @@ fn builtin_rejected_update_restarts_the_same_reported_work() {
 #[test]
 fn builtin_conflict_restarts_the_same_reported_work() {
     builtin_provider_flow(5);
+}
+
+#[test]
+fn builtin_rejected_merge_restarts_the_same_reported_work() {
+    builtin_provider_flow(6);
+}
+
+#[test]
+fn changed_head_during_merge_restarts_update_before_merge() {
+    builtin_provider_flow(7);
 }
