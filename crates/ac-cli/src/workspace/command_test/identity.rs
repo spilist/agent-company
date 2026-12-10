@@ -1,4 +1,5 @@
 use super::Workspace;
+#[cfg(target_os = "linux")]
 use serde_json::Value;
 
 fn identity(w: &Workspace, headers: &str) -> (String, String) {
@@ -20,6 +21,7 @@ fn get(w: &Workspace, route: &str, headers: &str) -> (String, String) {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn only_the_configured_tailnet_login_receives_the_commander_credential() {
     let w = Workspace::new();
     let name = "Tailscale-User-Login: commander@fixture.test\r\n";
@@ -96,6 +98,18 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
         granted["credential"].as_str().unwrap(),
         std::fs::read_to_string(w.credential("commander")).unwrap()
     );
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn a_host_without_proxy_owner_evidence_never_returns_a_credential() {
+    let w = Workspace::new();
+    let (status, body) = identity(
+        &w,
+        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 100.64.0.1\r\n",
+    );
+    assert!(status.contains("404"), "{status}");
+    assert!(!body.contains("credential\""));
 }
 
 #[test]

@@ -1,0 +1,121 @@
+import { test, expect } from '@playwright/test';
+import { started, open, pane, message } from './comment-fixture.ts';
+
+/** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
+test('every writing field is at least 16px on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = await started(page);
+  try {
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const searchFs = await page.getByRole('textbox', { name: 'Find a conversation' }).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(searchFs), 'Find a conversation must not zoom on focus').toBeGreaterThanOrEqual(16);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await open(page, 'Alpha plan');
+    await message(page).tap();
+    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(msgFs), 'Message must not zoom on focus').toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); await f.close(); }
+});
+
+/** A coarse-pointer device wider than the phone breakpoint (tablet, small touch window) must also stay at 16px. */
+test('composer stays at least 16px on a coarse pointer wider than 650px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 700, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(msgFs), 'Message on a coarse pointer must not zoom on focus').toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); await f.close(); }
+});
+
+/** Writing across the 3s refresh and an arriving reply must keep the text, keep focus out of search, and show no stray syllable. */
+test('writing keeps its text while the board refreshes', async ({ browser }) => {
+  test.setTimeout(60000);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    await message(page).tap();
+    const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    await expect(kbd).toBeVisible();
+    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await kbd.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'Main arrives while you type.' });
+    await page.waitForTimeout(6500);
+    await expect(message(page)).toHaveValue('한');
+    const state = await page.evaluate(() => {
+      const search = document.querySelector('input[aria-label="Find a conversation"]');
+      const ghosts = document.querySelectorAll('.composer [aria-label="Composing"], .composer [aria-label="Answer composing"]').length;
+      return { focusedSearch: document.activeElement === search, searchValue: search ? (search as HTMLInputElement).value : null, ghosts };
+    });
+    expect(state.focusedSearch, 'search never takes focus while writing').toBe(false);
+    expect(state.searchValue).toBe('');
+    expect(state.ghosts, 'no composition is rendered away from the input').toBe(0);
+    await kbd.getByRole('button', { name: 'ㄱ', exact: true }).tap();
+    await kbd.getByRole('button', { name: 'ㅡ', exact: true }).tap();
+    await kbd.getByRole('button', { name: 'ㄹ', exact: true }).tap();
+    await expect(message(page)).toHaveValue('한글');
+  } finally { await context.close(); await f.close(); }
+});
+
+/** Installed PWA: WebKit reports a short visual viewport at rest; the bars must stay at the real bottom. */
+test('installed PWA keeps its bars at the real bottom when no keyboard is up', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  await context.addInitScript(() => {
+    const view = Object.assign(new EventTarget(), { height: innerHeight - 59, offsetTop: 59 });
+    Object.defineProperty(window, 'visualViewport', { value: view });
+    const native = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => query === '(display-mode: standalone)' ? { matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false } : native(query);
+  });
+  const page = await context.newPage();
+  const f = await started(page);
+  try {
+    const rest = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
+    expect(rest, 'a 59px status-bar inset at rest is not a keyboard').toBe('0px');
+    const bar = await page.evaluate(() => {
+      const toolbar = document.querySelector('.side .toolbar');
+      const r = toolbar ? toolbar.getBoundingClientRect() : null;
+      return r ? Math.round(r.bottom) : null;
+    });
+    expect(bar).toBe(844);
+    // A real keyboard-height occlusion with a system field focused must still dock the bars.
+    await page.evaluate(() => {
+      const view = window.visualViewport as unknown as { height: number; offsetTop: number };
+      view.height = 544; view.offsetTop = 0;
+      (window.visualViewport as unknown as EventTarget).dispatchEvent(new Event('resize'));
+    });
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
+    const occluded = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
+    expect(Number.parseFloat(occluded)).toBe(300);
+  } finally { await context.close(); await f.close(); }
+});
+
+/** The narrow phone layout must not overflow or push its bar over the content. */
+test('the phone board has no horizontal overflow or bar overlap', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = await started(page);
+  try {
+    const layout = await page.evaluate(() => {
+      const toolbar = document.querySelector('.side .toolbar');
+      const tr = toolbar ? toolbar.getBoundingClientRect() : null;
+      const stage = document.querySelector('.stage');
+      const hit = stage ? Array.from(stage.querySelectorAll('a, button, h1, h2, p')).some((el) => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        if (!tr || r.width === 0 || r.height === 0) return false;
+        return r.bottom > tr.top && r.top < tr.bottom && r.right > tr.left && r.left < tr.right;
+      }) : false;
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, toolbarBottom: tr ? Math.round(tr.bottom) : null, hit };
+    });
+    expect(layout.overflow).toBeLessThanOrEqual(0);
+    expect(layout.toolbarBottom).toBeLessThanOrEqual(844);
+    expect(layout.hit, 'the side bar must not cover board content').toBe(false);
+  } finally { await context.close(); await f.close(); }
+});
