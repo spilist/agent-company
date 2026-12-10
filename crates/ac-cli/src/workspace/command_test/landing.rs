@@ -227,6 +227,21 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
         merged
     );
     assert!(!w.store.join("landing-install.json").exists());
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let fenced: i64 = db
+            .query_row("SELECT count(*) FROM landing_install_fence", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        if fenced == 0 {
+            break;
+        }
+        assert!(Instant::now() < until, "install fence was not released");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    w.apply("revoke-main-after-install", "commander", json!({"operation":"revoke_commission","commission":"install-commission","reason":"Fixture revocation after completion"}));
 }
 
 #[test]
