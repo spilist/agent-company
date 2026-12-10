@@ -224,6 +224,7 @@ verify:
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
 	@echo "== Rust tests =="; time cargo test --locked
+	@echo "== Muse observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural

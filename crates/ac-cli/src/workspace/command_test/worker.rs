@@ -108,6 +108,11 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         begin(&w, "bad-agent", "not-an-agent", "%1"),
         "not a known agent",
     );
+    refused(begin(&w, "no-muse", "muse", "%1"), "no slot was claimed");
+    assert!(
+        !root.join("slots/1/tree").exists(),
+        "preflight must precede slot claim"
+    );
     refused(
         begin(&w, "bad-window", "codex", "bad"),
         "No window was created",

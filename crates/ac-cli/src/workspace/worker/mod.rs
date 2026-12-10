@@ -100,6 +100,23 @@ fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Val
 }
 
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
+    if agent == "muse" {
+        return Ok(ac_agents::Start {
+            cwd: tree.into(),
+            argv: vec![
+                "muse".into(),
+                "--yolo".into(),
+                "--workspace".into(),
+                tree.as_os_str().into(),
+                format!(
+                    "Read the file {} and do what it says.",
+                    files.join("prompt.txt").display()
+                )
+                .into(),
+            ],
+            env: &[],
+        });
+    }
     let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
     let agent = agent.ok_or("AGENT is not a known agent")?;
     Ok(agent.interactive(tree, &files.join("prompt.txt")))
@@ -123,7 +140,13 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
-    ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
+    if agent == "muse" {
+        if !overlord::muse_available(&base).unwrap_or(false) {
+            return Err("Refused: enable the Muse agent observation extension in overlord before starting a Muse worker; no slot was claimed".into());
+        }
+    } else {
+        ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
+    }
     let slug = repository(&view, &json!(task))?;
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!(
@@ -266,8 +289,14 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {
-            let agent = ac_agents::agent(record["agent"].as_str().unwrap_or_default());
-            let exit = agent.ok_or("AGENT is not a known agent")?.exit();
+            let agent = record["agent"].as_str().unwrap_or_default();
+            let exit = if agent == "muse" {
+                "/exit"
+            } else {
+                ac_agents::agent(agent)
+                    .ok_or("AGENT is not a known agent")?
+                    .exit()
+            };
             let session = named(&view["sessions"], "id", &json!(name));
             let session = session.and_then(|session| session["provider_session"].as_str());
             let refused = match (&status, session) {
