@@ -24,11 +24,12 @@
     syncNote: string;
     hosts?: readonly HostEntry[];
     desktop?: boolean;
+    showPush?: boolean;
     onchange: (next: AppSettings) => void;
     onclose: () => void;
     children?: Snippet;
   }
-  let { settings, syncNote, hosts = [], desktop = false, onchange, onclose, children }: Props = $props();
+  let { settings, syncNote, hosts = [], desktop = false, showPush = true, onchange, onclose, children }: Props = $props();
 
   type SectionId = 'general' | 'voice' | 'extensions';
   const SECTIONS: readonly { id: SectionId; label: string }[] = [
@@ -92,7 +93,7 @@
   let pushHint = $state('');
 
   $effect(() => {
-    void getPushState().then((s) => {
+    if (showPush) void getPushState().then((s) => {
       pushState = s;
     });
     return onEscapeCapture((e) => {
@@ -248,6 +249,7 @@
       <div class="settings-body" bind:this={bodyEl} onscroll={syncActiveSection}>
         <div class="settings-section" bind:this={generalEl}>
           {@render children?.()}
+          {#if showPush}
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Push notifications</span>
@@ -269,6 +271,7 @@
             </button>
           </div>
 
+          {/if}
           <div class="profile-tabs" role="tablist" aria-label="Device typography profile">
             <button
               type="button"

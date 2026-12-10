@@ -56,6 +56,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     }
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByText(/On iPhone or iPad, add this page to your Home Screen/)).toBeVisible();
+    await expect(page.getByText('Push notifications', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/5 notifications are retrying; 4 may have been delivered/)).toBeVisible();
     await expect(page.getByText(/3 notifications were rejected, 2 were dropped/)).toBeVisible();
     const delivery = page.getByRole('combobox', { name: 'Notification delivery' });
