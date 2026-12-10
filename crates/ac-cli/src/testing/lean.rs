@@ -25,6 +25,7 @@ pub fn evaluate_args<T: Serialize, R: DeserializeOwned>(
         "conversations" => "conversationspec".to_owned(),
         "slots" => "slotspec".to_owned(),
         "workspace/duty" => "dutyspec".to_owned(),
+        "workspace/schedule" => "schedulespec".to_owned(),
         _ => format!("{domain}spec"),
     };
     let executable = Path::new(env!("CARGO_MANIFEST_DIR"))

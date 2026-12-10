@@ -79,6 +79,11 @@
       "family_id": "aee382fd950d7319",
       "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "849ebb1882a14911",
+      "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }
