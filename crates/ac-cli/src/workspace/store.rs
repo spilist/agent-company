@@ -252,6 +252,15 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &retro_threads,
     );
     let stats = super::stats::project(&journal);
+    let mut hold_details = std::collections::HashMap::new();
+    for thread in &threads {
+        if let super::types::Target::Task { id } = &thread.thread.target
+            && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
+        {
+            hold_details.insert(id.clone(), detail);
+        }
+    }
+    let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -284,6 +293,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
+        idle_offer,
         retro: super::retro::view(&tx)?,
     })
 }
