@@ -13,7 +13,7 @@ fn discuss(w: &Workspace, key: &str, actor: &str, document: &str) -> String {
 fn grant(w: &Workspace, key: &str, capabilities: Value, scope: Value) {
     w.apply(key,"commander",json!({"operation":"grant","session":"worker-a","scope":scope,"capabilities":capabilities,"source":w.show()["comments"][0]["source"],"reason":"The preserved original authorizes this fixture scope."}));
 }
-fn basis(w: &Workspace, thread: &str) -> Value {
+pub(super) fn basis(w: &Workspace, thread: &str) -> Value {
     w.show()["threads"]
         .as_array()
         .unwrap()

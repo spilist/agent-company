@@ -72,6 +72,14 @@ fn recover_in(tx: &Connection, root: &Path, key: &str) -> Result<Option<String>>
     let reviewed = proposal.basis == publication.basis
         && proposal.digest == publication.digest
         && super::reviews::ready(tx, &proposal)?;
+    if !super::decisions_complete(
+        &proposal.content,
+        &super::decisions_for(tx, &publication.thread)?,
+    ) {
+        let problem = "The Decisions Made section is incomplete. It must list every answered decision with its source. Prepare a new proposal.";
+        resolve(tx, key, "superseded", Some(problem))?;
+        return Ok(Some(problem.into()));
+    }
     let mut observation = files::observe(root, &publication.path, &publication.digest)?;
     let mut decision = generated::decide(
         valid,
