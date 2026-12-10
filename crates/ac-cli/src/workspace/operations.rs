@@ -13,7 +13,6 @@ use crate::{
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
-
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
         return Ok((request.actor == "commander").then_some(Authority::Commander));
@@ -83,6 +82,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     facts.lifecycle &= commander || session;
     super::conversation::authority(db, request, &mut facts)?;
     super::amendments::authority(db, request, &mut facts)?;
+    super::promises::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), &facts) {
         return Err("The authenticated actor lacks authority, routing or current evidence for this operation".into());
     }
@@ -249,6 +249,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(json!({"thread":thread,"comment":request.key}))
         }
+        Command::Promise { .. }
+        | Command::ResolvePromise { .. }
+        | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
         Command::Acknowledge {
             thread,
             comment,
@@ -428,7 +431,6 @@ pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
     }
     Ok(())
 }
-
 pub(super) fn append_comment(
     db: &Connection,
     request: &Request,
@@ -438,7 +440,6 @@ pub(super) fn append_comment(
 ) -> Result<Source> {
     append_with_images(db, request, thread, body, &[], at)
 }
-
 pub(super) fn append_with_images(
     db: &Connection,
     request: &Request,
@@ -463,7 +464,6 @@ pub(super) fn append_with_images(
         snapshot: digest,
     })
 }
-
 /// The preserved record of a message or of an amendment of the message `amends`, and its digest.
 pub(super) fn event(
     request: &Request,

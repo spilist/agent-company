@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
+  import Promises from '../Promises.svelte';
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
   import Decisions from '../Decisions.svelte';
@@ -269,6 +270,7 @@
       {:else if !zoomedBoard}
         {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} />{/if}
         {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+        <Promises {data} {open} />
         <Plots {data} {root} {open} zoom={zoomTo} {outbox} {upload} {loadImage} />
       {:else}
         <Zoom {data} {root} board={zoomedBoard} up={() => zoomTo('')} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />

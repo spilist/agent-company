@@ -1,0 +1,199 @@
+use super::{
+    Result,
+    generated::{self, Facts},
+    operations,
+    types::*,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Serialize)]
+pub struct Promise {
+    id: String,
+    thread: String,
+    actor: String,
+    body: String,
+    source: String,
+    deadline: String,
+    recorded_at: String,
+    status: &'static str,
+    evidence: Option<String>,
+    reason: Option<String>,
+    resolution: Option<String>,
+    overdue: bool,
+}
+
+pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
+    if let Command::ResolvePromise {
+        thread, promise, ..
+    } = &request.command
+    {
+        facts.author = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.id=?1 AND c.thread=?2 AND c.actor=?3)",
+            params![promise, thread, request.actor], |r| r.get(0))?;
+    }
+    Ok(())
+}
+
+pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+    match &request.command {
+        Command::Promise {
+            thread,
+            body,
+            source,
+            deadline,
+        } => {
+            operations::nonblank(body, "Promise")?;
+            let (is_human, same_thread): (bool, bool) = db
+                .query_row(
+                    "SELECT actor='commander',thread=?2 FROM workspace_comments WHERE id=?1",
+                    params![source, thread],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or((false, false));
+            if !generated::promise_allowed(is_human, same_thread, true) {
+                return Err(
+                    "A promise must name a commander message in the same conversation".into(),
+                );
+            }
+            let valid: bool = db.query_row(
+                "SELECT length(?1)=20 AND strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+0 seconds')=?1",
+                [deadline],
+                |r| Ok(r.get::<_, Option<bool>>(0)?.unwrap_or(false)),
+            )?;
+            if !valid {
+                return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
+            }
+            operations::append_comment(db, request, thread, body, at)?;
+            db.execute(
+                "INSERT INTO workspace_promises(id,source,deadline) VALUES (?1,?2,?3)",
+                params![request.key, source, deadline],
+            )?;
+            Ok(json!({"thread":thread,"comment":request.key,"promise":request.key}))
+        }
+        Command::ResolvePromise {
+            thread,
+            promise,
+            evidence,
+            reason,
+        } => {
+            let is_open: bool = db.query_row(
+                "SELECT resolution IS NULL FROM workspace_promises WHERE id=?1",
+                [promise],
+                |r| r.get(0),
+            )?;
+            let has_evidence = evidence.as_ref().is_some_and(|s| !s.trim().is_empty());
+            let has_reason = reason.as_ref().is_some_and(|s| !s.trim().is_empty());
+            if !generated::promise_resolution(is_open, true, has_evidence, has_reason) {
+                return Err("An open promise needs exactly one nonblank evidence reference or withdrawal reason".into());
+            }
+            let body = if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
+                format!("Promise {promise} fulfilled: {e}")
+            } else {
+                format!(
+                    "Promise {promise} withdrawn: {}",
+                    reason.as_deref().unwrap_or_default()
+                )
+            };
+            operations::append_comment(db, request, thread, &body, at)?;
+            db.execute(
+                "UPDATE workspace_promises SET resolution=?2,evidence=?3,reason=?4 WHERE id=?1",
+                params![promise, request.key, evidence, reason],
+            )?;
+            Ok(json!({"thread":thread,"promise":promise,"resolution":request.key}))
+        }
+        Command::MessageOutcome {
+            thread,
+            source,
+            kind,
+            reference,
+        } => {
+            let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
+            if !generated::promise_allowed(source_valid, true, true)
+                || !generated::outcome_kind(kind)
+            {
+                return Err("An outcome needs a commander message in this conversation and a valid outcome kind".into());
+            }
+            let reference_valid: bool = if kind == "work" {
+                db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
+            } else {
+                db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor!='commander' AND length(trim(body))>0)",params![reference,thread],|r|r.get(0))?
+            };
+            if !reference_valid {
+                return Err("Outcome must reference an existing agent response or task created in this conversation".into());
+            }
+            db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,?4,?5)", params![request.key,thread,source,kind,reference])?;
+            Ok(json!({"thread":thread,"source":source,"kind":kind,"reference":reference}))
+        }
+        _ => Err("A promise operation is required".into()),
+    }
+}
+
+pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
+    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
+    let rows = stmt.query_map([], |r| {
+        let evidence: Option<String> = r.get(7)?;
+        let reason: Option<String> = r.get(8)?;
+        let resolution: Option<String> = r.get(9)?;
+        let status = match generated::promise_status(
+            resolution.is_some(),
+            evidence.as_ref().is_some_and(|s| !s.trim().is_empty()),
+        ) {
+            generated::PromiseStatus::Open_ => "open",
+            generated::PromiseStatus::Fulfilled => "fulfilled",
+            generated::PromiseStatus::Withdrawn => "withdrawn",
+        };
+        Ok(Promise {
+            id: r.get(0)?,
+            thread: r.get(1)?,
+            actor: r.get(2)?,
+            body: r.get(3)?,
+            source: r.get(4)?,
+            deadline: r.get(5)?,
+            recorded_at: r.get(6)?,
+            status,
+            evidence,
+            reason,
+            overdue: generated::promise_overdue(
+                resolution.is_none(),
+                u64::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
+                u64::try_from(r.get::<_, i64>(11)?).unwrap_or(0),
+            ),
+            resolution,
+        })
+    })?;
+    Ok(rows
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|p| threads.iter().any(|t| t.id == p.thread))
+        .collect())
+}
+
+#[derive(Serialize)]
+pub struct MessageOutcome {
+    thread: String,
+    source: String,
+    kind: String,
+    reference: String,
+}
+
+pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
+    let mut stmt = db.prepare(
+        "SELECT thread,source,kind,reference FROM workspace_message_outcomes ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(MessageOutcome {
+            thread: r.get(0)?,
+            source: r.get(1)?,
+            kind: r.get(2)?,
+            reference: r.get(3)?,
+        })
+    })?;
+    Ok(rows
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|p| threads.iter().any(|t| t.id == p.thread))
+        .collect())
+}

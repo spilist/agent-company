@@ -38,6 +38,13 @@
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
+      {#if message.actor === 'commander'}
+        {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
+        <p class="outcome">{#if outcomes.length}{#each outcomes as outcome}{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : 'Not doing'} · {outcome.reference} {/each}{:else}No outcome recorded yet{/if}</p>
+        {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
+          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}<br />{promise.body}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
+        {/each}
+      {/if}
       {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
       <details><summary>Source & receipt</summary><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></details>
@@ -45,6 +52,8 @@
   {/each}
 </section>
 <style>
+  .outcome { color: var(--fg-muted); font-size: var(--fs-ui); overflow-wrap: anywhere; margin: 4px 0; }
+  .promise { border-left: 2px solid var(--line-strong); padding-left: 8px; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .message { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: 8px; }.uncovered { border-left: 3px solid var(--line-strong); padding-left: 8px; }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: 6px 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: 6px; }
   .edited { color: var(--fg-muted); font-weight: 600; }.edit { margin-left: auto; background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 4px; }.amend textarea { min-height: 72px; font-size: var(--fs-read); margin: 4px 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: 1px 8px; }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: 8px; margin: 2px 0 4px; }
   @media (max-width: 650px) { .amend textarea { font-size: var(--fs-input); } }

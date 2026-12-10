@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | promise | resolvePromise | messageOutcome
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .promise, .resolvePromise, .messageOutcome]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -35,6 +35,8 @@ def required : Action → List Guard
   | .open | .discuss => [.create]
   | .context | .assign | .revise | .cancel | .hold => [.manage]
   | .comment | .acknowledge => [.participant]
+  | .promise | .messageOutcome => [.participant, .session]
+  | .resolvePromise => [.participant, .session, .author]
   | .observe => [.session]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
@@ -193,7 +195,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .observe => "Observe"
-  | .amend => "Amend"
+  | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -202,6 +204,35 @@ def Guard.name : Guard → String
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
   | .author => "author"
+
+/-- A promise refers to an actual human message in the same conversation. Its author is an agent. -/
+def promiseAllowed (sourceIsCommander sameThread isSession : Bool) : Bool :=
+  sourceIsCommander && sameThread && isSession
+
+/-- An outcome uses an existing response, task or reasoned refusal. -/
+def outcomeKind (kind : String) : Bool :=
+  kind == "answered" || kind == "work" || kind == "declined"
+
+inductive PromiseStatus where
+  | open_ | fulfilled | withdrawn
+  deriving Repr, DecidableEq
+
+def promiseStatus (resolved evidence : Bool) : PromiseStatus :=
+  if !resolved then .open_ else if evidence then .fulfilled else .withdrawn
+
+def promiseOverdue (isOpen : Bool) (deadline now : Nat) : Bool :=
+  isOpen && deadline < now
+
+/-- One open promise can end once, either with evidence or with a reason, never both. -/
+def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=
+  isOpen && owner && ((evidence && !reason) || (!evidence && reason))
+
+theorem promise_cannot_resolve_twice (owner evidence reason : Bool) :
+    promiseResolution false owner evidence reason = false := by simp [promiseResolution]
+
+theorem promise_requires_one_outcome (isOpen owner : Bool) :
+    promiseResolution isOpen owner false false = false ∧ promiseResolution isOpen owner true true = false := by
+  simp [promiseResolution]
 
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
@@ -236,6 +267,9 @@ def Action.fields : Action → List (String × String)
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>")]
+  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
+  | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
+  | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
@@ -369,6 +403,12 @@ rust_module rules where
   emit_fn reviewEligible
   emit_fn reviewReady
   emit_fn fresh
+  emit_fn promiseAllowed
+  emit_fn outcomeKind
+  emit_type PromiseStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn promiseStatus
+  emit_fn promiseOverdue
+  emit_fn promiseResolution
   emit_type Source
   emit_type Identity
   emit_fn identity

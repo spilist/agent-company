@@ -147,6 +147,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             .collect();
         comments.push(comment);
     }
+    let promises = super::promises::project(&tx, &threads)?;
+    let message_outcomes = super::promises::outcomes(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -244,6 +246,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         sessions,
         threads,
         comments,
+        promises,
+        message_outcomes,
         wiki,
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,

@@ -278,6 +278,8 @@ pub struct View {
     /// The repository whose documents `links` lists, or none when the server knows no checkout.
     pub repository: Option<String>,
     pub comments: Vec<Comment>,
+    pub promises: Vec<super::promises::Promise>,
+    pub message_outcomes: Vec<super::promises::MessageOutcome>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
     /// What the viewer wrote and has not sent; nobody else is shown it.

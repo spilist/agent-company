@@ -13,6 +13,7 @@ mod images;
 mod lifecycle;
 mod links;
 mod operations;
+mod promises;
 mod provider;
 mod readings;
 mod server;
