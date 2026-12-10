@@ -15,6 +15,7 @@
     return [...reports, ...pages].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   });
   const ago = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const firstLine = (text: string) => text.trim().split('\n')[0].replace(/\s+/g, ' ').trim();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
 </script>
 
@@ -29,7 +30,7 @@
     {/each}
     {#if products.length}
       <h2 class="secondary">Recent</h2>
-      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
+      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
     {/if}
   {/if}
   {#if board.kind === 'area'}
@@ -57,7 +58,7 @@
   .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 6px; align-items: baseline; }
   .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  .products li { overflow-wrap: anywhere; }
-  .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .products li { overflow-wrap: anywhere; min-width: 0; }
+  .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .canvas { padding: 6px 0; }
 </style>
