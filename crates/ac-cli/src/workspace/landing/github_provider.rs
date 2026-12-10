@@ -256,6 +256,18 @@ impl Config {
     }
 }
 
+fn pull_revisions(remote: &Value) -> Result<(&str, &str)> {
+    let head = remote["head"]["sha"]
+        .as_str()
+        .filter(|v| super::oid(v))
+        .ok_or("Pull head missing")?;
+    let base = remote["base"]["sha"]
+        .as_str()
+        .filter(|v| super::oid(v))
+        .ok_or("Pull base missing")?;
+    Ok((head, base))
+}
+
 fn evaluate(config: &Config, request: &Value) -> Result<Value> {
     let work: Work = serde_json::from_value(request["work"].clone())?;
     crate::journal::store::validate_key(&work.task)?;
@@ -293,14 +305,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             )?;
             let number = pull["number"].as_u64().ok_or("Pull number missing")?;
             let remote = gh.pull(number)?;
-            let head = remote["head"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull head missing")?;
-            let base = remote["base"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull base missing")?;
+            let (head, base) = pull_revisions(&remote)?;
             if pull["head"]["sha"] != head {
                 return Err("Pull changed during observation".into());
             }
@@ -404,14 +409,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             let pull = lookup()?.ok_or("Pull request missing")?;
             let number = pull["number"].as_u64().ok_or("Pull number missing")?;
             let remote = gh.pull(number)?;
-            let head = remote["head"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull head missing")?;
-            let base = remote["base"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull base missing")?;
+            let (head, base) = pull_revisions(&remote)?;
             if request["expected_head"] != head
                 || request["expected_base"] != base
                 || remote["merged"] == true
@@ -443,14 +441,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             let pull = lookup()?.ok_or("Pull request missing")?;
             let number = pull["number"].as_u64().ok_or("Pull number missing")?;
             let remote = gh.pull(number)?;
-            let head = remote["head"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull head missing")?;
-            let base = remote["base"]["sha"]
-                .as_str()
-                .filter(|v| super::oid(v))
-                .ok_or("Pull base missing")?;
+            let (head, base) = pull_revisions(&remote)?;
             config.fenced(&work, head)?;
             let mut round = config.round(&work)?.ok_or("Missing update round")?;
             if round.state != "updated"
