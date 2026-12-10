@@ -1,6 +1,7 @@
 mod amendments;
 mod authority;
 mod board;
+mod brief;
 mod client;
 mod conversation;
 mod credentials;

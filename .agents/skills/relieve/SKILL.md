@@ -44,7 +44,7 @@ Between the first and third request the post is vacant and a new conversation on
 
 `show` must report exactly one commission without `revoked_at`, with `session` equal to `ME`, and no thread with `route_role` `main` and a null `session`.
 Until both hold, say plainly that the main role is not active.
-Then read from the same `show`: `questions` that are current and unanswered, `journal.tasks` not accepted or cancelled, `conditions` whose level is not `ok`, and `delivery.pending` for `ME`, which holds the unread comments of main's conversations.
+Then read `main_brief` in the same `show`: `instructions` split by `standing` (`valid` to follow, `superseded` with its `superseded_texts` never followed, `uncertain` shown as uncertain and never guessed), plus `open_work`, `open_promises`, `waiting_delivery` and `waiting_tasks` in that one place. Also read `questions` that are current and unanswered and `conditions` whose level is not `ok`.
 Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company)'s direction for main.
 
 When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request. Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done. [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
