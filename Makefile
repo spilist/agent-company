@@ -168,6 +168,7 @@ model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),journal,Journal)
 	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)
 	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
+	$(call TLC,$(JOURNAL_SPEC_DIR),rotation,Rotation)
 	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
 	$(MAKE) broken-models SPECS="$(JOURNAL_SPEC_DIR) $(SLOT_SPEC_DIR)"
 
@@ -225,6 +226,7 @@ verify:
 	@time cargo clippy --locked --all-targets -- -D warnings
 	@echo "== Rust tests =="; time cargo test --locked
 	@echo "== Muse observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
+	@echo "== Muse quota =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural

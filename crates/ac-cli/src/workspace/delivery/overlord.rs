@@ -37,9 +37,9 @@ fn agent(seconds: u64) -> ureq::Agent {
         .into()
 }
 
-fn read_sessions<T: serde::de::DeserializeOwned>(base: &str) -> Result<T> {
+fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
     let mut response = agent(2)
-        .get(format!("{base}/api/sessions?watcher=1"))
+        .get(format!("{base}/api/{path}"))
         .header("x-overlord", "ac")
         .call()?;
     if !response.status().is_success() {
@@ -49,22 +49,19 @@ fn read_sessions<T: serde::de::DeserializeOwned>(base: &str) -> Result<T> {
 }
 
 pub fn sessions(base: &str) -> Result<Vec<Pane>> {
-    Ok(read_sessions::<Sessions>(base)?.sessions)
+    Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
 }
 
 pub fn sidebar(base: &str) -> Result<Value> {
-    read_sessions(base)
+    read(base, "sessions?watcher=1")
+}
+
+pub fn quotas(base: &str) -> Result<Value> {
+    read(base, "quotas")
 }
 
 pub fn muse_available(base: &str) -> Result<bool> {
-    let mut response = agent(2)
-        .get(format!("{base}/api/capabilities"))
-        .header("x-overlord", "ac")
-        .call()?;
-    if !response.status().is_success() {
-        return Err(format!("overlord answered {}", response.status()).into());
-    }
-    let caps: Value = response.body_mut().read_json()?;
+    let caps: Value = read(base, "capabilities")?;
     Ok(caps["extensions"].as_array().is_some_and(|extensions| {
         extensions.iter().any(|e| {
             e["id"] == "muse"

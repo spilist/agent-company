@@ -140,6 +140,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             provider_session,
             label,
         } => authority::register(db, session, engine, provider_session, label, at),
+        Command::Wip { .. } => super::wip::execute(db, request, at),
         Command::Open {
             title,
             body,
@@ -148,6 +149,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             consumer,
             repository,
         } => {
+            super::wip::require_room(db)?;
             if let Some(session) = session {
                 store::load_session(db, session)?;
             }

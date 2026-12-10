@@ -115,6 +115,7 @@ Neither operation erases previous interpretations or manufactures human acceptan
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, while new input in its own thread does.
 
+`wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
@@ -202,6 +203,7 @@ Stop writers, retain a consistent backup of the complete store and matching rele
 Schema 12 reduces a delivery attempt to when it was sent and seen, as the [delivery contract](<delivery/Delivery Contract.md>) states.
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
+Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
 The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
