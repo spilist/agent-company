@@ -74,7 +74,10 @@ pub fn promise_outcome_kind(kind: &str) -> bool {
 /// A bound outcome can be judged when its kind is known, its record exists, and
 /// its phase (for a task) names a phase. An unbound promise is always checkable:
 /// a human judges its evidence at resolution. The phase name itself is read from
-/// the store in Rust; the rule takes its validity as a fact.
+/// the store in Rust; the rule takes its validity as a fact. For a commit, the
+/// record counts as existing only when the promise's repository checkout knows the
+/// commit and its git answers whether the commit is on the named main branch;
+/// without that checkout or answer, the condition is wrong and stays unjudged.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn promise_outcome_checkable(bound: bool, kind_valid: bool, ref_found: bool, phase_valid: bool) -> bool {
@@ -82,8 +85,8 @@ pub fn promise_outcome_checkable(bound: bool, kind_valid: bool, ref_found: bool,
 }
 
 /// A checkable outcome holds when its record matches what the promise bound:
-/// the task has reached the phase, the comment exists, or the commit is well-formed
-/// and is the bound reference.
+/// the task has reached the phase, the comment exists, or the commit has entered
+/// the named main branch of the promise's repository checkout.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn promise_outcome_holds(checkable: bool, matched: bool) -> bool {

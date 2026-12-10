@@ -128,7 +128,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
                 let (kind, bound_ref, phase): (Option<String>, Option<String>, Option<String>) =
                     db.query_row("SELECT outcome_kind,outcome_reference,outcome_phase FROM workspace_promises WHERE id=?1", [promise], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-                let read = outcome_read(db, &kind, &bound_ref, &phase)?;
+                let read = outcome_read(db, thread, &kind, &bound_ref, &phase)?;
                 if !read.checkable {
                     return Err("The bound outcome cannot be checked; fix the condition or withdraw the promise".into());
                 }
@@ -256,6 +256,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
         let mut promise = row?;
         let read = outcome_read(
             db,
+            &promise.thread,
             &promise.outcome_kind,
             &promise.outcome_reference,
             &promise.outcome_phase,

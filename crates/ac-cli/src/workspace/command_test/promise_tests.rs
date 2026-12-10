@@ -320,3 +320,147 @@ fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
     w.apply("correct-again", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A further revision."}));
     assert!(owed(w.show()).is_some());
 }
+
+fn git(directory: &std::path::Path, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(identity)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// A checkout with main at `base` and a feature commit `feature` not on main.
+fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String, String) {
+    let repo = w.directory.path().join("checkout");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-b", "main"]);
+    std::fs::write(repo.join("base.txt"), "base\n").unwrap();
+    git(&repo, &["add", "base.txt"]);
+    git(&repo, &["commit", "-m", "base"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["checkout", "-b", "feature"]);
+    std::fs::write(repo.join("feature.txt"), "feature\n").unwrap();
+    git(&repo, &["add", "feature.txt"]);
+    git(&repo, &["commit", "-m", "feature"]);
+    let feature = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", &base]);
+    (repo, base, feature)
+}
+
+#[test]
+fn a_commit_not_on_main_stays_open_then_closes_on_main() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (repo, base, feature) = commit_checkout(&w);
+    // The promise's conversation is about main, so its repository is ac,
+    // whose checkout this test maps to the fixture repository.
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": repo}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-commit", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the commit on main.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["checkable"], true);
+    assert_eq!(bound["outcome_holds"], false);
+    // A later write must not silently close it: the commit is known to the
+    // checkout but is not an ancestor of origin/main yet.
+    w.apply(
+        "later-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A later note."}),
+    );
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["outcome_holds"], false);
+    // Once the commit enters main, the next write closes only its promise.
+    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
+    w.apply(
+        "merged-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Merged."}),
+    );
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "fulfilled");
+    assert_eq!(bound["evidence"], feature);
+    assert_eq!(bound["resolution"], "auto-close-promise-commit");
+    assert_eq!(base.len(), 40);
+}
+
+#[test]
+fn a_commit_already_on_main_closes_only_after_the_binding_write() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (repo, _base, feature) = commit_checkout(&w);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": repo}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-landed", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the landed commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
+    // The binding write itself does not close it.
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-landed");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["outcome_holds"], true);
+    // The next write observes the exactly matching outcome and closes it.
+    w.apply(
+        "later-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A later note."}),
+    );
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-landed");
+    assert_eq!(bound["status"], "fulfilled");
+    assert_eq!(bound["evidence"], feature);
+}
+
+#[test]
+fn a_commit_without_a_checkout_or_git_answer_stays_uncheckable() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (repo, _base, feature) = commit_checkout(&w);
+    // No checkout for ac: the mapped folder does not exist.
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": w.directory.path().join("absent")}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see a commit with no checkout.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-missing");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["checkable"], false);
+    // Resolving with that reference is refused while the condition is wrong.
+    w.reject("resolve-missing", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-missing","evidence":feature,"reason":null}));
+    assert_eq!(w.show()["promises"][0]["status"], "open");
+    // With a checkout but a commit the checkout does not know, git cannot
+    // answer either, so it stays open and uncheckable.
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": repo}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-unknown", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":"0123456789abcdef0123456789abcdef01234567"}));
+    let view = w.show();
+    let unknown = bound_promise(&view, "promise-unknown");
+    assert_eq!(unknown["status"], "open");
+    assert_eq!(unknown["checkable"], false);
+}

@@ -1,6 +1,7 @@
 use super::{Result, promise_generated};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
+use std::path::Path;
 
 const PHASES: &[&str] = &[
     "ready",
@@ -18,8 +19,66 @@ pub(crate) struct OutcomeRead {
     pub(crate) holds: bool,
 }
 
+/// The repository a promise's outcome is judged in: the repository of the
+/// work its conversation is about (its thread's target task, else mission),
+/// else the home repository. A conversation about main belongs to the home
+/// repository. This is the same repository its task's worker starts in.
+fn outcome_repository(db: &Connection, thread: &str) -> String {
+    use super::repositories::generated;
+    use super::types::Target;
+    use crate::journal::types::{Mission, Task};
+    match super::threads::target(db, thread).ok() {
+        Some(Target::Task { id }) => {
+            let task: Option<Task> =
+                crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id).ok();
+            let mission: Option<Mission> = task.as_ref().and_then(|task| {
+                crate::journal::store::load(
+                    db,
+                    "SELECT document FROM missions WHERE id=?1",
+                    &task.mission,
+                )
+                .ok()
+            });
+            generated::repository_of(
+                &task.and_then(|task| task.repository),
+                &mission.and_then(|mission| mission.repository),
+            )
+        }
+        Some(Target::Mission { id }) => {
+            let mission: Option<Mission> =
+                crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", &id)
+                    .ok();
+            generated::repository_of(&None, &mission.and_then(|mission| mission.repository))
+        }
+        _ => generated::home(),
+    }
+}
+
+/// Whether the commit `reference` has entered origin/main in the checkout at
+/// `checkout`. `Some(true)` when git answers the commit is an ancestor of
+/// origin/main, `Some(false)` when it answers it is not, `None` when git
+/// cannot answer at all (the commit is unknown here, origin/main is missing,
+/// or git failed) and the outcome stays unjudged.
+fn commit_on_main(checkout: &Path, reference: &str) -> Option<bool> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(checkout)
+        .args(["merge-base", "--is-ancestor", reference, "origin/main"])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .ok()?;
+    match output.status.code() {
+        Some(0) => Some(true),
+        Some(1) => Some(false),
+        _ => None,
+    }
+}
+
 pub(crate) fn outcome_read(
     db: &Connection,
+    thread: &str,
     kind: &Option<String>,
     reference: &Option<String>,
     phase: &Option<String>,
@@ -66,7 +125,17 @@ pub(crate) fn outcome_read(
         }
         "commit" => {
             let hash = ref_value.len() == 40 && ref_value.bytes().all(|c| c.is_ascii_hexdigit());
-            (hash, hash, true)
+            if !hash {
+                (false, false, true)
+            } else {
+                let slug = outcome_repository(db, thread);
+                match super::repositories::checkout(&slug)
+                    .and_then(|dir| commit_on_main(&dir, ref_value))
+                {
+                    Some(on_main) => (true, on_main, true),
+                    None => (false, false, true),
+                }
+            }
         }
         _ => (false, false, true),
     };
@@ -98,7 +167,7 @@ pub(crate) fn close_matching_outcomes(db: &Connection, at: &str, skip: Option<&s
         if Some(id.as_str()) == skip {
             continue;
         }
-        let read = outcome_read(db, &kind, &reference, &phase)?;
+        let read = outcome_read(db, &thread, &kind, &reference, &phase)?;
         if !promise_generated::promise_auto_close(
             true,
             reference.is_some(),
