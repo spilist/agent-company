@@ -34,6 +34,8 @@ mod links;
 mod operations;
 mod owed;
 mod partition;
+mod promise_generated;
+mod promise_outcomes;
 mod promises;
 mod provider;
 mod push;
@@ -68,6 +70,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("landing", landing::generated::rule),
             ("rotation", worker::rotation_generated::rule),
             ("workspace", generated::rule),
+            ("promise", promise_generated::rule),
             ("compose", drafts::generated::rule),
             ("repository", repositories::generated::rule),
         ],

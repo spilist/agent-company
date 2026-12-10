@@ -80,6 +80,15 @@ fn a_wrong_outcome_condition_stays_open_and_visible() {
     let kind = bound_promise(&view, "promise-kind");
     assert_eq!(kind["status"], "open");
     assert_eq!(kind["checkable"], false);
+    // A later write must not silently close either wrong condition.
+    w.apply(
+        "later-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A later note."}),
+    );
+    let view = w.show();
+    assert_eq!(bound_promise(&view, "promise-wrong")["status"], "open");
+    assert_eq!(bound_promise(&view, "promise-kind")["status"], "open");
 }
 
 #[test]
@@ -95,7 +104,9 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let bound = bound_promise(&view, "promise-match");
     assert_eq!(bound["checkable"], true);
     assert_eq!(bound["outcome_holds"], false);
-    // The matching event: the task reaches the bound phase.
+    // The matching event: the task reaches the bound phase. The accept
+    // write observes it and closes only its promise, leaving the record id
+    // as evidence on the closed promise.
     let expected = thread(&w, &task)["basis"]["task"]["expected"].clone();
     let pickup = w.apply(
         "task-take",
@@ -107,16 +118,16 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     w.apply("task-accept", "worker-b", json!({"operation":"assess","task":task,"expected":thread(&w, &task)["basis"]["task"]["expected"],"report":"ws-task-report","verdict":"accept","summary":"The named technical consumer observed the result.","evidence":[{"reference":"fixture","observation":"Original bytes and actor are preserved."}]}));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
-    assert_eq!(bound["outcome_holds"], true);
-    // Until the owner records it, both promises remain open.
-    assert_eq!(bound["status"], "open");
-    w.apply("promise-resolve", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-match");
     let other = bound_promise(&view, "promise-other");
     assert_eq!(bound["status"], "fulfilled");
+    assert_eq!(bound["evidence"], task);
+    // The close leaves a resolution comment naming the record.
+    assert_eq!(bound["resolution"], "auto-close-promise-match");
+    // The other promise bound elsewhere stays open and uncheckable.
     assert_eq!(other["status"], "open");
     assert_eq!(other["checkable"], false);
+    // An already closed promise cannot be resolved again.
+    w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
 }
 
 #[test]
@@ -150,6 +161,41 @@ fn rebinding_a_condition_rejudges_without_duplicate_alert_or_silent_close() {
     // The fixed condition can now be resolved; the closed promise cannot be rebound.
     w.apply("resolve-fixed", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-rebind","evidence":"later-note","reason":null}));
     w.reject("rebind-closed", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-rebind","outcome_kind":"comment","outcome_reference":"later-note","outcome_phase":null}));
+}
+
+#[test]
+fn a_rebound_matching_outcome_stays_open_then_closes_on_the_next_write() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("promise-late", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the later note.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"not-yet-written"}));
+    // Fixing the condition is not itself a silent close: the rebind write
+    // leaves the promise open even though the comment already exists.
+    w.apply(
+        "write-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"The later note."}),
+    );
+    let view = w.show();
+    let late = bound_promise(&view, "promise-late");
+    // not-yet-written never existed, so it stays open and uncheckable.
+    assert_eq!(late["status"], "open");
+    assert_eq!(late["checkable"], false);
+    w.apply("fix-to-note", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-late","outcome_kind":"comment","outcome_reference":"write-note","outcome_phase":null}));
+    let view = w.show();
+    let late = bound_promise(&view, "promise-late");
+    // The rebind write itself must not close it.
+    assert_eq!(late["status"], "open");
+    assert_eq!(late["outcome_holds"], true);
+    // The next write observes the exactly matching record and closes it.
+    w.apply(
+        "after-fix",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"One more note."}),
+    );
+    let view = w.show();
+    let late = bound_promise(&view, "promise-late");
+    assert_eq!(late["status"], "fulfilled");
+    assert_eq!(late["evidence"], "write-note");
 }
 
 #[test]

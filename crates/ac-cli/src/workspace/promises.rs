@@ -1,7 +1,5 @@
 use super::{
-    Result,
-    generated::{self, Facts},
-    operations,
+    Result, generated::Facts, operations, promise_generated, promise_outcomes::outcome_read,
     types::*,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -58,79 +56,6 @@ fn nonblank_outcome(value: &Option<String>, name: &str) -> Result<()> {
     Ok(())
 }
 
-const PHASES: &[&str] = &[
-    "ready",
-    "running",
-    "waiting",
-    "reported",
-    "accepted",
-    "cancelled",
-];
-
-/// What a stored outcome reads against the live store: whether it can be
-/// judged at all and whether what it bound has happened.
-struct OutcomeRead {
-    checkable: bool,
-    holds: bool,
-}
-
-fn outcome_read(
-    db: &Connection,
-    kind: &Option<String>,
-    reference: &Option<String>,
-    phase: &Option<String>,
-) -> Result<OutcomeRead> {
-    let kind_str: Option<&str> = kind.as_deref().map(str::trim);
-    let ref_str: Option<&str> = reference.as_deref().map(str::trim);
-    let phase_str: Option<&str> = phase.as_deref().map(str::trim);
-    if kind_str.is_none_or(|k| k.is_empty()) || ref_str.is_none_or(|s| s.is_empty()) {
-        let bound =
-            kind_str.is_some_and(|k| !k.is_empty()) || ref_str.is_some_and(|r| !r.is_empty());
-        return Ok(OutcomeRead {
-            checkable: generated::promise_outcome_checkable(bound, false, false, false),
-            holds: false,
-        });
-    }
-    let kind_value = kind_str.unwrap();
-    let ref_value = ref_str.unwrap();
-    let kind_valid = generated::promise_outcome_kind(kind_value);
-    let (found, matched, phase_valid): (bool, bool, bool) = match kind_value {
-        "task" => {
-            let row: Option<Option<String>> = db
-                .query_row(
-                    "SELECT json_extract(document,'$.state.phase') FROM tasks WHERE id=?1",
-                    [ref_value],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            match row {
-                Some(phase_row) => {
-                    let task_phase = phase_row.as_deref().unwrap_or("");
-                    let valid = phase_str.is_some_and(|p| PHASES.contains(&p));
-                    (true, valid && task_phase == phase_str.unwrap(), valid)
-                }
-                None => (false, false, phase_str.is_some_and(|p| PHASES.contains(&p))),
-            }
-        }
-        "comment" => {
-            let found: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
-                [ref_value],
-                |r| r.get(0),
-            )?;
-            (found, found, true)
-        }
-        "commit" => {
-            let hash = ref_value.len() == 40 && ref_value.bytes().all(|c| c.is_ascii_hexdigit());
-            (hash, hash, true)
-        }
-        _ => (false, false, true),
-    };
-    let checkable = generated::promise_outcome_checkable(true, kind_valid, found, phase_valid);
-    let holds = generated::promise_outcome_holds(checkable, matched);
-    Ok(OutcomeRead { checkable, holds })
-}
-
 pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Promise {
@@ -154,7 +79,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 )
                 .optional()?
                 .unwrap_or((false, false));
-            if !generated::promise_allowed(is_human, same_thread, true) {
+            if !promise_generated::promise_allowed(is_human, same_thread, true) {
                 return Err(
                     "A promise must name a commander message in the same conversation".into(),
                 );
@@ -197,7 +122,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             )?;
             let has_evidence = evidence.as_ref().is_some_and(|s| !s.trim().is_empty());
             let has_reason = reason.as_ref().is_some_and(|s| !s.trim().is_empty());
-            if !generated::promise_resolution(is_open, true, has_evidence, has_reason) {
+            if !promise_generated::promise_resolution(is_open, true, has_evidence, has_reason) {
                 return Err("An open promise needs exactly one nonblank evidence reference or withdrawal reason".into());
             }
             if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
@@ -207,7 +132,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 if !read.checkable {
                     return Err("The bound outcome cannot be checked; fix the condition or withdraw the promise".into());
                 }
-                if !generated::evidence_matches_bound(
+                if !promise_generated::evidence_matches_bound(
                     bound_ref.is_some(),
                     bound_ref.as_deref().unwrap_or(""),
                     e,
@@ -219,7 +144,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 }
                 let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1) OR EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)", [e], |r| r.get(0))?;
                 let hash = e.len() == 40 && e.bytes().all(|c| c.is_ascii_hexdigit());
-                if !generated::evidence_reference(exists, hash) {
+                if !promise_generated::evidence_reference(exists, hash) {
                     return Err("Evidence must be an existing task or comment ID or a full 40-character commit ID".into());
                 }
             }
@@ -253,7 +178,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 [promise],
                 |r| r.get(0),
             )?;
-            if !generated::promise_rebind(is_open, true) {
+            if !promise_generated::promise_rebind(is_open, true) {
                 return Err("Only an open promise of its owner can be rebound".into());
             }
             db.execute(
@@ -291,15 +216,15 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
         let evidence: Option<String> = r.get(7)?;
         let reason: Option<String> = r.get(8)?;
         let resolution: Option<String> = r.get(9)?;
-        let status = match generated::promise_status(
+        let status = match promise_generated::promise_status(
             resolution.is_some(),
             evidence.as_ref().is_some_and(|s| !s.trim().is_empty()),
         ) {
-            generated::PromiseStatus::Open_ => "open",
-            generated::PromiseStatus::Fulfilled => "fulfilled",
-            generated::PromiseStatus::Withdrawn => "withdrawn",
+            promise_generated::PromiseStatus::Open_ => "open",
+            promise_generated::PromiseStatus::Fulfilled => "fulfilled",
+            promise_generated::PromiseStatus::Withdrawn => "withdrawn",
         };
-        let overdue = generated::promise_overdue(
+        let overdue = promise_generated::promise_overdue(
             resolution.is_none(),
             u64::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
             u64::try_from(r.get::<_, i64>(11)?).unwrap_or(0),
@@ -337,7 +262,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
         )?;
         promise.checkable = read.checkable;
         promise.outcome_holds = read.holds;
-        promise.alert = generated::promise_overdue_alert(
+        promise.alert = promise_generated::promise_overdue_alert(
             promise.status == "open",
             promise.overdue,
             promise.notified_at.is_some(),
@@ -393,13 +318,15 @@ pub fn link_outcome(
     reason: Option<&str>,
 ) -> Result<()> {
     let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
-    if !generated::promise_allowed(source_valid, true, true) || !generated::outcome_kind(kind) {
+    if !promise_generated::promise_allowed(source_valid, true, true)
+        || !promise_generated::outcome_kind(kind)
+    {
         return Err(
             "An outcome needs a commander message in this conversation and a valid outcome kind"
                 .into(),
         );
     }
-    if !generated::outcome_reason(
+    if !promise_generated::outcome_reason(
         kind == "declined",
         reason.is_some_and(|s| !s.trim().is_empty()),
     ) {
@@ -432,7 +359,7 @@ pub fn overdue_tag(db: &Connection) -> Result<String> {
     let mut stmt = db.prepare("SELECT resolution IS NULL, CAST(strftime('%s',deadline) AS INTEGER), CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises ORDER BY id")?;
     let values = stmt
         .query_map([], |r| {
-            Ok(generated::promise_overdue(
+            Ok(promise_generated::promise_overdue(
                 r.get(0)?,
                 u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
                 u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
@@ -457,7 +384,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if outcome.is_some() && in_reply_to.is_none() {
         return Err("A response outcome needs its commander message".into());
     }
-    if !generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
+    if !promise_generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
         return Err("A reply outcome must be answered or declined".into());
     }
     operations::append_with_images(
