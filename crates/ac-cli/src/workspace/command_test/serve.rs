@@ -82,6 +82,7 @@ impl Workspace {
                 server.env("AC_LANDING_GITHUB_GH", root.join("builtin-bin/gh"));
                 server.env("AC_LANDING_GITHUB_GIT", root.join("builtin-bin/git"));
                 server.env("AC_LANDING_MANAGED_INSTALL", "1");
+                server.env("AC_LANDING_REVIEW_CMD", root.join("builtin-bin/reviewer"));
                 server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
                 server.env("AC_LANDING_SYSTEMCTL", root.join("fake-systemctl"));
                 server.env("AC_STORE", &self.store);

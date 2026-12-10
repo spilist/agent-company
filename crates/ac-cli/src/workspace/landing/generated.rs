@@ -30,6 +30,54 @@ pub fn ci_success(current: bool, ci: &Option<String>) -> bool {
     current && (*ci == *(&Some("success".to_owned())))
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn main_red(main_ci: &Option<String>) -> bool {
+    *main_ci == *(&Some("failure".to_owned()))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn infra_failure(ci: &Option<String>) -> bool {
+    ((*ci == *(&Some("cancelled".to_owned()))) || (*ci == *(&Some("startup_failure".to_owned())))) || (*ci == *(&Some("timed_out".to_owned())))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_failure(ci: &Option<String>) -> bool {
+    *ci == *(&Some("failure".to_owned()))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_blocked(review: &Option<String>) -> bool {
+    *review == *(&Some("blocker".to_owned()))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_passed(review: &Option<String>) -> bool {
+    *review == *(&Some("pass".to_owned()))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn rerun_allowed(attempts: u64) -> bool {
+    attempts < 1
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn conflict_resume_allowed(rounds: u64) -> bool {
+    rounds < 3
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_allowed(rounds: u64) -> bool {
+    rounds < 2
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub present: bool,
@@ -48,24 +96,29 @@ pub enum Action {
     Retry,
     Merge,
     Enqueue,
-    Update,
     Install,
     Done,
+    Rerun,
 }
 
-/// SHA rounds are eligible only when a successful update recorded the same head and base
-/// as the current observation. CI is attributed to that recorded head by the adapter.
+/// The built-in GitHub adapter merges the exact head without an update round.
+/// CI on the pull request already covers the merged result, so a changed head
+/// retires the attempt and a red main freezes merges. Runner, install, cancel
+/// and timeout are infra and rerun once on the same head; a test failure never
+/// reruns and is reported with its run identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShaFacts {
     pub present: bool,
     pub merged: bool,
     pub installed: bool,
     pub merging: bool,
-    pub update_rejected: bool,
     pub conflict: bool,
-    pub updated: bool,
-    pub updating: bool,
     pub current: bool,
+    pub main_red: bool,
+    pub rerun_attempted: bool,
+    pub review_blocked: bool,
+    pub review_passed: bool,
+    pub already_failing: bool,
     pub ci: Option<String>,
 }
 
@@ -82,14 +135,20 @@ pub fn sha_action(f: &ShaFacts) -> Action {
         }
     } else if f.merging {
         Action::Wait
-    } else if f.update_rejected || f.conflict {
+    } else if f.conflict || f.review_blocked {
         Action::Retry
-    } else if f.updating {
+    } else if !f.review_passed || !f.current {
         Action::Wait
-    } else if !f.updated || !f.current {
-        Action::Update
-    } else if (*(&f.ci) == *(&Some("failure".to_owned()))) || (*(&f.ci) == *(&Some("cancelled".to_owned()))) {
+    } else if infra_failure(&f.ci) && !f.rerun_attempted {
+        Action::Rerun
+    } else if infra_failure(&f.ci) {
         Action::Retry
+    } else if test_failure(&f.ci) && f.already_failing {
+        Action::Wait
+    } else if test_failure(&f.ci) {
+        Action::Retry
+    } else if f.main_red {
+        Action::Wait
     } else if *(&f.ci) == *(&Some("success".to_owned())) {
         Action::Merge
     } else {
@@ -195,9 +254,9 @@ impl crate::test_lean::Case for Action {
             "Retry" => Self::Retry,
             "Merge" => Self::Merge,
             "Enqueue" => Self::Enqueue,
-            "Update" => Self::Update,
             "Install" => Self::Install,
             "Done" => Self::Done,
+            "Rerun" => Self::Rerun,
             other => panic!("{other}"),
         }
     }
@@ -208,9 +267,9 @@ impl crate::test_lean::Case for Action {
             Self::Retry => serde_json::json!(["Retry"]),
             Self::Merge => serde_json::json!(["Merge"]),
             Self::Enqueue => serde_json::json!(["Enqueue"]),
-            Self::Update => serde_json::json!(["Update"]),
             Self::Install => serde_json::json!(["Install"]),
             Self::Done => serde_json::json!(["Done"]),
+            Self::Rerun => serde_json::json!(["Rerun"]),
         }
     }
 }
@@ -219,10 +278,10 @@ impl crate::test_lean::Case for Action {
 #[rustfmt::skip]
 impl crate::test_lean::Case for ShaFacts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), update_rejected: crate::test_lean::Case::read(&value[4]), conflict: crate::test_lean::Case::read(&value[5]), updated: crate::test_lean::Case::read(&value[6]), updating: crate::test_lean::Case::read(&value[7]), current: crate::test_lean::Case::read(&value[8]), ci: crate::test_lean::Case::read(&value[9]) }
+        Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), conflict: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), main_red: crate::test_lean::Case::read(&value[6]), rerun_attempted: crate::test_lean::Case::read(&value[7]), review_blocked: crate::test_lean::Case::read(&value[8]), review_passed: crate::test_lean::Case::read(&value[9]), already_failing: crate::test_lean::Case::read(&value[10]), ci: crate::test_lean::Case::read(&value[11]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.installed), crate::test_lean::Case::show(&self.merging), crate::test_lean::Case::show(&self.update_rejected), crate::test_lean::Case::show(&self.conflict), crate::test_lean::Case::show(&self.updated), crate::test_lean::Case::show(&self.updating), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.ci)])
+        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.installed), crate::test_lean::Case::show(&self.merging), crate::test_lean::Case::show(&self.conflict), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.main_red), crate::test_lean::Case::show(&self.rerun_attempted), crate::test_lean::Case::show(&self.review_blocked), crate::test_lean::Case::show(&self.review_passed), crate::test_lean::Case::show(&self.already_failing), crate::test_lean::Case::show(&self.ci)])
     }
 }
 
@@ -247,6 +306,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "merge_proven" => merge_proven(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4]), &<Option<String>>::read(&args[5])).show(),
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
+        "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
+        "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
+        "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),
+        "review_blocked" => review_blocked(&<Option<String>>::read(&args[0])).show(),
+        "review_passed" => review_passed(&<Option<String>>::read(&args[0])).show(),
+        "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
+        "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
+        "review_allowed" => review_allowed(Case::read(&args[0])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
         "queue_action" => queue_action(&<QueueFacts>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),

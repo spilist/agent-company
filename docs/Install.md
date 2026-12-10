@@ -174,7 +174,7 @@ curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq 
 
 Read the entry's `session_id`, `PROVIDER` below.
 Tell main `SESSION`, `PROVIDER` and the task.
-The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key.
+The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key. Do not run land2.sh on `NEW`; landing runs on `MAIN` with `AC_LANDING_PROVIDER=builtin:github` as documented in the landing provider.
 Replace uppercase placeholders in each example with the actual values before running it:
 
 ```sh
