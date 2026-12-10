@@ -2,11 +2,9 @@ use super::Workspace;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
-
 #[path = "conversation_helpers.rs"]
 mod conversation_helpers;
 use conversation_helpers::{create_mission, upload_image};
-
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "intent.rs"]
@@ -437,7 +435,6 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
 }
-
 #[test]
 fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     let w = Workspace::new();
