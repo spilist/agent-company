@@ -131,7 +131,7 @@ test('an earlier actor response cannot erase another actor saved input', async (
     await page.route('**/api/commands', async route => { const response = await route.fetch(); started(); await gate; await route.fulfill({ response }); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('First actor input');
     await page.getByRole('button', { name: 'Send', exact: true }).click(); await held;
-    await page.getByRole('button', { name: 'Company and connection' }).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
     await page.getByLabel('Access key', { exact: true }).fill(key.trim());

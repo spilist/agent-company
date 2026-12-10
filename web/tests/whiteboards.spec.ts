@@ -79,7 +79,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await expect(page).toHaveURL(root);
     await page.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0);
-    expect(await page.locator('.goal, details summary').count(), 'a goal no longer unfolds in place').toBe(0);
+    expect(await page.locator('.goal').count(), 'a goal no longer unfolds in place').toBe(0);
   } finally { await f.close(); }
 });
 

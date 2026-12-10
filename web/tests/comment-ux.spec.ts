@@ -35,9 +35,9 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await pane(page).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note');
       await kept(page).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(page)).toContainText('Beta note');
-      await expect(send(page), 'the button says how much it sends and where from').toHaveText('Send all (2)1 on other post-its');
+      await expect(send(page), 'the button says how much it sends and where from').toHaveAttribute('title', /Send 2.*1 on other post-its/);
       await message(page).fill('typed');
-      await expect(send(page)).toHaveText('Write and send all (3)1 on other post-its');
+      await expect(send(page)).toHaveAttribute('title', /Send 3.*1 on other post-its/);
       await message(page).fill('');
       await shot(page, info, `${name}-written-and-buttons`);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -79,7 +79,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
       await open(page, 'Alpha plan');
       await expect(send(page)).toBeDisabled();
-      await expect(send(page)).toHaveText('Send');
+      await expect(send(page)).toHaveAttribute('aria-label', 'Send');
       await message(page).fill('Alpha held');
       await message(page).press('Control+Enter');
       await message(page).fill('Alpha last');
