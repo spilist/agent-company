@@ -8,7 +8,8 @@ mod store;
 mod types;
 mod unread;
 
-pub use hook::{ask, hand};
+pub(super) use hook::mark;
+pub use hook::{ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;

@@ -61,6 +61,10 @@ An inline question accepts a choice or written response only against its current
 Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
+## Reply from a delegated CLI
+
+For a conversation assigned to main, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the observed text in `owed_replies` needs no reply. If the text changes before the request commits, resolution is refused. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. If the conversation was reassigned or main changed, set the original endpoint and session credential explicitly for that retry. Keep the credential file private.
+
 ## Use a delegated CLI
 
 Ordinary commands use the same authenticated server as the browser:

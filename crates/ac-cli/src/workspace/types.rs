@@ -289,6 +289,7 @@ pub struct View {
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
     pub comments: Vec<Comment>,
+    pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
     pub message_outcomes: Vec<super::promises::MessageOutcome>,
     pub wiki: super::wiki::Wiki,

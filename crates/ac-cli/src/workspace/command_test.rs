@@ -9,7 +9,6 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
-
 struct Workspace {
     directory: tempfile::TempDir,
     store: PathBuf,
@@ -1118,3 +1117,4 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     );
     assert!(!upgrade("short").status.success());
 }
+mod reply_command;

@@ -54,7 +54,7 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
     let first = stand.post(200, 0);
     let text = first["text"].as_str().unwrap();
     assert!(
-        text.ends_with(", message request:\n> Fixed first\n"),
+        text.contains(", message request:\n> Fixed first\n"),
         "{text}"
     );
     let view = w.show();
@@ -90,7 +90,7 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
     let head = format!(
         ", message request, corrected by its author at {at} and replacing the text you were given:\n> Fixed twice\n"
     );
-    assert!(text.ends_with(&head), "{text}");
+    assert!(text.contains(&head), "{text}");
     let view = w.show();
     let attempts = view["delivery"]["attempts"].as_array().unwrap();
     assert_eq!(attempts.len(), 2, "a refused correction leaves no attempt");
@@ -146,7 +146,7 @@ fn a_hand_acknowledgement_names_the_text_it_read_so_a_later_text_still_arrives_o
     let correction = stand.post(200, 1);
     let text = correction["text"].as_str().unwrap();
     assert!(
-        text.ends_with("replacing the text you were given:\n> Fixed first\n"),
+        text.contains("replacing the text you were given:\n> Fixed first\n"),
         "{text}"
     );
 

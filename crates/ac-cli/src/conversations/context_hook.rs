@@ -1,5 +1,8 @@
+mod output;
+
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
+use output::format_output;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
@@ -56,25 +59,13 @@ pub fn run(name: &str) -> Result<()> {
     };
     let hook = ac_agents::hook(&pushed)?;
     let output = match &hook {
-        Some(hook) => handle(hook, name, &env)?,
+        Some(hook) => handle_event(hook, name, &env, &pushed)?,
         None => "{}\n".into(),
     };
     let moment = hook.map_or(Moment::Prompt, |hook| hook.moment);
     let stale = env::var_os("AC_CONTEXT_SOURCE_STALE").is_some();
     print!("{}", format_output(adapter, moment, &output, stale));
     Ok(())
-}
-
-fn format_output(adapter: &dyn Agent, moment: Moment, output: &str, stale: bool) -> String {
-    if !stale || matches!(moment, Moment::Boundary | Moment::Stop) {
-        return output.into();
-    }
-    let warning = "Agent Company used the last verified context-hook version while sources have changed; rebuild with make context-hook-build.";
-    let recovered = format!(
-        "Recovery was produced by the previous verified build; current source changes are not included.\n{output}"
-    );
-    let context = (moment != Moment::Prompt).then_some(&recovered[..]);
-    adapter.render(moment, Some(warning), context)
 }
 
 pub fn read_inputs(session: &str, after: i64) -> Result<()> {
@@ -152,13 +143,20 @@ fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result
     )
 }
 
+#[cfg(test)]
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
+    handle_event(hook, name, env, &Value::Null)
+}
+
+fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<String> {
     let session = hook.session.as_str();
     let source = hook.transcript.as_deref();
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
-        Moment::Boundary | Moment::Stop => Ok(crate::workspace::ask_hook(agent(name)?, hook)),
+        Moment::Boundary | Moment::PreTool | Moment::Stop => {
+            Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
+        }
         Moment::Prompt => {
             db()?.execute(
                 "INSERT INTO input_event(session, turn, text, provider, checkout, source, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

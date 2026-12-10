@@ -31,9 +31,11 @@ mod images;
 mod lifecycle;
 mod links;
 mod operations;
+mod owed;
 mod promises;
 mod provider;
 mod readings;
+mod reply_config;
 mod repositories;
 mod server;
 mod source_inventory;
@@ -86,6 +88,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
+       ac workspace reply THREAD TEXT
+       ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
@@ -99,6 +103,9 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
+reply and resolve use the controller's current per-thread route, or the environment variables
+AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
+Set AC_REPLY_KEY to the printed request key to retry an uncertain reply with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
@@ -180,6 +187,45 @@ pub fn run(args: &[String]) -> Result<()> {
                 "commands",
                 Some(&request),
             )?)?;
+        }
+        ["reply", thread, body] | ["resolve", thread, _, _, body] => {
+            crate::journal::store::validate_key(thread)?;
+            let (endpoint, credential) = reply_config::read(thread)?;
+            let key = match std::env::var("AC_REPLY_KEY") {
+                Ok(key) => key,
+                Err(std::env::VarError::NotPresent) => {
+                    let mut bytes = [0u8; 16];
+                    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate reply identity")?;
+                    format!(
+                        "reply-{}",
+                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                    )
+                }
+                Err(error) => return Err(error.into()),
+            };
+            crate::journal::store::validate_key(&key)?;
+            let command = match args.as_slice() {
+                ["reply", _, _] => {
+                    serde_json::json!({"operation":"comment", "thread":thread, "body":body})
+                }
+                ["resolve", _, source, digest, _] => {
+                    serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
+                }
+                _ => unreachable!(),
+            };
+            let request = serde_json::json!({"key": key, "command": command});
+            let receipt = client::json_call(
+                &endpoint,
+                Path::new(&credential),
+                "commands",
+                Some(&request),
+            )
+            .map_err(|error| {
+                format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+            })?;
+            print(&receipt).map_err(|error| {
+                format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+            })?;
         }
         ["show", endpoint, credential] => print(&client::call(
             endpoint,

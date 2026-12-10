@@ -70,6 +70,7 @@ export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
     questions: [waiting('atlas-wait-1', 'atlas-aged', '2026-12-09T09:10:00.000Z', '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까? 금요일 전에 정해져야 합니다.', []), ...ATLAS.questions, waiting('atlas-wait-3', 'atlas-plain', '2026-12-11T12:30:00.000Z', 'Keep the installer log after a successful run?', ['Keep for a week', 'Keep the last three', 'Delete at once'])],
     decisions: [{ question: 'atlas-wait-1', thread: 'atlas-aged', goal: null, repository: null }, ...ATLAS.decisions!, { question: 'atlas-wait-3', thread: 'atlas-plain', goal: 'atlas-goal-new', repository: 'overlord' }] }],
   ['none', { ...ATLAS, decisions: [] }],
+  ['owed', { ...ATLAS, decisions: [], owed_replies: [{ thread: 'atlas-aged', comment: 'atlas-comment-7', session: 'atlas-owner', body: 'Check the release notes before Friday.', recorded_at: at(7) }] }],
 ];
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });
 export const atlasOutbox = (items: Draft[]): Outbox => ({ items, locked: null, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });

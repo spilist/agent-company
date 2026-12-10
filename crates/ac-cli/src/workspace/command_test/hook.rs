@@ -89,7 +89,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let id = attempts[0]["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(
-        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n"
+        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\n"
     );
     let context = json!({"hookEventName":name,"additionalContext":text});
     let output: Value = serde_json::from_str(&outputs.concat()).unwrap();
@@ -115,7 +115,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     until("a marker", || marker.exists().then_some(()));
     sql(&w, EXPIRE);
     let second = handed(&w);
-    let chosen = second.contains(side.as_str().unwrap()) && second.ends_with("> second\n");
+    let chosen = second.contains(side.as_str().unwrap()) && second.contains("> second\n");
     assert!(
         chosen,
         "the conversation the commander wrote in, not the oldest due: {second}"
@@ -131,7 +131,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(typed, 0, "nothing is typed beside a hook attempt");
     sql(&w, EXPIRE);
     let typed = stand.post(200, 0)["text"].as_str().unwrap().to_owned();
-    let whole = typed.starts_with("Agent Company delivery ") && typed.ends_with("> third\n");
+    let whole = typed.starts_with("Agent Company delivery ") && typed.contains("> third\n");
     assert!(whole && typed.contains("> job\n"), "{typed}");
     stand.set(own("working"));
     for (key, size) in [("b1", 5_500), ("b2", 5_501), ("b3", 11_000)] {
@@ -152,7 +152,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let rest = handed(&w);
     let pointed = "> [11000 bytes, too long to type; read message b3 with ac workspace show]\n";
     assert!(
-        rest.contains("message b2:") && rest.ends_with(pointed),
+        rest.contains("message b2:") && rest.contains(pointed),
         "{rest}"
     );
     assert_eq!(stand.posts(200).len(), 1);
@@ -186,4 +186,126 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     assert_eq!(run(), "", "another session's marker");
     std::fs::write(folder.join("mine"), "").unwrap();
     assert_eq!(run(), format!("agent {event}"));
+}
+
+#[test]
+fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
+    let (w, _stand, thread) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"source-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"Be main"}]}}),
+    ];
+    let snapshot =
+        super::super::import_records(&w, &w.directory.path().join("source.jsonl"), &records);
+    let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
+    w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("worker-a")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
+    let marker = w
+        .directory
+        .path()
+        .join("run/agent-company/pending")
+        .join(OWN);
+    assert!(
+        marker.exists(),
+        "binding writes the main marker before returning"
+    );
+    let _ = handed(&w);
+    let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(blocked["decision"], "block");
+    let message = blocked["reason"].as_str().unwrap();
+    assert!(message.contains(&thread));
+    let owed = &w.show()["owed_replies"][0];
+    assert!(message.contains(owed["comment"].as_str().unwrap()));
+    assert!(message.contains(owed["digest"].as_str().unwrap()));
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+        "a fresh reply",
+    );
+    sql(
+        &w,
+        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='request'",
+    );
+    let denied: Value = serde_json::from_str(&said(hook(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+    )))
+    .unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
+        "a reply command",
+    );
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "reply", &thread, "answered"])
+            .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
+            .env_remove("AC_WORKSPACE_ENDPOINT")
+            .env_remove("AC_SESSION_CREDENTIAL")
+            .env("AC_REPLY_KEY", "reply-retry-fixture")
+            .output()
+            .unwrap()
+    };
+    let output = send();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        w.directory
+            .path()
+            .join("run/agent-company/replies")
+            .join(&thread)
+            .exists()
+    );
+    let replay = send();
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    assert_eq!(
+        output.stdout, replay.stdout,
+        "retry recovered the same committed receipt"
+    );
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+        "after the reply",
+    );
+    assert!(marker.exists(), "main marker persists after the reply");
+    say(&w, "commander", &thread, "new-message");
+    let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(
+        blocked["decision"], "block",
+        "post immediately followed by Stop"
+    );
+    let credential = w.credential("worker-a");
+    let saved = credential.with_extension("saved");
+    std::fs::rename(&credential, &saved).unwrap();
+    let unavailable: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(unavailable["decision"], "block");
+    let denied: Value =
+        serde_json::from_str(&said(hook(&w, "PreToolUse", json!({"tool_name":"Read"})))).unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::rename(saved, credential).unwrap();
 }

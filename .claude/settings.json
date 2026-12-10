@@ -44,6 +44,17 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/pending-hook.sh\" claude",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
