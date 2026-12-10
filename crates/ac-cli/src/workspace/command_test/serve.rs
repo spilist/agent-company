@@ -8,6 +8,17 @@ use std::{
 };
 
 impl Workspace {
+    pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
+        let view = self.show();
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == task)
+            .unwrap()["basis"]["task"]["expected"]
+            .clone()
+    }
+
     pub(super) fn start(&mut self) {
         static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _start = START.lock().unwrap();
