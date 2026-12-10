@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import { disablePush, enablePush, getPushState, type PushState } from './push';
   import {
     activeTypography,
@@ -26,8 +26,9 @@
     desktop?: boolean;
     onchange: (next: AppSettings) => void;
     onclose: () => void;
+    children?: Snippet;
   }
-  let { settings, syncNote, hosts = [], desktop = false, onchange, onclose }: Props = $props();
+  let { settings, syncNote, hosts = [], desktop = false, onchange, onclose, children }: Props = $props();
 
   type SectionId = 'general' | 'voice' | 'extensions';
   const SECTIONS: readonly { id: SectionId; label: string }[] = [
@@ -246,6 +247,7 @@
 
       <div class="settings-body" bind:this={bodyEl} onscroll={syncActiveSection}>
         <div class="settings-section" bind:this={generalEl}>
+          {@render children?.()}
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-title">Push notifications</span>

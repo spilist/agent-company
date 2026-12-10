@@ -26,7 +26,7 @@
     <p class="all"><Squares squares={goal.work.flatMap(w => w.conditions.map(c => c.square))} /></p>
     {#each goal.work as work (work.task)}
       <div class="work" data-phase={work.phase}>
-        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{work.title}</b></button><span>{work.standing} · {threadOf(work.task)?.session ? `${actorName(data, threadOf(work.task)!.session)} works` : 'no owner yet'} · judge {actorName(data, work.judge)}</span></p>
+        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{work.title}</b></button><Squares squares={work.conditions.map(c => c.square)} /><span>{work.standing} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
         <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
       </div>
     {/each}
@@ -48,11 +48,11 @@
   h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
   .all { margin: 0 0 8px; }
-  .work { margin: 8px 0 12px; }
+  .work { margin: 12px 0 22px; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
-  .doing span { color: var(--dim); font-size: var(--fs-ui); }
-  .doing-open { background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
-  .conds { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }
+  .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
+  .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
   .conds li { display: grid; grid-template-columns: 1.4em 1fr; gap: 6px; align-items: baseline; }
   .conds li span:last-child { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

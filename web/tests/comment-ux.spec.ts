@@ -35,9 +35,9 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await pane(page).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note');
       await kept(page).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(page)).toContainText('Beta note');
-      await expect(send(page), 'the button says how much it sends and where from').toHaveText('Send all (2)1 on other post-its');
+      await expect(send(page), 'the button says how much it sends and where from').toHaveAttribute('title', /Send 2.*1 on other post-its/);
       await message(page).fill('typed');
-      await expect(send(page)).toHaveText('Write and send all (3)1 on other post-its');
+      await expect(send(page)).toHaveAttribute('title', /Send 3.*1 on other post-its/);
       await message(page).fill('');
       await shot(page, info, `${name}-written-and-buttons`);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -79,7 +79,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
       await open(page, 'Alpha plan');
       await expect(send(page)).toBeDisabled();
-      await expect(send(page)).toHaveText('Send');
+      await expect(send(page)).toHaveAttribute('aria-label', 'Send');
       await message(page).fill('Alpha held');
       await message(page).press('Control+Enter');
       await message(page).fill('Alpha last');
@@ -271,4 +271,41 @@ test('a message that answers a question offers no edit', async ({ page }) => {
     await expect(mine.filter({ hasText: 'The whole first use' }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
     expect(await onScreen(page, message(page))).toBe(true);
   } finally { await f.close(); }
+});
+
+test('touch edits use Overlord keyboard, commit Korean composition and discard cancelled changes', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
+    await own.getByRole('button', { name: 'Edit', exact: true }).tap();
+    const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
+    await editor.fill(''); await editor.tap();
+    let keyboard = own.getByRole('group', { name: 'Virtual keyboard' });
+    await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await own.getByRole('button', { name: 'Save edit', exact: true }).tap();
+    await expect(own.locator('.prose').first()).toHaveText('하');
+    await own.getByRole('button', { name: 'Edit', exact: true }).tap();
+    await editor.tap();
+    keyboard = own.getByRole('group', { name: 'Virtual keyboard' });
+    await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await own.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(own.locator('.prose').first()).toHaveText('하');
+
+    await message(page).fill('Written');
+    await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
+    await kept(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    const draft = kept(page).getByRole('textbox', { name: 'Edit written message', exact: true });
+    await draft.fill(''); await draft.tap();
+    keyboard = kept(page).getByRole('group', { name: 'Virtual keyboard' });
+    await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await kept(page).getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(kept(page)).toContainText('하');
+    expect(f.show().drafts!.at(-1)!.command.body).toBe('하');
+  } finally { await context.close(); await f.close(); }
 });

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
+  import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Promises from '../Promises.svelte';
@@ -54,6 +56,8 @@
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
   let showCompany = $state(false);
+  let settings = $state<AppSettings>(loadLocalSettings());
+  function updateSettings(next: AppSettings) { settings = next; saveLocalSettings(next); if (data?.overlord) void pushSettingsToHosts([data.overlord], next); }
   let wipLimit = $state<number>();
   let wipReason = $state('');
   $effect(() => { if (data && wipLimit === undefined) wipLimit = data.wip.max_open_goals; });
@@ -282,8 +286,8 @@
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}
         {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />{/if}
-        {#if !main?.session}<p class="main-wait">Main has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-        {#if data.wip.full}<p class="main-wait" role="status">Open goals are at the WIP limit ({data.wip.open_goals} open, limit {data.wip.max_open_goals}). No new goals are opened until one closes; add work under an open goal or raise the limit in the company panel (gear button).</p>{/if}
+        {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+        {#if data.wip.full}<p class="main-wait" role="status">Open goals are at the WIP limit ({data.wip.open_goals} open, limit {data.wip.max_open_goals}). No new goals are opened until one closes; add work under an open goal or raise the limit in the settings.</p>{/if}
         {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
         <Promises {data} {open} />
         <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
@@ -292,7 +296,7 @@
       {/if}
     </main>
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
-    {#if showCompany}<aside class="company-panel" aria-label="Company and connection"><button class="panel-close" aria-label="Close company information" onclick={() => showCompany = false}>×</button><h2>People & responsibility</h2><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Main</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details><button onclick={disconnect}>Disconnect</button></aside>{/if}
+    {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
   {/if}
   {#if (!data || needsLogin) && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}<div class="detached-notice">{@render statusNotice()}</div>{/if}
@@ -311,7 +315,7 @@
   .workspace { padding: 12px 16px 36px; }
   .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-panel { position: fixed; right: 12px; top: 8px; width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 20px); overflow: auto; z-index: 26; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--row); box-shadow: var(--shade); padding: 12px 16px; }.company-panel h2 { font-size: var(--fs-read); margin: 0; }.company-panel h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-panel p, .company-panel details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; padding: 0 4px; background: none; font-size: var(--fs-title); }
+  .company-settings h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
   .notice { width: 100%; padding: 6px 10px; background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
   .send-written { position: fixed; bottom: 12px; left: calc(var(--side-w, 340px) + 16px); z-index: 10; }
   @media (max-width: 650px) { .send-written { display: none; } }

@@ -19,12 +19,13 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{board.title}</span>{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>●</span>{/if}{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+  {#if goal(board)}{@const conditions = goal(board)!.work.flatMap(w => w.conditions)}<ul class="goal-conditions">{#each conditions.slice(0, 2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul>{#if conditions.length > 2}<details class="more-conditions"><summary>{conditions.length - 2} more conditions</summary><ul class="goal-conditions">{#each conditions.slice(2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul></details>{/if}{/if}</div>
 {/snippet}
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
   {#if !collapsed || menu}
-    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
+    <div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} disabled={mode === 'terminals'} /></div>
     <div class="list">
       {#if mode === 'terminals'}
         {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
@@ -33,7 +34,6 @@
       {#if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else}
-        <a class="home" class:here={!zoomed && view === 'boards'} href={root} onclick={e => inside(e, () => { setView('boards'); zoomTo(''); })}>Company</a>
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
       {/if}
@@ -42,12 +42,10 @@
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu} onclick={toggle}>☰{#if waiting}<sup>{waiting}</sup>{/if}</button>
-    {#if data.overlord}<button aria-label="Terminal sessions" title="Terminal sessions" aria-pressed={mode === 'terminals'} onclick={() => { mode = 'terminals'; if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg></button>{/if}
-    <button aria-label="Whiteboards" title="Whiteboards" aria-pressed={mode === 'boards' && view === 'boards'} onclick={() => { if (mode === 'terminals') { mode = 'boards'; if ((!wide && !menu) || (wide && collapsed)) toggle(); } else { setView('boards'); zoomTo(''); } }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/></svg></button>
+    {#if data.overlord}<button aria-label={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} title={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} onclick={() => { mode = mode === 'boards' ? 'terminals' : 'boards'; if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d={mode === 'boards' ? 'm7 9 3 3-3 3m5 0h5' : 'M12 4v16M3 12h18'}/></svg></button>{:else}<button aria-label="Whiteboards" title="Whiteboards" onclick={() => { setView('boards'); zoomTo(''); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/></svg></button>{/if}
     <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { mode = 'boards'; setView(view === 'recent' ? 'boards' : 'recent'); }}>↺</button>
     <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>↗</button>
-    <button aria-label={`Colour mode: ${theme}. Change`} title={`Colour mode: ${theme}`} onclick={cycleTheme}>{theme === 'light' ? '☀' : theme === 'dark' ? '☾' : '◐'}</button>
-    <button aria-label="Company and connection" title="Company and connection" onclick={companyInfo}>⚙</button>
+    <button aria-label="Settings" title="Settings" onclick={companyInfo}>⚙</button>
     <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}{#if collapsed && waiting}<sup>{waiting}</sup>{/if}</button>
   </div>
 </nav>
@@ -57,12 +55,15 @@
   .find { padding: 8px 10px 4px; }
   .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 10px; }
   h2 { margin: 12px 0 4px; font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
-  .home, .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 6px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; border-left: 3px solid transparent; }
+  .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 6px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; border-left: 3px solid transparent; }
+  .board-entry { margin: 10px 0 18px; }
+  .goal-conditions { font-family: var(--sans); list-style: none; margin: 2px 6px 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
+  .more-conditions { margin: 3px 6px; font: var(--fs-ui) var(--sans); }
   .board { grid-template-columns: minmax(0, 1fr) auto; }
-  .board :global(.squares) { grid-column: 1 / -1; }
-  .home { font-weight: 700; margin-top: 6px; }
+  .board :global(.squares) { max-width: 90px; justify-content: flex-end; }
   .here { border-left-color: var(--fg); font-weight: 700; background: var(--row); }
-  .name { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details { margin-top: 10px; color: var(--dim); }

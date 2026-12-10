@@ -69,7 +69,9 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ page }) => {
+test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
   const { data } = observation();
   data.overlord = 'https://overlord.test';
   await page.setViewportSize({ width: 390, height: 844 });
@@ -86,17 +88,30 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
-  await page.getByRole('button', { name: 'Terminal sessions' }).click();
+  await page.getByRole('button', { name: 'Show terminal sessions' }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
-  await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
+  await expect(page.getByLabel('Find a conversation')).toBeDisabled();
+  await page.getByRole('button', { name: 'Show whiteboards', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'New post-it on Everything else' }).click();
-  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
-  await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).click();
+  const form = page.getByRole('form', { name: 'New post-it composer' });
+  for (const height of [844, 664]) {
+  await page.setViewportSize({ width: 390, height });
+  for (const element of [form, keyboard, form.getByLabel('New post-it'), form.getByRole('button', { name: 'Send', exact: true })]) {
+    const bounds = await element.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(height);
+  }
+  }
+  await page.screenshot({ path: info.outputPath('post-it-keyboard-390x664.png') });
+  await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
   await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).click();
   await expect(page.getByLabel('Composing')).toHaveText('하');
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
@@ -107,4 +122,5 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
   await keyboard.getByRole('button', { name: 'Backspace', exact: true }).click();
   await expect(editor).toHaveValue('A');
+  await context.close();
 });
