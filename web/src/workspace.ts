@@ -21,6 +21,8 @@ export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repo
 export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
+/** A commander's message waiting for the session responsible for its conversation. */
+export interface OwedReply { thread: string; comment: string; session: string; body: string; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
 export interface Repository { slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
@@ -31,6 +33,7 @@ export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   promises?: PromiseRecord[];
+  owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
   drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };

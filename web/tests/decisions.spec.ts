@@ -125,6 +125,11 @@ test('the specimen page shows the decision section with one, several and no deci
       await expect(specimen('several').locator('time').last()).toHaveText('Waiting 12m');
       await expect(specimen('several').locator('[data-also]')).toHaveText(/Your assessment/);
       await expect(specimen('none')).toContainText('No decision is waiting for you.');
+      const owed = specimen('owed').getByRole('region', { name: 'Messages waiting for a reply' });
+      await expect(owed).toContainText('Check the release notes before Friday.');
+      await expect(owed).toContainText('owner on atlas');
+      await expect(owed.locator('[data-owed]')).toHaveAttribute('href', '/agent-company/ac/mission:atlas-goal/atlas-aged');
+      await expect(specimen('none').getByRole('region', { name: 'Messages waiting for a reply' })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath(`atlas-decisions-${width}.png`), fullPage: true });
     }
