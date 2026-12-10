@@ -105,6 +105,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "settle occurrences",
         super::duty::tick,
     );
+    every(
+        5,
+        state.root.clone(),
+        "write daily retros",
+        super::retro::tick,
+    );
     let overlord = std::env::var("AC_OVERLORD")
         .ok()
         .filter(|base| !base.is_empty());
