@@ -90,6 +90,12 @@ At the limit `open` and a new-mission `interpret` are refused with the open coun
 The commander changes the limit in the company panel (gear button) or with `{\"key\": \"set-wip\", \"command\": {\"operation\": \"wip\", \"limit\": 8, \"reason\": \"…\"}}`; the limit is 1 to 100 and a reason is required.
 `ac workspace show` carries the same numbers under `wip`.
 
+## Daily retro
+
+Every 09:00(KST) by default the controller writes a retro post-it at the top of the board: the last 24 hours of accepted work, waiting work and commander answers, every currently open promise and legacy-named work active in the window, each with its id and time, and nothing where nothing was recorded. Its thread is drawn first on the Everything else board; answer there what to build next, within the WIP limit, and read its one next-time proposal line there. No migration ledger exists yet, so legacy-named work active in the window stands for what was migrated.
+The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. The proposal line never changes settings; only this operation does.
+`ac workspace show` carries the schedule and the boldest retro under `retro`.
+
 ## Promises and outcomes
 
 When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:
