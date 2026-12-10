@@ -9,6 +9,31 @@
   let historyTruncated = $state(false), historyError = $state(false);
   let terminal = $state<{ source: { session: string; event: string; snapshot: string }; time: string; text: string }[]>([]);
   let terminalState = $state(''), terminalReason = $state(''), terminalTruncated = $state(false);
+  let inputs = $state<{ id: number; text: string }[]>([]), inputBefore = $state<number | null>(null), inputSession = $state('');
+  let inputState = $state(''), inputReason = $state(''), inputSkipped = $state(0), inputBusy = $state(false);
+  async function loadInputs(query: string, before: number | null, session: string, signal?: AbortSignal) {
+    inputBusy = true;
+    try {
+      const params = new URLSearchParams({ q: query });
+      if (before !== null) { params.set('before', String(before)); params.set('session', session); }
+      const response = await fetch(`${root.replace(/\/$/, '')}/api/terminal-inputs?${params}`, { headers: { Authorization: `Bearer ${token}` }, signal });
+      if (!response.ok) throw new Error('search failed');
+      const result = await response.json();
+      if (search.trim() !== query) return;
+      inputs = before === null ? result.matches : [...inputs, ...result.matches];
+      inputBefore = result.next_before ?? null; inputSession = result.session ?? ''; inputState = result.state;
+      inputReason = result.reason ?? ''; inputSkipped += result.skipped_large ?? 0;
+    } catch { if (!signal?.aborted) { inputState = 'unknown'; inputReason = 'Captured inputs could not be searched.'; } }
+    finally { if (!signal?.aborted) inputBusy = false; }
+  }
+  $effect(() => {
+    const query = search.trim();
+    inputs = []; inputBefore = null; inputSession = ''; inputState = ''; inputReason = ''; inputSkipped = 0; inputBusy = false;
+    if (!query || data.actor !== 'commander') return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => void loadInputs(query, null, '', controller.signal), 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
   $effect(() => {
     const query = search.trim();
     history = []; historyTruncated = false; historyError = false;
@@ -75,6 +100,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         {#if history.length || historyTruncated || historyError}<section aria-label="Matching earlier revisions"><h2>Earlier revisions</h2>{#each history as match (match.id)}{@const thread = data.threads.find(t => t.id === match.thread)}{#if thread}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>Earlier revision · {stamp(match.at)} · {excerpt(match.body)}</span></a><details><summary>Read earlier revision</summary><p class="revision">{match.body}</p></details>{/if}{/each}{#if historyTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if historyError}<p class="muted">Earlier revisions could not be searched.</p>{/if}</section>{/if}
         {#if terminal.length || terminalState === 'unknown' || terminalState === 'partial'}<section aria-label="Terminal archive observations"><h2>Terminal archive</h2><p class="muted">Archived main-session messages; work association and selected branch are unknown.</p>{#each terminal as match (`${match.source.session}:${match.source.event}:${match.source.snapshot}`)}<details><summary>{stamp(match.time)} · {excerpt(match.text)}</summary><p class="revision">{match.text}</p><p class="revision"><code>{match.source.session} / {match.source.event} / {match.source.snapshot}</code></p></details>{/each}{#if terminalTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if terminalState === 'unknown' || terminalState === 'partial'}<p class="muted">{terminalReason || 'Some archive observations could not be verified.'}</p>{/if}</section>{/if}
+        {#if inputState}<section aria-label="Captured terminal inputs"><h2>Captured terminal inputs</h2><p class="muted">Automatically captured submissions. Sender, selected branch, and work association are unknown.</p>{#each inputs as input (input.id)}<details><summary>{excerpt(input.text)}</summary><p class="revision">{input.text}</p></details>{/each}{#if inputSkipped}<p class="muted">{inputSkipped} oversized inputs could not be searched on the pages read.</p>{/if}{#if inputState === 'unknown'}<p class="muted">{inputReason}</p>{/if}{#if inputBefore !== null}<button disabled={inputBusy} onclick={() => void loadInputs(search.trim(), inputBefore, inputSession)}>Search earlier inputs</button>{/if}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>

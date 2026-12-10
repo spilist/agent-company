@@ -125,10 +125,12 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
     if let Some(id) = session {
         super::store::load_session(db, id)?;
     }
+    super::delivery::linked::enroll(db)?;
     db.execute(
         "UPDATE workspace_threads SET session=?2,route_role=NULL,generation=generation+1 WHERE id=?1",
         params![thread, session],
     )?;
+    super::delivery::linked::enroll(db)?;
     Ok(())
 }
 /// Returns the observed route to main without revising the task or invalidating its report.
@@ -150,6 +152,7 @@ pub fn return_to_main(
     ) {
         return Err("Conversation route changed; read it before returning it".into());
     }
+    super::delivery::linked::enroll(db)?;
     db.execute(
         "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) SELECT id,session,COALESCE((SELECT MAX(sequence) FROM workspace_comments WHERE thread=?1),0) FROM workspace_threads WHERE id=?1 AND generation=?2 AND session=?3",
         params![thread, i64::try_from(generation)?, session],
@@ -161,6 +164,7 @@ pub fn return_to_main(
     if changed != 1 {
         return Err("Conversation route changed; read it before returning it".into());
     }
+    super::delivery::linked::enroll(db)?;
     Ok(serde_json::json!({"thread":thread,"session":main,"generation":generation+1}))
 }
 

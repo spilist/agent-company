@@ -24,7 +24,8 @@ pub(crate) fn one(db: &Connection, work: &Value) -> Result<Value> {
     ) else {
         return Ok(json!({"state":"unknown","reason":"Work has no complete coverage basis"}));
     };
-    let unknown = || json!({"task":task,"thread":thread,"state":"unknown","reason":"The saved coverage could not be reconstructed"});
+    let pending_corrections = super::delivery::linked::pending_for_task(db, task)?;
+    let unknown = || json!({"task":task,"thread":thread,"state":"unknown","reason":"The saved coverage could not be reconstructed","pending_corrections":pending_corrections});
     let Ok(limit) = i64::try_from(count) else {
         return Ok(unknown());
     };
@@ -76,7 +77,7 @@ pub(crate) fn one(db: &Connection, work: &Value) -> Result<Value> {
     }
     let corrections = super::delivery::linked::current(db, work)?;
     Ok(
-        json!({"task":task,"thread":thread,"state":"verified","messages":messages,"corrections":corrections}),
+        json!({"task":task,"thread":thread,"state":"verified","messages":messages,"corrections":corrections,"pending_corrections":pending_corrections}),
     )
 }
 
@@ -87,7 +88,7 @@ mod tests {
     #[test]
     fn reconstructs_fenced_amendment_and_refuses_an_ambiguous_later_one() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT, thread TEXT, actor TEXT, source TEXT, digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT, recorded_at TEXT, source TEXT, digest TEXT);").unwrap();
+        db.execute_batch("CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT, thread TEXT, actor TEXT, source TEXT, digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT, recorded_at TEXT, source TEXT, digest TEXT); CREATE TABLE workspace_linked_corrections(task TEXT, comment TEXT, session TEXT, amendment INTEGER); CREATE TABLE workspace_acknowledgements(comment TEXT,session TEXT,amendment INTEGER,recorded_at TEXT); CREATE TABLE workspace_deliveries(session TEXT,document TEXT,seen_at TEXT,sent_at TEXT);").unwrap();
         let original = json!({"content":[{"type":"text","text":"first"}]}).to_string();
         let amendment = json!({"content":[{"text":"toggle icon"}]}).to_string();
         let later = json!({"content":[{"text":"later"}]}).to_string();

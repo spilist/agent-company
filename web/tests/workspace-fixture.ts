@@ -27,9 +27,12 @@ export class Fixture {
   server: ChildProcess | null = null;
   serial = 0;
   commanderLogin: string | undefined;
+  stateHome: string | undefined;
+  isolatedState = false;
   async start() {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
+    if (this.isolatedState) this.stateHome = join(this.directory, 'state');
     for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
       await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
     }
@@ -57,7 +60,7 @@ export class Fixture {
     return file;
   }
   async serve() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, XDG_STATE_HOME: this.stateHome ?? process.env.XDG_STATE_HOME, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);

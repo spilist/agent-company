@@ -20,18 +20,6 @@ pub struct ClientRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acting: Option<String>,
     pub command: Command,
-    /// Untrusted provider-hook locator; the server must independently validate and archive it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capture: Option<Capture>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Capture {
-    pub session: String,
-    pub tool_id: String,
-    pub transcript: String,
-    pub digest: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

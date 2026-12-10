@@ -105,6 +105,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         "INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6)",
         params![request.key, comment, body, at, source, digest],
     )?;
+    super::delivery::linked::enroll(db)?;
     Ok(json!({"thread":thread,"comment":comment,"amendment":request.key}))
 }
 

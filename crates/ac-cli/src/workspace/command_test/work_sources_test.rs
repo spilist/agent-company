@@ -157,8 +157,25 @@ fn linked_corrections_follow_verified_basis_and_current_task_assignment() {
     let route = thread(&w, &task);
     w.apply("reroute", "worker-a", json!({"operation":"assign","thread":task,"session":"worker-a","generation":route["generation"],"expected":route["basis"]["task"]["expected"],"reason":"Test reassignment"}));
     assert!(
-        !pending(&w.show(), "worker-b"),
-        "a former assignee stops receiving the source"
+        pending(&w.show(), "worker-b"),
+        "a former assignee keeps its committed correction"
+    );
+    let former = super::super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-b"))
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        former["work_sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["task"] == task
+                && s["corrections"][0]["message"]["content"][0]["text"] == "Corrected request"),
+        "former recipient can still inspect an oversized correction and its attachments"
     );
     let route = thread(&w, &task);
     w.apply("restore-route", "worker-a", json!({"operation":"assign","thread":task,"session":"worker-b","generation":route["generation"],"expected":route["basis"]["task"]["expected"],"reason":"Test assignment"}));
@@ -198,7 +215,108 @@ fn linked_corrections_follow_verified_basis_and_current_task_assignment() {
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE workspace_interpretations SET document=json_set(document,'$.basis.coverage.digest','damaged') WHERE id='work'", []).unwrap();
     assert!(
-        !pending(&w.show(), "worker-b"),
-        "unverifiable historical coverage must not route corrections"
+        pending(&w.show(), "worker-b"),
+        "a previously verified obligation is not erased by later corruption"
+    );
+}
+
+#[test]
+fn a_report_cannot_overtake_a_linked_correction() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("work-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work","manage"],"source":w.show()["comments"][0]["source"],"reason":"Fixture work grant"}));
+    let mission = create_mission(&w, &main);
+    let mut request = work(&w, &main, &mission);
+    request["session"] = json!("worker-b");
+    let task = w.apply("work", "worker-a", request)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let basis = thread(&w, &task)["basis"]["task"]["expected"].clone();
+    let sortie = w.apply(
+        "pickup",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":basis}),
+    )["result"]["key"]
+        .clone();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    w.apply("fix", "commander", json!({"operation":"amend","thread":main,"comment":"intent","body":"A correction before the report"}));
+    let report = || json!({"operation":"report","task":task,"sortie":sortie,"expected":thread(&w,&task)["basis"]["task"]["expected"],"summary":"Done", "evidence":[{"reference":"test","observation":"Verified"}]});
+    w.reject("early-report", "worker-b", report());
+    let view = w.show();
+    let source = view["work_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["task"] == task)
+        .unwrap();
+    assert_eq!(source["pending_corrections"][0]["session"], "worker-b");
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let amendment: i64 = db
+        .query_row(
+            "SELECT sequence FROM workspace_amendments WHERE id='fix'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let digest: String = db
+        .query_row(
+            "SELECT digest FROM workspace_amendments WHERE id='fix'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let delivery = json!({"id":"reserved-test","session":"worker-b","provider_session":"fixture-worker-b","thread":main,"generation":1,"messages":[{"id":"intent","digest":digest}]}).to_string();
+    db.execute("INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES ('reserved-test',?1,'worker-b',1,?2,'2026-01-01T00:00:00Z')", [&main,&delivery]).unwrap();
+    db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES ('worker-b','intent','2026-01-01T00:00:00Z',?1)", [amendment]).unwrap();
+    w.reject("unconfirmed-report", "worker-b", report());
+    db.execute(
+        "DELETE FROM workspace_deliveries WHERE id='reserved-test'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "DELETE FROM workspace_acknowledgements WHERE session='worker-b' AND comment='intent'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let key = std::fs::read_to_string(w.credential("worker-b")).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let claim: Value = agent
+        .post(format!("{}/api/hook-claims", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!({"session":"fixture-worker-b"}))
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert!(
+        claim["text"]
+            .as_str()
+            .unwrap()
+            .contains("A correction before the report")
+    );
+    w.apply("valid-report", "worker-b", report());
+    let route = thread(&w, &task);
+    w.apply("return", "worker-b", json!({"operation":"return_thread","thread":task,"session":"worker-b","generation":route["generation"]}));
+    w.apply("after-report", "commander", json!({"operation":"amend","thread":main,"comment":"intent","body":"Correction after report and return"}));
+    let view = w.show();
+    let source = view["work_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["task"] == task)
+        .unwrap();
+    assert!(
+        source["pending_corrections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["session"] == "worker-a"),
+        "a later correction is exposed on reported work after return"
     );
 }

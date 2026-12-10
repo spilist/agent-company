@@ -128,7 +128,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if changed != 1 {
                 return Err("Commission generation or revocation changed; read it again".into());
             }
+            super::delivery::linked::enroll(db)?;
             let routed = db.execute("UPDATE workspace_threads SET session=?1,generation=generation+1 WHERE route_role='main'",[session])?;
+            super::delivery::linked::enroll(db)?;
             Ok(
                 json!({"commission":commission,"generation":generation+1,"session":session,"previous":previous,"rerouted":routed,"reason":reason,"evidence":evidence,"reconciliation":"Inspect outstanding tasks, pending publications and uncertain effects; routing does not transfer an existing sortie."}),
             )
@@ -139,6 +141,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if changed != 1 {
                 return Err("Commission is absent or already revoked".into());
             }
+            super::delivery::linked::enroll(db)?;
             db.execute("UPDATE workspace_threads SET session=NULL,generation=generation+1 WHERE route_role='main'",[])?;
             Ok(json!({"commission":commission,"revoked_at":at,"reason":reason}))
         }

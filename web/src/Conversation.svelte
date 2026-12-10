@@ -58,7 +58,7 @@
         {#if partition}
           <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeText(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
         {:else}<p class="outcome">Coverage of this message is unknown.</p>{/if}
-        {#if data.sessions.some(s => s.id === data.actor)}<PartitionEditor {data} {message} {send} {disabled} />{/if}
+        <PartitionEditor {data} {message} {send} {disabled} />
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
         {#if outcomes.length}<p class="outcome">These links reference the message.{#if message.amended} Their applicability to the edited text is unverified.{/if}</p>{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : outcome.kind === 'resolved' ? 'Reply obligation resolved' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}

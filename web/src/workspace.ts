@@ -41,7 +41,7 @@ export interface Stats {
   tokens: string | null;
 }
 /** Recorded source coverage for work. Unknown is not an empty input. */
-export interface WorkSource { task?: string; thread?: string; state: 'verified' | 'partial' | 'unknown'; session?: string; snapshot?: string; reason?: string | null }
+export interface WorkSource { task?: string; thread?: string; state: 'verified' | 'partial' | 'unknown'; session?: string; snapshot?: string; reason?: string | null; pending_corrections?: { comment: string; session: string; version: number }[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;

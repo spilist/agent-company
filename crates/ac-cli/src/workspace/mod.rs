@@ -231,14 +231,7 @@ pub fn run(args: &[String]) -> Result<()> {
             credentials::key(Path::new(root), tail.first().copied())?
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
-            let mut request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            // The request file is authored by the agent. Its capture cannot attest a hook;
-            // only the current process's provider locator is considered, and is still untrusted.
-            request.capture = if matches!(request.command, types::Command::Open { .. }) {
-                capture_from_environment()
-            } else {
-                None
-            };
+            let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
             let request = serde_json::to_value(request)?;
             print(&client::acting_call(
                 endpoint,
@@ -420,19 +413,3 @@ mod model_tests;
 
 #[cfg(test)]
 mod tests;
-
-/// Capture failure stays unknown; creation must never guess from a newer message.
-fn capture_from_environment() -> Option<types::Capture> {
-    let session = std::env::var("AC_SOURCE_SESSION").ok()?;
-    let tool_id = std::env::var("AC_SOURCE_TOOL_ID").ok()?;
-    let transcript = std::env::var("AC_SOURCE_TRANSCRIPT").ok()?;
-    let snapshot = ac_agents::claude_lineage::snapshot(Path::new(&transcript)).ok()?;
-    ac_agents::claude_lineage::sources(&snapshot.records, &session, &tool_id).ok()?;
-    let digest = crate::storage::digest(&snapshot.bytes);
-    Some(types::Capture {
-        session,
-        tool_id,
-        transcript,
-        digest,
-    })
-}

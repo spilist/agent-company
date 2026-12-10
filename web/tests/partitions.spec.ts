@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
@@ -19,14 +17,12 @@ test('phone shows a message partition and returns to unknown after an edit', asy
   } finally { await f.close(); }
 });
 
-test('phone creates and revises a partition without losing the original text', async ({ page }) => {
+test('commander creates and revises a partition on a phone without losing the original text', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const f = await started(page, ['첫째 둘째']);
   try {
     const message = f.show().comments.find(c => c.body === '첫째 둘째')!;
     await f.apply('fixture-codex', { operation: 'comment', thread: message.thread, body: '첫째에 대한 답' });
-    const key = (await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8')).trim();
-    await page.evaluate(key => sessionStorage.setItem('ac.workspace.access', key), key);
     await page.reload();
     await open(page, '첫째 둘째');
     await pane(page).getByRole('button', { name: 'Interpret message' }).click();

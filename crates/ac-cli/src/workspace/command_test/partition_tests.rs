@@ -32,7 +32,7 @@ fn partitions_fence_versions_and_prior_claims_and_preserve_history() {
     revision["previous"] = json!("partition-first");
     revision["spans"][0]["kind"] = json!("work");
     revision["spans"][0]["reference"] = json!(task);
-    w.apply("partition-second", "worker-a", revision.clone());
+    w.apply("partition-second", "commander", revision.clone());
     let view = w.show();
     assert_eq!(view["message_partitions"][0]["current"], false);
     assert_eq!(view["message_partitions"][1]["current"], true);
@@ -41,7 +41,7 @@ fn partitions_fence_versions_and_prior_claims_and_preserve_history() {
         "commander",
         json!({"operation":"amend","thread":main,"comment":"intent","body":"A corrected input"}),
     );
-    w.reject("partition-stale", "worker-a", revision);
+    w.reject("partition-stale", "commander", revision);
     let view = w.show();
     assert_eq!(view["message_partitions"][1]["current"], false);
     assert_eq!(view["message_partitions"][0]["spans"][0]["kind"], "unknown");

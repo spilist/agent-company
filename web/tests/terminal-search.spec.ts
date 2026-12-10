@@ -38,3 +38,26 @@ test('commander can inspect archived main terminal statements without asserting 
     await expect(terminal).toContainText('상황판 아이콘이 토글되는 것처럼 unique terminal request');
   } finally { await f.close(); }
 });
+
+
+test('searches automatically captured inputs as unverified, including earlier pages', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    f.isolatedState = true; await f.start(); await f.connect(page); await f.say(page, 'Fixture authority source');
+    const session = '00000000-0000-4000-8000-000000000002';
+    await f.apply('commander', { operation: 'register', session: 'capture-main', engine: 'claude', provider_session: session, label: 'Capture main' });
+    execFileSync(resolve('../target/debug/ac'), ['workspace', 'key', f.store, 'capture-main']);
+    await f.apply('commander', { operation: 'commission', role: 'main', sessions: ['capture-main'], scope: { kind: 'company' }, capabilities: ['create', 'work', 'manage', 'assess', 'publish'], source: f.show().comments[0].source, reason: 'Fixture only' });
+    await f.apply('capture-main', { operation: 'bind', commission: f.show().commissions[0].id, generation: 0, session: 'capture-main', reason: 'Fixture only', evidence: [{ reference: 'fixture', observation: 'Bound test session' }] });
+    const input = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: session, prompt: 'captured unique 입력 원문' });
+    execFileSync(resolve('../target/debug/ac'), ['conversations', 'context-hook', 'claude'], { input, env: { ...process.env, XDG_STATE_HOME: f.stateHome } });
+    await page.getByRole('button', { name: 'Close conversation' }).click();
+    await page.getByRole('button', { name: 'Boards and decisions' }).click();
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('captured unique');
+    const captured = page.getByRole('region', { name: 'Captured terminal inputs' });
+    await expect(captured).toContainText('Sender, selected branch, and work association are unknown');
+    await captured.locator('summary').click();
+    await expect(captured).toContainText('captured unique 입력 원문');
+  } finally { await f.close(); }
+});

@@ -44,6 +44,12 @@ def notOwn (actor recipient : String) : Bool := !(actor == recipient)
 theorem an_own_message_is_never_delivered (actor recipient : String) (h : actor = recipient) :
     notOwn actor recipient = false := by simp [notOwn, h]
 
+/-- A report cannot pass an unseen correction already linked to its reporting session. -/
+def reportCorrectionClear (outstanding : Bool) : Bool := !outstanding
+
+theorem report_correction_clear_exactly_when_received (outstanding : Bool) :
+    reportCorrectionClear outstanding = true ↔ outstanding = false := by cases outstanding <;> decide
+
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -430,6 +436,7 @@ rust_module rules where
   emit_fn automated
   emit_fn recipientEligible
   emit_fn notOwn
+  emit_fn reportCorrectionClear
   emit_fn runs
   emit_fn isIdle
   emit_type Pane

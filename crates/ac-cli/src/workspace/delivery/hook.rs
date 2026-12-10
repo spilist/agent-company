@@ -373,11 +373,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
                 ));
             }
-            return Some(if is_main && event["tool_use_id"].is_string() {
-                super::source_hook::source_carrier(hook, event).unwrap_or_default()
-            } else {
-                String::new()
-            });
+            return Some(String::new());
         }
         let (http, url, key) =
             client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;

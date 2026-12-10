@@ -31,6 +31,7 @@ use clock::every;
 mod repo_files;
 mod sidebar;
 mod terminal;
+mod terminal_inputs;
 mod terminal_search;
 
 struct App {
@@ -160,6 +161,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/sidebar", get(sidebar::snapshot))
         .route("/amendment-search", get(amend_search::search))
         .route("/terminal-search", get(terminal_search::search))
+        .route("/terminal-inputs", get(terminal_inputs::search))
         .route("/terminal-open", post(terminal::open))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
@@ -376,7 +378,7 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        let receipt = store::apply_with_capture(
+        let receipt = store::apply(
             &app.root,
             &Request {
                 key: input.key,
@@ -385,7 +387,6 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
-            input.capture.as_ref(),
         )?;
         let local = format!("http://{}/agent-company", app.address);
         refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
