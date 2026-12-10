@@ -50,7 +50,9 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
 /// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
 /// is recorded; `certain`: the pane shows an agent with an exact session id; `exited`: the exit status
 /// is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
-/// ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work.
+/// ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work;
+/// `assigned`: the task's conversation is assigned to this session; `alive`: the pane runs this
+/// session's agent (not only its shell).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub gone: bool,
@@ -63,6 +65,8 @@ pub struct Facts {
     pub reported: bool,
     pub rested: bool,
     pub dirty: bool,
+    pub assigned: bool,
+    pub alive: bool,
 }
 
 /// A detected trust prompt is actionable only in the still-running recorded startup pane.
@@ -96,8 +100,20 @@ pub enum Standing {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn stand(f: &Facts) -> Standing {
     if f.gone {
-        if !f.marked {
+        if f.dirty {
+            if f.marked || f.assigned {
+                Standing::LeftWork
+            } else {
+                Standing::Vanished
+            }
+        } else if f.marked || f.assigned {
+            Standing::Released
+        } else {
             Standing::Vanished
+        }
+    } else if ((f.assigned && !f.alive) && f.exited) && f.matching {
+        if f.marked {
+            Standing::Ended
         } else if f.dirty {
             Standing::LeftWork
         } else {
@@ -187,10 +203,10 @@ pub fn standing_says(x: Standing) -> String {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]) }
+        Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]), assigned: crate::test_lean::Case::read(&value[10]), alive: crate::test_lean::Case::read(&value[11]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.gone), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.registered), crate::test_lean::Case::show(&self.certain), crate::test_lean::Case::show(&self.exited), crate::test_lean::Case::show(&self.taken), crate::test_lean::Case::show(&self.reported), crate::test_lean::Case::show(&self.rested), crate::test_lean::Case::show(&self.dirty)])
+        serde_json::json!([crate::test_lean::Case::show(&self.gone), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.registered), crate::test_lean::Case::show(&self.certain), crate::test_lean::Case::show(&self.exited), crate::test_lean::Case::show(&self.taken), crate::test_lean::Case::show(&self.reported), crate::test_lean::Case::show(&self.rested), crate::test_lean::Case::show(&self.dirty), crate::test_lean::Case::show(&self.assigned), crate::test_lean::Case::show(&self.alive)])
     }
 }
 
