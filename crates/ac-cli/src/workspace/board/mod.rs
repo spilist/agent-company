@@ -2,6 +2,7 @@ pub(super) mod generated;
 
 use super::{Result, delivery, types::*, wiki::Wiki};
 use crate::journal::Journal;
+pub mod recent;
 use generated::Asking;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -87,6 +88,8 @@ pub struct Whiteboard {
 
 #[derive(Debug, Serialize)]
 pub struct NoArea {
+    /// The goals no area holds, and how many there are.
+    pub goal_ids: Vec<String>,
     pub goals: u64,
     pub threads: u64,
 }
@@ -97,30 +100,9 @@ pub struct Boards {
     pub no_area: NoArea,
 }
 
-#[derive(serde::Deserialize)]
-struct Areas {
-    areas: Vec<Area>,
-}
-
-#[derive(serde::Deserialize)]
-struct Area {
-    id: String,
-    name: String,
-}
-
 /// The area that holds the standing checks of the legacy runtime: its evidence in `docs/Areas.yaml`
 /// names them as the conditions of the company's work.
 const READINGS_AREA: &str = "company";
-
-fn areas() -> Vec<(String, String)> {
-    let source = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/Areas.yaml"
-    ));
-    serde_saphyr::from_str::<Areas>(source)
-        .map(|areas| areas.areas.into_iter().map(|a| (a.id, a.name)).collect())
-        .unwrap_or_default()
-}
 
 /// The numbered lines of a task's requirements; a task with none is one condition, its title.
 pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
@@ -150,12 +132,12 @@ pub fn boards(
     threads: &[ThreadView],
     goals: &[Goal],
     readings: &[Condition],
+    claims: &[(String, String)],
 ) -> Boards {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
     let goal_of =
         |view: &ThreadView| generated::goal_of(&object(&view.thread.target), &missions, &works);
-    let claims: Vec<(String, String)> = vec![];
     let goal_boards = |closed: bool| -> Vec<Whiteboard> {
         goals
             .iter()
@@ -175,9 +157,9 @@ pub fn boards(
             .collect()
     };
     let mut list = goal_boards(false);
-    for (id, name) in areas() {
+    for (id, name) in super::areas::named() {
         let owned = |goal: &&Goal| {
-            generated::area_of(&Some(goal.mission.clone()), &claims).as_deref() == Some(&id)
+            generated::area_of(&Some(goal.mission.clone()), claims).as_deref() == Some(&id)
         };
         list.push(Whiteboard {
             key: format!("area:{id}"),
@@ -209,14 +191,17 @@ pub fn boards(
         readings: vec![],
     });
     list.extend(goal_boards(true));
+    let unplaced: Vec<String> = goals
+        .iter()
+        .filter(|g| generated::area_of(&Some(g.mission.clone()), claims).is_none())
+        .map(|g| g.mission.clone())
+        .collect();
     let no_area = NoArea {
-        goals: goals
-            .iter()
-            .filter(|g| generated::area_of(&Some(g.mission.clone()), &claims).is_none())
-            .count() as u64,
+        goals: unplaced.len() as u64,
+        goal_ids: unplaced,
         threads: threads
             .iter()
-            .filter(|t| generated::area_of(&goal_of(t), &claims).is_none())
+            .filter(|t| generated::area_of(&goal_of(t), claims).is_none())
             .count() as u64,
     };
     Boards { list, no_area }

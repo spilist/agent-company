@@ -115,6 +115,11 @@ Neither operation erases previous interpretations or manufactures human acceptan
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, while new input in its own thread does.
 
+`place` puts a goal, that is a mission, in one area named in [Areas.yaml](../../../../docs/Areas.yaml), or moves it to another; it needs the same management authority as a revision, scoped to the mission, and refuses a name the file does not hold, an unknown mission and a blank reason.
+`show` groups the goals by area in `boards`: each area board lists its goals, and `no_area` lists the goals no area holds as `goal_ids` with their count `goals`; [Board.lean](<../journal/spec/Board.lean>) holds the rule that a goal stands in exactly the area placed for it.
+`show` also carries `recent`: each conversation with words in it, the one the commander wrote in last first, with the commander's last time and its last word's author, time and first line.
+`GET api/search?q=TEXT` answers the conversations, newest first and at most 50, whose messages at their latest text contain the text without regard to case, each with its newest matching message's author, time and first line and how many messages match.
+
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.

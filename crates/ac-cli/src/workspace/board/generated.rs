@@ -153,6 +153,13 @@ pub fn area_of(goal: &Option<String>, claims: &[(String, String)]) -> Option<Str
     }
 }
 
+/// Whether a goal may be placed in an area: only an area the repository's area file names.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn area_named(area: &str, areas: &[String]) -> bool {
+    areas.iter().any(|candidate| *candidate == *area)
+}
+
 /// How one completion condition is drawn: from its task's phase and whether a question leaves it
 /// undecided. Lines inside one task share its mark, as the task is the unit that is judged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -624,6 +631,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),
         "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
+        "area_named" => area_named(&<String>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),

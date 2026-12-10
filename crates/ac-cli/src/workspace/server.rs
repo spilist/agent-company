@@ -111,6 +111,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
+        .route("/search", get(search))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/wiki/{id}", get(document))
@@ -315,6 +316,15 @@ async fn snapshot(
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),
     })
+}
+
+#[derive(serde::Deserialize)]
+struct Search {
+    q: String,
+}
+
+async fn search(State(app): State<Arc<App>>, Query(found): Query<Search>) -> ApiResult {
+    blocking(move || store::search(&app.root, &found.q)).await
 }
 
 async fn command(

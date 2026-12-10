@@ -195,6 +195,19 @@ theorem a_conversation_outside_a_goal_has_no_area (claims : List (String × Stri
 theorem no_area_is_found_where_no_goal_names_one (goal : Option String) :
     areaOf goal [] = none := by cases goal <;> simp [areaOf]
 
+/-- Whether a goal may be placed in an area: only an area the repository's area file names. -/
+def areaNamed (area : String) (areas : List String) : Bool := areas.contains area
+
+theorem a_goal_is_placed_exactly_in_a_named_area (area : String) (areas : List String) :
+    areaNamed area areas = true ↔ area ∈ areas := by simp [areaNamed]
+
+theorem no_goal_is_placed_where_no_area_is_named (area : String) : areaNamed area [] = false := by
+  simp [areaNamed]
+
+/-- The goal a placement names stands in exactly that area, whichever other goals are placed. -/
+theorem a_placed_goal_is_in_its_area (goal area : String) (claims : List (String × String)) :
+    areaOf (some goal) ((goal, area) :: claims) = some area := by simp [areaOf]
+
 /-- How one completion condition is drawn: from its task's phase and whether a question leaves it
 undecided. Lines inside one task share its mark, as the task is the unit that is judged. -/
 inductive Square where
@@ -428,6 +441,7 @@ rust_module rules where
   emit_fn goalOf
   emit_fn boardOf
   emit_fn areaOf
+  emit_fn areaNamed
   emit_type Square "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn conditionSquare
   emit_fn unsettled

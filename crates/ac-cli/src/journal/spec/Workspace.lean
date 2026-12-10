@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | place
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .place]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -33,7 +33,7 @@ def required : Action → List Guard
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .revise | .cancel | .hold => [.manage]
+  | .context | .assign | .revise | .cancel | .hold | .place => [.manage]
   | .comment | .acknowledge => [.participant]
   | .observe => [.session]
   | .amend => [.participant, .author]
@@ -193,7 +193,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .observe => "Observe"
-  | .amend => "Amend"
+  | .amend => "Amend" | .place => "Place"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -260,6 +260,7 @@ def Action.fields : Action → List (String × String)
   | .attestSource => [("source", "crate::journal::Source"), ("content_digest", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
+  | .place => [("mission", "String"), ("area", "String"), ("reason", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
 
 def commandDescriptions : Lean.Json := Lean.Json.arr (actions.map fun a => Lean.Json.mkObj [

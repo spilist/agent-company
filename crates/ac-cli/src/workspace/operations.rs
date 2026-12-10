@@ -28,6 +28,7 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
 fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
     match &request.command {
         Command::Discuss { target, .. } => Ok(Some(target.key())),
+        Command::Place { mission, .. } => Ok(Some(Target::Mission { id: mission.clone() }.key())),
         _ => request
             .command
             .thread()
@@ -232,6 +233,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
+        Command::Place { .. } => super::areas::place(db, request, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment {

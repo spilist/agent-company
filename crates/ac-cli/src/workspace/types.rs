@@ -271,6 +271,8 @@ pub struct View {
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
+    /// Each conversation with words in it, the commander's most recent first.
+    pub recent: Vec<super::board::recent::Recent>,
     /// The whiteboards of level 0 and which conversation is on which.
     pub boards: super::board::Boards,
     /// Every main address, listed from what exists.

@@ -225,7 +225,13 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         });
     }
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
-    let boards = super::board::boards(&journal, &threads, &goals, &conditions);
+    let boards = super::board::boards(
+        &journal,
+        &threads,
+        &goals,
+        &conditions,
+        &super::areas::claims(&tx)?,
+    );
     let links = super::links::all(&boards, &wiki);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -237,6 +243,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         decisions,
         interpretations,
         goals,
+        recent: super::board::recent::recent(&comments),
         boards,
         links,
         repository: super::links::repository(),
@@ -251,6 +258,12 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
     })
+}
+
+/// The conversations whose messages contain `query`, found on the server so the page need not hold every message to search.
+pub fn search(root: &Path, query: &str) -> Result<Value> {
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    super::board::recent::search(&db, query)
 }
 
 pub fn tag(root: &Path, view: &str) -> Result<String> {
