@@ -271,6 +271,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         .unwrap()["basis"]
         .clone();
     let old = json!({"key":"stale-trust-request","command":{"operation":"question","thread":TASK,"basis":old_basis,"body":"old question","options":[],"respondent":"commander","affects":[],"supersedes":null}});
+    // An interrupted prior temporary write is ignored on recovery and cannot become the request.
+    std::fs::write(format!("{files}/.interrupted-trust-temp"), b"{\"key\":").unwrap();
     std::fs::write(format!("{files}/trust-question.json"), old.to_string()).unwrap();
     w.apply(
         "concurrent-comment",

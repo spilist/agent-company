@@ -310,8 +310,19 @@ fn trust_question_impl(
             record["agent"].as_str().unwrap_or("CLI")
         );
         let request = json!({"key":key,"command":{"operation":"question","thread":record["task"],"basis":thread["basis"],"body":body,"options":[],"respondent":"commander","affects":[],"supersedes":null}});
-        fs::write(&path, serde_json::to_vec(&request)?)?;
-        request
+        let mut temporary = tempfile::NamedTempFile::new_in(files)?;
+        temporary.write_all(&serde_json::to_vec(&request)?)?;
+        temporary.as_file().sync_all()?;
+        match temporary.persist_noclobber(&path) {
+            Ok(_) => {
+                fs::File::open(files)?.sync_all()?;
+                request
+            }
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                serde_json::from_slice(&fs::read(&path)?)?
+            }
+            Err(error) => return Err(error.error.into()),
+        }
     };
     match client::acting_call(endpoint, starter, None, "commands", Some(&request)) {
         Ok(_) => (),
