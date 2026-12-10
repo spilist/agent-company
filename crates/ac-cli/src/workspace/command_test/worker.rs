@@ -1,6 +1,10 @@
 use super::{Overlord, Workspace, pane, until};
 use serde_json::{Value, json};
-use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 const TASK: &str = "ws-request-task";
 const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
@@ -72,12 +76,25 @@ fn pass(w: &Workspace) -> Value {
     standing["standing"].clone()
 }
 
-#[test]
-fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_to_its_release() {
+fn register_starter(w: &Workspace) {
+    w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
+    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
+        .output();
+    assert!(keyed.unwrap().status.success());
+}
+
+fn fixture() -> (Workspace, Overlord, PathBuf) {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     let root = std::fs::canonicalize(w.directory.path()).unwrap();
+    (w, stand, root)
+}
+
+#[test]
+fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_to_its_release() {
+    let (w, stand, root) = fixture();
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
@@ -88,11 +105,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
     w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion", "session":null}));
-    w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
-    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
-        .output();
-    assert!(keyed.unwrap().status.success());
+    register_starter(&w);
     let slot = |n: u8| format!("{}/slots/{n}", root.display());
     let listed =
         |agent: &str, state: &str, facts: Value| pane("%5", agent, "thread-9", state, facts);
@@ -415,11 +428,7 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
             .contains("Repository nowhere is not registered")
     );
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":"overlord"}));
-    w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
-    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
-        .output();
-    assert!(keyed.unwrap().status.success());
+    register_starter(&w);
     let view = w.show();
     assert_eq!(view["goals"][0]["repository"], "overlord");
     assert_eq!(view["goals"][0]["work"][0]["repository"], "overlord");

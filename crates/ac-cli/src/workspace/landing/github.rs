@@ -176,18 +176,7 @@ pub fn required_checks_pass(required: &[RequiredCheck], checks: &Value, statuses
 
 impl GitHub<'_> {
     fn repo(&self) -> Result<&str> {
-        let mut parts = self.repository.split('/');
-        let valid = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        };
-        if !parts.next().is_some_and(valid)
-            || !parts.next().is_some_and(valid)
-            || parts.next().is_some()
-        {
-            return Err("GitHub repository must be OWNER/REPOSITORY".into());
-        }
+        super::github_publish::repository(self.repository)?;
         Ok(self.repository)
     }
 
@@ -225,46 +214,33 @@ impl GitHub<'_> {
         Ok(rules)
     }
 
-    pub fn checks(&self, commit: &str) -> Result<Value> {
+    fn commit_rows(&self, commit: &str, endpoint: &str, field: &str) -> Result<Value> {
         if !super::oid(commit) {
             return Err("A full lowercase commit ID is required".into());
         }
         let result = self.request(
             "GET",
             &format!(
-                "repos/{}/commits/{commit}/check-runs?per_page=100",
+                "repos/{}/commits/{commit}/{endpoint}?per_page=100",
                 self.repo()?
             ),
             None,
         )?;
-        let runs = result["check_runs"]
+        let rows = result[field]
             .as_array()
-            .ok_or("GitHub omitted check runs")?;
-        if result["total_count"].as_u64() != Some(runs.len() as u64) {
-            return Err("GitHub check run list is incomplete".into());
+            .ok_or("GitHub omitted commit check results")?;
+        if result["total_count"].as_u64() != Some(rows.len() as u64) {
+            return Err("GitHub commit check results are incomplete".into());
         }
         Ok(result)
     }
 
+    pub fn checks(&self, commit: &str) -> Result<Value> {
+        self.commit_rows(commit, "check-runs", "check_runs")
+    }
+
     pub fn statuses(&self, commit: &str) -> Result<Value> {
-        if !super::oid(commit) {
-            return Err("A full lowercase commit ID is required".into());
-        }
-        let result = self.request(
-            "GET",
-            &format!(
-                "repos/{}/commits/{commit}/status?per_page=100",
-                self.repo()?
-            ),
-            None,
-        )?;
-        let rows = result["statuses"]
-            .as_array()
-            .ok_or("GitHub omitted commit statuses")?;
-        if result["total_count"].as_u64() != Some(rows.len() as u64) {
-            return Err("GitHub status list is incomplete".into());
-        }
-        Ok(result)
+        self.commit_rows(commit, "status", "statuses")
     }
 
     pub fn queue_details(&self, number: u64) -> Result<Value> {

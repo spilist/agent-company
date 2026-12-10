@@ -4,7 +4,7 @@ use super::{Result, bounded_nested, oid};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path, process::Command};
 
-fn repository(repo: &str) -> Result<(&str, &str)> {
+pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or_default();
     let name = parts.next().unwrap_or_default();

@@ -1,38 +1,17 @@
 use super::*;
 
-#[test]
-fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
-    let mut w = Workspace::empty();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    let root = std::fs::canonicalize(w.directory.path()).unwrap();
+fn project(root: &Path, message: &str) -> PathBuf {
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
     git(&project, &["init", "--quiet"]);
     git(
         &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+        &["commit", "--quiet", "--allow-empty", "--message", message],
     );
-    let original = Command::new("git")
-        .arg("-C")
-        .arg(&project)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    let checkpoint = String::from_utf8(original.stdout)
-        .unwrap()
-        .trim()
-        .to_owned();
-    git(
-        &project,
-        &[
-            "commit",
-            "--quiet",
-            "--allow-empty",
-            "--message",
-            "Advanced main",
-        ],
-    );
+    project
+}
+
+fn prepare(w: &Workspace, root: &Path, project: &Path, title: &str) -> Value {
     std::fs::write(
         root.join("repositories.json"),
         json!({"ac":project}).to_string(),
@@ -50,7 +29,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
             .to_string(),
     )
     .unwrap();
-    w.apply("request", "commander", json!({"operation":"open","title":"Resume","body":"Continue work","requirements":"Finished","consumer":"commander","session":null}));
+    w.apply("request", "commander", json!({"operation":"open","title":title,"body":"Continue work","requirements":"Finished","consumer":"commander","session":null}));
     for name in ["z-main", "old-worker"] {
         w.apply(name, "commander", json!({"operation":"register","session":name,"engine":"codex","provider_session":name,"label":name}));
         assert!(
@@ -76,11 +55,38 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .find(|t| t["id"] == TASK)
         .unwrap();
     w.apply("old-assign", "z-main", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":w.basis(),"session":"old-worker","reason":"Fixture"}));
-    let picked = w.apply(
+    w.apply(
         "old-take",
         "old-worker",
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    )
+}
+
+#[test]
+fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "First");
+    let original = Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let checkpoint = String::from_utf8(original.stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    git(
+        &project,
+        &[
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "--message",
+            "Advanced main",
+        ],
     );
+    let picked = prepare(&w, &root, &project, "Resume");
     w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":checkpoint}));
     use sha2::{Digest, Sha256};
     let task_hash: String = Sha256::digest(TASK.as_bytes())
@@ -148,11 +154,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
     w.stop();
     stand.quota_exhausted(false);
     w.start();
-    let created = until("automatic worker window", || {
-        stand.posts(201).first().cloned()
-    });
-    let record: Value = serde_json::from_str(created["record"].as_str().unwrap()).unwrap();
-    assert_eq!(record["task"], TASK);
+    let (created, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-wait");
     assert_eq!(record["resume_trigger"], "resume-answer");
     assert!(
@@ -169,13 +171,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), checkpoint);
-    let entered = until("automatic worker entry", || {
-        stand.posts(200).into_iter().find(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|s| s.contains(" worker enter ar-"))
-        })
-    });
+    let entered = super::super::worker_helpers::worker_entry(&stand);
     assert!(entered["text"].as_str().unwrap().ends_with("-5"));
     let name = entered["text"]
         .as_str()
@@ -216,12 +212,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .iter()
         .find(|t| t["id"] == TASK)
         .unwrap();
-    assert_eq!(task["state"]["phase"], "running");
-    assert_eq!(task["state"]["generation"], 2);
-    assert_eq!(
-        task["sorties"].as_array().unwrap().last().unwrap()["owner"],
-        name
-    );
+    super::super::worker_helpers::assert_worker_taken(task, &name);
     assert_eq!(stand.posts(201).len(), 1);
 }
 
@@ -236,23 +227,8 @@ fn reported_ci_failure_restarts_the_exact_reported_commit() {
 }
 
 fn reported_failure_restarts(conflict: bool) {
-    let mut w = Workspace::empty();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    let root = std::fs::canonicalize(w.directory.path()).unwrap();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &[
-            "commit",
-            "--quiet",
-            "--allow-empty",
-            "--message",
-            "Reported work",
-        ],
-    );
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "Reported work");
     let oid = Command::new("git")
         .arg("-C")
         .arg(&project)
@@ -270,54 +246,7 @@ fn reported_failure_restarts(conflict: bool) {
             "Newer main",
         ],
     );
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac":project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    w.apply("request", "commander", json!({"operation":"open","title":"Repair","body":"Continue work","requirements":"Finished","consumer":"commander","session":null}));
-    for name in ["z-main", "old-worker"] {
-        w.apply(name, "commander", json!({"operation":"register","session":name,"engine":"codex","provider_session":name,"label":name}));
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(name)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-    }
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":["z-main"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
-    w.apply("main-binding", "z-main", json!({"operation":"bind","commission":"main-commission","generation":0,"session":"z-main","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main registered"}]}));
-    w.apply("old-grant", "commander", json!({"operation":"grant","session":"old-worker","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture"}));
-    let view = w.show();
-    let thread = view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == TASK)
-        .unwrap();
-    w.apply("old-assign", "z-main", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":w.basis(),"session":"old-worker","reason":"Fixture"}));
-    let picked = w.apply(
-        "old-take",
-        "old-worker",
-        json!({"operation":"take","task":TASK,"expected":w.basis()}),
-    );
+    let picked = prepare(&w, &root, &project, "Repair");
     w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
@@ -337,8 +266,7 @@ fn reported_failure_restarts(conflict: bool) {
         json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}),
     )]);
     w.start();
-    let created = until("repair worker window", || stand.posts(201).first().cloned());
-    let record: Value = serde_json::from_str(created["record"].as_str().unwrap()).unwrap();
+    let (_, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-report");
     assert_eq!(record["resume_commit"], commit);
     let tree = root.join("slots/1/tree");

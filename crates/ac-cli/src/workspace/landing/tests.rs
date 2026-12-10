@@ -42,6 +42,19 @@ fn work() -> Work {
     }
 }
 
+fn action(dir: &Path, provider: &Path) -> String {
+    pass(dir, provider, &work(), Some(CANDIDATE), false).unwrap()["action"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn recover_failed_merge(dir: &Path, provider: &Path, script: &str) -> String {
+    fs::write(provider, script).unwrap();
+    assert!(pass(dir, provider, &work(), Some(CANDIDATE), false).is_err());
+    action(dir, provider)
+}
+
 #[test]
 fn opens_tests_exact_integration_then_merges_and_installs() {
     let dir = tempfile::tempdir().unwrap();
@@ -66,24 +79,15 @@ fn stale_ci_waits_and_current_failure_requests_rework() {
     let mut state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     state["tested_base"] = json!(HEAD);
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
-        "wait"
-    );
+    assert_eq!(action(dir.path(), &provider), "wait");
     state["tested_base"] = json!(BASE);
     state["ci"] = json!("failure");
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
-        "retry"
-    );
+    assert_eq!(action(dir.path(), &provider), "retry");
     state["ci"] = json!("pending");
     state["conflict"] = json!(true);
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
-        "retry"
-    );
+    assert_eq!(action(dir.path(), &provider), "retry");
 }
 
 #[test]
@@ -95,10 +99,8 @@ fn lost_merge_response_recovers_by_observing_the_committed_effect() {
         " s[\"merged_commit\"]=s[\"tested_merge\"]\n",
         " s[\"merged_commit\"]=s[\"tested_merge\"]\n p.write_text(json.dumps(s)); sys.exit(1)\n",
     );
-    fs::write(&provider, script).unwrap();
-    assert!(pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).is_err());
     assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+        recover_failed_merge(dir.path(), &provider, &script),
         "install"
     );
     assert_eq!(
@@ -116,12 +118,7 @@ fn base_movement_at_merge_is_refused_and_ci_becomes_stale() {
         "elif op==\"merge\":\n",
         "elif op==\"merge\":\n s[\"base\"]=\"4\"*40\n p.write_text(json.dumps(s))\n",
     );
-    fs::write(&provider, script).unwrap();
-    assert!(pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).is_err());
-    assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
-        "wait"
-    );
+    assert_eq!(recover_failed_merge(dir.path(), &provider, &script), "wait");
 }
 
 #[test]

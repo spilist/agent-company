@@ -201,6 +201,9 @@ pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+#[path = "worker_helpers.rs"]
+pub(super) mod worker_helpers;
+
 fn receiver(w: &Workspace, word: &str) -> Value {
     until(word, || {
         let receivers = w.show()["delivery"]["receivers"].clone();

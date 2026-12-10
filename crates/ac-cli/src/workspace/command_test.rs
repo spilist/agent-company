@@ -350,6 +350,16 @@ impl Workspace {
             .unwrap()
             .clone()
     }
+    fn basis_for(&self, task: &str) -> Value {
+        let view = self.show();
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == task)
+            .unwrap()["basis"]["task"]["expected"]
+            .clone()
+    }
     fn basis(&self) -> Value {
         let v = self.show();
         let t = &v["journal"]["tasks"][0];

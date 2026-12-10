@@ -1,6 +1,9 @@
 use super::{
     Workspace,
-    delivery::{Overlord, pane, until},
+    delivery::{
+        Overlord, pane, until,
+        worker_helpers::{assert_worker_taken, worker_entry, worker_record},
+    },
     import_records,
 };
 use serde_json::json;
@@ -31,17 +34,6 @@ fn executable(path: &Path, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn task_basis(w: &Workspace, task: &str) -> serde_json::Value {
-    let view = w.show();
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"]["task"]["expected"]
-        .clone()
-}
-
 fn builtin_provider_flow(mode: u8) {
     let mut w = Workspace::new();
     w.open();
@@ -60,16 +52,7 @@ fn builtin_provider_flow(mode: u8) {
     if mode == 0 {
         w.apply("foreign-repo", "commander", json!({"operation":"repository","slug":"foreign","remote":"https://github.com/other/repo.git","reason":"Fixture"}));
         w.apply("foreign", "commander", json!({"operation":"open","title":"Foreign","body":"Other repository","requirements":"Other work","session":"worker-a","consumer":"commander","repository":"foreign"}));
-        let expected = || {
-            let view = w.show();
-            view["threads"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["id"] == "ws-foreign-task")
-                .unwrap()["basis"]["task"]["expected"]
-                .clone()
-        };
+        let expected = || w.basis_for("ws-foreign-task");
         w.apply(
             "foreign-pickup",
             "worker-a",
@@ -273,9 +256,9 @@ print(json.dumps(result))
     w.apply(
         "builtin-pickup",
         "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":task_basis(&w, "ws-request-task")}),
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
-    w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":task_basis(&w, "ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
     if mode == 3 {
         let marker = w.store.join("landing-github-enqueue.json");
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -346,20 +329,9 @@ print(json.dumps(result))
         return;
     }
     if let Some(stand) = stand {
-        let created = until("GitHub CI failure repair worker", || {
-            stand.posts(201).first().cloned()
-        });
-        let record: serde_json::Value =
-            serde_json::from_str(created["record"].as_str().unwrap()).unwrap();
-        assert_eq!(record["task"], "ws-request-task");
+        let (_, record) = worker_record(&stand, "ws-request-task");
         assert_eq!(record["resume_commit"], head);
-        let entered = until("repair worker entry", || {
-            stand.posts(200).into_iter().find(|p| {
-                p["text"]
-                    .as_str()
-                    .is_some_and(|s| s.contains(" worker enter ar-"))
-            })
-        });
+        let entered = worker_entry(&stand);
         let name = entered["text"]
             .as_str()
             .unwrap()
@@ -376,16 +348,11 @@ print(json.dumps(result))
         w.apply(
             "builtin-repair-take",
             &name,
-            json!({"operation":"take","task":"ws-request-task","expected":task_basis(&w, "ws-request-task")}),
+            json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
         );
         let view = w.show();
         let task = &view["journal"]["tasks"][0];
-        assert_eq!(task["state"]["phase"], "running");
-        assert_eq!(task["state"]["generation"], 2);
-        assert_eq!(
-            task["sorties"].as_array().unwrap().last().unwrap()["owner"],
-            name
-        );
+        assert_worker_taken(task, &name);
         assert_eq!(fs::read_to_string(count).unwrap(), "1");
         return;
     }

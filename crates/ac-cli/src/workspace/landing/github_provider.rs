@@ -28,6 +28,10 @@ struct EnqueueAttempt {
     entry_observed: bool,
 }
 
+fn queue_details(gh: &GitHub<'_>, pull: &Value) -> Result<Value> {
+    gh.queue_details(pull["number"].as_u64().ok_or("Pull number missing")?)
+}
+
 impl Config {
     fn from_env() -> Result<Self> {
         let required = |name: &str| {
@@ -316,8 +320,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             if let Some(marker) = attempt.as_mut()
                 && let Some(entry) = marker.entry.as_deref().filter(|_| !marker.entry_observed)
             {
-                let details =
-                    gh.queue_details(pull["number"].as_u64().ok_or("Pull number missing")?)?;
+                let details = queue_details(&gh, &pull)?;
                 let remote = &details["data"]["repository"]["pullRequest"];
                 if remote["headRefOid"] == work.commit && remote["mergeQueueEntry"]["id"] == entry {
                     let events = remote["timelineItems"]["nodes"]
@@ -390,8 +393,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             let id = observed["pull_id"]
                 .as_str()
                 .ok_or("Pull identity missing")?;
-            let details =
-                gh.queue_details(pull["number"].as_u64().ok_or("Pull number missing")?)?;
+            let details = queue_details(&gh, &pull)?;
             let remote = &details["data"]["repository"]["pullRequest"];
             if remote["id"] != id
                 || remote["headRefOid"] != work.commit

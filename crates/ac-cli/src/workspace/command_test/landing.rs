@@ -6,6 +6,28 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn start_provider(w: &mut Workspace, script: &str, pickup: &str) {
+    let path = w.directory.path().join("landing-provider");
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
+    w.stop();
+    w.start();
+    w.apply(
+        pickup,
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+}
+
+fn wait_for_active(w: &Workspace, query: &str, expected: i64) {
+    super::delivery::until("landing progress", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).ok()?;
+        let active = db.query_row(query, [], |r| r.get::<_, i64>(0)).ok()?;
+        (active == expected).then_some(())
+    });
+}
+
 #[test]
 fn report_is_landed_and_installed_by_server_clock() {
     let mut w = Workspace::new();
@@ -23,7 +45,6 @@ fn report_is_landed_and_installed_by_server_clock() {
     w.apply("landing-commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}));
     w.apply("landing-bind", "worker-b", json!({"operation":"bind","commission":"landing-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
     let state = w.directory.path().join("landing-state");
-    let provider = w.directory.path().join("landing-provider");
     let script = format!(
         r##"#!/usr/bin/env python3
 import json,pathlib,sys
@@ -42,16 +63,7 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
 "##,
         state = state.to_string_lossy()
     );
-    fs::write(&provider, script).unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
-    w.stop();
-    w.start();
-    w.apply(
-        "landing-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
+    start_provider(&mut w, &script, "landing-pickup");
     w.apply("landing-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-landing-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let until = Instant::now() + Duration::from_secs(20);
     loop {
@@ -260,7 +272,6 @@ fn cancelled_premerge_report_releases_lane_for_next_report() {
     let source = json!({"session":"cancel-source","event":"cancel-event","snapshot":snapshot});
     w.apply("cancel-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
     w.apply("cancel-bind","worker-b",json!({"operation":"bind","commission":"cancel-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
-    let provider = w.directory.path().join("landing-provider");
     let seen = w.directory.path().join("seen");
     let script = format!(
         r##"#!/usr/bin/env python3
@@ -273,64 +284,26 @@ pathlib.Path({seen:?}).write_text(task); print('{{"ok":true}}')
 "##,
         seen = seen.to_string_lossy()
     );
-    fs::write(&provider, script).unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
-    w.stop();
-    w.start();
-    w.apply(
-        "cancel-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
+    start_provider(&mut w, &script, "cancel-pickup");
     w.apply("cancel-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-cancel-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        let active=db.query_row("SELECT count(*) FROM landing_progress WHERE status='active' AND task='ws-request-task'",[],|r|r.get::<_,i64>(0)).unwrap_or(0);
-        if active == 1 {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_active(
+        &w,
+        "SELECT count(*) FROM landing_progress WHERE status='active' AND task='ws-request-task'",
+        1,
+    );
     w.apply("cancel-first","commander",json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Fixture"}));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        let active = db
-            .query_row(
-                "SELECT count(*) FROM landing_progress WHERE status='active'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .unwrap();
-        if active == 0 {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "cancelled task wedged landing lane"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_active(
+        &w,
+        "SELECT count(*) FROM landing_progress WHERE status='active'",
+        0,
+    );
     w.apply("next", "commander", json!({"operation":"open","title":"Next","body":"Next task","requirements":"Land next","session":"worker-a","consumer":"commander"}));
-    let expected = || {
-        let view = w.show();
-        view["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == "ws-next-task")
-            .unwrap()["basis"]["task"]["expected"]
-            .clone()
-    };
     w.apply(
         "next-pickup",
         "worker-a",
-        json!({"operation":"take","task":"ws-next-task","expected":expected()}),
+        json!({"operation":"take","task":"ws-next-task","expected":w.basis_for("ws-next-task")}),
     );
-    w.apply("next-report", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":expected(),"sortie":"ws-next-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    w.apply("next-report", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":w.basis_for("ws-next-task"),"sortie":"ws-next-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if fs::read_to_string(&seen).ok().as_deref() == Some("ws-next-task") {
@@ -379,17 +352,7 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
         count = count.to_string_lossy(),
         lost = if lost { "True" } else { "False" }
     );
-    let provider = w.directory.path().join("landing-provider");
-    fs::write(&provider, script).unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
-    w.stop();
-    w.start();
-    w.apply(
-        "queue-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
+    start_provider(&mut w, &script, "queue-pickup");
     w.apply("queue-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-queue-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(24);
     loop {
@@ -454,7 +417,6 @@ fn observation_does_not_hold_writer_and_stale_result_causes_no_effect() {
     w.apply("stale-bind","worker-b",json!({"operation":"bind","commission":"stale-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     let entered = w.directory.path().join("observing");
     let effect = w.directory.path().join("effect");
-    let provider = w.directory.path().join("landing-provider");
     let script = format!(
         r##"#!/usr/bin/env python3
 import json,pathlib,sys,time
@@ -467,16 +429,7 @@ else: pathlib.Path({effect:?}).touch(); print('{{"ok":true}}')
         entered = entered.to_string_lossy(),
         effect = effect.to_string_lossy()
     );
-    fs::write(&provider, script).unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
-    w.stop();
-    w.start();
-    w.apply(
-        "stale-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
+    start_provider(&mut w, &script, "stale-pickup");
     w.apply("stale-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-stale-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(10);
     while !entered.exists() {
