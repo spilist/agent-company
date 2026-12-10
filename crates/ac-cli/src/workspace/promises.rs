@@ -178,11 +178,17 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
             resolution,
         })
     })?;
-    Ok(rows
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|p| threads.iter().any(|t| t.id == p.thread))
-        .collect())
+    Ok(visible(
+        rows.collect::<rusqlite::Result<Vec<_>>>()?,
+        threads,
+        |p| &p.thread,
+    ))
+}
+
+fn visible<T>(rows: Vec<T>, threads: &[Thread], thread: impl Fn(&T) -> &String) -> Vec<T> {
+    rows.into_iter()
+        .filter(|row| threads.iter().any(|t| &t.id == thread(row)))
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -207,11 +213,11 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
             reason: r.get(4)?,
         })
     })?;
-    Ok(rows
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|p| threads.iter().any(|t| t.id == p.thread))
-        .collect())
+    Ok(visible(
+        rows.collect::<rusqlite::Result<Vec<_>>>()?,
+        threads,
+        |p| &p.thread,
+    ))
 }
 
 /// Link an explicit human source to a response already appended in this transaction.
