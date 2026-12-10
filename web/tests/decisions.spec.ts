@@ -110,7 +110,8 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     const keyboard = pane.getByRole('group', { name: 'Virtual keyboard' });
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
-    await expect(pane.getByLabel('Answer composing')).toHaveText('하');
+    await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('하');
+    await expect(pane.getByLabel('Answer composing')).toHaveCount(0);
     expect(await pane.getByLabel('Your answer', { exact: true }).evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 2) === el && document.elementFromPoint(r.left + r.width / 2, r.bottom - 2) === el; })).toBe(true);
     expect(await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 2) === el && document.elementFromPoint(r.left + r.width / 2, r.bottom - 2) === el; })).toBe(true);
     await touch.screenshot({ path: info.outputPath('answer-keyboard-390x664.png') });
