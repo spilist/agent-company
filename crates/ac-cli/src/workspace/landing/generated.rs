@@ -56,6 +56,12 @@ pub fn review_blocked(review: &Option<String>) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn review_passed(review: &Option<String>) -> bool {
+    *review == *(&Some("pass".to_owned()))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn rerun_allowed(attempts: u64) -> bool {
     attempts < 1
 }
@@ -111,6 +117,7 @@ pub struct ShaFacts {
     pub main_red: bool,
     pub rerun_attempted: bool,
     pub review_blocked: bool,
+    pub review_passed: bool,
     pub already_failing: bool,
     pub ci: Option<String>,
 }
@@ -130,7 +137,7 @@ pub fn sha_action(f: &ShaFacts) -> Action {
         Action::Wait
     } else if f.conflict || f.review_blocked {
         Action::Retry
-    } else if !f.current {
+    } else if !f.review_passed || !f.current {
         Action::Wait
     } else if infra_failure(&f.ci) && !f.rerun_attempted {
         Action::Rerun
@@ -271,10 +278,10 @@ impl crate::test_lean::Case for Action {
 #[rustfmt::skip]
 impl crate::test_lean::Case for ShaFacts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), conflict: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), main_red: crate::test_lean::Case::read(&value[6]), rerun_attempted: crate::test_lean::Case::read(&value[7]), review_blocked: crate::test_lean::Case::read(&value[8]), already_failing: crate::test_lean::Case::read(&value[9]), ci: crate::test_lean::Case::read(&value[10]) }
+        Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), conflict: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), main_red: crate::test_lean::Case::read(&value[6]), rerun_attempted: crate::test_lean::Case::read(&value[7]), review_blocked: crate::test_lean::Case::read(&value[8]), review_passed: crate::test_lean::Case::read(&value[9]), already_failing: crate::test_lean::Case::read(&value[10]), ci: crate::test_lean::Case::read(&value[11]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.installed), crate::test_lean::Case::show(&self.merging), crate::test_lean::Case::show(&self.conflict), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.main_red), crate::test_lean::Case::show(&self.rerun_attempted), crate::test_lean::Case::show(&self.review_blocked), crate::test_lean::Case::show(&self.already_failing), crate::test_lean::Case::show(&self.ci)])
+        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.installed), crate::test_lean::Case::show(&self.merging), crate::test_lean::Case::show(&self.conflict), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.main_red), crate::test_lean::Case::show(&self.rerun_attempted), crate::test_lean::Case::show(&self.review_blocked), crate::test_lean::Case::show(&self.review_passed), crate::test_lean::Case::show(&self.already_failing), crate::test_lean::Case::show(&self.ci)])
     }
 }
 
@@ -303,6 +310,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
         "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),
         "review_blocked" => review_blocked(&<Option<String>>::read(&args[0])).show(),
+        "review_passed" => review_passed(&<Option<String>>::read(&args[0])).show(),
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),

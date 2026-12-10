@@ -209,6 +209,13 @@ print(json.dumps(result))
         ),
     );
     executable(
+        &bin.join("reviewer"),
+        &format!(
+            "#!/usr/bin/env python3\nimport json,sys\nreq=json.load(sys.stdin)\nassert 'requirements' in req and 'evidence' in req and 'diff' in req, 'reviewer must receive requirements, evidence and diff'\nmode={}\nif mode==8: print(json.dumps({{'verdict':'blocker','detail':'fake reviewer blocker','conditions':[{{'condition':'fake condition','verdict':'blocker','basis':'diff shows intent not observed claim'}}]}})); sys.exit(0)\nif mode==9: sys.exit(1)\nif mode==10: print('not json'); sys.exit(0)\nprint(json.dumps({{'verdict':'pass','detail':'fake reviewer pass','conditions':[{{'condition':'fake condition','verdict':'pass','basis':'fake reviewer observed diff and evidence'}}]}}))\n",
+            mode
+        ),
+    );
+    executable(
         &bin.join("make"),
         &format!(
             "#!/bin/sh\nif [ \"$1\" = upgrade ]; then mkdir -p \"$AC_STORE/runtime/current\"; printf '%s' '{merged}' > \"$AC_STORE/runtime/current/revision\"; fi\n"
@@ -227,7 +234,7 @@ print(json.dumps(result))
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    let stand = if matches!(mode, 1 | 5 | 6) {
+    let stand = if matches!(mode, 1 | 5 | 6 | 8) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -291,7 +298,7 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 2 | 4 | 7) {
+    if matches!(mode, 2 | 4 | 7 | 9 | 10) {
         let deadline = Instant::now() + Duration::from_secs(30);
         if mode == 4 {
             loop {
@@ -314,6 +321,22 @@ print(json.dumps(result))
         assert_request_phase(&w);
         if mode == 4 {
             assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
+        }
+        if mode == 9 || mode == 10 {
+            let view = w.show();
+            let body = view["comments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| {
+                    c["thread"] == "ws-request-task"
+                        && c["body"].as_str().unwrap_or("").contains("검토 없음")
+                })
+                .map(|c| c["body"].as_str().unwrap_or("").to_owned());
+            assert!(
+                body.is_some(),
+                "review unavailable must be shown as 검토 없음"
+            );
         }
         return;
     }
@@ -361,6 +384,26 @@ print(json.dumps(result))
             assert!(
                 repair.contains("\u{C8FC}\u{C778}"),
                 "conflict must name owner copy"
+            );
+        }
+        if mode == 8 {
+            assert!(
+                repair.contains("독립 검토가 막았습니다")
+                    && repair.contains("fake reviewer blocker"),
+                "review blocker must be reported with reviewer detail: {repair}"
+            );
+            let view = w.show();
+            assert!(
+                view["comments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c["thread"] == "ws-request-task"
+                        && c["body"]
+                            .as_str()
+                            .unwrap_or("")
+                            .contains("독립 검토 (blocker)")),
+                "review result must be recorded on the task conversation"
             );
         }
         return;
@@ -453,4 +496,271 @@ fn builtin_rejected_merge_restarts_the_same_reported_work() {
 #[test]
 fn changed_head_during_merge_waits_without_merge() {
     builtin_provider_flow(7);
+}
+
+#[test]
+fn builtin_reviewer_blocker_restarts_the_reported_work() {
+    builtin_provider_flow(8);
+}
+
+#[test]
+fn builtin_reviewer_unavailable_waits_without_merge() {
+    builtin_provider_flow(9);
+}
+
+#[test]
+fn builtin_reviewer_invalid_output_waits_without_merge() {
+    builtin_provider_flow(10);
+}
+
+#[test]
+fn two_builtin_prs_merge_concurrently_and_install_serially() {
+    let mut w = Workspace::new();
+    w.open();
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"builtin2-source"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"builtin2-event","content":[{"type":"input_text","text":"Be main"}]}}),
+    ];
+    let snapshot = import_records(
+        &w,
+        &w.directory.path().join("builtin2-source.jsonl"),
+        &records,
+    );
+    let source = json!({"session":"builtin2-source","event":"builtin2-event","snapshot":snapshot});
+    w.apply("builtin2-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
+    w.apply("builtin2-bind","worker-b",json!({"operation":"bind","commission":"builtin2-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    let root = w.directory.path().to_path_buf();
+    let repo = root.join("builtin-checkout");
+    fs::create_dir(&repo).unwrap();
+    run(&repo, &["init", "-q"]);
+    run(&repo, &["branch", "-M", "main"]);
+    let commit = |value: &str| {
+        fs::write(repo.join("input"), value).unwrap();
+        run(&repo, &["add", "input"]);
+        run(
+            &repo,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "commit",
+                "-qm",
+                value,
+            ],
+        );
+        run(&repo, &["rev-parse", "HEAD"])
+    };
+    let base = commit("base");
+    let head1 = commit("head1");
+    let merged1 = commit("merged1");
+    let head2 = commit("head2");
+    let merged2 = commit("merged2");
+    let bare = root.join("remote.git");
+    let out = Command::new("git")
+        .args(["clone", "-q", "--bare"])
+        .arg(&repo)
+        .arg(&bare)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    run(&bare, &["update-ref", "refs/heads/main", &base]);
+    run(&repo, &["checkout", "-q", "--detach", &head1]);
+    run(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/owner/repo.git",
+        ],
+    );
+    let bin = root.join("builtin-bin");
+    fs::create_dir(&bin).unwrap();
+    let real_git = String::from_utf8(Command::new("which").arg("git").output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    executable(
+        &bin.join("git"),
+        &format!(
+            r##"#!/usr/bin/env python3
+import os,sys
+a=sys.argv[1:]; real={real_git:?}; bare={bare:?}
+if a[:2]==['remote','get-url']: print('https://github.com/owner/repo.git'); sys.exit(0)
+if a[:2]==['ls-remote','--heads']: a[2]=bare
+elif 'push' in a:
+ i=a.index('origin'); a[i]=bare
+elif a[:3]==['fetch','--no-tags','origin']: a[2]=bare
+os.execv(real,[real]+a)
+"##,
+            bare = bare.to_string_lossy()
+        ),
+    );
+    let state = root.join("builtin2-state.json");
+    let trace = root.join("builtin2-gh-trace");
+    let gate = root.join("builtin2-install-gate");
+    // Fake GitHub with two PRs, two heads. Each PR merges to its own commit.
+    executable(
+        &bin.join("gh"),
+        &format!(
+            r##"#!/usr/bin/env python3
+import json,pathlib,subprocess,sys
+p=pathlib.Path({state:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
+base={base:?}; head1={head1:?}; head2={head2:?}; merged1={merged1:?}; merged2={merged2:?}
+merged_for={{head1:merged1, head2:merged2}}
+s=json.loads(p.read_text()) if p.exists() else {{'prs':{{}},'next':1}}
+args=sys.argv[1:]
+with trace.open('a') as f: f.write(json.dumps(args)+'\n')
+def save(): p.write_text(json.dumps(s))
+def find_by_branch(branch):
+ for pr in s['prs'].values():
+  if pr['branch']==branch: return pr
+ return None
+def pull_view(pr):
+ return {{'number':pr['number'],'node_id':f"PR_{{pr['number']}}",'state':'closed' if pr['merged'] else 'open','merged':pr['merged'],'merged_at':'2026-01-01T00:00:00Z' if pr['merged'] else None,'merge_commit_sha':pr['merged_commit'] if pr['merged'] else None,'mergeable':True,'mergeable_state':'clean','head':{{'ref':pr['branch'],'sha':pr['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':pr['merged_commit'] if pr['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
+if args[:2]==['run','list']:
+ assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
+ if '--branch' in args:
+  assert args[args.index('--branch')+1]=='main'
+  result=[{{'headSha':base,'status':'completed','conclusion':'success','databaseId':999}}]
+ else:
+  head=args[args.index('--commit')+1]
+  assert head in (head1,head2), head
+  result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}}]
+elif args[:2]==['run','view']:
+ result={{'jobs':[]}}
+elif args[:2]==['run','rerun']:
+ result={{}}
+else:
+ method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
+ if '/pulls?' in path:
+  # path contains head=owner%3A<branch>
+  branch=path.split('head=owner%3A')[-1].split('&')[0]
+  pr=find_by_branch(branch)
+  result=[pull_view(pr)] if pr else []
+ elif path=='repos/owner/repo/pulls' and method=='POST':
+  body=json.load(sys.stdin); branch=body['head']
+  assert find_by_branch(branch) is None, 'duplicate PR'
+  n=s['next']; s['next']+=1
+  head=None
+  # head commit is resolved from the branch in bare (pushed just before)
+  out=subprocess.check_output([git,'--git-dir',bare,'rev-parse',f'refs/heads/{{branch}}']).decode().strip()
+  head=out
+  pr={{'number':n,'branch':branch,'head':head,'merged':False,'merged_commit':None}}
+  s['prs'][str(n)]=pr; save()
+  result={{'number':n}}
+ elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull_view(s['prs']['1'])
+ elif path=='repos/owner/repo/pulls/2' and method=='GET': result=pull_view(s['prs']['2'])
+ elif '/compare/' in path and method=='GET': result={{'status':'ahead'}}
+ elif path.endswith('/update-branch') and method=='PUT': raise Exception('update-branch must not be called')
+ elif path.endswith('/merge') and method=='PUT':
+  body=json.load(sys.stdin)
+  num=path.split('/pulls/')[-1].split('/')[0]
+  pr=s['prs'][num]
+  assert body['sha']==pr['head'] and body['merge_method']=='merge'
+  assert not pr['merged'], 'double merge'
+  mc=merged_for[pr['head']]
+  pr['merged']=True; pr['merged_commit']=mc; save()
+  subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',mc])
+  result={{'merged':True,'sha':mc}}
+ else: raise Exception((method,path))
+print(json.dumps(result))
+"##,
+            state = state.to_string_lossy(),
+            trace = trace.to_string_lossy(),
+            bare = bare.to_string_lossy(),
+        ),
+    );
+    executable(
+        &bin.join("reviewer"),
+        "#!/usr/bin/env python3\nimport json,sys\nreq=json.load(sys.stdin)\nassert 'requirements' in req and 'evidence' in req and 'diff' in req\nprint(json.dumps({'verdict':'pass','detail':'fake reviewer pass','conditions':[{'condition':'fake condition','verdict':'pass','basis':'observed'}]}))\n",
+    );
+    // Serial-install gate: upgrade waits for the gate file, so merges can both land first.
+    executable(
+        &bin.join("make"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = upgrade ]; then while [ ! -e \"{gate}\" ]; do sleep 0.05; done; mkdir -p \"$AC_STORE/runtime/current\"; printf '%s' \"$(git rev-parse HEAD)\" > \"$AC_STORE/runtime/current/revision\"; fi\n",
+            gate = gate.to_string_lossy()
+        ),
+    );
+    executable(
+        &root.join("fake-systemd-run"),
+        "#!/bin/sh\nshift 6\nexec \"$@\"\n",
+    );
+    executable(
+        &root.join("fake-systemctl"),
+        "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nSubState=exited\\nResult=success\\nExecMainStatus=0\\n'\n",
+    );
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac":repo}).to_string(),
+    )
+    .unwrap();
+    fs::write(root.join("builtin-landing"), "").unwrap();
+    w.stop();
+    w.start();
+    w.apply(
+        "builtin2-pickup",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
+    );
+    w.apply("builtin2-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin2-pickup","summary":"Done","commit":head1,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    super::landing::take_next(&w, "builtin2-pickup2");
+    w.apply("builtin2-report2", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":w.basis_for("ws-next-task"),"sortie":"ws-builtin2-pickup2","summary":"Done","commit":head2,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    // Wait for both merges (two merge calls in the trace) while installs are gated.
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let lines = fs::read_to_string(&trace).unwrap_or_default();
+        let merges = lines.matches("/merge").count();
+        if merges == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "both builtin PRs must merge while installs wait; trace: {lines}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // No install yet: runtime revision must not be the final merged commit.
+    let rev = fs::read_to_string(w.store.join("runtime/current/revision")).ok();
+    assert_ne!(
+        rev.as_deref(),
+        Some(merged2.as_str()),
+        "installs must still be gated"
+    );
+    // Open the gate; both installs run serially and finish.
+    fs::write(&gate, "").unwrap();
+    let done = Instant::now() + Duration::from_secs(60);
+    loop {
+        let installed = fs::read_to_string(w.store.join("runtime/current/revision")).ok();
+        let observed: serde_json::Value = fs::read(&state)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or(json!({}));
+        let merged_count = observed["prs"]
+            .as_object()
+            .map(|m| m.values().filter(|pr| pr["merged"] == true).count())
+            .unwrap_or(0);
+        if installed.as_deref() == Some(&merged2) && merged_count == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < done,
+            "both builtin PRs must install: rev={installed:?} state={observed}"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let observed: serde_json::Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert_eq!(
+        observed["prs"].as_object().unwrap().len(),
+        2,
+        "two PRs must exist: {observed}"
+    );
+    assert!(
+        !fs::read_to_string(&trace)
+            .unwrap()
+            .contains("update-branch"),
+        "exact head must merge without update-branch"
+    );
 }

@@ -1,6 +1,6 @@
 //! One opt-in local supervisor. Merges run concurrently per report and installs
 //! keep one lane; the writer transaction fences reports and installs.
-use super::repair::{bump, comment, freeze, retry_body, rounds};
+use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
 use super::{Result, Work};
 use crate::{
     journal, storage,
@@ -180,6 +180,20 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
     for (_, work) in candidates {
         step(root, provider, key, &actor, work)?;
     }
+    // The red-main reading is board state, not report state: refresh it every
+    // controller cycle even when no report is waiting (comment-landing-legacy-freeze).
+    if provider == Path::new("builtin:github") {
+        let mut db = storage::database(&root.join("journal.sqlite3"))?;
+        let tx = journal::store::begin(&mut db)?;
+        if lifecycle::main_session(&tx)?.as_deref() == Some(&actor)
+            && credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref()
+                == Some(&actor)
+            && let Ok(observed) = super::observe_main(root, provider)
+        {
+            freeze(&tx, root, &actor, &observed)?;
+        }
+        tx.commit()?;
+    }
     Ok(Some(Duration::from_secs(2)))
 }
 
@@ -245,6 +259,7 @@ fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Re
         return Ok(());
     }
     freeze(&tx, root, actor, &observed)?;
+    review_comment(&tx, root, actor, &work, &observed)?;
     let fenced: Option<String> = tx
         .query_row(
             "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",

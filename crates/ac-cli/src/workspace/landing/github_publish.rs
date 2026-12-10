@@ -2,7 +2,12 @@
 //! publication and retains its reservation across uncertain outcomes.
 use super::{Result, bounded_nested, oid};
 use serde_json::{Value, json};
-use std::{fs, io::Write, path::Path, process::Command};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
@@ -33,6 +38,13 @@ pub fn branch(report: &str) -> Result<String> {
         "ac-report-{}",
         &crate::storage::digest(report.as_bytes())[..32]
     ))
+}
+
+fn marker_path(store: &Path, report: &str) -> Result<PathBuf> {
+    Ok(store.join(format!(
+        "landing-github-pr-create-{}.json",
+        &crate::storage::digest(report.as_bytes())[..32]
+    )))
 }
 
 fn remote_matches(url: &str, repo: &str) -> bool {
@@ -82,7 +94,7 @@ pub fn confirm_observed(
     commit: &str,
     pr: &Value,
 ) -> Result<()> {
-    let marker_path = store.join("landing-github-pr-create.json");
+    let marker_path = marker_path(store, report)?;
     if !marker_path.exists() {
         return Ok(());
     }
@@ -91,7 +103,7 @@ pub fn confirm_observed(
     }
     let recorded: Value = serde_json::from_slice(&fs::read(&marker_path)?)?;
     if recorded != json!({"repo": repo, "report": report, "commit": commit}) {
-        return Err("Another PR creation attempt requires reconciliation".into());
+        return Err("PR creation record does not match this report".into());
     }
     fs::remove_file(marker_path)?;
     fs::File::open(store)?.sync_all()?;
@@ -207,7 +219,7 @@ pub fn publish(
         return Err("Publication checkout must be a Git root".into());
     }
     verify_remote(git, &checkout, repo)?;
-    let marker_path = store.join("landing-github-pr-create.json");
+    let marker_path = marker_path(store, report)?;
     let marker = json!({"repo": repo, "report": report, "commit": commit});
     let pending = if marker_path.exists() {
         let recorded: Value = serde_json::from_slice(&fs::read(&marker_path)?)?;
@@ -399,7 +411,7 @@ else: raise Exception(args)
             )
             .is_err()
         );
-        assert!(checkout.join("landing-github-pr-create.json").exists());
+        assert!(marker_path(&checkout, "report-1").unwrap().exists());
         fs::write(visible, "visible").unwrap();
         let pr = publish(
             "owner/repo",
@@ -413,7 +425,7 @@ else: raise Exception(args)
         .unwrap()
         .unwrap();
         assert_eq!(pr["head"]["sha"], COMMIT);
-        assert!(!checkout.join("landing-github-pr-create.json").exists());
+        assert!(!marker_path(&checkout, "report-1").unwrap().exists());
     }
 
     #[test]

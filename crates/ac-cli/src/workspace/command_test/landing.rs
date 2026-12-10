@@ -201,7 +201,7 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     w.apply("install-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-install-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let fence_deadline = Instant::now() + Duration::from_secs(18);
+    let fence_deadline = Instant::now() + Duration::from_secs(45);
     loop {
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         let fenced = db

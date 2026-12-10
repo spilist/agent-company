@@ -7,3 +7,5 @@
 967 crates/ac-cli/src/workspace/command_test.rs
 503 crates/ac-cli/src/workspace/worker/mod.rs
 503 vendor/overlord/src/files.rs
+624 crates/ac-cli/src/workspace/landing/github_provider.rs
+766 crates/ac-cli/src/workspace/command_test/builtin_github_test.rs

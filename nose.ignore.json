@@ -54,6 +54,31 @@
       "family_id": "af89510169456301",
       "reason": "Independent workspace tests share only the opening workspace, main session, work creation and thread lookup lines. Each test then covers a different route and delivery scenario; extracting the setup would hide which fixture each scenario starts from without sharing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "f47e17da204c4b45",
+      "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "ed506a9d88a03a3b",
+      "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "eb48d79c6cab2fc9",
+      "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "669704d769da2ac5",
+      "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "aee382fd950d7319",
+      "reason": "The single-mode and two-PR built-in GitHub fixtures repeat the workspace, checkout and fake-tool setup lines while their gh handlers diverge (one PR versus two PRs, gated installs). Each scenario keeps its own fixture so the fake contract it proves stays visible; extracting the setup would hide which fixture each proof starts from without sharing landed behavior.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

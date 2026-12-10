@@ -61,6 +61,40 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
+/// Record the independent review result on the task conversation exactly once per
+/// report+commit+detail. The request key makes a repeat observation a replay.
+pub(super) fn review_comment(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    observed: &Value,
+) -> Result<()> {
+    let detail = observed["review_detail"].as_str().unwrap_or("");
+    if detail.is_empty() {
+        return Ok(());
+    }
+    let review = observed["review"].as_str().unwrap_or("unknown");
+    let body = format!("보고 {}의 독립 검토 ({review}): {detail}", work.report);
+    let digest = storage::digest(
+        format!("{}:{}:{}:{}", work.task, work.report, work.commit, detail).as_bytes(),
+    );
+    let request = Request {
+        key: format!("landing-review-{}", &digest[..32]),
+        actor: main.into(),
+        acting: None,
+        command: Command::Comment {
+            thread: work.task.clone(),
+            body,
+            images: None,
+            in_reply_to: None,
+            outcome: None,
+            reason: None,
+        },
+    };
+    submit(db, root, &request)
+}
+
 pub(super) fn rounds(db: &Connection, table: &str, task: &str) -> Result<u64> {
     Ok(db
         .query_row(
@@ -133,8 +167,14 @@ pub(super) fn retry_body(
     }
     let review = observed["review"].as_str().unwrap_or("");
     if review == "blocker" {
+        let detail = observed["review_detail"].as_str().unwrap_or("");
+        let extra = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(" {detail}.")
+        };
         return format!(
-            "보고 {}의 독립 검토가 막았습니다. 요구사항 조건마다 diff와 검증 기록으로 관찰된 주장을 보여 주세요 (검토 고침 {} of 2). 이전 커밋: {}",
+            "보고 {}의 독립 검토가 막았습니다.{extra} 요구사항 조건마다 diff와 검증 기록으로 관찰된 주장을 보여 주세요 (검토 고침 {} of 2). 이전 커밋: {}",
             work.report, review_round, work.commit
         );
     }

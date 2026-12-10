@@ -214,6 +214,13 @@ fn sha_test_failure_retries_without_rerun_and_red_waits() {
     let mut conflict = sha_state(Some("success"));
     conflict["conflict"] = json!(true);
     assert_eq!(sha_action(conflict, false), "retry");
+    // 검토 없음(unknown or missing) is never a pass: it waits even with green CI.
+    let mut unknown = sha_state(Some("success"));
+    unknown["review"] = json!("unknown");
+    assert_eq!(sha_action(unknown, false), "wait");
+    let mut missing = sha_state(Some("success"));
+    missing["review"] = json!(null);
+    assert_eq!(sha_action(missing, false), "wait");
     assert!(super::generated::rerun_allowed(0));
     assert!(!super::generated::rerun_allowed(1));
     assert!(super::generated::conflict_resume_allowed(2));

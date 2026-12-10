@@ -64,6 +64,8 @@ struct Observation {
     #[serde(default)]
     review: Option<String>,
     #[serde(default)]
+    review_detail: Option<String>,
+    #[serde(default)]
     already_failing: bool,
     #[serde(default)]
     main_head: Option<String>,
@@ -152,6 +154,11 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
         provider,
         &json!({"operation":"observe", "work":work}),
     )
+}
+/// Main-only state for the red-main board reading. Only the built-in GitHub
+/// provider implements it; other providers leave the board to their own observe.
+pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
+    invoke(store, provider, &json!({"operation":"main_state"}))
 }
 pub fn pass_observed(
     store: &Path,
@@ -276,6 +283,7 @@ pub fn pass_observed(
             main_red: generated::main_red(&o.main_ci),
             rerun_attempted,
             review_blocked: generated::review_blocked(&o.review),
+            review_passed: generated::review_passed(&o.review),
             already_failing: o.already_failing,
             ci: o.ci.clone(),
         })
