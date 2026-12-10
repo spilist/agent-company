@@ -12,5 +12,5 @@
 585 crates/ac-cli/src/workspace/delivery/store.rs
 624 crates/ac-cli/src/workspace/landing/github_provider.rs
 505 crates/ac-cli/src/workspace/server.rs
-506 crates/ac-cli/src/workspace/worker/mod.rs
+508 crates/ac-cli/src/workspace/worker/mod.rs
 503 vendor/overlord/src/files.rs
