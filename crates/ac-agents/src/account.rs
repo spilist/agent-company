@@ -12,7 +12,7 @@ use std::{
 };
 
 #[derive(Deserialize, Serialize)]
-pub(super) struct Binding {
+pub struct Binding {
     agent: String,
     account: String,
     home: PathBuf,
@@ -70,7 +70,7 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
-    pub(super) fn capture(agent: &str, account: &str) -> Result<Self> {
+    pub fn capture(agent: &str, account: &str) -> Result<Self> {
         let home = nonempty_absolute(std::env::var_os("HOME"), "HOME")?
             .ok_or("HOME is required for automatic worker selection")?;
         let variable = match agent {
@@ -90,7 +90,7 @@ impl Binding {
     }
 
     /// Re-read immediately before spawning: a login may have changed since selection.
-    pub(super) fn verify(&self) -> Result<()> {
+    pub fn verify(&self) -> Result<()> {
         if read_identity(&self.agent, &self.home, self.config.as_deref())? != self.account {
             return Err(format!(
                 "The {} login does not match its configured quota account",
@@ -102,7 +102,7 @@ impl Binding {
     }
 
     /// Override the pane's HOME and provider directory after the usual environment allowlist.
-    pub(super) fn apply(&self, command: &mut Command) {
+    pub fn apply(&self, command: &mut Command) {
         command.env("HOME", &self.home);
         let variable = match self.agent.as_str() {
             "codex" => "CODEX_HOME",

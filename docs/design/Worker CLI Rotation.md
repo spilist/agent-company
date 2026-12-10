@@ -36,3 +36,7 @@ Use the local account IDs reported by Overlord for Codex and Claude, verify them
 ## Acceptance
 
 On each machine, use its own configuration and launch workers without AGENT from both manual and scheduled callers. Observe alternating usable accounts, a skipped exhausted account, and a disabled CLI remaining unselected. Verify the CLI's actual login and exercise a restart and concurrent starts. The present unit and model checks do not establish those real-machine observations.
+
+## Independent review
+
+Two fresh reviewers examined commit `f420a142db219a5c90afbd2ec9262b412248f5ad`, one against the commander's original request and first use, the other against integration and failure ordering. Both blocked the full outcome: Muse and OpenCode are not selectable, idle quota refresh can make the first unattended start fail, and no real worker launch on the named machines has been qualified. The technical review also found the configuration-edit race, missing login failure detail, an expired reset accepted as current, and unsupported entries suppressing usable ones. The latter three adapter defects were repaired and the same technical reviewer checked those repairs; the other findings remain unmet, as stated above. The reviewers did not inspect actual mc behavior or run complete end-to-end tests.

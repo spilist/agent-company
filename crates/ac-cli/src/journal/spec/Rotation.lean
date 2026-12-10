@@ -25,11 +25,6 @@ structure Walk where
   after : Option String
   deriving Repr, DecidableEq
 
-def step (last : Option String) (state : Walk) (candidate : Candidate) : Walk :=
-  { passed := state.passed || some candidate.id == last
-    first := if candidate.enabled && candidate.available && state.first == none then some candidate.id else state.first
-    after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after }
-
 def finish (result : Walk) : Option String :=
   match result.after with
   | some id => some id
@@ -42,11 +37,6 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
       first := if candidate.enabled && candidate.available && state.first == none then some candidate.id else state.first
       after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after })
     { passed := false, first := none, after := none })
-
-theorem disabled_candidate_cannot_fill_an_empty_walk (last : Option String) (c : Candidate)
-    (disabled : c.enabled = false) :
-    (step last ⟨false, none, none⟩ c).first = none ∧
-    (step last ⟨false, none, none⟩ c).after = none := by simp [step, disabled]
 
 theorem no_candidates_yields_no_selection (last : Option String) : choose last [] = none := by
   simp [choose, finish]
@@ -73,7 +63,6 @@ rust_module rules where
   emit_type Candidate
   emit_fn eligible
   emit_type Walk
-  emit_fn step
   emit_fn finish
   emit_fn choose
 

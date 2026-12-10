@@ -8,7 +8,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod account;
 pub mod generated;
 mod rotation;
 pub mod rotation_generated;
@@ -358,10 +357,11 @@ fn enter(name: &str) -> Result<()> {
     }
     let start = begin(&record["agent"], &tree, &files)?;
     std::env::set_current_dir(&start.cwd)?;
-    let binding: Option<account::Binding> = if record["account_binding"].is_null() {
+    let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
-        let binding: account::Binding = serde_json::from_value(record["account_binding"].clone())?;
+        let binding: ac_agents::account::Binding =
+            serde_json::from_value(record["account_binding"].clone())?;
         if let Err(error) = binding.verify() {
             fs::write(files.join("status"), format!("not started: {error}"))?;
             return Err(error);

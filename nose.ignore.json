@@ -1,6 +1,11 @@
 {
   "ignores": [
     {
+      "family_id": "fe79463b0177adba",
+      "reason": "The generated rules independently decide whether a commander promise is permitted and whether a worker CLI has quota and a matching login. Both happen to conjoin three Boolean facts; sharing their implementation would couple unrelated formal contracts and save no substantive source lines.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
       "family_id": "fe7d26bf4fb2b41d",
       "reason": "Keep the independent workspace-authority and delivery-transition differential cases separate. The matching tokens are Boolean fact enumeration scaffolding; the detector finds zero shared whole source lines. Their fields, state spaces and evaluated contracts differ. Sharing their construction would couple distinct formal boundaries without removing shared behavior.",
       "owner": "Workspace contract maintainers"

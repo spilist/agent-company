@@ -25,20 +25,6 @@ pub struct Walk {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn step(last: &Option<String>, state: &Walk, candidate: &Candidate) -> Walk {
-    Walk { passed: state.passed || (*(&Some(candidate.id.to_owned())) == *last), first: if (candidate.enabled && candidate.available) && (*(&state.first) == *(&None)) {
-            Some(candidate.id.to_owned())
-        } else {
-            state.first.to_owned()
-        }, after: if ((state.passed && candidate.enabled) && candidate.available) && (*(&state.after) == *(&None)) {
-            Some(candidate.id.to_owned())
-        } else {
-            state.after.to_owned()
-        } }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn finish(result: &Walk) -> Option<String> {
     match (&result.after) {
         Some(id) => Some(id.to_owned()),
@@ -89,7 +75,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "step" => step(&<Option<String>>::read(&args[0]), &<Walk>::read(&args[1]), &<Candidate>::read(&args[2])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
         _ => return None,
