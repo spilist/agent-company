@@ -59,6 +59,7 @@ mod source_capture;
 mod source_inventory;
 mod stats;
 mod store;
+mod terminal_partition;
 mod threads;
 #[cfg(unix)]
 mod types;

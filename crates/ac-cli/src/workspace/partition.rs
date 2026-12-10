@@ -11,11 +11,11 @@ const MAX_BYTES: usize = 16384;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Span {
-    start: u64,
-    end: u64,
-    kind: String,
-    reference: Option<String>,
-    reason: Option<String>,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    pub(crate) kind: String,
+    pub(crate) reference: Option<String>,
+    pub(crate) reason: Option<String>,
 }
 
 #[derive(Serialize)]

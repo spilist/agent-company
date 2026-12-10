@@ -214,9 +214,24 @@ fn linked_corrections_follow_verified_basis_and_current_task_assignment() {
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE workspace_interpretations SET document=json_set(document,'$.basis.coverage.digest','damaged') WHERE id='work'", []).unwrap();
+    let corrupt = w.show();
     assert!(
-        pending(&w.show(), "worker-b"),
-        "a previously verified obligation is not erased by later corruption"
+        !pending(&corrupt, "worker-b"),
+        "an unverifiable source is not delivered"
+    );
+    let source = corrupt["work_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["task"] == task)
+        .unwrap();
+    assert!(
+        source["pending_corrections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["session"] == "worker-b"),
+        "the previously verified obligation remains visible"
     );
 }
 
@@ -300,6 +315,37 @@ fn a_report_cannot_overtake_a_linked_correction() {
             .unwrap()
             .contains("A correction before the report")
     );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let saved: String = db
+        .query_row(
+            "SELECT source FROM workspace_amendments WHERE id='fix'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "UPDATE workspace_amendments SET source='{}' WHERE id='fix'",
+        [],
+    )
+    .unwrap();
+    w.reject("corrupt-source-report", "worker-b", report());
+    db.execute(
+        "UPDATE workspace_amendments SET source=?1 WHERE id='fix'",
+        [saved],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_amendments SET body='damaged body' WHERE id='fix'",
+        [],
+    )
+    .unwrap();
+    w.reject("corrupt-body-report", "worker-b", report());
+    db.execute(
+        "UPDATE workspace_amendments SET body='A correction before the report' WHERE id='fix'",
+        [],
+    )
+    .unwrap();
+    drop(db);
     w.apply("valid-report", "worker-b", report());
     let route = thread(&w, &task);
     w.apply("return", "worker-b", json!({"operation":"return_thread","thread":task,"session":"worker-b","generation":route["generation"]}));

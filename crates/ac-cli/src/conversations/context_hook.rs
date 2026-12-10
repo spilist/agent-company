@@ -86,7 +86,7 @@ pub fn read_input(session: &str, id: i64, offset: usize) -> Result<()> {
     Ok(())
 }
 
-fn input_db() -> Result<Connection> {
+pub(crate) fn input_db() -> Result<Connection> {
     let home = env::var_os("HOME").ok_or("HOME is unavailable")?;
     let state = state_root(&home);
     Ok(Connection::open_with_flags(

@@ -1,9 +1,8 @@
 use super::{Actor, ApiResult, App, Arc, Extension, Query, State, blocking};
-use crate::{storage, workspace};
+use crate::{conversations, storage, workspace};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 pub(super) struct Search {
@@ -29,25 +28,32 @@ pub(super) async fn search(
         if query.session.as_deref().is_some_and(|s| s != session) {
             return Err("Main session changed; start the search again".into());
         }
-        let home = std::env::var_os("HOME").ok_or("HOME is unavailable")?;
-        let state = std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(home).join(".local/state"));
-        find(
-            &state.join("agent-company/codex-inputs.sqlite3"),
-            &session,
-            &query,
-        )
+        let mut result = find(&session, &query)?;
+        if let Some(matches) = result["matches"].as_array_mut() {
+            for input in matches {
+                let id = input["id"]
+                    .as_i64()
+                    .ok_or("Invalid captured input identity")?;
+                let body = input["text"]
+                    .as_str()
+                    .ok_or("Invalid captured input text")?;
+                let digest = storage::digest(body.as_bytes());
+                let partition = workspace::terminal_partition::latest(&db, &session, id, body)?;
+                input["digest"] = json!(digest);
+                input["partition"] = json!(partition);
+            }
+        }
+        Ok(result)
     })
     .await
 }
 
-fn find(path: &Path, session: &str, query: &Search) -> super::Result<Value> {
+fn find(session: &str, query: &Search) -> super::Result<Value> {
     let q = query.q.trim();
     if q.is_empty() || q.chars().count() > 200 || query.before.is_some_and(|n| n <= 0) {
         return Err("Search requires 1 to 200 characters and a valid cursor".into());
     }
-    let db = match storage::read_database(path) {
+    let db = match conversations::input_db() {
         Ok(db) => db,
         Err(_) => {
             return Ok(
@@ -58,12 +64,20 @@ fn find(path: &Path, session: &str, query: &Search) -> super::Result<Value> {
     page(&db, session, query)
 }
 
+const FIRST_PAGE: &str = "SELECT id, CASE WHEN length(CAST(text AS BLOB))<=65536 THEN text END FROM input_event WHERE session=?1 AND id<=?2 ORDER BY id DESC LIMIT 101";
+const NEXT_PAGE: &str = "SELECT id, CASE WHEN length(CAST(text AS BLOB))<=65536 THEN text END FROM input_event WHERE session=?1 AND id<?2 ORDER BY id DESC LIMIT 101";
+
 fn page(db: &Connection, session: &str, query: &Search) -> super::Result<Value> {
     // The indexed session/id cursor bounds each scan and every returned text. Long texts
     // remain explicitly unavailable rather than being treated as absent or silently truncated.
-    let mut stmt = db.prepare("SELECT id, CASE WHEN length(CAST(text AS BLOB))<=65536 THEN text END FROM input_event WHERE session=?1 AND (?2 IS NULL OR id<?2) ORDER BY id DESC LIMIT 101")?;
+    let sql = if query.before.is_some() {
+        NEXT_PAGE
+    } else {
+        FIRST_PAGE
+    };
+    let mut stmt = db.prepare(sql)?;
     let mut rows = stmt
-        .query_map(params![session, query.before], |r| {
+        .query_map(params![session, query.before.unwrap_or(i64::MAX)], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -129,5 +143,24 @@ mod tests {
         .unwrap();
         assert_eq!(second["matches"].as_array().unwrap().len(), 2);
         assert!(second["next_before"].is_null());
+    }
+
+    #[test]
+    fn both_pages_seek_the_session_and_cursor_index() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL); CREATE INDEX input_event_session ON input_event(session,id);").unwrap();
+        for sql in [FIRST_PAGE, NEXT_PAGE] {
+            let mut stmt = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let plan = stmt
+                .query_map(params!["session", 100], |r| r.get::<_, String>(3))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+                .join(" ");
+            assert!(
+                plan.contains("input_event_session") && plan.contains("id<?"),
+                "{plan}"
+            );
+        }
     }
 }

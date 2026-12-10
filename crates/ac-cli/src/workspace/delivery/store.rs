@@ -10,7 +10,6 @@ use crate::{
 };
 use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
-
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -332,6 +331,10 @@ fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
     for message in &refused.messages {
         let gave = amendments::version(&tx, &message.id, &message.digest)?;
         let now = held(&tx, session, &message.id)?;
+        let later_ack: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_deliveries d ON d.id=?1 WHERE a.session=?2 AND a.comment=?3 AND a.amendment=?4 AND a.recorded_at>d.sent_at)", params![id,session,message.id,i64::try_from(gave)?], |r| r.get(0))?;
+        if generated::preserve_later_acknowledgement(later_ack) {
+            continue;
+        }
         match generated::restored(now, gave, message.corrects) {
             Some(holds) => tx.execute(
                 "UPDATE workspace_acknowledgements SET amendment=?3 WHERE session=?1 AND comment=?2",

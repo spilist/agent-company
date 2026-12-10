@@ -71,3 +71,23 @@ fn an_unread_row_whose_latest_amendment_cannot_be_read_fails_instead_of_typing_t
     assert!(read("'[3'").is_err());
     assert!(read("json_array('three','Amended','later','then')").is_err());
 }
+
+#[test]
+fn refusal_preserves_the_same_version_acknowledged_by_hand_after_reservation() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE workspace_deliveries(id TEXT PRIMARY KEY,document TEXT,sent_at TEXT); CREATE TABLE workspace_comments(id TEXT,digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER,comment TEXT,digest TEXT); CREATE TABLE workspace_acknowledgements(session TEXT,comment TEXT,amendment INTEGER,recorded_at TEXT); INSERT INTO workspace_amendments VALUES(1,'m','v1'); INSERT INTO workspace_acknowledgements VALUES('s','m',1,'2026-01-01T00:00:02Z');").unwrap();
+    let doc = json!({"id":"d","session":"s","provider_session":"p","thread":"t","generation":1,"messages":[{"id":"m","digest":"v1"}]}).to_string();
+    db.execute(
+        "INSERT INTO workspace_deliveries VALUES('d',?1,'2026-01-01T00:00:01Z')",
+        [&doc],
+    )
+    .unwrap();
+    super::undo(&mut db, "s", "d").unwrap();
+    assert_eq!(super::held(&db, "s", "m").unwrap(), Some(1));
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM workspace_deliveries", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

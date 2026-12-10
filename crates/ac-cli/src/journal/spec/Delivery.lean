@@ -47,6 +47,9 @@ theorem an_own_message_is_never_delivered (actor recipient : String) (h : actor 
 /-- A report cannot pass an unseen correction already linked to its reporting session. -/
 def reportCorrectionClear (outstanding : Bool) : Bool := !outstanding
 
+/-- An explicit later acknowledgement survives refusal of the reserved attempt. -/
+def preserveLaterAcknowledgement (later : Bool) : Bool := later
+
 theorem report_correction_clear_exactly_when_received (outstanding : Bool) :
     reportCorrectionClear outstanding = true ↔ outstanding = false := by cases outstanding <;> decide
 
@@ -437,6 +440,7 @@ rust_module rules where
   emit_fn recipientEligible
   emit_fn notOwn
   emit_fn reportCorrectionClear
+  emit_fn preserveLaterAcknowledgement
   emit_fn runs
   emit_fn isIdle
   emit_type Pane

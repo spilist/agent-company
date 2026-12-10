@@ -40,7 +40,7 @@ test('commander can inspect archived main terminal statements without asserting 
 });
 
 
-test('searches automatically captured inputs as unverified, including earlier pages', async ({ page }) => {
+test('searches and interprets automatically captured inputs without asserting provenance', async ({ page, request }) => {
   const f = new Fixture();
   try {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -59,5 +59,19 @@ test('searches automatically captured inputs as unverified, including earlier pa
     await expect(captured).toContainText('Sender, selected branch, and work association are unknown');
     await captured.locator('summary').click();
     await expect(captured).toContainText('captured unique 입력 원문');
+    const response = await (await request.get(`${f.origin}/agent-company/api/terminal-inputs?q=captured%20unique`, { headers: { Authorization: `Bearer ${f.token}` } })).json();
+    const source = response.matches[0];
+    await expect(f.apply('fixture-codex', { operation: 'terminal_partition', session, input: source.id, digest: source.digest, previous: null, spans: [{ start: 0, end: Buffer.byteLength(source.text), kind: 'unknown', reference: null, reason: null }] })).rejects.toThrow();
+    await captured.getByRole('button', { name: 'Interpret captured input' }).click();
+    const editor = captured.getByRole('form', { name: 'Interpret captured input' });
+    await editor.getByRole('textbox', { name: 'Input text' }).evaluate((e: HTMLTextAreaElement) => { e.focus(); e.setSelectionRange(9, 9); e.dispatchEvent(new Event('select', { bubbles: true })); });
+    await editor.getByRole('button', { name: 'Split at cursor' }).click();
+    await editor.getByRole('button', { name: 'Save interpretation' }).click();
+    await expect(captured).toContainText('Proposed interpretation');
+    await expect(captured).toContainText('work association are unknown');
+    await captured.getByRole('button', { name: 'Edit interpretation' }).click();
+    await expect(editor.getByText('Part 2')).toBeVisible();
+    await editor.getByRole('button', { name: 'Save interpretation' }).click();
+    await expect(captured).toContainText('Proposed interpretation');
   } finally { await f.close(); }
 });

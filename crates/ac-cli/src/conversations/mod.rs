@@ -18,6 +18,7 @@ use std::{
 
 pub use ac_agents::Event;
 pub(crate) use ac_agents::{citable, record as decode_record};
+pub(crate) use context_hook::input_db;
 pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};

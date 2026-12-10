@@ -32,6 +32,13 @@ pub fn report_correction_clear(outstanding: bool) -> bool {
     !outstanding
 }
 
+/// An explicit later acknowledgement survives refusal of the reserved attempt.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn preserve_later_acknowledgement(later: bool) -> bool {
+    later
+}
+
 /// Whether a pane overlord lists runs a registered session: its session is the registered
 /// provider session.
 #[rustfmt::skip]
@@ -375,6 +382,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "automated" => automated(&<String>::read(&args[0])).show(),
         "recipient_eligible" => recipient_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "report_correction_clear" => report_correction_clear(Case::read(&args[0])).show(),
+        "preserve_later_acknowledgement" => preserve_later_acknowledgement(Case::read(&args[0])).show(),
         "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),

@@ -15,15 +15,15 @@ pub(crate) fn current(db: &Connection, work: &Value) -> Result<Vec<Value>> {
     ) else {
         return Ok(vec![]);
     };
-    let rows = db.prepare("SELECT c.id,c.source,c.digest,a.source,a.digest FROM (SELECT * FROM workspace_comments WHERE thread=?1 ORDER BY sequence LIMIT ?2) c JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id) WHERE c.actor='commander' AND a.digest != COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id AND recorded_at<=?3 ORDER BY sequence DESC LIMIT 1),c.digest)")?
-        .query_map(params![thread,count,at], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?
+    let rows = db.prepare("SELECT c.id,c.source,c.digest,a.source,a.digest,a.body FROM (SELECT * FROM workspace_comments WHERE thread=?1 ORDER BY sequence LIMIT ?2) c JOIN workspace_amendments a ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id) WHERE c.actor='commander' AND a.digest != COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id AND recorded_at<=?3 ORDER BY sequence DESC LIMIT 1),c.digest)")?
+        .query_map(params![thread,count,at], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows.into_iter().map(|(id, original, original_digest, source, digest)| {
+    Ok(rows.into_iter().map(|(id, original, original_digest, source, digest, body)| {
         if storage::digest(original.as_bytes()) != original_digest || storage::digest(source.as_bytes()) != digest {
             return json!({"id":id,"state":"unknown"});
         }
         match (serde_json::from_str::<Value>(&original), serde_json::from_str::<Value>(&source)) {
-            (Ok(original), Ok(message)) => json!({"id":id,"state":"verified","original":original,"message":message,"digest":digest}),
+            (Ok(original), Ok(message)) if message["content"].as_array().is_some_and(|parts| parts.len() == 1 && parts[0]["type"] == "text" && parts[0]["text"] == body) => json!({"id":id,"state":"verified","original":original,"message":message,"digest":digest}),
             _ => json!({"id":id,"state":"unknown"}),
         }
     }).collect())
@@ -68,7 +68,18 @@ fn active(db: &Connection) -> Result<Vec<(String, String, String, String)>> {
 /// Settled rows may be discarded: the acknowledgement is already durable.
 pub(crate) fn enroll(db: &Connection) -> Result<()> {
     db.execute("DELETE FROM workspace_linked_corrections WHERE EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.session=workspace_linked_corrections.session AND a.comment=workspace_linked_corrections.comment AND a.amendment>=workspace_linked_corrections.amendment) AND NOT EXISTS(SELECT 1 FROM workspace_deliveries d JOIN json_each(d.document,'$.messages') m ON json_extract(m.value,'$.id')=workspace_linked_corrections.comment JOIN workspace_amendments v ON v.comment=workspace_linked_corrections.comment AND v.sequence=workspace_linked_corrections.amendment AND v.digest=json_extract(m.value,'$.digest') WHERE d.session=workspace_linked_corrections.session AND d.seen_at IS NULL AND COALESCE(json_extract(d.document,'$.hook'),0)=0 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.session=d.session AND a.comment=workspace_linked_corrections.comment AND a.amendment>=workspace_linked_corrections.amendment AND a.recorded_at>d.sent_at))", [])?;
-    for (task, thread, session, comment) in active(db)? {
+    enroll_candidates(db, active(db)?)
+}
+
+fn enroll_candidates(
+    db: &Connection,
+    candidates: Vec<(String, String, String, String)>,
+) -> Result<()> {
+    for (task, thread, session, comment) in candidates {
+        let needed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_amendments v WHERE v.comment=?1 AND v.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=?1) AND (NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=?1 AND a.session=?2 AND a.amendment>=v.sequence) OR EXISTS(SELECT 1 FROM workspace_deliveries d JOIN json_each(d.document,'$.messages') m ON json_extract(m.value,'$.id')=?1 AND json_extract(m.value,'$.digest')=v.digest WHERE d.session=?2 AND d.seen_at IS NULL AND COALESCE(json_extract(d.document,'$.hook'),0)=0 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.session=?2 AND a.comment=?1 AND a.amendment>=v.sequence AND a.recorded_at>d.sent_at))))", params![comment,session], |r| r.get(0))?;
+        if !needed {
+            continue;
+        }
         let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_linked_corrections WHERE task=?1 AND comment=?2 AND session=?3)", params![task,comment,session], |r| r.get(0))?;
         let size: i64 = db.query_row(
             "SELECT COUNT(*) FROM workspace_linked_corrections",
@@ -91,11 +102,30 @@ pub fn corrections(db: &Connection) -> Result<Vec<(String, String, String)>> {
         .into_iter()
         .map(|(_, thread, session, comment)| (thread, session, comment))
         .collect();
-    result.extend(
-        db.prepare("SELECT thread,session,comment FROM workspace_linked_corrections")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-    );
+    let stored: Vec<(String, String, String, String)> = db
+        .prepare("SELECT task,thread,session,comment FROM workspace_linked_corrections")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (task, thread, session, comment) in stored {
+        let works: Vec<Value> = crate::journal::store::query(
+            db,
+            "SELECT document FROM workspace_interpretations WHERE json_extract(document,'$.kind')='work' AND json_extract(document,'$.object')=?1",
+            [&task],
+        )?;
+        let mut verified = false;
+        for work in works {
+            let source = work_sources::one(db, &work)?;
+            verified |= source["state"] == "verified"
+                && source["corrections"].as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item["id"] == comment && item["state"] == "verified")
+                });
+        }
+        if verified {
+            result.push((thread, session, comment));
+        }
+    }
     result.sort();
     result.dedup();
     Ok(result)
@@ -112,7 +142,14 @@ pub(crate) fn report_clear(db: &Connection, task: &str, session: &str) -> Result
         [task],
     )?;
     for work in works {
-        if work_sources::one(db, &work)?["state"] != "verified" {
+        let source = work_sources::one(db, &work)?;
+        if source["corrections"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["state"] != "verified"))
+        {
+            return Ok(false);
+        }
+        if source["state"] != "verified" {
             let has_amendment: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE c.thread=?1 AND c.actor='commander')", [work["thread"].as_str().unwrap_or_default()], |r| r.get(0))?;
             if has_amendment {
                 return Ok(false);
@@ -129,4 +166,27 @@ pub(crate) fn pending_for_task(db: &Connection, task: &str) -> Result<Vec<Value>
     Ok(db.prepare("SELECT c.comment,c.session,c.amendment FROM workspace_linked_corrections c WHERE c.task=?1 AND (NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.comment AND a.session=c.session AND a.amendment>=c.amendment) OR EXISTS(SELECT 1 FROM workspace_deliveries d JOIN json_each(d.document,'$.messages') m ON json_extract(m.value,'$.id')=c.comment JOIN workspace_amendments v ON v.comment=c.comment AND v.sequence=c.amendment AND v.digest=json_extract(m.value,'$.digest') WHERE d.session=c.session AND d.seen_at IS NULL AND COALESCE(json_extract(d.document,'$.hook'),0)=0 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.session=c.session AND a.comment=c.comment AND a.amendment>=c.amendment AND a.recorded_at>d.sent_at))) ORDER BY c.comment,c.session")?
         .query_map([task], |r| Ok(json!({"comment":r.get::<_,String>(0)?,"session":r.get::<_,String>(1)?,"version":r.get::<_,i64>(2)?})))?
         .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn settled_active_sources_do_not_fill_the_pending_capacity() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE workspace_linked_corrections(task TEXT,thread TEXT,comment TEXT,session TEXT,amendment INTEGER,PRIMARY KEY(task,comment,session)); CREATE TABLE workspace_amendments(sequence INTEGER,comment TEXT,digest TEXT); CREATE TABLE workspace_acknowledgements(session TEXT,comment TEXT,amendment INTEGER,recorded_at TEXT); CREATE TABLE workspace_deliveries(session TEXT,document TEXT,seen_at TEXT,sent_at TEXT); INSERT INTO workspace_amendments VALUES(1,'m','d'); INSERT INTO workspace_acknowledgements VALUES('s','m',1,'2026-01-01T00:00:02Z');").unwrap();
+        let candidates = (0..4100)
+            .map(|n| (format!("task-{n}"), "thread".into(), "s".into(), "m".into()))
+            .collect();
+        enroll_candidates(&db, candidates).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM workspace_linked_corrections",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
 }

@@ -181,6 +181,7 @@ model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),journal,Journal)
 	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)
 	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
+	$(call TLC,$(JOURNAL_SPEC_DIR),correction,Correction)
 	$(call TLC,$(JOURNAL_SPEC_DIR),rotation,Rotation)
 	$(call TLC,$(JOURNAL_SPEC_DIR),continuation,Continuation)
 	$(call TLC,$(JOURNAL_SPEC_DIR),terminal-open,TerminalOpen)
