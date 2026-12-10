@@ -133,7 +133,7 @@
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<img src={url} alt="Attached" />{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
+<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
@@ -175,7 +175,7 @@
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </form>
 <style>
-  .composer { position: relative; z-index: 3; background: var(--row); padding: 8px; display: grid; gap: var(--g2); border-top: 1px solid var(--line); }
+  .composer { position: relative; z-index: 3; background: var(--row); padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
   .kept-list { background: var(--row); display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
   .kept-list.editing { max-height: min(520px, calc(var(--visible-height, 100dvh) * .7)); }
@@ -187,5 +187,5 @@
   .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 6px; font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: 2px 12px; font-size: var(--fs-body); }.send { width: 190px; max-width: 40%; font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); display: grid; justify-items: start; align-content: center; font-weight: 600; }.send small { font-size: var(--fs-meta); font-weight: 400; }.send:hover { background: var(--surface-hi); }
   input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 78px; overflow-y: auto; }.thumbs img { display: block; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { display: flex; align-items: end; gap: 2px; }.unattach { padding: 0 8px; font-size: var(--fs-input); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
   @media (max-width: 650px) { .text, .written :global(textarea) { font-size: var(--fs-input); } }
-  @media (max-width: 650px), (pointer: coarse) { .acts button, .undo button, .unattach, .send, .attach, .write { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
+  @media (max-width: 650px), (pointer: coarse) { .board-keyboard { position: fixed; z-index: 25; left: 0; right: 0; bottom: var(--keyboard, 0px); max-height: var(--visible-height, 100dvh); overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
 </style>

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
-  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void } = $props();
+  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children, open = $bindable(false) }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet; open?: boolean } = $props();
   let editor: HTMLTextAreaElement;
   let keyboard: VirtualKeyboard | undefined = $state();
-  let open = $state(false), control = $state(false), problem = $state('');
+  let control = $state(false), problem = $state('');
   let start = 0, end = 0;
   $effect(() => { draft = value.slice(0, start) + composing + value.slice(composing ? end : start); });
   function remember() { start = editor.selectionStart; end = editor.selectionEnd; }
@@ -47,11 +47,13 @@
     }
   }
   function pasteClipboard() { void navigator.clipboard.readText().then(insert).catch(() => problem = 'Clipboard access was not available.'); }
+  function reveal() { void tick().then(() => editor.scrollIntoView({ block: 'start', inline: 'nearest' })); }
   export function flush() { keyboard?.flush(); }
   onDestroy(flush);
 </script>
-<label>{label}<textarea bind:this={editor!} bind:value {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
-{#if !open}<button type="button" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) flush(); else { remember(); editor.blur(); } open = !open; }}>⌨</button>{/if}
+<label>{label}<textarea bind:this={editor!} bind:value {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; reveal(); } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
+{#if !open}<button type="button" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) flush(); else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
+{@render children?.()}
 {#if open}
   <div class="keyboard">
   {#if composing}<p aria-label="Answer composing">{composing}</p>{/if}
