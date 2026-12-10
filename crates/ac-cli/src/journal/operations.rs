@@ -18,6 +18,18 @@ pub fn evidence(items: &[Evidence]) -> bool {
             .all(|item| !item.reference.trim().is_empty() && !item.observation.trim().is_empty())
 }
 
+fn checkpoint(commit: &Option<String>) -> Result<()> {
+    if let Some(commit) = commit
+        && !((commit.len() == 40 || commit.len() == 64)
+            && commit
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    {
+        return Err("Commit must be a full lowercase Git object ID".into());
+    }
+    Ok(())
+}
+
 pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -> Result<()> {
     let (action, expected) = match &request.command {
         Command::Claim { expected, .. } => (Action::Claim, expected),
@@ -96,9 +108,11 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
             sortie,
             summary,
             evidence,
+            commit,
             ..
         } => {
             text(summary, "Report summary")?;
+            checkpoint(commit)?;
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
@@ -108,6 +122,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 summary: summary.clone(),
                 resume_when: None,
                 evidence: evidence.clone(),
+                commit: commit.clone(),
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -117,10 +132,12 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
             reason,
             resume_when,
             uncertain,
+            commit,
             ..
         } => {
             text(reason, "Waiting reason")?;
             text(resume_when, "Observable resumption condition")?;
+            checkpoint(commit)?;
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
@@ -134,6 +151,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 summary: reason.clone(),
                 resume_when: Some(resume_when.clone()),
                 evidence: vec![],
+                commit: commit.clone(),
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

@@ -1,3 +1,4 @@
+mod support;
 use super::{
     Result, authority,
     generated::{self, Facts},
@@ -6,13 +7,15 @@ use super::{
     wiki,
 };
 use crate::{
-    conversations::Event,
-    journal::{self, Command as JournalCommand, Request as JournalRequest, Source, types::Task},
+    journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task},
     storage,
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
+pub(super) use support::{
+    append_comment, append_with_images, authority_text, event, nonblank, validate_consumer,
+};
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
         return Ok((request.actor == "commander").then_some(Authority::Commander));
@@ -279,6 +282,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             sortie,
             summary,
             evidence,
+            commit,
         } => run(
             "",
             JournalCommand::Report {
@@ -287,6 +291,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 sortie: sortie.clone(),
                 summary: summary.clone(),
                 evidence: evidence.clone(),
+                commit: commit.clone(),
             },
         ),
         Command::Wait {
@@ -296,6 +301,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             resume_when,
             uncertain,
+            commit,
         } => run(
             "",
             JournalCommand::Wait {
@@ -305,6 +311,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 reason: reason.clone(),
                 resume_when: resume_when.clone(),
                 uncertain: *uncertain,
+                commit: commit.clone(),
             },
         ),
         Command::Assess {
@@ -370,6 +377,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             expected,
             session,
             reason,
+            resume_report,
+            resume_trigger,
         } => {
             nonblank(reason, "Assignment rationale")?;
             let current: i64 = db.query_row(
@@ -383,6 +392,31 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if let Target::Task { id } = threads::target(db, thread)? {
                 let task: Task =
                     journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                match (resume_report, resume_trigger) {
+                    (Some(report), Some(trigger)) => {
+                        let repair = task.state.phase == journal::generated::Phase::Reported
+                            && trigger == &super::worker::resume::repair_key(&id, report)
+                            && task
+                                .reports
+                                .iter()
+                                .any(|r| r.id == *report && r.commit.is_some());
+                        if !(task.state.phase == journal::generated::Phase::Waiting || repair)
+                            || task.latest_report.as_deref() != Some(report)
+                            || !super::worker::resume::valid_trigger(db, &id, report, trigger)?
+                        {
+                            return Err(
+                                "Waiting report or restart trigger changed; read it again".into()
+                            );
+                        }
+                    }
+                    (None, None) => (),
+                    _ => {
+                        return Err(
+                            "Restart assignment requires both its waiting report and trigger"
+                                .into(),
+                        );
+                    }
+                }
                 let revision = task.requirements();
                 run(
                     "",
@@ -396,94 +430,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         reason: reason.clone(),
                     },
                 )?;
-            } else if expected.is_some() {
+            } else if expected.is_some() || resume_report.is_some() || resume_trigger.is_some() {
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
             Ok(json!({"thread":thread,"session":session,"generation":generation+1}))
         }
     }
-}
-pub(super) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
-    if consumer != "commander" {
-        store::load_session(db, consumer)?;
-    }
-    Ok(())
-}
-pub(super) fn authority_text(db: &Connection, request: &Request) -> Result<String> {
-    Ok(format!(
-        "Authenticated workspace authority {}; the named consumer's assessment is recorded separately from independent critique and human acceptance.",
-        serde_json::to_string(&decision_authority(db, request)?)?
-    ))
-}
-pub(super) fn nonblank(value: &str, field: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 65536 {
-        return Err(format!("{field} must contain 1 to 65536 bytes of nonblank text").into());
-    }
-    Ok(())
-}
-pub(super) fn append_comment(
-    db: &Connection,
-    request: &Request,
-    thread: &str,
-    body: &str,
-    at: &str,
-) -> Result<Source> {
-    append_with_images(db, request, thread, body, &[], at)
-}
-pub(super) fn append_with_images(
-    db: &Connection,
-    request: &Request,
-    thread: &str,
-    body: &str,
-    images: &[String],
-    at: &str,
-) -> Result<Source> {
-    if images.is_empty() || !body.is_empty() {
-        nonblank(body, "Message")?;
-    }
-    let mut content = super::images::content(db, images)?;
-    if !body.is_empty() {
-        content.insert(0, json!({"type":"text","text":body}));
-    }
-    let (encoded, digest) = event(request, thread, body, content, at, None)?;
-    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![request.key,thread,request.actor,body,at,encoded,digest])?;
-    Ok(Source {
-        session: "ac.workspace".into(),
-        event: request.key.clone(),
-        snapshot: digest,
-    })
-}
-/// The preserved record of a message or of an amendment of the message `amends`, and its digest.
-pub(super) fn event(
-    request: &Request,
-    thread: &str,
-    body: &str,
-    content: Vec<Value>,
-    at: &str,
-    amends: Option<&str>,
-) -> Result<(String, String)> {
-    let mut record =
-        json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body});
-    if let Some(comment) = amends {
-        record["amends"] = json!(comment);
-    }
-    let event = Event {
-        id: request.key.clone(),
-        timestamp: at.into(),
-        kind: "message".into(),
-        role: if request.actor == "commander" {
-            "user"
-        } else {
-            "assistant"
-        }
-        .into(),
-        origin: "ac.workspace".into(),
-        content,
-        record,
-    };
-    let encoded = serde_json::to_string(&event)?;
-    let digest = storage::digest(encoded.as_bytes());
-    Ok((encoded, digest))
 }

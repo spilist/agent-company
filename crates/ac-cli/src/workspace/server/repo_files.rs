@@ -106,33 +106,81 @@ fn access(app: &App, request: &Request, read: bool) -> super::Result<serde_json:
         if bytes.len() > 1024 * 1024 {
             return Err("File exceeds preview limit".into());
         }
+        let image = super::super::images::mime(&bytes);
+        if let Some(mime) = image {
+            return Ok(json!({"image":bytes,"mime":mime}));
+        }
         let text = String::from_utf8(bytes)?;
+        if path.to_ascii_lowercase().ends_with(".md")
+            || path.to_ascii_lowercase().ends_with(".markdown")
+        {
+            let mut html = String::new();
+            pulldown_cmark::html::push_html(
+                &mut html,
+                pulldown_cmark::Parser::new_ext(
+                    &text,
+                    pulldown_cmark::Options::ENABLE_TABLES
+                        | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
+                ),
+            );
+            let safe = ammonia::Builder::default()
+                .rm_tags(&["img"])
+                .url_relative(ammonia::UrlRelative::Deny)
+                .url_schemes(std::collections::HashSet::from(["http", "https"]))
+                .link_rel(Some("noopener noreferrer"))
+                .clean(&html)
+                .to_string();
+            return Ok(json!({"text":text,"html":safe}));
+        }
         return Ok(json!({"text":text}));
     }
     let mut entries = Vec::new();
-    for entry in Dir::read_from(&fd)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().to_str() else {
-            continue;
-        };
-        if !super::super::repositories::generated::file_component(
-            !name.is_empty(),
-            name.starts_with('.'),
-        ) || (!request.q.is_empty() && !name.to_lowercase().contains(&request.q.to_lowercase()))
-        {
-            continue;
+    let mut pending = vec![(fd, path.to_owned())];
+    let mut visited = 0;
+    let mut truncated = false;
+    while let Some((directory, base)) = pending.pop() {
+        for entry in Dir::read_from(&directory)? {
+            let entry = entry?;
+            visited += 1;
+            if visited > 20_000 || entries.len() >= 2000 {
+                truncated = true;
+                break;
+            }
+            let Ok(name) = entry.file_name().to_str() else {
+                continue;
+            };
+            if !super::super::repositories::generated::file_component(
+                !name.is_empty(),
+                name.starts_with('.'),
+            ) {
+                continue;
+            }
+            let ty = entry.file_type();
+            if ty != FileType::Directory && ty != FileType::RegularFile {
+                continue;
+            }
+            let rel = if base.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{base}/{name}")
+            };
+            if !request.q.is_empty() && ty == FileType::Directory {
+                if pending.len() >= 256 {
+                    truncated = true;
+                    continue;
+                }
+                if let Ok(child) =
+                    fs::openat(&directory, name, flags | OFlags::DIRECTORY, Mode::empty())
+                {
+                    pending.push((child, rel.clone()));
+                }
+            }
+            if request.q.is_empty() || rel.to_lowercase().contains(&request.q.to_lowercase()) {
+                entries.push(json!({"name":name,"rel":rel,"path":rel,"is_dir":ty == FileType::Directory,"previewable":ty == FileType::RegularFile}));
+            }
         }
-        let ty = entry.file_type();
-        if ty != FileType::Directory && ty != FileType::RegularFile {
-            continue;
-        }
-        let rel = if path.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{path}/{name}")
-        };
-        entries.push(json!({"name":name,"rel":rel,"path":rel,"is_dir":ty == FileType::Directory,"previewable":ty == FileType::RegularFile}));
-        if entries.len() >= 2000 {
+        if visited > 20_000 || entries.len() >= 2000 {
+            truncated = true;
             break;
         }
     }
@@ -142,7 +190,7 @@ fn access(app: &App, request: &Request, read: bool) -> super::Result<serde_json:
             e["name"].as_str().unwrap_or_default().to_lowercase(),
         )
     });
-    Ok(json!({"dir":path,"entries":entries}))
+    Ok(json!({"dir":path,"entries":entries,"truncated":truncated}))
 }
 
 #[cfg(not(target_os = "linux"))]

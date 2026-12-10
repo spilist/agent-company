@@ -59,6 +59,7 @@ pub enum Command {
         sortie: String,
         summary: String,
         evidence: Vec<Evidence>,
+        commit: Option<String>,
     },
     Wait {
         task: String,
@@ -67,6 +68,7 @@ pub enum Command {
         reason: String,
         resume_when: String,
         uncertain: bool,
+        commit: Option<String>,
     },
     Assess {
         task: String,
@@ -186,6 +188,8 @@ pub struct Report {
     pub summary: String,
     pub resume_when: Option<String>,
     pub evidence: Vec<Evidence>,
+    #[serde(default)]
+    pub commit: Option<String>,
     pub recorded_at: String,
 }
 

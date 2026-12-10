@@ -8,6 +8,34 @@ is never owned by ac, and revocation removes only an entry ac previously added. 
 def trustAdd (consented present : Bool) : Bool := consented && !present
 def trustRemove (consented owned unchanged : Bool) : Bool := !consented && owned && unchanged
 
+/-- A waiting sortie or explicitly requested reported repair may be restarted only after an
+authorized newer message, once its old worker is gone. A registered next name is not retried. -/
+def resume (eligible newer held registered : Bool) : Bool :=
+  eligible && newer && !held && !registered
+
+/-- Two attempts for one exact report and trigger, reset only by a changed basis. -/
+def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
+  !sameBasis || attempts < 2
+
+/-- Definite no-window failures are retried with a bounded delay. -/
+def retryDelay (failures : Nat) : Nat :=
+  if failures < 2 then 2 else 8
+
+def retryDue (now deadline : Nat) : Bool := deadline ≤ now
+
+theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
+  unfold retryDelay
+  split <;> simp_all
+
+theorem retry_is_bounded (attempts : Nat) (h : attempts ≥ 2) :
+    retryAllowed true attempts = false := by simp [retryAllowed, Nat.not_lt.mpr h]
+
+theorem resume_needs_new_message_and_a_released_worker
+    (eligible newer held registered : Bool) :
+    resume eligible newer held registered = true ↔
+      eligible = true ∧ newer = true ∧ held = false ∧ registered = false := by
+  cases eligible <;> cases newer <;> cases held <;> cases registered <;> decide
+
 theorem trust_never_added_without_consent (present : Bool) :
     trustAdd false present = false := by simp [trustAdd]
 
@@ -120,6 +148,10 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
 rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
+  emit_fn resume
+  emit_fn retryAllowed
+  emit_fn retryDelay
+  emit_fn retryDue
   emit_type Facts
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
