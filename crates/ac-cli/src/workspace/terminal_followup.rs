@@ -9,6 +9,7 @@ const ARCHIVE: &str = "terminal-source.sqlite3";
 const CAPACITY: i64 = 4096;
 mod compact;
 mod notice;
+mod overflow;
 type Candidate = (String, String, String, String, String, String, String);
 type ReadRow = (
     String,
@@ -266,8 +267,8 @@ pub(crate) use handoff::{hand, recipients};
 pub(crate) fn status(db: &Connection, task: &str) -> Result<Vec<Value>> {
     let mut rows: Vec<Value> = db.prepare("SELECT f.id,f.state,f.head_digest,f.source_digest,f.reason,r.session,r.acknowledged_digest=f.source_digest FROM workspace_terminal_followups f LEFT JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.task=?1 AND f.state!='irrelevant' ORDER BY f.rowid")?
         .query_map([task],|r|Ok(json!({"id":r.get::<_,String>(0)?,"state":r.get::<_,String>(1)?,"head":r.get::<_,Option<String>>(2)?,"digest":r.get::<_,Option<String>>(3)?,"reason":r.get::<_,Option<String>>(4)?,"recipient":r.get::<_,Option<String>>(5)?,"acknowledged":r.get::<_,Option<bool>>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    if let Some((provider, generation)) = overflow(db, task)? {
-        rows.push(json!({"id":"overflow","state":"unknown","head":null,"digest":overflow_digest(task,&provider,generation)?,"reason":"Terminal follow-up storage is full; later input coverage cannot be established"}));
+    for (provider, generation) in overflow::all(db, task)? {
+        rows.push(json!({"id":overflow::id(&provider),"state":"unknown","head":null,"digest":overflow_digest(task,&provider,generation)?,"reason":"Terminal follow-up storage is full; later input coverage cannot be established"}));
     }
     if let Some((count, last)) = compact::get(db, task)? {
         rows.push(json!({"id":"compacted","state":"unknown","head":null,"digest":compact::digest(task,count,&last)?,"reason":format!("{count} acknowledged follow-up statuses were compacted; their individual history is unavailable")}));
@@ -283,7 +284,7 @@ pub(crate) fn read(
     id: &str,
     actor: &str,
 ) -> Result<Value> {
-    if id == "overflow" || id == "compacted" {
+    if id == "overflow" || id.starts_with("overflow-") || id == "compacted" {
         let authorized: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?1 AND session=?2) OR EXISTS(SELECT 1 FROM workspace_terminal_followups f JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.task=?1 AND r.session=?2)",params![task,actor],|r|r.get(0))?;
         if !authorized {
             return Err("Follow-up is unavailable to this session".into());
@@ -294,7 +295,8 @@ pub(crate) fn read(
                 json!({"id":id,"task":task,"state":"unknown","head":null,"digest":compact::digest(task,count,&last)?,"source":null,"reason":format!("{count} acknowledged follow-up statuses were compacted; their individual history is unavailable"),"relevance":"unknown"}),
             );
         }
-        let (provider, generation) = overflow(db, task)?.ok_or("No overflow remains")?;
+        let (provider, generation) = overflow::select(db, task, actor, id)?
+            .ok_or("No matching unacknowledged overflow remains")?;
         return Ok(
             json!({"id":id,"task":task,"state":"unknown","head":null,"digest":overflow_digest(task,&provider,generation)?,"source":null,"reason":"Terminal follow-up storage is full; later input coverage cannot be established","relevance":"unknown"}),
         );
@@ -337,8 +339,9 @@ pub(crate) fn acknowledge(
     if !super::generated::followup_ack_allowed(true, matches_head, matches_digest, readable) {
         return Err("Follow-up changed or is not yet readable".into());
     }
-    if id == "overflow" {
-        let (provider, generation) = overflow(db, task)?.ok_or("No overflow remains")?;
+    if id == "overflow" || id.starts_with("overflow-") {
+        let (provider, generation) = overflow::select(db, task, actor, id)?
+            .ok_or("No matching unacknowledged overflow remains")?;
         let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_terminal_followup_overflow_ack WHERE task=?1 AND session=?2 AND provider_session=?3)",params![task,actor,provider],|r|r.get(0))?;
         let size: i64 = db.query_row(
             "SELECT count(*) FROM workspace_terminal_followup_overflow_ack",
@@ -362,10 +365,6 @@ pub(crate) fn acknowledge(
 fn record_overflow(db: &Connection) -> Result<()> {
     db.execute("INSERT INTO workspace_terminal_followup_overflow(provider_session,generation) VALUES('*',1) ON CONFLICT(provider_session) DO UPDATE SET generation=generation+1",[])?;
     Ok(())
-}
-
-fn overflow(db: &Connection, task: &str) -> Result<Option<(String, i64)>> {
-    Ok(db.query_row("SELECT o.provider_session,o.generation FROM workspace_tool_claims c JOIN workspace_terminal_followup_overflow o ON o.provider_session IN (c.provider_session,'*') WHERE c.task=?1 ORDER BY o.provider_session LIMIT 1",[task],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
 }
 
 fn overflow_digest(task: &str, provider: &str, generation: i64) -> Result<String> {

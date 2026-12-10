@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) struct Notice {
     pub task: String,
-    pub id: &'static str,
+    pub id: String,
     pub digest: String,
     pub reason: String,
 }
@@ -15,7 +15,7 @@ pub(super) fn first(db: &Connection, actor: &str) -> Result<Option<Notice>> {
         return Ok(Some(Notice {
             digest: compact::digest(&task, count, &last)?,
             task,
-            id: "compacted",
+            id: "compacted".into(),
             reason: format!(
                 "{count} acknowledged follow-up statuses were compacted; their individual history is unavailable"
             ),
@@ -26,7 +26,7 @@ pub(super) fn first(db: &Connection, actor: &str) -> Result<Option<Notice>> {
         return Ok(Some(Notice {
             digest: overflow_digest(&task, &provider, generation)?,
             task,
-            id: "overflow",
+            id: overflow::id(&provider),
             reason:
                 "Terminal follow-up storage is full; later input coverage cannot be established"
                     .into(),

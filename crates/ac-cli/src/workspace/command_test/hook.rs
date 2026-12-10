@@ -444,5 +444,10 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     std::fs::write(&marker, format!("{truncated}\nunexpected-role\n")).unwrap();
     let invalid: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"invalid-role","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}})))).unwrap();
     assert_eq!(invalid["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::remove_file(&marker).unwrap();
+    std::os::unix::fs::symlink(marker.with_extension("missing"), &marker).unwrap();
+    let dangling: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"dangling-marker","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}})))).unwrap();
+    assert_eq!(dangling["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::remove_file(&marker).unwrap();
     std::fs::write(&marker, intact).unwrap();
 }

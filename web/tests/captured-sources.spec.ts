@@ -8,7 +8,7 @@ test('a task reads every scoped source page under one head and reports an incomp
     await f.start();
     const opened = await f.apply('commander', { operation: 'open', title: 'Captured source case', body: 'Show source context', requirements: 'Inspect context.', session: null, consumer: 'fixture-claude' });
     const task = opened.result.object as string;
-    let mode: 'ok' | 'changed' | 'denied' | 'pending' | 'restricted' = 'ok';
+    let mode: 'ok' | 'empty' | 'changed' | 'denied' | 'pending' | 'restricted' = 'empty';
     await page.route(`**/api/task-sources/${task}?*`, async route => {
       if (mode === 'denied') { await route.fulfill({ status: 403 }); return; }
       const followups = [{ id: 'followup-ready', state: 'ready', recipient: 'fixture-codex', acknowledged: true }, { id: 'followup-unknown', state: 'unknown', recipient: 'fixture-claude', acknowledged: false, reason: 'Origin is unknown.' }, { id: 'followup-pending', state: 'pending', recipient: null, acknowledged: null }];
@@ -16,7 +16,7 @@ test('a task reads every scoped source page under one head and reports an incomp
       if (mode === 'restricted') { await route.fulfill({ json: { task, state: 'partial', head: 'head', coverage: 'digest', count: 0, earlier_access_incomplete: true, nearest_input_unavailable: true, messages: [], next_offset: null } }); return; }
       const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
       const event = offset ? { id: 'two', timestamp: '2026-12-10T01:00:01Z', content: [{ type: 'text', text: 'Second part of the captured context.' }] } : { id: 'one', timestamp: '2026-12-10T01:00:00Z', content: [{ type: 'text', text: '상황판 아이콘이 토글되는 것처럼' }, { type: 'image' }] };
-      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, nearest_verified_input: { session: 'provider-session', event: 'two' }, messages: [event], next_offset: offset ? null : 1, followups } });
+      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, nearest_verified_input: { session: 'provider-session', event: 'two' }, messages: [event], next_offset: offset ? null : 1, followups: mode === 'empty' ? [] : followups } });
     });
     await f.connect(page);
     await page.getByRole('button', { name: 'Boards and decisions' }).click();
@@ -27,6 +27,9 @@ test('a task reads every scoped source page under one head and reports an incomp
     await expect(captured).toContainText('Earlier input is not fully known.');
     await expect(captured).toContainText('Some attachments or other non-text content may be unavailable');
     const later = captured.getByRole('region', { name: 'Later terminal input status' });
+    await expect(later).toHaveCount(0);
+    mode = 'ok';
+    await captured.getByRole('button', { name: 'Refresh source status' }).click();
     await expect(later).toContainText('followup-ready · available');
     await expect(later).toContainText('Recipient: fixture-codex · Acknowledged');
     await expect(later).toContainText('followup-unknown · unknown');

@@ -1,9 +1,31 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
 };
+
+pub(super) fn append_tool(path: &Path, tool: &Value) {
+    writeln!(
+        std::fs::OpenOptions::new().append(true).open(path).unwrap(),
+        "{tool}"
+    )
+    .unwrap();
+}
+
+pub(super) fn read_sources(w: &Workspace, http: &ureq::Agent, key: &str, task: &str) -> Value {
+    let mut response = http
+        .get(format!("{}/api/task-sources/{task}?offset=0", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call()
+        .unwrap();
+    assert!(response.status().is_success());
+    response.body_mut().read_json().unwrap()
+}
+
+#[path = "tool_source_unknown_test.rs"]
+mod tool_source_unknown_test;
 
 pub(super) fn transcript_fixture() -> (Workspace, PathBuf) {
     let mut w = Workspace::new();

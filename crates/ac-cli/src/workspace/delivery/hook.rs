@@ -435,7 +435,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     run().unwrap_or_else(|| {
         let marker_exists = generated::momentary(hook.subagent)
             && validate_key(&hook.session).is_ok()
-            && folder().is_some_and(|path| path.join(&hook.session).exists());
+            && folder().is_some_and(
+                |path| match fs::symlink_metadata(path.join(&hook.session)) {
+                    Ok(_) => true,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                    Err(_) => true,
+                },
+            );
         if marker_exists {
             if agent.tool_context()
                 && hook.moment == ac_agents::Moment::PreTool

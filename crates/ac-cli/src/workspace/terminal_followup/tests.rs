@@ -186,13 +186,13 @@ fn overflow_and_compacted_gaps_notify_until_explicit_exact_acknowledgment() {
     record_overflow(&db).unwrap();
     assert!(recipients(&db).unwrap().contains(&"worker".to_string()));
     let notice = notice::first(&db, "worker").unwrap().unwrap();
-    assert_eq!(notice.id, "overflow");
+    assert_eq!(notice.id, overflow::id("*"));
     assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
     acknowledge(
         &db,
         root.path(),
         "t",
-        notice.id,
+        &notice.id,
         "worker",
         None,
         &notice.digest,
@@ -207,12 +207,12 @@ fn overflow_and_compacted_gaps_notify_until_explicit_exact_acknowledgment() {
     let notice = notice::first(&db, "worker").unwrap().unwrap();
     assert_eq!(notice.id, "compacted");
     assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
-    assert!(acknowledge(&db, root.path(), "t", notice.id, "worker", None, "stale").is_err());
+    assert!(acknowledge(&db, root.path(), "t", &notice.id, "worker", None, "stale").is_err());
     acknowledge(
         &db,
         root.path(),
         "t",
-        notice.id,
+        &notice.id,
         "worker",
         None,
         &notice.digest,
@@ -220,4 +220,98 @@ fn overflow_and_compacted_gaps_notify_until_explicit_exact_acknowledgment() {
     .unwrap();
     assert!(report_clear(&db, root.path(), "t", "worker").unwrap());
     assert!(notice::first(&db, "worker").unwrap().is_none());
+}
+
+#[test]
+fn independent_overflows_are_selected_and_acknowledged_by_stable_identity() {
+    let db = fixture();
+    let root = tempfile::tempdir().unwrap();
+    db.execute(
+        "INSERT INTO workspace_terminal_followup_overflow VALUES('*',1),('p',2)",
+        [],
+    )
+    .unwrap();
+    let first = notice::first(&db, "worker").unwrap().unwrap();
+    assert_eq!(first.id, overflow::id("*"));
+    let first_read = read(&db, root.path(), "t", &first.id, "worker").unwrap();
+    assert_eq!(first_read["digest"], first.digest);
+    acknowledge(
+        &db,
+        root.path(),
+        "t",
+        &first.id,
+        "worker",
+        None,
+        &first.digest,
+    )
+    .unwrap();
+    // A retry is idempotent and does not acknowledge the next provider.
+    acknowledge(
+        &db,
+        root.path(),
+        "t",
+        &first.id,
+        "worker",
+        None,
+        &first.digest,
+    )
+    .unwrap();
+    assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
+    let second = notice::first(&db, "worker").unwrap().unwrap();
+    assert_eq!(second.id, overflow::id("p"));
+    assert_ne!(first.digest, second.digest);
+    assert_eq!(
+        read(&db, root.path(), "t", "overflow", "worker").unwrap()["digest"],
+        second.digest
+    );
+    assert!(
+        acknowledge(
+            &db,
+            root.path(),
+            "t",
+            &second.id,
+            "stranger",
+            None,
+            &second.digest
+        )
+        .is_err()
+    );
+    assert!(
+        acknowledge(
+            &db,
+            root.path(),
+            "t",
+            &second.id,
+            "worker",
+            None,
+            &first.digest
+        )
+        .is_err()
+    );
+    acknowledge(
+        &db,
+        root.path(),
+        "t",
+        &second.id,
+        "worker",
+        None,
+        &second.digest,
+    )
+    .unwrap();
+    assert!(report_clear(&db, root.path(), "t", "worker").unwrap());
+    assert!(notice::first(&db, "worker").unwrap().is_none());
+    db.execute("UPDATE workspace_terminal_followup_overflow SET generation=generation+1 WHERE provider_session='p'",[]).unwrap();
+    assert!(
+        acknowledge(
+            &db,
+            root.path(),
+            "t",
+            &second.id,
+            "worker",
+            None,
+            &second.digest
+        )
+        .is_err()
+    );
+    assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
 }

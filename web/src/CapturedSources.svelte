@@ -90,8 +90,8 @@
           <article><p><code>{followup.id}</code> · {followup.state === 'ready' ? 'available' : followup.state === 'pending' ? 'pending' : 'unknown'}</p><p>{followup.recipient ? `Recipient: ${actorName(data, followup.recipient)}` : 'Recipient not recorded'} · {followup.acknowledged === true ? 'Acknowledged' : followup.acknowledged === false ? 'Not acknowledged' : 'Acknowledgment unknown'}</p>{#if followup.reason}<p>{followup.reason}</p>{/if}</article>
         {/each}
       </section>
-      {#if status === 'ready' || status === 'partial'}<button type="button" onclick={() => retry++}>Refresh source status</button>{/if}
     {/if}
+    {#if status === 'ready' || status === 'partial'}<button type="button" onclick={() => retry++}>Refresh source status</button>{/if}
   </section>
 {/if}
 <style>

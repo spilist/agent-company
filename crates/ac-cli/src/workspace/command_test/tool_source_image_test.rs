@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn late_initial_image_requires_explicit_ack_after_source_inspection() {
-    late_initial_source(true);
+    tool_source_late_test::late_initial_source(true, false);
 }
 
 pub(super) fn inspect_and_ack(
