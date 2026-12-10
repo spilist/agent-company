@@ -711,12 +711,12 @@ mod landing;
 
 #[path = "command_test/conversation.rs"]
 mod conversation;
-
 #[path = "command_test/duty.rs"]
 mod duty;
-
 #[path = "command_test/identity.rs"]
 mod identity;
+#[path = "command_test/schedule.rs"]
+mod schedule;
 
 #[path = "command_test/serve.rs"]
 mod serve;
@@ -724,6 +724,8 @@ mod serve;
 #[path = "command_test/drafts.rs"]
 mod drafts;
 
+#[path = "command_test/idle_offer_test.rs"]
+mod idle_offer_test;
 #[path = "command_test/wip.rs"]
 mod wip;
 

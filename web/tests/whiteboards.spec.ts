@@ -40,7 +40,7 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
     await expect(plot).not.toContainText('0/3');
     await expect(plot.locator('.conditions li')).toHaveCount(3);
-    await expect(page.locator('.goal-conditions li')).toHaveCount(3);
+    await expect(page.locator('.goal-conditions li')).toHaveCount(0);
     await expect(plot).not.toContainText(/of \d+ met/);
     for (const area of ['The board', "The company's work"]) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();

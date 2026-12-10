@@ -27,6 +27,7 @@ pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
     )?;
     Ok(())
 }
+mod idle_offer;
 mod images;
 mod landing;
 mod lifecycle;
@@ -42,6 +43,7 @@ mod readings;
 mod reply_config;
 mod repositories;
 mod retro;
+mod schedule;
 mod server;
 mod source_inventory;
 mod stats;
@@ -99,6 +101,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace reply THREAD TEXT
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
@@ -166,12 +169,13 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
         ["rules"] => print!(
-            "{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}",
             generated::RULES,
             wiki::RULES,
             delivery::RULES,
             drafts::generated::RULES,
-            duty::generated::RULES
+            duty::generated::RULES,
+            schedule::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["watch", tail @ ..] => watch::run(tail)?,
@@ -267,6 +271,72 @@ pub fn run(args: &[String]) -> Result<()> {
             "state",
             None,
         )?)?,
+        ["look", endpoint, credential] => {
+            let view = client::call(endpoint, Path::new(credential), "state", None)?;
+            let offer = &view["idle_offer"];
+            let slots = crate::slots::list().ok();
+            let free = slots
+                .as_ref()
+                .and_then(|s| s["slots"].as_array())
+                .map(|slots| slots.iter().filter(|s| s["owner"].is_null()).count());
+            let mut lines = vec![format!(
+                "situation board observed_at {}",
+                offer["observed_at"].as_str().unwrap_or("기록 없음")
+            )];
+            match free {
+                Some(count) => {
+                    lines.push(format!("empty slots {count} (ac slot list, this machine)"))
+                }
+                None => lines.push("empty slots 기록 없음 (ac slot list unreadable)".to_owned()),
+            }
+            let slot_free = free.is_some_and(|count| count > 0);
+            let slot_known = free.is_some();
+            match offer["goals"].as_array() {
+                Some(goals) if !goals.is_empty() => {
+                    for goal in goals {
+                        let seconds = goal["idle_seconds"]
+                            .as_u64()
+                            .map_or("기록 없음".to_owned(), |n| format!("{n} seconds"));
+                        for candidate in goal["candidates"].as_array().into_iter().flatten() {
+                            if slot_known && !slot_free {
+                                lines.push(format!(
+                                    "candidate {} {} withheld: no empty slot on this machine idle {seconds} since {} goal {}",
+                                    candidate["task"].as_str().unwrap_or("?"),
+                                    candidate["title"].as_str().unwrap_or(""),
+                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
+                                    goal["goal"].as_str().unwrap_or("?"),
+                                ));
+                            } else {
+                                lines.push(format!(
+                                    "candidate {} {} idle {seconds} since {} goal {}",
+                                    candidate["task"].as_str().unwrap_or("?"),
+                                    candidate["title"].as_str().unwrap_or(""),
+                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
+                                    goal["goal"].as_str().unwrap_or("?"),
+                                ));
+                            }
+                        }
+                    }
+                }
+                _ => lines.push("candidate 없음".to_owned()),
+            }
+            match offer["held"].as_array() {
+                Some(held) if !held.is_empty() => {
+                    for item in held {
+                        lines.push(format!(
+                            "held {} {} grounds {} by {} resume {}",
+                            item["task"].as_str().unwrap_or("?"),
+                            item["title"].as_str().unwrap_or(""),
+                            item["grounds"].as_str().unwrap_or("기록 없음"),
+                            item["by"].as_str().unwrap_or("기록 없음"),
+                            item["resume_when"].as_str().unwrap_or("기록 없음"),
+                        ));
+                    }
+                }
+                _ => lines.push("held 없음".to_owned()),
+            }
+            println!("{}", lines.join("\n"));
+        }
         ["admin-apply", root, file] => print(&apply(
             Path::new(root),
             &serde_json::from_slice(&fs::read(file)?)?,
