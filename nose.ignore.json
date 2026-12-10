@@ -54,6 +54,11 @@
       "family_id": "af89510169456301",
       "reason": "Independent workspace tests share only the opening workspace, main session, work creation and thread lookup lines. Each test then covers a different route and delivery scenario; extracting the setup would hide which fixture each scenario starts from without sharing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "849ebb1882a14911",
+      "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

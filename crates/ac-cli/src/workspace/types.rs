@@ -311,6 +311,7 @@ pub struct View {
     pub repositories: Vec<super::repositories::Shown>,
     /// Worker statistics from the journal records, for the company index.
     pub stats: super::stats::Stats,
+    pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
