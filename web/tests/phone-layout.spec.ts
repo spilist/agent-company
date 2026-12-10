@@ -97,6 +97,65 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
   } finally { await context.close(); await f.close(); }
 });
 
+/** Writing must not hand focus to Find: search → close menu → type → reopen menu keeps focus out of search. */
+test('reopening the menu while writing keeps focus out of Find', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Alpha');
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await open(page, 'Alpha plan');
+    await message(page).tap();
+    const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    await expect(kbd).toBeVisible();
+    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await expect(message(page)).toHaveValue('하');
+    // The covered hamburger cannot be hit by a normal tap; a scripted toggle must still not focus Find.
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).evaluate(el => (el as HTMLButtonElement).click());
+    await page.waitForTimeout(500);
+    const state = await page.evaluate(() => {
+      const search = document.querySelector('input[aria-label="Find a conversation"]');
+      const composer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement | null;
+      return { focusedSearch: document.activeElement === search, value: composer?.value ?? null };
+    });
+    expect(state.focusedSearch, 'Find never takes focus while writing').toBe(false);
+    expect(state.value).toContain('하');
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).evaluate(el => (el as HTMLButtonElement).click());
+    await expect(message(page)).toHaveValue(/하/);
+    await page.waitForTimeout(500);
+    const closed = await page.evaluate(() => document.activeElement === document.querySelector('textarea[aria-label="Message"]'));
+    expect(closed, 'closing the menu returns focus to the composer').toBe(true);
+  } finally { await context.close(); await f.close(); }
+});
+
+/** While the board keyboard is up its fixed composer covers the hamburger, so a tap cannot open the menu over it. */
+test('the board keyboard covers the menu button so typing cannot open Find', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const form = await f.fresh(page);
+    await form.getByRole('textbox', { name: 'New post-it' }).tap();
+    await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+    const hit = await page.evaluate(() => {
+      const burger = document.querySelector('.side .narrow');
+      if (!burger) return { covered: false };
+      const r = burger.getBoundingClientRect();
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { covered: at !== burger && !burger.contains(at as Node) };
+    });
+    expect(hit.covered, 'the floating bar must stay under the keyboard').toBe(true);
+    const menu = await page.evaluate(() => document.querySelector('.side')?.className ?? '');
+    expect(menu).not.toContain('menu');
+  } finally { await context.close(); await f.close(); }
+});
+
 /** The narrow phone layout must not overflow or push its bar over the content. */
 test('the phone board has no horizontal overflow or bar overlap', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
