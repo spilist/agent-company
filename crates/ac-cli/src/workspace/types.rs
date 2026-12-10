@@ -255,6 +255,17 @@ pub struct Comment {
     pub mark: super::board::generated::Mark,
 }
 
+/// The open-goal WIP limit and how many goals are now open.
+#[derive(Debug, Serialize)]
+pub struct Wip {
+    /// The commander-set maximum number of goals that may stay open.
+    pub max_open_goals: u64,
+    /// How many goals are currently not closed.
+    pub open_goals: u64,
+    /// Whether a new goal is now refused until one closes or the limit rises.
+    pub full: bool,
+}
+
 #[derive(Serialize)]
 pub struct View {
     pub schema: &'static str,
@@ -288,4 +299,6 @@ pub struct View {
     pub occurrences: super::duty::Count,
     /// Where an occurrence without an owner, and a reporter's outage, are raised.
     pub main_conversation: Option<String>,
+    /// The open-goal WIP limit and the current open count.
+    pub wip: Wip,
 }

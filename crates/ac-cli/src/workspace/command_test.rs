@@ -771,6 +771,9 @@ mod serve;
 #[path = "command_test/drafts.rs"]
 mod drafts;
 
+#[path = "command_test/wip.rs"]
+mod wip;
+
 #[cfg(unix)]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {

@@ -44,6 +44,7 @@ mod types;
 mod upgrade;
 mod watch;
 mod wiki;
+mod wip;
 pub mod worker;
 
 #[test]
