@@ -191,6 +191,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
+    let work_sources = super::work_sources::project(&tx, &interpretations)?;
     let delivery = super::delivery::project(&tx, session)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
@@ -240,6 +241,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         questions,
         decisions,
         interpretations,
+        work_sources,
         goals,
         boards,
         links,

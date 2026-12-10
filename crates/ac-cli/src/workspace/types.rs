@@ -279,6 +279,7 @@ pub struct View {
     /// The questions waiting for the viewer's decision, longest waiting first.
     pub decisions: Vec<super::board::Decision>,
     pub interpretations: Vec<serde_json::Value>,
+    pub work_sources: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,

@@ -14,10 +14,13 @@ AC workspace show ENDPOINT KEY > .worker/show.json
 jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer})' .worker/show.json
 jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/show.json
 jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/show.json
+jq --arg t TASK '[.work_sources[]? | select(.task == $t)]' .worker/show.json
+jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(type == "string" and startswith("ac:thread:")) | ltrimstr("ac:thread:")] + [.interpretations[] | select(.kind == "work" and .object == $t) | .thread] | unique) as $origins | .comments[] | select(.actor == "commander" and (.thread as $thread | $origins | index($thread))) | {thread, id, body, source, amended}' .worker/show.json
 ```
 
 - The numbered lines of `requirements` are the [completion conditions](<../../../docs/design/Goal Conditions.md>) and `consumer` judges them.
-- The goal entry is what the task serves and how its sibling work stands; `.journal.missions[]` holds the commander's `original` words in its last revision.
+- The goal entry is what the task serves and how its sibling work stands; `.journal.missions[]` holds the cited `original` words in its last revision. A delegated `open` cites the creation grant or commission source, which may be older authority rather than the request for this task. Do not assume it is the request.
+- For conversation-first `work`, `work_sources` shows the complete commander events from its fenced creation basis only when the coverage digest was recovered; `unknown` or an absent entry means historical coverage is unknown. The final command separately reads the current commander messages in the originating conversation, including later messages and the original of an amendment where present; it does not establish what was present at creation. Read both beside the mission source before planning, and report missing historical coverage rather than treating it as empty. Image entries identify attachments; open the referenced attachments to inspect their contents. Neither lookup captures terminal input or finds sources not linked to the work.
 - What blocks: `.questions[]` with `current` true and `answer` null whose `thread` or `affects` names the task, `undecided` in the goal entry, and `.conditions[]` whose `level` is not `ok`.
 - `.comments[]` with the thread's `id` is the conversation so far.
 - When the line names a goal and a condition, the task is the entry of that goal's `work` whose `requirements` hold the condition.

@@ -131,6 +131,9 @@ A journal file replaced under a running controller with an equal change counter 
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
+`work_sources` projects each visible conversation-first `work` interpretation's source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
+A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
+This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
 Each conversation carries its `status`: a `state`, a `label`, whether it `needs_me` and whether it `also_needs_me`, which is needing the reader without holding a question for them.
 `decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
 A question is listed exactly while it is unanswered, not superseded, current, asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
