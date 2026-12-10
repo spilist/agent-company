@@ -84,7 +84,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
 
     await written.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
-    await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
+    await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
 
     let held = false;
     await page.route('**/api/commands', async route => { held = await cards(page).first().getByRole('button').first().isDisabled(); await f.apply('commander', { operation: 'comment', thread: first, body: 'The premise changed.' }); await route.continue(); }, { times: 1 });

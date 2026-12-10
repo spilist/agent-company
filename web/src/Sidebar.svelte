@@ -3,7 +3,8 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Decisions from './Decisions.svelte';
   import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void } = $props();
+  let mode = $state<'boards' | 'terminals'>('boards');
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -23,9 +24,11 @@
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
   {#if !collapsed || menu}
-    <div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>
+    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
     <div class="list">
-      {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{/if}
+      {#if mode === 'terminals'}
+        {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
+      {:else}
       {#if wide}<Decisions {data} {root} {send} {disabled} {open} {visit} />{/if}
       {#if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
@@ -34,14 +37,17 @@
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
       {/if}
+      {/if}
     </div>
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu} onclick={toggle}>☰{#if waiting}<sup>{waiting}</sup>{/if}</button>
-    <button aria-label="Whiteboards" aria-pressed={view === 'boards'} onclick={() => { setView('boards'); zoomTo(''); }}>▦</button>
-    <button aria-label="Recent" aria-pressed={view === 'recent'} onclick={() => setView(view === 'recent' ? 'boards' : 'recent')}>↺</button>
+    {#if data.overlord}<button aria-label="Terminal sessions" title="Terminal sessions" aria-pressed={mode === 'terminals'} onclick={() => { mode = 'terminals'; if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg></button>{/if}
+    <button aria-label="Whiteboards" title="Whiteboards" aria-pressed={mode === 'boards' && view === 'boards'} onclick={() => { if (mode === 'terminals') { mode = 'boards'; if ((!wide && !menu) || (wide && collapsed)) toggle(); } else { setView('boards'); zoomTo(''); } }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/></svg></button>
+    <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { mode = 'boards'; setView(view === 'recent' ? 'boards' : 'recent'); }}>↺</button>
     <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>↗</button>
     <button aria-label={`Colour mode: ${theme}. Change`} title={`Colour mode: ${theme}`} onclick={cycleTheme}>{theme === 'light' ? '☀' : theme === 'dark' ? '☾' : '◐'}</button>
+    <button aria-label="Company and connection" title="Company and connection" onclick={companyInfo}>⚙</button>
     <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}{#if collapsed && waiting}<sup>{waiting}</sup>{/if}</button>
   </div>
 </nav>
@@ -62,19 +68,20 @@
   details { margin-top: 10px; color: var(--dim); }
   .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); }
   .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; }
+  .toolbar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: auto; }
   .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
   .toolbar .wide { margin-left: auto; }
   sup { font-size: var(--fs-meta); color: var(--need); font-weight: 700; }
   .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { width: 44px; }
+    .side { width: 44px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .side:not(.menu) .find, .side:not(.menu) .list { display: none; }
-    .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; }
+    .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; margin-top: auto; }
     .side:not(.menu) .toolbar { padding: 4px 0; }
     .toolbar button { min-width: 42px; padding: 0; }
     .wide { display: none; }
     .narrow { display: inline-block; }
-    .side.menu { position: fixed; inset: var(--workspace-top, 48px) 0 0 0; width: auto; z-index: 30; }
+    .side.menu { position: fixed; inset: var(--workspace-top, 0px) 0 0; width: auto; z-index: 30; }
     .side.menu .toolbar { flex-direction: row; }
   }
   @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
