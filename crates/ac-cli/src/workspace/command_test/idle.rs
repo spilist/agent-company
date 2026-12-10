@@ -145,33 +145,32 @@ fn a_store_in_write_ahead_mode_is_never_answered_not_modified_and_never_skipped(
 #[test]
 fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
     let w = Workspace::new();
-    // Sample counter and read count pairs a tick cycle apart: whenever the
-    // counter is unchanged, only header reads may have happened between the
-    // two samples. Waiting for any such quiet pair, rather than measuring a
-    // fixed wall-clock window, keeps a delayed start under load from flaking.
-    // The server's lazy initialization (large reads, stable counter) settles a
-    // few seconds in, so skip the first 4s before pairing samples.
-    let start = std::time::Instant::now();
-    let mut last = (counter(&w), read(&w), std::time::Instant::now());
-    let idle = until("a quiet pair of samples", || {
-        let now = (counter(&w), read(&w), std::time::Instant::now());
-        if start.elapsed() < Duration::from_secs(4) {
-            last = now;
+    // A stable change counter alone does not mean the controller is idle:
+    // after a write (here, registering the fixture workers) each background
+    // loop runs one maintenance pass that legitimately reads whole pages,
+    // and those passes can land seconds after the write because their
+    // cadences reach 5s. Wait out a full longest cadence with no counter
+    // change, so every such pass has run and the loops have skipped back to
+    // header checks, then measure a short window.
+    let mut stable = counter(&w);
+    let mut since = std::time::Instant::now();
+    until("the store to stay unchanged for a full pass cycle", || {
+        let now_counter = counter(&w);
+        if now_counter != stable {
+            stable = now_counter;
+            since = std::time::Instant::now();
             return None;
         }
-        if now.2.duration_since(last.2) < Duration::from_secs(1) {
-            return None;
-        }
-        if now.0 == last.0 {
-            Some(now.1 - last.1)
-        } else {
-            last = now;
-            None
-        }
+        (since.elapsed() >= Duration::from_secs(7)).then_some(())
     });
-    // Four header-reading loops run on 1-2s cadences, each reading 28 bytes per
-    // pass; a 2s window holds at most two passes per loop. The bound below allows
-    // scheduler jitter on top, and stays far below any full-file read.
+    let before = read(&w);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(counter(&w), stable);
+    let idle = read(&w) - before;
+    // Seven header-checking loops run on 1-5s cadences, each reading 28 bytes
+    // per check; a 2s window holds at most two checks per loop. The bound
+    // below allows scheduler jitter on top, and stays far below any
+    // whole-file read.
     assert!(idle <= 28 * 12, "{idle} bytes read while idle");
 }
 
