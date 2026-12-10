@@ -7,7 +7,7 @@ use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Extension, Query, State},
-    http::{HeaderValue, Request as HttpRequest, StatusCode, Uri},
+    http::{HeaderValue, Request as HttpRequest, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -59,7 +59,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }
     let terminals = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
     for (name, origin) in [("Origin", origin), ("AC_OVERLORD_PAGE", &terminals)] {
-        if !(exact(origin) || (name != "Origin" && origin.is_empty())) {
+        if !(identity::exact(origin) || (name != "Origin" && origin.is_empty())) {
             return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
         }
     }
@@ -179,18 +179,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .await
     })?;
     Ok(())
-}
-
-fn exact(origin: &str) -> bool {
-    origin.parse::<Uri>().is_ok_and(|uri| {
-        uri.authority().is_some()
-            && uri.path() == "/"
-            && uri.query().is_none()
-            && (uri.scheme_str() == Some("https")
-                || (uri.scheme_str() == Some("http")
-                    && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
-            && !origin.ends_with('/')
-    })
 }
 
 fn every(
