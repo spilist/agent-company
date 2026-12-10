@@ -134,9 +134,9 @@ pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pend
     Ok(pending)
 }
 
-fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
+pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
-        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1")?
+        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1 UNION ALL SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_nudges WHERE session=?1")?
         .query_map([session], |r| r.get::<_, Option<i64>>(0))?
         .map(|age| Ok(u64::try_from(age?.unwrap_or(0).max(0))?))
         .collect::<Result<_>>()
@@ -171,7 +171,7 @@ pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
     })
 }
 
-fn identity() -> Result<String> {
+pub(super) fn identity() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| format!("Generate delivery identity: {e}"))?;
     Ok(format!(
@@ -379,7 +379,14 @@ pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Du
             db.query_row(&format!("SELECT EXISTS(SELECT 1 {WATCHED})"), [], |r| {
                 r.get(0)
             })?;
-        if waiting.is_empty() && !watched {
+        let main = super::super::lifecycle::main_session(&db)?;
+        let nudging = match main {
+            Some(main) => super::super::owed::all(&db)?
+                .iter()
+                .any(|o| o.session == main),
+            None => false,
+        };
+        if waiting.is_empty() && !watched && !nudging {
             return Ok(Some(Duration::MAX));
         }
         waiting
@@ -407,6 +414,9 @@ pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Du
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
+    if let (Some(base), Some(Ok(panes))) = (base, &observed) {
+        super::nudge::tick(&mut db, base, panes)?;
+    }
     Ok(None)
 }
 
@@ -424,14 +434,7 @@ fn serve(
         .iter()
         .filter(|pane| runs(&session.provider_session, pane))
         .collect();
-    let facts: Vec<generated::Pane> = matching
-        .iter()
-        .map(|p| generated::Pane {
-            idle: generated::is_idle(&p.state),
-            approximate: p.state_approx,
-            asked: p.pending_questions > 0,
-        })
-        .collect();
+    let facts = super::panes::facts(&matching);
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let known = generated::receiver(base.is_some(), answer.is_some(), flying, &facts);
     let mut detail = match known {
