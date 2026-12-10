@@ -25,11 +25,12 @@ A structured comment alone was considered. Without a durable source and resoluti
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Participation and ownership of recording and resolution | Lean | | Authenticated request boundary and rejection of a different owner. |
-| Commander source, outcome kind, and resolution state | Lean | | Database boundary verifies source and existing linked records. |
+| Commander source, outcome kind, outcome checkability, outcome holds, and resolution state | Lean | | Database boundary verifies source and existing linked records. |
 | Promise and resolution written together with their comments | Handwritten | Atomicity belongs to the existing single-writer transaction; Lean does not model database failure. | Request replay and rollback at the workspace boundary. |
 | Deadline syntax and reference existence | Handwritten | SQLite and the database contain the actual time and records; the model receives their validity as facts. | Invalid deadline, missing or wrong-thread references. |
-| Overdue selection | Lean | | Browser view with an overdue and a future promise. |
+| Overdue selection and single overdue alert | Lean | | Browser view with an overdue and a future promise; second write keeps the first notification. |
 | Ordering by deadline | Handwritten | Presentation sorts supplied timestamps; it does not decide or persist state. | Browser view with an overdue and a future promise. |
+| Rebinding an open promise's outcome | Lean | | Rebind keeps the open state and the first notification, and the next board read rejudges the condition. |
 
 ## Recommendation
 
@@ -38,5 +39,9 @@ Add the explicit links to the existing [workspace](<../../crates/ac-cli/src/work
 ## Acceptance
 
 An agent sends a promise referencing a commander's message; the commander sees its owner, words, deadline and overdue status on the first page and in the conversation. A resolution records evidence or a reason, and an explicit outcome points to the existing reply or work. Invalid source, second resolution and unauthorized resolution fail without leaving a partial comment.
+
+A promise may bind one observable outcome: `outcome_kind` (`task`, `comment`, or `commit`), `outcome_reference` (the task id, comment id, or commit hash), and for a task also `outcome_phase` (the journal phase that completes it). `checkable` is whether kind, record, and phase can be judged at all; `outcome_holds` is whether the bound record has matched. A condition that cannot be judged or is wrong stays open and the board shows the promise as `확인 불가`. Resolving with evidence for a bound promise requires the evidence to name the bound reference and the outcome to have happened; resolving one promise never resolves another.
+
+An overdue open promise is notified exactly once: the first write at or after its deadline records `notified_at`, later writes keep it. Its owner can rebind an open promise's outcome; the promise stays open, keeps its first notification, and the next board read rejudges the new condition. A closed promise cannot be rebound.
 
 The [shipment reviews](<reviews/Promises.md>) record findings, scope and dispositions.

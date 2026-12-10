@@ -23,10 +23,20 @@ pub struct Promise {
     reason: Option<String>,
     resolution: Option<String>,
     overdue: bool,
+    outcome_kind: Option<String>,
+    outcome_reference: Option<String>,
+    outcome_phase: Option<String>,
+    checkable: bool,
+    outcome_holds: bool,
+    notified_at: Option<String>,
+    alert: bool,
 }
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     if let Command::ResolvePromise {
+        thread, promise, ..
+    }
+    | Command::RebindPromise {
         thread, promise, ..
     } = &request.command
     {
@@ -37,6 +47,90 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     Ok(())
 }
 
+/// A supplied outcome field must be nonblank when present, so a stored
+/// condition is either absent (unbound) or names something readable.
+fn nonblank_outcome(value: &Option<String>, name: &str) -> Result<()> {
+    if let Some(v) = value
+        && v.trim().is_empty()
+    {
+        return Err(format!("A bound {name} must be nonblank").into());
+    }
+    Ok(())
+}
+
+const PHASES: &[&str] = &[
+    "ready",
+    "running",
+    "waiting",
+    "reported",
+    "accepted",
+    "cancelled",
+];
+
+/// What a stored outcome reads against the live store: whether it can be
+/// judged at all and whether what it bound has happened.
+struct OutcomeRead {
+    checkable: bool,
+    holds: bool,
+}
+
+fn outcome_read(
+    db: &Connection,
+    kind: &Option<String>,
+    reference: &Option<String>,
+    phase: &Option<String>,
+) -> Result<OutcomeRead> {
+    let kind_str: Option<&str> = kind.as_deref().map(str::trim);
+    let ref_str: Option<&str> = reference.as_deref().map(str::trim);
+    let phase_str: Option<&str> = phase.as_deref().map(str::trim);
+    if kind_str.is_none_or(|k| k.is_empty()) || ref_str.is_none_or(|s| s.is_empty()) {
+        let bound =
+            kind_str.is_some_and(|k| !k.is_empty()) || ref_str.is_some_and(|r| !r.is_empty());
+        return Ok(OutcomeRead {
+            checkable: generated::promise_outcome_checkable(bound, false, false, false),
+            holds: false,
+        });
+    }
+    let kind_value = kind_str.unwrap();
+    let ref_value = ref_str.unwrap();
+    let kind_valid = generated::promise_outcome_kind(kind_value);
+    let (found, matched, phase_valid): (bool, bool, bool) = match kind_value {
+        "task" => {
+            let row: Option<Option<String>> = db
+                .query_row(
+                    "SELECT json_extract(document,'$.state.phase') FROM tasks WHERE id=?1",
+                    [ref_value],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match row {
+                Some(phase_row) => {
+                    let task_phase = phase_row.as_deref().unwrap_or("");
+                    let valid = phase_str.is_some_and(|p| PHASES.contains(&p));
+                    (true, valid && task_phase == phase_str.unwrap(), valid)
+                }
+                None => (false, false, phase_str.is_some_and(|p| PHASES.contains(&p))),
+            }
+        }
+        "comment" => {
+            let found: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
+                [ref_value],
+                |r| r.get(0),
+            )?;
+            (found, found, true)
+        }
+        "commit" => {
+            let hash = ref_value.len() == 40 && ref_value.bytes().all(|c| c.is_ascii_hexdigit());
+            (hash, hash, true)
+        }
+        _ => (false, false, true),
+    };
+    let checkable = generated::promise_outcome_checkable(true, kind_valid, found, phase_valid);
+    let holds = generated::promise_outcome_holds(checkable, matched);
+    Ok(OutcomeRead { checkable, holds })
+}
+
 pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     match &request.command {
         Command::Promise {
@@ -44,7 +138,13 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             body,
             source,
             deadline,
+            outcome_kind,
+            outcome_reference,
+            outcome_phase,
         } => {
+            nonblank_outcome(outcome_kind, "outcome kind")?;
+            nonblank_outcome(outcome_reference, "outcome reference")?;
+            nonblank_outcome(outcome_phase, "outcome phase")?;
             operations::nonblank(body, "Promise")?;
             let (is_human, same_thread): (bool, bool) = db
                 .query_row(
@@ -70,8 +170,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
             operations::append_comment(db, request, thread, body, at)?;
             db.execute(
-                "INSERT INTO workspace_promises(id,source,source_digest,deadline) VALUES (?1,?2,?3,?4)",
-                params![request.key, source, source_digest, deadline],
+                "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![request.key, source, source_digest, deadline, outcome_kind, outcome_reference, outcome_phase],
             )?;
             link_outcome(
                 db,
@@ -101,6 +201,22 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 return Err("An open promise needs exactly one nonblank evidence reference or withdrawal reason".into());
             }
             if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
+                let (kind, bound_ref, phase): (Option<String>, Option<String>, Option<String>) =
+                    db.query_row("SELECT outcome_kind,outcome_reference,outcome_phase FROM workspace_promises WHERE id=?1", [promise], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                let read = outcome_read(db, &kind, &bound_ref, &phase)?;
+                if !read.checkable {
+                    return Err("The bound outcome cannot be checked; fix the condition or withdraw the promise".into());
+                }
+                if !generated::evidence_matches_bound(
+                    bound_ref.is_some(),
+                    bound_ref.as_deref().unwrap_or(""),
+                    e,
+                ) {
+                    return Err("Evidence must name the outcome this promise is bound to".into());
+                }
+                if bound_ref.is_some() && !read.holds {
+                    return Err("The bound outcome has not happened yet".into());
+                }
                 let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1) OR EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)", [e], |r| r.get(0))?;
                 let hash = e.len() == 40 && e.bytes().all(|c| c.is_ascii_hexdigit());
                 if !generated::evidence_reference(exists, hash) {
@@ -121,6 +237,30 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 params![promise, request.key, evidence, reason],
             )?;
             Ok(json!({"thread":thread,"promise":promise,"resolution":request.key}))
+        }
+        Command::RebindPromise {
+            thread,
+            promise,
+            outcome_kind,
+            outcome_reference,
+            outcome_phase,
+        } => {
+            nonblank_outcome(outcome_kind, "outcome kind")?;
+            nonblank_outcome(outcome_reference, "outcome reference")?;
+            nonblank_outcome(outcome_phase, "outcome phase")?;
+            let is_open: bool = db.query_row(
+                "SELECT resolution IS NULL FROM workspace_promises WHERE id=?1",
+                [promise],
+                |r| r.get(0),
+            )?;
+            if !generated::promise_rebind(is_open, true) {
+                return Err("Only an open promise of its owner can be rebound".into());
+            }
+            db.execute(
+                "UPDATE workspace_promises SET outcome_kind=?2,outcome_reference=?3,outcome_phase=?4 WHERE id=?1",
+                params![promise, outcome_kind, outcome_reference, outcome_phase],
+            )?;
+            Ok(json!({"thread":thread,"promise":promise}))
         }
         Command::MessageOutcome {
             thread,
@@ -145,7 +285,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 }
 
 pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
-    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER),p.source_digest,COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
+    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER),p.source_digest,COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body),p.outcome_kind,p.outcome_reference,p.outcome_phase,p.notified_at FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
+    let mut promises = Vec::new();
     let rows = stmt.query_map([], |r| {
         let evidence: Option<String> = r.get(7)?;
         let reason: Option<String> = r.get(8)?;
@@ -158,6 +299,11 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
             generated::PromiseStatus::Fulfilled => "fulfilled",
             generated::PromiseStatus::Withdrawn => "withdrawn",
         };
+        let overdue = generated::promise_overdue(
+            resolution.is_none(),
+            u64::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
+            u64::try_from(r.get::<_, i64>(11)?).unwrap_or(0),
+        );
         Ok(Promise {
             id: r.get(0)?,
             thread: r.get(1)?,
@@ -170,19 +316,35 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
             status,
             evidence,
             reason,
-            overdue: generated::promise_overdue(
-                resolution.is_none(),
-                u64::try_from(r.get::<_, i64>(10)?).unwrap_or(0),
-                u64::try_from(r.get::<_, i64>(11)?).unwrap_or(0),
-            ),
+            overdue,
+            outcome_kind: r.get(14)?,
+            outcome_reference: r.get(15)?,
+            outcome_phase: r.get(16)?,
+            checkable: true,
+            outcome_holds: false,
+            notified_at: r.get(17)?,
+            alert: false,
             resolution,
         })
     })?;
-    Ok(visible(
-        rows.collect::<rusqlite::Result<Vec<_>>>()?,
-        threads,
-        |p| &p.thread,
-    ))
+    for row in rows {
+        let mut promise = row?;
+        let read = outcome_read(
+            db,
+            &promise.outcome_kind,
+            &promise.outcome_reference,
+            &promise.outcome_phase,
+        )?;
+        promise.checkable = read.checkable;
+        promise.outcome_holds = read.holds;
+        promise.alert = generated::promise_overdue_alert(
+            promise.status == "open",
+            promise.overdue,
+            promise.notified_at.is_some(),
+        );
+        promises.push(promise);
+    }
+    Ok(visible(promises, threads, |p| &p.thread))
 }
 
 fn visible<T>(rows: Vec<T>, threads: &[Thread], thread: impl Fn(&T) -> &String) -> Vec<T> {
@@ -252,6 +414,17 @@ pub fn link_outcome(
         return Err("Outcome must reference an existing agent response or task created in this conversation".into());
     }
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
+    Ok(())
+}
+
+/// Record the single overdue notification for every open promise whose
+/// deadline has passed. Later writes keep the first record, so the alert
+/// never repeats, and rebinding never clears it.
+pub fn mark_overdue(db: &Connection, at: &str) -> Result<()> {
+    db.execute(
+        "UPDATE workspace_promises SET notified_at=?1 WHERE resolution IS NULL AND notified_at IS NULL AND CAST(strftime('%s',deadline) AS INTEGER) < CAST(strftime('%s',?1) AS INTEGER)",
+        [at],
+    )?;
     Ok(())
 }
 

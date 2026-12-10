@@ -6,3 +6,4 @@
 526 crates/ac-cli/src/conversations/tests.rs
 962 crates/ac-cli/src/workspace/command_test.rs
 503 vendor/overlord/src/files.rs
+546 crates/ac-cli/src/journal/spec/Workspace.lean

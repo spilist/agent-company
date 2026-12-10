@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip | partition
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip, .partition]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -36,7 +36,7 @@ def required : Action → List Guard
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository => [.manage]
   | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
-  | .resolvePromise => [.participant, .session, .author]
+  | .resolvePromise | .rebindPromise => [.participant, .session, .author]
   | .observe => [.session]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
@@ -209,7 +209,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
-  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply"
+  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -265,6 +265,48 @@ theorem promise_requires_one_outcome (isOpen owner : Bool) :
     promiseResolution isOpen owner false false = false ∧ promiseResolution isOpen owner true true = false := by
   simp [promiseResolution]
 
+/-- An observable outcome names one existing record: a task, a comment, or a commit. -/
+def promiseOutcomeKind (kind : String) : Bool :=
+  kind == "task" || kind == "comment" || kind == "commit"
+
+/-- A bound outcome can be judged when its kind is known, its record exists, and
+its phase (for a task) names a phase. An unbound promise is always checkable:
+a human judges its evidence at resolution. The phase name itself is read from
+the store in Rust; the rule takes its validity as a fact. -/
+def promiseOutcomeCheckable (bound kindValid refFound phaseValid : Bool) : Bool :=
+  !bound || (kindValid && refFound && phaseValid)
+
+/-- A checkable outcome holds when its record matches what the promise bound:
+the task has reached the phase, the comment exists, or the commit is well-formed
+and is the bound reference. -/
+def promiseOutcomeHolds (checkable matched : Bool) : Bool :=
+  checkable && matched
+
+/-- An overdue promise alerts exactly once: while it is open and overdue,
+before its notification is recorded. -/
+def promiseOverdueAlert (isOpen overdue alreadyNotified : Bool) : Bool :=
+  isOpen && overdue && !alreadyNotified
+
+/-- An open promise can be rebound once by its owner, while it is still open. -/
+def promiseRebind (isOpen owner : Bool) : Bool :=
+  isOpen && owner
+
+/-- A bound promise is resolved only with evidence naming its bound outcome. -/
+def evidenceMatchesBound (bound : Bool) (outcomeRef evidence : String) : Bool :=
+  !bound || outcomeRef == evidence
+
+theorem outcome_holds_requires_checkable (matched : Bool) :
+    promiseOutcomeHolds false matched = false := by simp [promiseOutcomeHolds]
+
+theorem overdue_alerts_once (isOpen overdue : Bool) :
+    promiseOverdueAlert isOpen overdue true = false := by simp [promiseOverdueAlert]
+
+theorem promise_cannot_rebind_closed (owner : Bool) :
+    promiseRebind false owner = false := by simp [promiseRebind]
+
+theorem unbound_evidence_is_unchecked (outcomeRef evidence : String) :
+    evidenceMatchesBound false outcomeRef evidence = true := by simp [evidenceMatchesBound]
+
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
 def fresh (age valid : Nat) : Bool := age ≤ valid
@@ -298,8 +340,9 @@ def Action.fields : Action → List (String × String)
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>")]
-  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
+  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
+  | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
   | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
@@ -342,7 +385,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -479,6 +522,12 @@ rust_module rules where
   emit_fn promiseStatus
   emit_fn promiseOverdue
   emit_fn promiseResolution
+  emit_fn promiseOutcomeKind
+  emit_fn promiseOutcomeCheckable
+  emit_fn promiseOutcomeHolds
+  emit_fn promiseOverdueAlert
+  emit_fn promiseRebind
+  emit_fn evidenceMatchesBound
   emit_fn partitionBasis
   emit_fn partitionSpan
   emit_fn partitionComplete

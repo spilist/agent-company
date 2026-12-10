@@ -6,7 +6,7 @@
 {#if outstanding.length}<section class="promises" aria-label="Open promises">
   <h2>Open promises · {outstanding.length}</h2>
   {#if outstanding.length}
-    <ul>{#each outstanding as promise (promise.id)}<li><button onclick={() => open(promise.thread)}><strong>{actorName(data, promise.actor)}</strong> · {promise.overdue ? 'Overdue' : 'Due'} <time datetime={promise.deadline}>{new Date(promise.deadline).toLocaleString()}</time><br />{promise.body}</button></li>{/each}</ul>
+    <ul>{#each outstanding as promise (promise.id)}<li><button onclick={() => open(promise.thread)}><strong>{actorName(data, promise.actor)}</strong> · {promise.checkable ? (promise.overdue ? 'Overdue' : 'Due') : '확인 불가'} <time datetime={promise.deadline}>{new Date(promise.deadline).toLocaleString()}</time><br />{promise.body}{#if promise.outcome_reference}<br />→ {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}</button></li>{/each}</ul>
   {:else}<p>No open promises.</p>{/if}
 </section>{/if}
 <style>

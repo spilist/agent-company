@@ -101,7 +101,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             },
         )?)?)
     };
-    match &request.command {
+    let dispatched = match &request.command {
         Command::AttestSource {
             source,
             content_digest,
@@ -234,6 +234,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Partition { .. } => super::partition::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
+        | Command::RebindPromise { .. }
         | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
         Command::ResolveReply {
             thread,
@@ -436,5 +437,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             threads::route(db, thread, session.as_deref())?;
             Ok(json!({"thread":thread,"session":session,"generation":generation+1}))
         }
-    }
+    };
+    // An overdue open promise is notified exactly once: the first write
+    // at or after its deadline records that, later writes keep it.
+    super::promises::mark_overdue(db, at)?;
+    dispatched
 }

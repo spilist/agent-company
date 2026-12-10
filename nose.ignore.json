@@ -1,7 +1,7 @@
 {
   "ignores": [
     {
-      "family_id": "0be63f75c89af05b",
+      "family_id": "76527818d23fb65f",
       "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
@@ -38,6 +38,11 @@
     {
       "family_id": "6b72bca88ef03722",
       "reason": "These decode different SQLite query layouts for partition projections and context-hook handoff. The matching tokens have no shared whole lines; a common decoder would couple unrelated schemas.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "2fadd004b4b34343",
+      "reason": "The context-hook handoff row decoder and the message outcome decoder read different SQLite column layouts into unrelated structs. They have no shared whole lines; sharing them would couple unrelated schemas without removing behavior.",
       "owner": "Workspace contract maintainers"
     }
   ]
