@@ -5,7 +5,7 @@
 {@render children()}
 <style>
   :global(*) { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  :global(body) { margin: 0; font: var(--fs-body)/1.4 var(--mono); color: var(--fg); background: var(--bg); -webkit-text-size-adjust: 100%; }
+  :global(body) { margin: 0; font: var(--fs-body)/1.4 var(--sans); color: var(--fg); background: var(--bg); -webkit-text-size-adjust: 100%; }
   :global(button), :global(input), :global(textarea), :global(select) { font: inherit; }
   :global(button) { cursor: pointer; color: var(--fg); background: var(--surface); border: 0; padding: 4px 10px; border-radius: var(--r); }
   :global(button:hover) { background: var(--surface-hi); }

@@ -6,7 +6,7 @@
   let { data, root, open, zoom, enter, company, repo, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let composing = $state('');
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
-  function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
+  function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   const context = (board: Whiteboard) => `board.${targetKey(targetOf(board)!)}`;
   // The input stays open while the board holds something written, so a written message is never hidden.
   const holding = (board: Whiteboard) => outbox.items.some(item => contextOf(item.command) === context(board));
@@ -48,6 +48,10 @@
         {#if board.readings.length}<p class="line">{#if wrong(board).length}<b>▲ {wrong(board).length} of {board.readings.length} checks: {wrong(board).map(c => c.subject).join(', ')}</b>{:else}{board.readings.length} checks, none needs attention{/if}</p>{/if}
         {#if !board.goals.length && !board.readings.length}<p class="line">No goal names this area yet.</p>{/if}
       {/if}
+      {#if targetOf(board)}
+        <button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting(board)} onclick={() => note(board)}>＋ New post-it</button>
+        {#if drafting(board)}<div class="new-note"><Composer context={context(board)} thread={null} target={targetOf(board)!} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = ''} /></div>{/if}
+      {/if}
       {#if board.kind !== 'area'}
         <ul class="notes" aria-label="Conversations">
           {#each notes(board) as thread (thread.id)}
@@ -55,20 +59,16 @@
           {:else}<li class="line">No conversation yet.</li>{/each}
         </ul>
       {/if}
-      {#if targetOf(board)}
-        <button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting(board)} onclick={() => note(board)}>＋ New post-it</button>
-        {#if drafting(board)}<div class="new-note"><Composer context={context(board)} thread={null} target={targetOf(board)!} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = ''} /></div>{/if}
-      {/if}
       {#if board.kind === 'other'}<p class="line">{area.threads} of {data.threads.length} conversations and {area.goals} of {data.goals.length} goals have no area yet.</p>{/if}
     </section>
   {/each}
 </div>
 
 <style>
-  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
-  .plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 10px; min-width: 0; min-height: 280px; }
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 22px 14px; align-items: start; padding: 20px 0 12px; }
+  .plot { position: relative; border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 10px; min-width: 0; min-height: 280px; }
   .plot.closed { border-width: 1px; }
-  h2 { margin: 0 0 4px; font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  h2 { display: table; max-width: calc(100% - 20px); margin: -22px 0 8px; padding: 0 6px; background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: none; }
   h2 a:hover { text-decoration: underline; }
   .flag { margin-left: 6px; color: var(--err); }.flag.need { color: var(--need); }
@@ -77,13 +77,13 @@
   .squares { margin: 0 0 6px; }
   .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
-  .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
+  .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 1px; background: var(--surface); box-shadow: 2px 3px 4px oklch(0 0 0 / .2); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
   .kept-slot { display: block; height: 1.35em; }
   .note:hover { text-decoration: underline; }
   .t { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .last { display: block; margin-top: 2px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note.needs { border-left: 4px solid var(--need); font-weight: 700; }
-  .add { margin-top: 6px; font-size: var(--fs-ui); text-decoration: underline; background: none; padding: 2px 0; }
+  .add { margin: 4px 0 8px; font-size: var(--fs-ui); text-decoration: underline; background: none; padding: 2px 0; }
   .new-note { margin-top: 6px; }
   .line { margin: 4px 0 0; color: var(--dim); font-size: var(--fs-ui); grid-column: 1 / -1; }
   .line b { color: var(--err); }

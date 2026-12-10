@@ -25,7 +25,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await expect(arriving(page)).toContainText('Writing…');
     await expect(arriving(page)).toContainText('Slow to keep');
     await expect(message(page), 'the text left the input at once').toHaveValue('');
-    await expect(send(page), 'what is being written counts as something to send').toHaveText('Send all (1)');
+    await expect(send(page), 'what is being written counts as something to send').toHaveAttribute('title', /Send 1/);
     await message(page).fill('More typed meanwhile');
     await expect.poll(drafts.asked).toBe(1);
     await shot(page, info, 'p664-slow-write-pending');
@@ -71,7 +71,7 @@ test('a write whose answer comes after the page has read it from the workspace s
     await expect(kept(page), 'the page reads it from the workspace').toHaveCount(1);
     await expect(arriving(page), 'and no longer shows it as being written').toHaveCount(0);
     answer();
-    await expect(send(page)).toHaveText('Send all (1)');
+    await expect(send(page)).toHaveAttribute('title', /Send 1/);
     await page.waitForTimeout(300);
     await expect(kept(page)).toHaveCount(1);
     await expect(kept(page)).toContainText('Kept before its answer');
