@@ -10,6 +10,7 @@ test('a board and a conversation each have an address that survives reload, anot
     const pane = (page: Page) => page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const page = await device();
     await page.goto(root);
+    if (process.platform !== 'linux') await f.connect(page);
     const thread = await f.say(page, 'Give this conversation an address.');
     await expect(page).toHaveURL(`${root}other/${thread}`);
     await page.reload();
@@ -30,6 +31,7 @@ test('a board and a conversation each have an address that survives reload, anot
     expect(await page.evaluate(() => history.length)).toBe(entries);
     const phone = await device();
     await phone.goto(root);
+    if (process.platform !== 'linux') await f.connect(phone);
     const before = await phone.evaluate(() => history.length);
     await phone.goto(`${root}other/${other}`);
     await expect(pane(phone)).toContainText('A conversation on another board.');

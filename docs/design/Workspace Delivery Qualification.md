@@ -41,7 +41,7 @@ The positive control passed and each corresponding real-boundary test failed wit
 These failures challenge the adapter's fact assembly rather than only agreement with its generated predicates.
 
 Nose identified one test-family similarity between independent Boolean enumerations for workspace authority and delivery transitions, with zero shared whole source lines.
-The narrow [exception](../../nose.ignore.json) retains distinct fact construction to avoid coupling unrelated contracts; it does not suppress production duplication or populate the baseline.
+The narrow exception (nose.ignore.json, removed 2026-12-11 when the duplicate gate became advisory, see [Development.md](../Development.md)) retained distinct fact construction to avoid coupling unrelated contracts; it did not suppress production duplication or populate the baseline.
 
 ## Actual receiver
 

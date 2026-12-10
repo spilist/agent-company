@@ -26,6 +26,7 @@ fn counter(w: &Workspace) -> Vec<u8> {
     std::fs::read(w.store.join("journal.sqlite3")).unwrap()[24..28].to_vec()
 }
 
+#[cfg(target_os = "linux")]
 fn read(w: &Workspace) -> u64 {
     let io = format!("/proc/{}/io", w.server.as_ref().unwrap().id());
     let text = std::fs::read_to_string(io).unwrap();

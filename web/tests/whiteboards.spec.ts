@@ -164,6 +164,7 @@ test('the page does not move while it is refreshed: the input keeps its place an
 });
 
 test('opening the page through a recognised tailnet identity never draws the access-key form first', async ({ browser }) => {
+  test.skip(process.platform !== 'linux', 'Proxy owner evidence is available only on Linux.');
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
   try {
     await f.start();

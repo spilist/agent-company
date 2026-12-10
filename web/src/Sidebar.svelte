@@ -95,4 +95,6 @@
     .side.menu .toolbar { flex-direction: row; }
   }
   @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
+  /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
+  @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
 </style>
