@@ -182,9 +182,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
         ["look", "--help" | "-h"] => println!("{}", look::HELP),
-        ["look", first, second] if Path::new(first).is_dir() => {
-            look::run(&[first, second])?
-        }
+        ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
         ["look", store] => look::run(&[store])?,
         ["landing-github-provider"] => landing::github_provider::run()?,
         ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
