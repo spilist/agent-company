@@ -84,6 +84,14 @@
     {#each SNAPSHOT.timers as timer (timer.name)}
       <p class="item"><span>{timer.name}</span><span>{timer.description ?? ''}{timer.schedule ? ` · ${timer.schedule}` : ''}</span></p>
     {/each}
+    <p class="muted">Periodic schedules, live from the store: next due and last result, or uncertain when a run started but never finished.</p>
+    {#if (data.schedules?.length ?? 0) > 0}
+      {#each data.schedules ?? [] as entry (entry.device)}
+        <p class="item"><span>{entry.device}</span><span>next {entry.next_due_at} · last {entry.last_finished_at ?? 'no record'} · {entry.last_result ?? 'no record'}{(entry.status === 'uncertain' ? ' · uncertain' : '')}</span></p>
+      {/each}
+    {:else}
+      <p class="muted">No periodic schedule is recorded yet.</p>
+    {/if}
     <h3>Organisation</h3>
     {#if vocabulary}
       {@const target = href(vocabulary)}

@@ -1,0 +1,16 @@
+name = "ac_schedule_contract"
+version = "0.1.0"
+defaultTargets = ["schedulespec"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AcSchedule"
+roots = ["Schedule"]
+
+[[lean_exe]]
+name = "schedulespec"
+root = "Main"
+
+[[require]]
+name = "ac_translate"
+path = "../../../../spec"

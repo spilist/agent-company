@@ -64,6 +64,11 @@
       "family_id": "e8b94e81e530cc13",
       "reason": "These positional SQLite decoders read unrelated context-hook handoff and main briefing commander-message layouts. They have no shared whole source lines; sharing them would couple unrelated schemas without removing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "849ebb1882a14911",
+      "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

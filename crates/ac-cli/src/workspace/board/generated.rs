@@ -477,6 +477,20 @@ pub fn urgency(x: Level) -> u64 {
     }
 }
 
+/// Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn offerable(idle: bool, free: bool, ready: bool, taken: bool, held: bool, predecessor: bool) -> bool {
+    ((((idle && free) && ready) && !taken) && !held) && !predecessor
+}
+
+/// Idle seconds since the latest finished or waiting report; never negative.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn idle_seconds(report_at: u64, now: u64) -> u64 {
+    now.saturating_sub(report_at)
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Attention {
@@ -681,6 +695,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
+        "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,
     })
 }
