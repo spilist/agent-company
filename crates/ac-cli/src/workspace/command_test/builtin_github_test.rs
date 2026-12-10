@@ -246,6 +246,30 @@ print(json.dumps(result))
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
+    if mode == 0 {
+        use std::io::Write;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "landing-github-provider"])
+            .env("AC_STORE", &w.store)
+            .env("AC_REPOSITORIES", root.join("repositories.json"))
+            .env("AC_LANDING_GITHUB_SLUG", "ac")
+            .env("AC_LANDING_GITHUB_REPO", "owner/repo")
+            .env("AC_LANDING_GITHUB_CHECKOUT", &repo)
+            .env("AC_LANDING_GITHUB_GH", bin.join("gh"))
+            .env("AC_LANDING_GITHUB_GIT", bin.join("git"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(serde_json::to_string(&json!({"operation":"open","work":{"task":"ws-foreign-task","report":"ws-foreign-report","commit":"f".repeat(40)}})).unwrap().as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            !output.status.success(),
+            "foreign report was accepted at the provider boundary"
+        );
+        assert!(!state.exists(), "foreign report touched the GitHub fixture");
+    }
     w.apply(
         "builtin-pickup",
         "worker-a",
