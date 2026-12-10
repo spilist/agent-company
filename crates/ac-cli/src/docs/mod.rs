@@ -193,6 +193,8 @@ pub const HELP: &str =
                        whose entries must still exist unmarked.
   --profile files      Refuse archives and oversized files of any kind (paths default to docs).
   --lengths            With the files profile, check source lengths and print totals.
+  --base REV           With --lengths, compare lengths against base revision REV
+                       (default: merge-base of HEAD and origin/main, else HEAD).
   --json               Print per-file diagnostics as JSON.
 
 Directories are searched recursively for .md files; nested hidden entries and symlinks
@@ -229,6 +231,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     };
     let mut json = false;
     let mut lengths = false;
+    let mut base: Option<String> = None;
     let mut profile = Profile::Metadata;
     let mut paths = Vec::new();
     let mut args = rest.iter().copied();
@@ -236,6 +239,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         match arg {
             "--json" => json = true,
             "--lengths" => lengths = true,
+            "--base" => {
+                let Some(rev) = args.next() else {
+                    return Err("--base requires a revision\n{USAGE}".into());
+                };
+                base = Some(rev.to_owned());
+            }
             "--profile" => {
                 if action != "check" {
                     return Err("--profile applies only to docs check".into());
@@ -300,13 +309,20 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     if lengths && (!matches!(profile, Profile::Files) || json || action != "check") {
         return Err("--lengths requires the files profile without --json".into());
     }
+    if base.is_some()
+        && (!lengths || !matches!(profile, Profile::Files) || json || action != "check")
+    {
+        return Err("--base requires --lengths with the files profile without --json".into());
+    }
     let mut reports = match profile {
         Profile::Design => check_designs(&paths),
         _ => check_paths(&paths, profile),
     }
     .map_err(|error| error.to_string())?;
     if lengths {
-        reports.extend(length::check(Path::new(".")).map_err(|error| error.to_string())?);
+        reports.extend(
+            length::check(Path::new("."), base.as_deref()).map_err(|error| error.to_string())?,
+        );
     }
     let valid = reports.iter().all(|report| report.errors.is_empty());
     if json {

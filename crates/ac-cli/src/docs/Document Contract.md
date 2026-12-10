@@ -13,7 +13,7 @@ The Rust emitter, predicate helpers, YAML parser, compiler, and filesystem remai
 Differential tests compare generated execution with the Lean reference; boundary tests cover real Markdown, YAML, file selection, and CLI exit status.
 The optional metadata profile knows no ADR fields; the ADR profile composes common mapping requirements with decision requirements.
 The files profile describes selected files by name and byte size, and refuses archive names and sizes above the declared limit.
-With `--lengths`, it also counts repository source lines and checks the shrink-only baseline using the generated admission rule.
+With `--lengths`, it also counts repository source lines and refuses growth against the merge-base record using the generated admission rule; vendored files under `vendor/` are counted but not length-enforced.
 awiki owns ordinary Markdown structure and links.
 The design profile adds no document rule: it checks common metadata and passes each note's presence, baseline membership, frontmatter and body to the [issue contract](<../issues/Issue Contract.md>), which owns design admission, note standing and the note template.
 The [shared frontmatter parser](../frontmatter.rs) also serves issue drafts without importing either consumer's domain requirements.
