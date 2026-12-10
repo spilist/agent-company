@@ -50,6 +50,27 @@ test('repository drawer reads a real file through the workspace server', async (
   } finally { await f.close(); }
 });
 
+test('explorer links to overlord for changes in the same tab, and only when overlord is configured', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 390, height: 664 });
+    await f.connect(page);
+    await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Project files' });
+    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Close files' }).click();
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toHaveAttribute('href', 'https://overlord.test/f/fixture');
+    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).not.toHaveAttribute('target', /.*/);
+    await drawer.getByRole('button', { name: 'README.md' }).click();
+    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
+  } finally { await f.close(); }
+});
+
 test('phone search opens a nested image preview', async ({ page }) => {
   const f = new Fixture();
   try {
