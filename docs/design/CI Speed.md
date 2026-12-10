@@ -20,7 +20,18 @@ Ceal classifies a pull request by its changed paths before heavy work, runs unit
 
 The hosted run 48588404226 (commit 2ad1b05, pull request, one job) measured these phases inside the verify step: doctor under a second, Lean proofs 12s, hook build under a second, generated freshness inside the same window, TLC models and broken variants 57s, format and clippy 6s, Rust tests 104s, Python observers under a second, documentation 1s, structural checks 1s, web builds 5s, web lint and check 3s, Playwright 86s. Cache restore took 46s and bootstrap 46s. The whole job was 6m38s.
 
-Locally, the same commit measured 309s for a cold serial `make verify` (36-core host, mostly single-thread phases). Running the four job groups at once measured 116s for the slowest group (formal plus Rust plus docs) and 46s for web, and a warm serial run measured 147s. The local host hides part of the serial cost, so the hosted table stays the reference for the before-and-after judgment; the hosted split was not measured because the worker cannot push, so that table is filled after the change lands.
+Locally, the same commit measured 309s for a cold serial `make verify` (36-core host, mostly single-thread phases). Running the four job groups at once measured 116s for the slowest group (formal plus Rust plus docs) and 46s for web, and a warm serial run measured 147s. The local host hides part of the serial cost, so the hosted table stays the reference for the before-and-after judgment.
+
+The hosted run 48600751959 (commit f1b8b20, pull request, six jobs, PR https://github.com/spilist/agent-company/pull/146) is the after measurement (the before commit 2ad1b05 and the after commit f1b8b20 differ by the CI change itself and a merge of main that adds an 8-line skill; the verified code subject is otherwise the same):
+
+| Measure | Before 48588404226 (2ad1b05) | After 48600751959 (f1b8b20) |
+|---|---|---|
+| Wall clock of jobs | 398s (6m38s) | 225s (3m45s): plan 10s, then formal 131s, docs 102s, rust 197s, web 208s in parallel, verify 2s |
+| Runner minutes (sum of job durations) | 398s | 650s (6 jobs; each job restores the tool cache and installs its toolchain) |
+
+Wall clock fell by 43% while runner minutes rose by 63% because four jobs each pay setup (cache restore, Lean toolchain, Node). A bigger runner would cut wall clock further, but costs hosted minutes and is left for the commander: the split was measured only.
+
+The first two hosted runs of the split (48597215796, 48597496355) failed and fixed three breaks before the green run: the `elan` case pattern quoting, Rust tests needing `make formal` first (the Lean comparison tests fail without specs), and `make structural` needing the Lean toolchain for `doctor`.
 
 ## Rule placement
 
@@ -32,7 +43,7 @@ Classify the change in a plan job; run formal proofs with model checks, Rust, do
 
 ## Acceptance
 
-A full `make verify` succeeds locally; each job group's commands pass in an isolated run; a docs-only diff classifies as docs-only and a code diff as full in the classification script's cases; an intentionally failing test fails its job group (verified locally: an injected failure in the docs test module produced one failed test and the test run exited non-zero; reverting restored green); the hosted before-and-after table comes from the same commit after the change lands.
+A full `make verify` succeeds locally; each job group's commands pass in an isolated run; a docs-only diff classifies as docs-only and a code diff as full in the classification script's cases; an intentionally failing test fails its job group (verified locally: an injected failure in the docs test module produced one failed test and the test run exited non-zero; reverting restored green); the hosted before-and-after table above, from the old and new workflows (verification subject differing only by the CI change and a main merge).
 
 ## Smaller alternative
 
