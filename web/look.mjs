@@ -87,7 +87,9 @@ function checkRules(page) {
     }).map(el => {
       const r = el.getBoundingClientRect();
       const style = getComputedStyle(el);
-      return { size: Math.min(r.width, r.height), name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 30), width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, minHeight: style.minHeight, minWidth: style.minWidth, display: style.display };
+      // Match the report precision: getBoundingClientRect carries about 0.0001px
+      // of float error, so 43.9999 must read as the 44px the layout produced.
+      return { size: Math.round(Math.min(r.width, r.height) * 1000) / 1000, name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 30), width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, minHeight: style.minHeight, minWidth: style.minWidth, display: style.display };
     }).sort((a, b) => a.size - b.size);
     return {
       overflow: document.documentElement.scrollWidth - innerWidth,

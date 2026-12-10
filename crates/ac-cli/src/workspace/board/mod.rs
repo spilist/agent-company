@@ -43,6 +43,7 @@ pub fn boards(
     goals: &[Goal],
     readings: &[Condition],
     repositories: &[Shown],
+    retro_threads: &[String],
 ) -> Boards {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
@@ -109,6 +110,15 @@ pub fn boards(
         readings: vec![],
     });
     list.extend(goal_boards(true));
+    // The boldest retro post-it is drawn first on its board.
+    for board in &mut list {
+        board.threads.sort_by_key(|id| {
+            retro_threads
+                .iter()
+                .position(|retro| retro == id)
+                .unwrap_or(usize::MAX)
+        });
+    }
     let no_area = NoArea {
         goals: goals
             .iter()

@@ -59,7 +59,7 @@
   @keyframes files-in-phone { from { transform: translateY(100%); } to { transform: none; } }
   .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: min(560px, 100vw); height: calc(100dvh - var(--workspace-top, 0px)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); animation: files-in .18s ease-out; }
   header { display: flex; align-items: center; gap: 8px; }
-  header button { min-height: 44px; padding: 0 10px; }
+  header button { min-height: 44px; min-width: 44px; padding: 0 10px; }
   header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .panel-top { flex: none; }
   .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
