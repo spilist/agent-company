@@ -2,8 +2,10 @@
 //! has a free slot and takeable work, so main does not have to.
 //!
 //! Reused, not duplicated: pass/close/release stays with `resume::tick`;
-//! candidate choice is the Lean `seatCandidate` rule; attempt caps, name
-//! reservation and backoff are `resume`'s `due`/`reserve`/`failed_before_window`.
+//! candidate choice is the Lean `seatCandidate` rule; attempt caps and name
+//! reservation are `resume`'s `due`/`reserve`. A failed start is not refunded
+//! (unlike resume's definite-failure path), so two failed starts sunset one
+//! basis instead of retrying forever.
 //! A "seat" start is its own trigger, so consecutive no-report tries on one
 //! task are capped without a list hash resetting the cap. In-flight workers
 //! keep passing through resume while the seat loop is off; seat off only
@@ -145,6 +147,8 @@ pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
 /// with task id for the stats page. A start still holding its slot is not
 /// counted: it has not ended. Read-only; an absent store reads as empty.
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
+    // Degraded fallback: an unreadable slot list over-counts (counts still
+    // starting sessions) rather than under-counting ended ones.
     let held_now = slots::list()
         .ok()
         .and_then(|v| {
