@@ -82,8 +82,14 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":checkpoint}));
-    w.stop();
     use sha2::{Digest, Sha256};
+    let task_hash: String = Sha256::digest(TASK.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let used = format!("ar-{}-2", &task_hash[..16]);
+    w.apply("previous-registered", "commander", json!({"operation":"register","session":used,"engine":"codex","provider_session":"earlier-untaken","label":"Previous"}));
+    w.stop();
     let hash: String = Sha256::digest(b"unrelated")
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -151,7 +157,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
                 .is_some_and(|s| s.contains(" worker enter ar-"))
         })
     });
-    assert!(entered["text"].as_str().unwrap().ends_with("-2"));
+    assert!(entered["text"].as_str().unwrap().ends_with("-3"));
     let name = entered["text"]
         .as_str()
         .unwrap()

@@ -66,6 +66,7 @@ impl Workspace {
                 server.env("AC_LANDING_PROVIDER", "builtin:github");
                 server.env("AC_LANDING_KEY", self.credential("worker-b"));
                 server.env("AC_LANDING_GITHUB_REPO", "owner/repo");
+                server.env("AC_LANDING_GITHUB_SLUG", "ac");
                 server.env("AC_LANDING_GITHUB_CHECKOUT", root.join("builtin-checkout"));
                 server.env("AC_LANDING_GITHUB_GH", root.join("builtin-bin/gh"));
                 server.env("AC_LANDING_GITHUB_GIT", root.join("builtin-bin/git"));
@@ -76,6 +77,9 @@ impl Workspace {
                 server.env("AC_SLOTS", root.join("builtin-slots"));
                 server.env("AC_SLOT_COUNT", "5");
                 server.env("GIT_CONFIG_GLOBAL", "/dev/null");
+                if root.join("builtin-delayed").exists() {
+                    server.env("AC_LANDING_PROVIDER_SECONDS", "1");
+                }
                 server.env(
                     "PATH",
                     format!(
@@ -93,6 +97,10 @@ impl Workspace {
                 }
             }
             if self.directory.path().join("managed-landing").exists() {
+                server.env(
+                    "AC_SETTINGS",
+                    self.directory.path().join("nondefault-settings.env"),
+                );
                 server.env("AC_LANDING_MANAGED_INSTALL", "1");
                 server.env(
                     "AC_LANDING_SYSTEMD_RUN",

@@ -31,7 +31,18 @@ fn executable(path: &Path, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn builtin_provider_flow(failure: bool) {
+fn task_basis(w: &Workspace, task: &str) -> serde_json::Value {
+    let view = w.show();
+    view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["basis"]["task"]["expected"]
+        .clone()
+}
+
+fn builtin_provider_flow(mode: u8) {
     let mut w = Workspace::new();
     w.open();
     let records = [
@@ -46,6 +57,26 @@ fn builtin_provider_flow(failure: bool) {
     let source = json!({"session":"builtin-source","event":"builtin-event","snapshot":snapshot});
     w.apply("builtin-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
     w.apply("builtin-bind","worker-b",json!({"operation":"bind","commission":"builtin-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    if mode == 0 {
+        w.apply("foreign-repo", "commander", json!({"operation":"repository","slug":"foreign","remote":"https://github.com/other/repo.git","reason":"Fixture"}));
+        w.apply("foreign", "commander", json!({"operation":"open","title":"Foreign","body":"Other repository","requirements":"Other work","session":"worker-a","consumer":"commander","repository":"foreign"}));
+        let expected = || {
+            let view = w.show();
+            view["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == "ws-foreign-task")
+                .unwrap()["basis"]["task"]["expected"]
+                .clone()
+        };
+        w.apply(
+            "foreign-pickup",
+            "worker-a",
+            json!({"operation":"take","task":"ws-foreign-task","expected":expected()}),
+        );
+        w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    }
     let root = w.directory.path().to_path_buf();
     let repo = root.join("builtin-checkout");
     fs::create_dir(&repo).unwrap();
@@ -118,9 +149,9 @@ os.execv(real,[real]+a)
         &bin.join("gh"),
         &format!(
             r##"#!/usr/bin/env python3
-import json,os,pathlib,subprocess,sys,urllib.parse
+import json,os,pathlib,subprocess,sys,time,urllib.parse
 p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); bare={bare:?}; git={real_git:?}
-s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'removed':False,'branch':None}}
+s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'removed':False,'queued':False,'branch':None}}
 args=sys.argv; method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
 head={head:?}; base={base:?}; merged={merged:?}
 if '/pulls?' in path:
@@ -134,11 +165,18 @@ elif path=='repos/owner/repo/rulesets/1': result={{'id':1,'source_type':'Reposit
 elif path=='graphql':
  body=json.load(sys.stdin)
  if 'enqueuePullRequest' in body['query']:
-  assert body['variables']['head']==head and not counter.exists(); counter.write_text('1'); s['removed']={failure}; s['merged']=not s['removed']; p.write_text(json.dumps(s));
+  assert body['variables']['head']==head and not counter.exists(); counter.write_text('1')
+  if {delayed}:
+   s['removed']=True; p.write_text(json.dumps(s))
+   code="import json,pathlib,time;time.sleep(5);p=pathlib.Path("+repr(str(p))+");s=json.loads(p.read_text());s['queued']=True;p.write_text(json.dumps(s))"
+   subprocess.Popen([sys.executable,'-c',code],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+   time.sleep(8)
+  s['queued']={failure}; s['merged']=not s['queued']; p.write_text(json.dumps(s));
   if s['merged']: subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged])
   result={{'data':{{'enqueuePullRequest':{{'mergeQueueEntry':{{'id':'Q'}}}}}}}}
  else:
-  result={{'data':{{'repository':{{'pullRequest':{{'id':'PR_1','headRefOid':head,'mergeable':'MERGEABLE','merged':s['merged'],'mergeCommit':{{'oid':merged}} if s['merged'] else None,'mergeQueueEntry':None,'timelineItems':{{'nodes':[{{'id':'removed-1','reason':'Required check failed'}}] if s['removed'] else []}}}}}}}}}}
+  result={{'data':{{'repository':{{'pullRequest':{{'id':'PR_1','headRefOid':head,'mergeable':'MERGEABLE','merged':s['merged'],'mergeCommit':{{'oid':merged}} if s['merged'] else None,'mergeQueueEntry':{{'id':'Q','state':'AWAITING_CHECKS'}} if s['queued'] else None,'timelineItems':{{'nodes':[{{'id':'removed-1','reason':'Required check failed'}}] if s['removed'] else []}}}}}}}}}}
+  if s['queued']: s['queued']=False; s['removed']=True; p.write_text(json.dumps(s))
 elif '/check-runs?' in path: result={{'total_count':1,'check_runs':[{{'name':'verify','app':{{'id':9}},'status':'completed','conclusion':'success'}}]}}
 elif '/status?' in path: result={{'total_count':0,'statuses':[]}}
 else: raise Exception((method,path))
@@ -147,7 +185,8 @@ print(json.dumps(result))
             state = state.to_string_lossy(),
             count = count.to_string_lossy(),
             bare = bare.to_string_lossy(),
-            failure = if failure { "True" } else { "False" }
+            failure = if mode == 1 { "True" } else { "False" },
+            delayed = if mode == 2 { "True" } else { "False" }
         ),
     );
     executable(
@@ -158,13 +197,18 @@ print(json.dumps(result))
     );
     executable(
         &root.join("fake-systemd-run"),
-        "#!/bin/sh\nshift 4\nexec \"$@\"\n",
+        "#!/bin/sh\nshift 6\nexec \"$@\"\n",
     );
     executable(
         &root.join("fake-systemctl"),
         "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nSubState=exited\\nResult=success\\nExecMainStatus=0\\n'\n",
     );
-    let stand = if failure {
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac":repo}).to_string(),
+    )
+    .unwrap();
+    let stand = if mode == 1 {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -195,15 +239,48 @@ print(json.dumps(result))
     } else {
         None
     };
+    if mode == 2 {
+        fs::write(root.join("builtin-delayed"), "").unwrap();
+    }
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
     w.apply(
         "builtin-pickup",
         "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+        json!({"operation":"take","task":"ws-request-task","expected":task_basis(&w, "ws-request-task")}),
     );
-    w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":task_basis(&w, "ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    if mode == 2 {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !count.exists() {
+            assert!(Instant::now() < deadline, "enqueue was not attempted");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let fenced = || {
+            db.query_row(
+                "SELECT count(*) FROM landing_install_fence WHERE task='ws-request-task'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0)
+        };
+        assert_eq!(
+            fenced(),
+            1,
+            "unrelated removal must not release the uncertain enqueue fence"
+        );
+        assert_eq!(
+            w.show()["journal"]["tasks"][0]["state"]["phase"],
+            "reported"
+        );
+        std::thread::sleep(Duration::from_secs(4));
+        assert_eq!(fenced(), 1, "delayed remote enqueue must remain fenced");
+        assert_eq!(fs::read_to_string(count).unwrap(), "1");
+        return;
+    }
     if let Some(stand) = stand {
         let created = until("GitHub CI failure repair worker", || {
             stand.posts(201).first().cloned()
@@ -235,7 +312,7 @@ print(json.dumps(result))
         w.apply(
             "builtin-repair-take",
             &name,
-            json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+            json!({"operation":"take","task":"ws-request-task","expected":task_basis(&w, "ws-request-task")}),
         );
         let view = w.show();
         let task = &view["journal"]["tasks"][0];
@@ -262,18 +339,41 @@ print(json.dumps(result))
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(fs::read_to_string(count).unwrap(), "1");
+    let view = w.show();
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
     assert_eq!(
-        w.show()["journal"]["tasks"][0]["state"]["phase"],
+        tasks.iter().find(|t| t["id"] == "ws-request-task").unwrap()["state"]["phase"],
         "reported"
     );
+    if mode == 0 {
+        assert_eq!(
+            tasks.iter().find(|t| t["id"] == "ws-foreign-task").unwrap()["state"]["phase"],
+            "reported"
+        );
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM landing_progress WHERE task='ws-foreign-task'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
 }
 
 #[test]
 fn builtin_provider_publishes_enqueues_and_installs_the_verified_merge() {
-    builtin_provider_flow(false);
+    builtin_provider_flow(0);
 }
 
 #[test]
 fn builtin_queue_failure_restarts_and_takes_the_same_reported_work() {
-    builtin_provider_flow(true);
+    builtin_provider_flow(1);
+}
+
+#[test]
+fn delayed_enqueue_and_unrelated_removal_keep_the_task_fenced() {
+    builtin_provider_flow(2);
 }

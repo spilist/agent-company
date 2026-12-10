@@ -17,6 +17,17 @@ struct Config {
     git: PathBuf,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct EnqueueAttempt {
+    report: String,
+    commit: String,
+    last_removal: Option<String>,
+    #[serde(default)]
+    entry: Option<String>,
+    #[serde(default)]
+    entry_observed: bool,
+}
+
 impl Config {
     fn from_env() -> Result<Self> {
         let required = |name: &str| {
@@ -128,41 +139,58 @@ impl Config {
             .map(str::to_owned))
     }
 
-    fn enqueue_baseline(&self, work: &Work) -> Result<Option<Option<String>>> {
+    fn enqueue_attempt(&self, work: &Work) -> Result<Option<EnqueueAttempt>> {
         let path = self.store.join("landing-github-enqueue.json");
         if !path.exists() {
             return Ok(None);
         }
-        let marker: Value = serde_json::from_slice(&fs::read(path)?)?;
-        if marker["report"] != work.report {
+        let marker: EnqueueAttempt = serde_json::from_slice(&fs::read(path)?)?;
+        if marker.report != work.report {
             return Ok(None);
         }
-        if marker["commit"] != work.commit {
+        if marker.commit != work.commit {
             return Err("Queue attempt marker has a different commit".into());
         }
-        match &marker["last_removal"] {
-            Value::Null => Ok(Some(None)),
-            Value::String(id) if !id.is_empty() => Ok(Some(Some(id.clone()))),
-            _ => Err("Queue attempt marker is invalid".into()),
+        if marker.last_removal.as_ref().is_some_and(String::is_empty)
+            || marker.entry.as_ref().is_some_and(String::is_empty)
+            || (marker.entry_observed && marker.entry.is_none())
+        {
+            return Err("Queue attempt marker is invalid".into());
         }
+        Ok(Some(marker))
     }
 
-    fn record_enqueue_baseline(&self, work: &Work, last_removal: Option<&str>) -> Result<()> {
-        if self.enqueue_baseline(work)?.is_some() {
-            return Err(
-                "Queue attempt already recorded; observe it before any further action".into(),
-            );
-        }
+    fn save_enqueue_attempt(&self, marker: &EnqueueAttempt) -> Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.store)?;
-        write!(
-            tmp,
-            "{}",
-            json!({"report":work.report,"commit":work.commit,"last_removal":last_removal})
-        )?;
+        write!(tmp, "{}", serde_json::to_string(marker)?)?;
         tmp.as_file().sync_all()?;
         tmp.persist(self.store.join("landing-github-enqueue.json"))?;
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
+    }
+
+    fn record_enqueue_baseline(&self, work: &Work, last_removal: Option<&str>) -> Result<()> {
+        if self.enqueue_attempt(work)?.is_some() {
+            return Err(
+                "Queue attempt already recorded; observe it before any further action".into(),
+            );
+        }
+        self.save_enqueue_attempt(&EnqueueAttempt {
+            report: work.report.clone(),
+            commit: work.commit.clone(),
+            last_removal: last_removal.map(str::to_owned),
+            entry: None,
+            entry_observed: false,
+        })
+    }
+
+    fn supervisor_attempted(&self, work: &Work) -> Result<bool> {
+        let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_queue_attempt WHERE task=?1 AND report=?2)",
+            rusqlite::params![work.task, work.report],
+            |r| r.get(0),
+        )?)
     }
 
     fn prepare(&self, work: &Work, commit: &str) -> Result<()> {
@@ -253,21 +281,52 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 &pull,
             )?;
             let installed = config.installed(&work)?;
-            let baseline = config.enqueue_baseline(&work)?;
+            let mut attempt = config.enqueue_attempt(&work)?;
+            if let Some(marker) = attempt.as_mut()
+                && let Some(entry) = marker.entry.as_deref().filter(|_| !marker.entry_observed)
+            {
+                let details =
+                    gh.queue_details(pull["number"].as_u64().ok_or("Pull number missing")?)?;
+                let remote = &details["data"]["repository"]["pullRequest"];
+                if remote["headRefOid"] == work.commit && remote["mergeQueueEntry"]["id"] == entry {
+                    let events = remote["timelineItems"]["nodes"]
+                        .as_array()
+                        .ok_or("Queue removal history missing")?;
+                    marker.last_removal = match events.last() {
+                        None => None,
+                        Some(event) => Some(
+                            event["id"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .ok_or("Queue removal event ID missing")?
+                                .into(),
+                        ),
+                    };
+                    marker.entry_observed = true;
+                    config.save_enqueue_attempt(marker)?;
+                }
+            }
+            let attempted = attempt.is_some() || config.supervisor_attempted(&work)?;
+            let baseline = if attempted {
+                Some(attempt.as_ref().and_then(|m| m.last_removal.as_deref()))
+            } else {
+                None
+            };
             let mut observation = gh.observe(
                 &pull,
                 &work.commit,
                 installed.as_deref(),
-                baseline.as_ref().map(|v| v.as_deref()),
+                baseline,
+                attempt.as_ref().is_some_and(|m| m.entry_observed),
             )?;
             if let Some(merged) = observation["merged_commit"].as_str().map(str::to_owned) {
                 if let Some(tree) = config.verified_tree(&work, &merged)? {
                     observation["checkout"] = json!(tree);
                 }
-                if installed.as_deref() == Some(&merged) {
-                    if let Some((token, _)) = config.held(&work)? {
-                        crate::slots::release(&token, false)?;
-                    }
+                if installed.as_deref() == Some(&merged)
+                    && let Some((token, _)) = config.held(&work)?
+                {
+                    crate::slots::release(&token, false)?;
                 }
             }
             Ok(observation)
@@ -290,7 +349,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 return Err("Enqueue head does not match the report".into());
             }
             let pull = lookup()?.ok_or("Pull request missing")?;
-            let observed = gh.observe(&pull, &work.commit, None, None)?;
+            let observed = gh.observe(&pull, &work.commit, None, None, false)?;
             if observed["queue_policy_verified"] != true
                 || observed["head"] != work.commit
                 || observed["queue_state"] != "unqueued"
@@ -323,7 +382,16 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 ),
             };
             config.record_enqueue_baseline(&work, last)?;
-            gh.enqueue(id, &work.commit)?;
+            let result = gh.enqueue(id, &work.commit)?;
+            let entry = result["data"]["enqueuePullRequest"]["mergeQueueEntry"]["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("Queue entry ID missing")?;
+            let mut marker = config
+                .enqueue_attempt(&work)?
+                .ok_or("Queue attempt marker disappeared")?;
+            marker.entry = Some(entry.into());
+            config.save_enqueue_attempt(&marker)?;
             Ok(json!({"ok":true}))
         }
         Some("prepare_install") => {
@@ -377,19 +445,18 @@ mod tests {
             report: "report".into(),
             commit: "1".repeat(40),
         };
-        assert_eq!(config.enqueue_baseline(&work).unwrap(), None);
+        assert!(config.enqueue_attempt(&work).unwrap().is_none());
         config
             .record_enqueue_baseline(&work, Some("old-event"))
             .unwrap();
-        assert_eq!(
-            config.enqueue_baseline(&work).unwrap(),
-            Some(Some("old-event".into()))
-        );
+        let marker = config.enqueue_attempt(&work).unwrap().unwrap();
+        assert_eq!(marker.last_removal.as_deref(), Some("old-event"));
+        assert!(marker.entry.is_none() && !marker.entry_observed);
         assert!(config.record_enqueue_baseline(&work, None).is_err());
         let changed = Work {
             commit: "2".repeat(40),
             ..work
         };
-        assert!(config.enqueue_baseline(&changed).is_err());
+        assert!(config.enqueue_attempt(&changed).is_err());
     }
 }

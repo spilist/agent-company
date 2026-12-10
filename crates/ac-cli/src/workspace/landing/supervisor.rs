@@ -59,6 +59,57 @@ fn comment(db: &Connection, root: &Path, main: &str, work: &Work) -> Result<()> 
     Ok(())
 }
 
+/// Bind the built-in GitHub provider to one registered local repository. Its adapter separately
+/// checks the checkout's actual fetch/push origin before performing GitHub writes.
+pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<String>> {
+    if provider != Path::new("builtin:github") {
+        return Ok(None);
+    }
+    let slug = std::env::var("AC_LANDING_GITHUB_SLUG")
+        .map_err(|_| "Set AC_LANDING_GITHUB_SLUG to the registered repository")?;
+    let checkout = std::fs::canonicalize(
+        std::env::var_os("AC_LANDING_GITHUB_CHECKOUT").ok_or("Set AC_LANDING_GITHUB_CHECKOUT")?,
+    )?;
+    if super::super::repositories::checkout(&slug).as_deref() != Some(checkout.as_path()) {
+        return Err("GitHub checkout must match the configured repository mapping".into());
+    }
+    let record: Option<String> = db
+        .query_row(
+            "SELECT document FROM workspace_repositories WHERE slug=?1",
+            [&slug],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let record: Value =
+        serde_json::from_str(&record.ok_or("GitHub repository slug is not registered")?)?;
+    if let Some(remote) = record["remote"].as_str() {
+        let repo = std::env::var("AC_LANDING_GITHUB_REPO")?;
+        let remote = remote.strip_suffix(".git").unwrap_or(remote);
+        if remote != format!("https://github.com/{repo}")
+            && remote != format!("git@github.com:{repo}")
+            && remote != format!("ssh://git@github.com/{repo}")
+        {
+            return Err("Registered repository remote does not match GitHub provider".into());
+        }
+    }
+    Ok(Some(slug))
+}
+
+pub(super) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
+    let mission = task["mission"].as_str().ok_or("Task mission missing")?;
+    let document: String = db.query_row(
+        "SELECT document FROM missions WHERE id=?1",
+        [mission],
+        |r| r.get(0),
+    )?;
+    let mission: Value = serde_json::from_str(&document)?;
+    let named = |v: &Value| v.as_str().map(str::to_owned);
+    Ok(super::super::repositories::generated::repository_of(
+        &named(&task["repository"]),
+        &named(&mission["repository"]),
+    ))
+}
+
 /// Select one current report and progress it. Only one report remains active until done or retry.
 pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
@@ -74,7 +125,11 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_update BEFORE UPDATE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_delete BEFORE DELETE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_mission_update BEFORE UPDATE ON missions WHEN EXISTS(SELECT 1 FROM tasks JOIN landing_install_fence f ON f.task=tasks.id WHERE tasks.mission=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
-        CREATE TRIGGER IF NOT EXISTS landing_fence_mission_delete BEFORE DELETE ON missions WHEN EXISTS(SELECT 1 FROM tasks JOIN landing_install_fence f ON f.task=tasks.id WHERE tasks.mission=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;")?;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_mission_delete BEFORE DELETE ON missions WHEN EXISTS(SELECT 1 FROM tasks JOIN landing_install_fence f ON f.task=tasks.id WHERE tasks.mission=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_main_update_v2 BEFORE UPDATE ON workspace_commissions WHEN (OLD.role='main' OR OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_main_delete_v2 BEFORE DELETE ON workspace_commissions WHEN (OLD.role='main' OR OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_grant_update BEFORE UPDATE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_grant_delete BEFORE DELETE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_queue_attempt(task TEXT PRIMARY KEY, report TEXT NOT NULL) STRICT;")?;
     let active: Option<(String, String)> = tx
         .query_row(
@@ -83,11 +138,18 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
+    let scope = builtin_scope(&tx, provider)?;
     let mut candidates = Vec::new();
     {
         let mut rows = tx.prepare("SELECT document FROM tasks")?;
         for row in rows.query_map([], |r| r.get::<_, String>(0))? {
             let task: Value = serde_json::from_str(&row?)?;
+            if scope
+                .as_ref()
+                .is_some_and(|slug| task_repository(&tx, &task).ok().as_ref() != Some(slug))
+            {
+                continue;
+            }
             if task["state"]["phase"] != "reported" {
                 continue;
             }
@@ -187,10 +249,30 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
                     })
                 })
         });
+    let scope = builtin_scope(&tx, provider)?;
+    if scope.as_ref().is_some_and(|slug| {
+        current
+            .as_deref()
+            .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
+            .and_then(|task| task_repository(&tx, &task).ok())
+            .as_ref()
+            != Some(slug)
+    }) {
+        tx.commit()?;
+        return Ok(None);
+    }
     let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task,work.report], |r| r.get(0))?;
     let authenticated = credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref()
         == Some(actor.as_str());
+    let authority = super::super::authority::find(
+        &tx,
+        &actor,
+        Some(&format!("task:{}", work.task)),
+        super::super::generated::Capability::Manage,
+    )?
+    .is_some();
     if !valid
+        || !authority
         || !reserved
         || !authenticated
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor.as_str())

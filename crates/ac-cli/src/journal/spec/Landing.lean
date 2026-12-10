@@ -7,12 +7,12 @@ namespace AcLanding
 def headMatches (reported : String) (head : Option String) : Bool := head == some reported
 
 def currentTest (head base testedHead testedBase testedMerge : Option String) : Bool :=
-  !(head == none) && !(base == none) && !(testedMerge == none) &&
+  head.isSome && base.isSome && testedMerge.isSome &&
     testedHead == head && testedBase == base
 
 def mergeProven (ci head testedHead testedBase testedMerge mergedCommit : Option String) : Bool :=
-  mergedCommit == none || (ci == some "success" && !(head == none) &&
-    testedHead == head && !(testedBase == none) && testedMerge == mergedCommit)
+  mergedCommit.isNone || (ci == some "success" && head.isSome &&
+    testedHead == head && testedBase.isSome && testedMerge == mergedCommit)
 
 def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
@@ -41,14 +41,47 @@ def action (f : Facts) : Action :=
   else .wait
 
 /-- Queue policy qualification is an observation of the protected remote configuration. -/
-def queueAction (present policy matching attempted : Bool) (state : Option String)
-    (merged verified installed : Bool) : Action :=
-  if !present then (if attempted then .wait else .open)
-  else if !policy || !matching then .wait
-  else if state == some "unqueued" then (if attempted then .wait else .enqueue)
+structure QueueFacts where
+  present : Bool
+  policy : Bool
+  matching : Bool
+  attempted : Bool
+  merged : Bool
+  verified : Bool
+  installed : Bool
+
+/-- The timeline adapter extracts exact entry identity and ordered event facts. A removal is
+attributed to this attempt only after observing its confirmed entry and a later removal. -/
+structure QueueEvents where
+  merged : Bool
+  mergedIdKnown : Bool
+  currentEntry : Bool
+  attempted : Bool
+  confirmedEntryObserved : Bool
+  baselineKnown : Bool
+  newerRemoval : Bool
+  conflicting : Bool
+
+def queueEventState (e : QueueEvents) : Option String :=
+  if e.merged then (if e.mergedIdKnown then some "merged" else none)
+  else if e.currentEntry then some "queued"
+  else if (e.attempted && e.confirmedEntryObserved && e.baselineKnown && e.newerRemoval) ||
+      (!e.attempted && e.conflicting) then some "failed"
+  else if !e.attempted then some "unqueued"
+  else none
+
+theorem attempted_without_confirmation_has_no_attributed_removal (e : QueueEvents)
+    (notMerged : e.merged = false) (notCurrent : e.currentEntry = false)
+    (attempted : e.attempted = true) (unconfirmed : e.confirmedEntryObserved = false) :
+    queueEventState e = none := by simp [queueEventState, notMerged, notCurrent, attempted, unconfirmed]
+
+def queueAction (f : QueueFacts) (state : Option String) : Action :=
+  if !f.present then (if f.attempted then .wait else .open)
+  else if !f.policy || !f.matching then .wait
+  else if state == some "unqueued" then (if f.attempted then .wait else .enqueue)
   else if state == some "failed" then .retry
-  else if state == some "merged" && merged && verified then
-    if installed then .done else .install
+  else if state == some "merged" && f.merged && f.verified then
+    if f.installed then .done else .install
   else .wait
 
 def queueUnprotected (state : Option String) (attempted fenced conflict : Bool) : Bool :=
@@ -70,7 +103,7 @@ def contextValid (context : String) : Bool := !(context == "")
 
 def matchesCheck (requiredContext : String) (requiredApp : Option Nat)
     (context : String) (app : Option Nat) : Bool :=
-  requiredContext == context && (requiredApp == none || requiredApp == app)
+  requiredContext == context && (requiredApp.isNone || requiredApp == app)
 
 def successfulCheck (legacy : Bool) (state conclusion : Option String) : Bool :=
   if legacy then state == some "success"
@@ -94,8 +127,8 @@ theorem no_rows_cannot_satisfy_check : requiredCheckPasses [] = false := by rfl
 
 theorem attempted_queue_never_reopens_or_reenqueues (present policy matching : Bool)
     (state : Option String) (merged verified installed : Bool) :
-    queueAction present policy matching true state merged verified installed ≠ .open ∧
-    queueAction present policy matching true state merged verified installed ≠ .enqueue := by
+    queueAction ⟨present, policy, matching, true, merged, verified, installed⟩ state ≠ .open ∧
+    queueAction ⟨present, policy, matching, true, merged, verified, installed⟩ state ≠ .enqueue := by
   simp [queueAction]
   repeat' (first | split | simp_all)
 
@@ -125,6 +158,9 @@ rust_module rules where
   emit_fn ciSuccess
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type QueueFacts
+  emit_type QueueEvents
+  emit_fn queueEventState
   emit_fn action
   emit_fn queueAction
   emit_fn queueUnprotected

@@ -45,9 +45,19 @@ pub fn job(checkout: &Path, commit: &str, make: &Path) -> Result<()> {
 /// task and its mission unchanged until the supervisor confirms installation.
 pub fn fenced_job(store: &Path, checkout: &Path, commit: &str, make: &Path) -> Result<()> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    let count: i64 = db.query_row("SELECT COUNT(*) FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0))?;
-    if count != 1 {
-        return Err("Installer has no current fenced report".into());
+    let task: Option<String> = rusqlite::OptionalExtension::optional(db.query_row("SELECT f.task FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0)))?;
+    let task = task.ok_or("Installer has no current fenced report")?;
+    let main =
+        super::super::lifecycle::main_session(&db)?.ok_or("Installer has no current main")?;
+    if super::super::authority::find(
+        &db,
+        &main,
+        Some(&format!("task:{task}")),
+        super::super::generated::Capability::Manage,
+    )?
+    .is_none()
+    {
+        return Err("Installer main lacks current authority".into());
     }
     job(checkout, commit, make)
 }
@@ -70,12 +80,22 @@ pub fn launch(
     let digest = crate::storage::digest(report.as_bytes());
     let unit = format!("ac-landing-{}", &digest[..32]);
     let checkout = checkout.canonicalize()?;
+    let path = std::env::var("PATH").map_err(|_| "Installer requires a UTF-8 PATH")?;
+    let settings = match std::env::var_os("AC_SETTINGS") {
+        Some(path) => std::path::PathBuf::from(path),
+        None => std::path::PathBuf::from(
+            std::env::var_os("HOME").ok_or("Installer requires HOME or AC_SETTINGS")?,
+        )
+        .join(".config/agent-company/workspace.env"),
+    };
+    let settings = settings
+        .to_str()
+        .ok_or("Installer settings path is not UTF-8")?;
     let mut reservation = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(store.join("landing-install.json"))?;
-    let record =
-        serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit});
+    let record = serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit,"settings":settings,"path":path});
     reservation.write_all(serde_json::to_string(&record)?.as_bytes())?;
     reservation.sync_all()?;
     std::fs::File::open(store)?.sync_all()?;
@@ -87,6 +107,8 @@ pub fn launch(
             "--setenv=AC_STORE={}",
             store.canonicalize()?.display()
         ))
+        .arg(format!("--setenv=AC_SETTINGS={settings}"))
+        .arg(format!("--setenv=PATH={path}"))
         .arg(ac)
         .args(["workspace", "landing-install-job"])
         .arg(store)

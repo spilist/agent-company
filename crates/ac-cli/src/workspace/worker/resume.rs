@@ -49,6 +49,62 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
     )
 }
 
+/// Reserve a monotonically numbered name before making any external request. The store keeps one
+/// row per task: an interrupted launch consumes an attempt, and a changed basis resets the cap.
+fn reserve(
+    store: &Path,
+    task: &str,
+    report: &str,
+    trigger: &str,
+    generation: u64,
+    sessions: &Value,
+) -> Result<Option<String>> {
+    let mut db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;")?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let previous: Option<(String, String, String, i64)> = tx
+        .query_row(
+            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
+            [task],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let same = previous
+        .as_ref()
+        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
+    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
+    if !generated::retry_allowed(same, count) {
+        return Ok(None);
+    }
+    let last = previous
+        .as_ref()
+        .map(|(_, _, last, _)| last.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    let prefix = prefix(task);
+    let registered = sessions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str())
+        .filter_map(|name| {
+            name.strip_prefix(&prefix)
+                .and_then(|suffix| suffix.parse::<u64>().ok())
+        })
+        .max()
+        .unwrap_or(0);
+    let number = generation
+        .max(last)
+        .max(registered)
+        .checked_add(1)
+        .ok_or("Worker attempt numbers exhausted")?;
+    let next_count = if same { count + 1 } else { 1 };
+    tx.execute("INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,last=excluded.last,count=excluded.count", params![task,report,trigger,number.to_string(),i64::try_from(next_count)?])?;
+    tx.commit()?;
+    Ok(Some(format!("{prefix}{number}")))
+}
+
 /// Requests share one sequence, unlike timestamps, even when both arrive in the same millisecond.
 fn newer(
     db: &rusqlite::Connection,
@@ -147,16 +203,9 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         let Some(report) = task["latest_report"].as_str() else {
             continue;
         };
-        let Some(generation) = task["state"]["generation"]
-            .as_u64()
-            .and_then(|n| n.checked_add(1))
-        else {
+        let Some(generation) = task["state"]["generation"].as_u64() else {
             continue;
         };
-        let name = format!("{}{generation}", prefix(id));
-        let registered = view["sessions"]
-            .as_array()
-            .is_some_and(|s| s.iter().any(|s| s["id"] == name));
         let waiting = task["state"]["phase"] == "waiting";
         let repair = task["state"]["phase"] == "reported";
         let commit = task["reports"]
@@ -178,7 +227,15 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 || owner.starts_with(&prefix(id))
                 || old_owner == Some(owner)
         });
-        if generated::resume(eligible, message.is_some(), any_held, registered) {
+        if generated::resume(eligible, message.is_some(), any_held, false) {
+            let trigger = message.as_deref().ok_or("Missing restart trigger")?;
+            let Some(name) = reserve(store, id, report, trigger, generation, &view["sessions"])?
+            else {
+                problems.push(format!(
+                    "{id}: two restart attempts exhausted for this message"
+                ));
+                continue;
+            };
             match start(
                 store,
                 endpoint,
@@ -189,7 +246,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                     "",
                     target,
                 ],
-                message.as_deref().map(|trigger| (report, trigger, commit)),
+                Some((report, trigger, commit)),
             ) {
                 Ok(_) => break,
                 Err(error) => problems.push(format!("{id}: {error}")),
@@ -212,4 +269,34 @@ pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
         return Err("AC_WORKER_RESUME_TARGET cannot be empty".into());
     }
     tick(store, endpoint, &key, &target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn attempts_are_durable_bounded_and_advance_past_registered_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let task = "sample-task";
+        let prefix = prefix(task);
+        let sessions = json!([{"id":format!("{prefix}9")}]);
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            Some(format!("{prefix}10"))
+        );
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            Some(format!("{prefix}11"))
+        );
+        assert_eq!(
+            reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
+            None
+        );
+        assert_eq!(
+            reserve(dir.path(), task, "report", "new-message", 1, &sessions).unwrap(),
+            Some(format!("{prefix}12"))
+        );
+    }
 }

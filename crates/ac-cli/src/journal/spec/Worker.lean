@@ -13,6 +13,13 @@ authorized newer message, once its old worker is gone. A registered next name is
 def resume (eligible newer held registered : Bool) : Bool :=
   eligible && newer && !held && !registered
 
+/-- Two attempts for one exact report and trigger, reset only by a changed basis. -/
+def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
+  !sameBasis || attempts < 2
+
+theorem retry_is_bounded (attempts : Nat) (h : attempts ≥ 2) :
+    retryAllowed true attempts = false := by simp [retryAllowed, Nat.not_lt.mpr h]
+
 theorem resume_needs_new_message_and_a_released_worker
     (eligible newer held registered : Bool) :
     resume eligible newer held registered = true ↔
@@ -132,6 +139,7 @@ rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume
+  emit_fn retryAllowed
   emit_type Facts
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

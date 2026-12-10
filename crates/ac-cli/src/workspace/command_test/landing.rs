@@ -55,12 +55,11 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
     w.apply("landing-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-landing-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let until = Instant::now() + Duration::from_secs(20);
     loop {
-        if let Ok(data) = fs::read(&state) {
-            if let Ok(value) = serde_json::from_slice::<Value>(&data) {
-                if value["installed_commit"] == "3".repeat(40) {
-                    break;
-                }
-            }
+        if let Ok(data) = fs::read(&state)
+            && let Ok(value) = serde_json::from_slice::<Value>(&data)
+            && value["installed_commit"] == "3".repeat(40)
+        {
+            break;
         }
         assert!(
             Instant::now() < until,
@@ -136,13 +135,14 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     executable(
         &bin.join("make"),
         &format!(
-            "#!/bin/sh\ntest \"$1\" = upgrade || exit 2\nmkdir -p \"$AC_STORE/runtime/current\"\nprintf '%s' '{}' > \"$AC_STORE/runtime/current/revision\"\n",
+            "#!/bin/sh\ntest \"$1\" = upgrade || exit 2\ntest \"$AC_SETTINGS\" = '{}' || exit 3\nmkdir -p \"$AC_STORE/runtime/current\"\nprintf '%s' '{}' > \"$AC_STORE/runtime/current/revision\"\n",
+            w.directory.path().join("nondefault-settings.env").display(),
             merged
         ),
     );
     executable(
         &w.directory.path().join("fake-systemd-run"),
-        "#!/bin/sh\nshift 4\nexec \"$@\"\n",
+        "#!/bin/sh\nshift 3\nexport \"${1#--setenv=}\"; export \"${2#--setenv=}\"; export \"${3#--setenv=}\"\nshift 3\nexec \"$@\"\n",
     );
     executable(
         &w.directory.path().join("fake-systemctl"),
@@ -204,16 +204,15 @@ p.write_text(json.dumps(s)); print('{{"ok":true}}')
         std::thread::sleep(Duration::from_millis(20));
     }
     w.reject("cancel-during-install", "commander", json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Fixture cancellation"}));
+    w.reject("revoke-main-during-install", "commander", json!({"operation":"revoke_commission","commission":"install-commission","reason":"Fixture revocation"}));
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
-        if let Ok(data) = fs::read(&state) {
-            if let Ok(value) = serde_json::from_slice::<Value>(&data) {
-                if value["installed_commit"] == merged
-                    && !w.store.join("landing-install.json").exists()
-                {
-                    break;
-                }
-            }
+        if let Ok(data) = fs::read(&state)
+            && let Ok(value) = serde_json::from_slice::<Value>(&data)
+            && value["installed_commit"] == merged
+            && !w.store.join("landing-install.json").exists()
+        {
+            break;
         }
         assert!(
             Instant::now() < deadline,

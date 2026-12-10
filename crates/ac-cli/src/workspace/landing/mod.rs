@@ -334,14 +334,16 @@ pub fn pass_observed(
     let queue = o.mode.as_deref() == Some("queue");
     let action = if queue {
         generated::queue_action(
-            o.exists,
-            o.queue_policy_verified,
-            matching,
-            queue_attempted,
+            &generated::QueueFacts {
+                present: o.exists,
+                policy: o.queue_policy_verified,
+                matching,
+                attempted: queue_attempted,
+                merged: o.merged_commit.is_some(),
+                verified: o.merged_commit_checks_verified,
+                installed: o.installed_commit.is_some(),
+            },
             &o.queue_state,
-            o.merged_commit.is_some(),
-            o.merged_commit_checks_verified,
-            o.installed_commit.is_some(),
         )
     } else {
         generated::action(&facts)

@@ -9,13 +9,13 @@ pub fn head_matches(reported: &str, head: &Option<String>) -> bool {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn current_test(head: &Option<String>, base: &Option<String>, tested_head: &Option<String>, tested_base: &Option<String>, tested_merge: &Option<String>) -> bool {
-    (((!(*head == *(&None)) && !(*base == *(&None))) && !(*tested_merge == *(&None))) && (*tested_head == *head)) && (*tested_base == *base)
+    (((head.is_some() && base.is_some()) && tested_merge.is_some()) && (*tested_head == *head)) && (*tested_base == *base)
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn merge_proven(ci: &Option<String>, head: &Option<String>, tested_head: &Option<String>, tested_base: &Option<String>, tested_merge: &Option<String>, merged_commit: &Option<String>) -> bool {
-    (*merged_commit == *(&None)) || (((((*ci == *(&Some("success".to_owned()))) && !(*head == *(&None))) && (*tested_head == *head)) && !(*tested_base == *(&None))) && (*tested_merge == *merged_commit))
+    merged_commit.is_none() || (((((*ci == *(&Some("success".to_owned()))) && head.is_some()) && (*tested_head == *head)) && tested_base.is_some()) && (*tested_merge == *merged_commit))
 }
 
 #[rustfmt::skip]
@@ -52,6 +52,52 @@ pub enum Action {
     Done,
 }
 
+/// Queue policy qualification is an observation of the protected remote configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueFacts {
+    pub present: bool,
+    pub policy: bool,
+    pub matching: bool,
+    pub attempted: bool,
+    pub merged: bool,
+    pub verified: bool,
+    pub installed: bool,
+}
+
+/// The timeline adapter extracts exact entry identity and ordered event facts. A removal is
+/// attributed to this attempt only after observing its confirmed entry and a later removal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueEvents {
+    pub merged: bool,
+    pub merged_id_known: bool,
+    pub current_entry: bool,
+    pub attempted: bool,
+    pub confirmed_entry_observed: bool,
+    pub baseline_known: bool,
+    pub newer_removal: bool,
+    pub conflicting: bool,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn queue_event_state(e: &QueueEvents) -> Option<String> {
+    if e.merged {
+        if e.merged_id_known {
+            Some("merged".to_owned())
+        } else {
+            None
+        }
+    } else if e.current_entry {
+        Some("queued".to_owned())
+    } else if (((e.attempted && e.confirmed_entry_observed) && e.baseline_known) && e.newer_removal) || (!e.attempted && e.conflicting) {
+        Some("failed".to_owned())
+    } else if !e.attempted {
+        Some("unqueued".to_owned())
+    } else {
+        None
+    }
+}
+
 /// CI facts refer to the observed current base and the exact report head.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -75,28 +121,27 @@ pub fn action(f: &Facts) -> Action {
     }
 }
 
-/// Queue policy qualification is an observation of the protected remote configuration.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn queue_action(present: bool, policy: bool, matching: bool, attempted: bool, state: &Option<String>, merged: bool, verified: bool, installed: bool) -> Action {
-    if !present {
-        if attempted {
+pub fn queue_action(f: &QueueFacts, state: &Option<String>) -> Action {
+    if !f.present {
+        if f.attempted {
             Action::Wait
         } else {
             Action::Open
         }
-    } else if !policy || !matching {
+    } else if !f.policy || !f.matching {
         Action::Wait
     } else if *state == *(&Some("unqueued".to_owned())) {
-        if attempted {
+        if f.attempted {
             Action::Wait
         } else {
             Action::Enqueue
         }
     } else if *state == *(&Some("failed".to_owned())) {
         Action::Retry
-    } else if ((*state == *(&Some("merged".to_owned()))) && merged) && verified {
-        if installed {
+    } else if ((*state == *(&Some("merged".to_owned()))) && f.merged) && f.verified {
+        if f.installed {
             Action::Done
         } else {
             Action::Install
@@ -140,7 +185,7 @@ pub fn context_valid(context: &str) -> bool {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn matches_check(required_context: &str, required_app: Option<u64>, context: &str, app: Option<u64>) -> bool {
-    (*required_context == *context) && ((required_app == None) || (required_app == app))
+    (*required_context == *context) && (required_app.is_none() || (required_app == app))
 }
 
 #[rustfmt::skip]
@@ -225,6 +270,28 @@ impl crate::test_lean::Case for Action {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for QueueFacts {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { present: crate::test_lean::Case::read(&value[0]), policy: crate::test_lean::Case::read(&value[1]), matching: crate::test_lean::Case::read(&value[2]), attempted: crate::test_lean::Case::read(&value[3]), merged: crate::test_lean::Case::read(&value[4]), verified: crate::test_lean::Case::read(&value[5]), installed: crate::test_lean::Case::read(&value[6]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.policy), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.attempted), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.installed)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for QueueEvents {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { merged: crate::test_lean::Case::read(&value[0]), merged_id_known: crate::test_lean::Case::read(&value[1]), current_entry: crate::test_lean::Case::read(&value[2]), attempted: crate::test_lean::Case::read(&value[3]), confirmed_entry_observed: crate::test_lean::Case::read(&value[4]), baseline_known: crate::test_lean::Case::read(&value[5]), newer_removal: crate::test_lean::Case::read(&value[6]), conflicting: crate::test_lean::Case::read(&value[7]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.merged_id_known), crate::test_lean::Case::show(&self.current_entry), crate::test_lean::Case::show(&self.attempted), crate::test_lean::Case::show(&self.confirmed_entry_observed), crate::test_lean::Case::show(&self.baseline_known), crate::test_lean::Case::show(&self.newer_removal), crate::test_lean::Case::show(&self.conflicting)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for RowResult {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -253,8 +320,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "merge_proven" => merge_proven(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4]), &<Option<String>>::read(&args[5])).show(),
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
+        "queue_event_state" => queue_event_state(&<QueueEvents>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
-        "queue_action" => queue_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), &<Option<String>>::read(&args[4]), Case::read(&args[5]), Case::read(&args[6]), Case::read(&args[7])).show(),
+        "queue_action" => queue_action(&<QueueFacts>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "queue_unprotected" => queue_unprotected(&<Option<String>>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "release_fence" => release_fence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "queue_settings" => queue_settings(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

@@ -11,3 +11,10 @@ Two independent shipment reviews examined commit `e6ee674` (`Add automatic worke
 - `/root/shipment_intent`: **BLOCK**. The reviewed candidate lacked a GitHub provider; early assessment could strand the lane; systemd calls could block; core decisions remained outside Lean; and the resume test stopped before the new worker took the task.
 
 Implementers report candidate changes for bounded subprocesses, a durable installation fence, progress when stale pending work is cancelled, checkpointed waits, per-worker failure isolation, expanded tests, Lean identity decisions and a TLA+ model. These are subsequent changes, not evidence that either reviewer approved them; they still require checks and independent review of the exact final candidate. A production GitHub integration remains unfinished and unqualified. The uncommitted presence of an adapter does not establish its provider guarantees, current-base conditional merge, installation or recovery behavior. No full verification result or end-to-end production observation is asserted here.
+
+Two further independent shipment reviews examined commit `f0b3284` (`Fence automatic continuation and qualify queue landing`):
+
+- `/root/final_safety`: **BLOCK**. An uncertain enqueue followed by removal could race reconciliation; event decisions needed Lean placement; and the main-authority boundary needed clarification.
+- `/root/final_intent`: **BLOCK**. The provider's repository scope, repeated use of an untaken worker name, and the installer's execution environment needed correction.
+
+Implementers report subsequent candidate fixes and tests covering enqueue/removal recovery, modeled event selection, authority and repository scoping, durable bounded worker-name reservations, and installer environment. Those changes are later than the reviewed commit; the reviewers have not independently approved them here, and the reported tests do not establish production qualification. The actual GitHub merge queue and systemd installation remain unverified, and a managed-install process test timeout remains unexplained. A fresh review and successful checks of the exact final candidate are still needed.
