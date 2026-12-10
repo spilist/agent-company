@@ -33,6 +33,13 @@ pub struct Facts {
     pub dirty: bool,
 }
 
+/// A detected trust prompt is actionable only in the still-running recorded startup pane.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn trust_alert(f: &Facts, child: bool, detected: bool) -> bool {
+    ((((!f.registered && !f.exited) && f.matching) && !f.certain) && child) && detected
+}
+
 /// Where a session stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -230,6 +237,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
         "standing_says" => standing_says(Case::read(&args[0])).show(),

@@ -22,6 +22,19 @@ const INTERACTIVE: &str =
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
 
 impl Agent for Codex {
+    fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
+        crate::trust::codex_config(home)
+    }
+    fn trust_present(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
+        crate::trust::codex_present(home, slot)
+    }
+    fn trust_add(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<()> {
+        crate::trust::codex_add(home, slot)
+    }
+    fn trust_remove(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
+        crate::trust::codex_remove(home, slot)
+    }
+
     fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {
         let mut argv: Vec<OsString> = INTERACTIVE.split(' ').map(Into::into).collect();
         argv.extend([TITLE.into(), super::told(prompt)]);
@@ -30,6 +43,11 @@ impl Agent for Codex {
             argv,
             env: &["CODEX_HOME"],
         }
+    }
+
+    fn trust_prompt(&self, screen: &str) -> bool {
+        let screen = screen.to_lowercase();
+        screen.contains("trust this folder?")
     }
 
     fn exit(&self) -> &'static str {

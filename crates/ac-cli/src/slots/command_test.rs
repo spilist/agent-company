@@ -310,3 +310,63 @@ fn simultaneous_claims_never_share_a_slot() {
     slots.sort_unstable();
     assert_eq!(slots, [1, 2]);
 }
+
+#[test]
+fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let fixture = Fixture::new();
+    let home = fixture.root.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let invoke = |args: &[&str], input: &str| {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["slot", "trust"])
+            .args(args)
+            .env("HOME", &home)
+            .env("AC_SLOTS", fixture.slots())
+            .env("AC_SLOT_COUNT", "2")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        process
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = process.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    invoke(&["setup"], "no\nCommander\nyes\nCommander\n");
+    let state: Value = serde_json::from_slice(&invoke(&["status"], "").stdout).unwrap();
+    assert_eq!(state["decisions"]["codex"]["consented"], true);
+    assert_eq!(state["decisions"]["claude"]["consented"], false);
+    assert_eq!(state["decisions"]["codex"]["actor"], "Commander");
+    assert!(
+        state["decisions"]["codex"]["at_unix_seconds"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(!state["machine"].as_str().unwrap().is_empty());
+    assert!(!home.join(".claude.json").exists());
+    // Re-running setup requires no answer; it does not invent consent for Claude.
+    invoke(&["setup"], "");
+    invoke(&["revoke", "codex"], "Commander\n");
+    let state: Value = serde_json::from_slice(&invoke(&["status"], "").stdout).unwrap();
+    assert_eq!(state["decisions"]["codex"]["consented"], false);
+    assert_eq!(
+        state["decisions"]["codex"]["owned"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+}

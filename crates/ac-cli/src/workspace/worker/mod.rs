@@ -210,7 +210,79 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     if let Some(refusal) = overlord::keys(&base, &pane, None, &request, &line)? {
         return Err(format!("The enter line was not typed: {refusal}").into());
     }
+    // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
+    // and is checked again by pass; never infer a dialog from a missing session.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while std::time::Instant::now() < until {
+        if let Ok(child) = fs::read_to_string(files.join("agent")) {
+            if files.join("status").exists() {
+                break;
+            }
+            if let Ok(panes) = overlord::sessions(&base) {
+                if let Some(p) = panes
+                    .iter()
+                    .find(|p| p.pane == pane && p.pid.to_string() == child && p.cwd == cwd)
+                {
+                    if !p.state_approx && p.session_id.is_some() {
+                        break;
+                    }
+                    let detected = overlord::screen(&base, &pane).ok().is_some_and(|screen| {
+                        ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
+                    });
+                    if detected {
+                        let fresh = client::json_call(endpoint, Path::new(by), "state", None)?;
+                        if let Err(error) =
+                            trust_question(endpoint, Path::new(by), name, &files, &record, &fresh)
+                        {
+                            record["trust_notice"] = json!(format!(
+                                "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
+                            ));
+                        } else {
+                            record["trust_notice"] =
+                                json!("Trust dialog detected; commander question recorded.");
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
     Ok(record)
+}
+
+// The same request is persisted before transmission so an uncertain send can be replayed.
+fn trust_question(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    files: &Path,
+    record: &Value,
+    view: &Value,
+) -> Result<()> {
+    let key = format!(
+        "{name}-{}-trust-question",
+        record["request"].as_str().unwrap_or("unknown")
+    );
+    if named(&view["questions"], "id", &json!(key)).is_some() {
+        return Ok(());
+    }
+    let path = files.join("trust-question.json");
+    let request: Value = if path.exists() {
+        serde_json::from_slice(&fs::read(&path)?)?
+    } else {
+        let thread =
+            named(&view["threads"], "id", &record["task"]).ok_or("The task has no conversation")?;
+        let body = format!(
+            "Worker {name} is stopped at the {} folder trust dialog on this machine. Commander consent is needed before ac may configure slot trust; if consent was already given, please have main check the configuration.",
+            record["agent"].as_str().unwrap_or("CLI")
+        );
+        let request = json!({"key":key,"command":{"operation":"question","thread":record["task"],"basis":thread["basis"],"body":body,"options":[],"respondent":"commander","affects":[],"supersedes":null}});
+        fs::write(&path, serde_json::to_vec(&request)?)?;
+        request
+    };
+    client::acting_call(endpoint, starter, None, "commands", Some(&request))?;
+    Ok(())
 }
 
 fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
@@ -281,6 +353,16 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
         }
         Ok(())
     };
+    if generated::trust_alert(&facts, child.is_some(), true) {
+        let agent = record["agent"].as_str().and_then(ac_agents::agent);
+        let detected = record["pane"]
+            .as_str()
+            .and_then(|p| overlord::screen(&base, p).ok())
+            .is_some_and(|screen| agent.is_some_and(|a| a.trust_prompt(&screen)));
+        if generated::trust_alert(&facts, child.is_some(), detected) {
+            trust_question(endpoint, starter, name, &files, &record, &view)?;
+        }
+    }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {

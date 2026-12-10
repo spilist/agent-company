@@ -261,6 +261,30 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         let thread = w.show()["threads"][0].clone();
         w.apply(key, "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":to,"reason":"Fixture"}));
     };
+    stand.screen("Trust this folder?\nCodex can read, edit, and run files here.");
+    stands(
+        vec![agent("working", json!({"state_approx":true}))],
+        "unseen",
+    );
+    stands(
+        vec![agent("working", json!({"state_approx":true}))],
+        "unseen",
+    );
+    let questions = w.show()["questions"].as_array().unwrap().clone();
+    assert_eq!(
+        questions.len(),
+        1,
+        "a repeated pass does not duplicate the alert"
+    );
+    assert_eq!(questions[0]["respondent"], "commander");
+    assert!(
+        questions[0]["body"]
+            .as_str()
+            .unwrap()
+            .contains("folder trust dialog")
+    );
+    stand.screen("");
+    stand.set(vec![agent("working", json!({}))]);
     route("theirs", json!(STARTER));
     let take = json!({"operation":"take","task":TASK,"expected":w.basis()});
     w.apply("theirs-take", STARTER, take);

@@ -8,6 +8,7 @@ use std::{
 };
 
 pub mod generated;
+mod trust;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -15,6 +16,7 @@ const HELP: &str = "usage: ac slot claim REPOSITORY OWNER [--ref REVISION]
        ac slot release TOKEN [--discard]
        ac slot list
        ac slot rules
+       ac slot trust setup|status|grant CLI|revoke CLI
 
 A machine keeps a fixed number of work slots instead of a new copy for each piece of work.
 claim returns one as JSON: `tree`, a Git worktree of REPOSITORY detached at REVISION (default
@@ -343,6 +345,9 @@ pub(crate) fn list() -> Result<Value> {
 
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
+    if args.first() == Some(&"trust") {
+        return trust::run(&args[1..]);
+    }
     let result = match args.as_slice() {
         ["rules"] => {
             print!("{}", generated::RULES);

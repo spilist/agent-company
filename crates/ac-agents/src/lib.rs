@@ -1,6 +1,7 @@
 pub mod account;
 mod claude;
 mod codex;
+mod trust;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -104,8 +105,16 @@ fn told(prompt: &Path) -> OsString {
 }
 
 pub trait Agent: Sync {
+    fn trust_config(&self, home: &Path) -> Result<PathBuf>;
+    fn trust_present(&self, home: &Path, slot: &Path) -> Result<bool>;
+    fn trust_add(&self, home: &Path, slot: &Path) -> Result<()>;
+    fn trust_remove(&self, home: &Path, slot: &Path) -> Result<bool>;
     fn interactive(&self, tree: &Path, prompt: &Path) -> Start;
     fn exit(&self) -> &'static str;
+    /// Recognize a folder trust dialog from the visible terminal, not generic questions.
+    fn trust_prompt(&self, _screen: &str) -> bool {
+        false
+    }
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;

@@ -8,6 +8,19 @@ use std::{
 pub struct Claude;
 
 impl Agent for Claude {
+    fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
+        crate::trust::claude_config(home)
+    }
+    fn trust_present(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
+        crate::trust::claude_present(home, slot)
+    }
+    fn trust_add(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<()> {
+        crate::trust::claude_add(home, slot)
+    }
+    fn trust_remove(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
+        crate::trust::claude_remove(home, slot)
+    }
+
     fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {
         let head = ["claude", "--dangerously-skip-permissions"].map(Into::into);
         super::Start {
@@ -15,6 +28,13 @@ impl Agent for Claude {
             argv: head.into_iter().chain([super::told(prompt)]).collect(),
             env: &["CLAUDE_CONFIG_DIR"],
         }
+    }
+
+    fn trust_prompt(&self, screen: &str) -> bool {
+        let screen = screen.to_lowercase();
+        (screen.contains("yes, i trust this folder")
+            || screen.contains("trust the files in this folder"))
+            && screen.contains("no, exit")
     }
 
     fn exit(&self) -> &'static str {

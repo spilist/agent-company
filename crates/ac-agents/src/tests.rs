@@ -157,3 +157,13 @@ fn hook_output_is_context_named_for_its_moment_and_never_a_decision() {
     let limits = (claude.limit(), agent("codex").unwrap().limit());
     assert_eq!(limits, (Some(10_000), None));
 }
+
+#[test]
+fn folder_trust_dialogs_are_distinguished_from_other_questions() {
+    let codex = crate::agent("codex").unwrap();
+    assert!(codex.trust_prompt("Trust this folder?\nCodex can read, edit, and run files here"));
+    assert!(!codex.trust_prompt("Do you want to run this command?"));
+    let claude = crate::agent("claude").unwrap();
+    assert!(claude.trust_prompt("Yes, I trust this folder and its repository\nNo, exit"));
+    assert!(!claude.trust_prompt("If you trust this folder, reload the window"));
+}

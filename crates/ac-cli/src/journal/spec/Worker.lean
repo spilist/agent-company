@@ -34,6 +34,13 @@ structure Facts where
   rested : Bool
   dirty : Bool
 
+/-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
+def trustAlert (f : Facts) (child detected : Bool) : Bool :=
+  !f.registered && !f.exited && f.matching && !f.certain && child && detected
+
+theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
+    trustAlert f child false = false := by simp [trustAlert]
+
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
@@ -114,6 +121,7 @@ rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
   emit_type Facts
+  emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
