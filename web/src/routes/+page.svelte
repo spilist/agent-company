@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
+  import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
@@ -74,6 +75,8 @@
   const root = resolve('/');
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
+  // Match the company-wide decisions and additional conversations shown for this identity.
+  const attentionCount = $derived((data?.decisions?.length ?? 0) + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
@@ -266,7 +269,7 @@
 
 </script>
 
-<svelte:head><title>Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
+<svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (e.defaultPrevented) return;
@@ -300,7 +303,7 @@
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} onclose={() => filesRepo = ''} />{/if}
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
-    {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
+    {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
   {/if}
   {#if (!data || needsLogin) && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}<div class="detached-notice">{@render statusNotice()}</div>{/if}

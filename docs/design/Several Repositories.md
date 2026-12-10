@@ -4,6 +4,7 @@ profile: design
 
 ac serves one repository through one store at one fixed slug, and the commander now wants one more zoom level above it that gathers several repositories, with title, favicon and notifications shared with overlord.
 His words, in workspace comment `c43a623a-e044-4998-be4b-49af36fd479e` of conversation `ws-open-kept-page-style-20261209-task`: "ac 와 오버로드를 합친다면 당연히 타이틀, 파비콘, 알림 같은 것도 전부 통합. 원래 ac를 리포별로 구분시키려고 했는데 사실 오버로드는 모든 머신이니까 이것도 잘 설계해야 함. 지금 생각은 ac가 멀티 리포를 그냥 통합하는 한 레벨 줌이 더 있어야 할 것 같음."
+He later specified: "푸시알림도 ac에 맞게 올라와야 함. 푸시알림을 오버로드에서 켤지, ac에서 켤지(완료 안된 포스트잇 댓글과 내가 할 결정 등)도 선택 가능해야겠고." (2026-12-10 terminal).
 Main's reply proposed a top level, the company, above repository, whiteboard and post-it, with decisions and what needs him gathered there, and named the key choice: one store for all repositories, or one store per repository gathered from above.
 This note answers that choice for the commander and for whoever builds it; it implements nothing and extends the [end picture](<End Picture.md>), whose levels 0 to 2 it shifts down by one.
 ac was read at `a6dc4fe` and overlord at `d8f061b`; overlord facts come from a delegated reader, of which the push routes, the push URL, the service worker's click handler and the title were checked by the author, and "unverified" marks every claim nobody observed.
@@ -66,8 +67,11 @@ Dropped because ac's repository would then be the company, and every cross-repos
 | Which address segment is a repository, a board or a conversation, and that a missing or stale repository segment resolves by the board to its current repository | Lean | | |
 | The company level lists first the questions waiting for the connected identity, over all repositories, by the existing level 0 predicate | Lean | | |
 | A worker's slot is claimed in its task's repository | Lean | | |
-| A question is pushed when it starts waiting for the commander, at most once per server run | Lean | | |
-| Reading a repository's checkout on this host from a per-host list, reading its areas file, calling overlord's push route | Handwritten | Files, the host and HTTP are outside the model. | One process test with two repositories in a fixture store and the stand-in overlord answering the push. |
+| A decision starts waiting for the commander or an agent adds a comment to an unfinished post-it; each enabled kind is eligible for a push | Lean | | |
+| Each device has at most one selected ac route; event preferences and route selection determine its destination (proposed) | Lean | | Compare route and preference selection against the implementation, including disabled kinds. |
+| Route switches and sends are ordered; an old-route send cannot begin after the switch commits | TLA+ | | The bounded one-device, one-event model explores switching, crashes and uncertain handoffs; tests cover the implementation boundary. |
+| Enrollment, subscription, sending and opening the post-it | Handwritten | Browser subscriptions, push services and cross-service HTTP are outside the model. | Test authorization, origin and nonce checks, enrollment expiry, switching, uncertain responses and click navigation with both routes. |
+| Reading a repository's checkout on this host from a per-host list and reading its areas file | Handwritten | Files and the host are outside the model. | One process test with two repositories in a fixture store. |
 
 ## Recommendation
 
@@ -92,28 +96,31 @@ Step 1 lands after the board addresses already in flight, since it adds a segmen
 
 ### Title, favicon and notifications
 
-One subscription per device, overlord's, and one sender, overlord's daemon; ac is a source of decision events and keeps no VAPID key, no service worker and no subscription list, as the [extension structure](<Extension Structure.md>) leaves notifying the commander to overlord.
+The notification implementation follows the design below; actual phone receipt and switching remain for the commander to verify. The commander chooses on each device whether ac notifications use its overlord subscription or a separate subscription at the ac page. The routes are alternatives for ac events on that device. Switching away from overlord disables ac routing to that endpoint; it must preserve the overlord subscription and overlord's own notifications. Different devices may choose differently.
 
-1. Overlord gains `POST /api/push/send` taking `{title, body, url, tag}`, admitted only from a same-user loopback connection with `X-Overlord`, as every POST is, and sent through the existing `send_all` under the same `web-push` switch; this is an overlord pull request, useful to any local tool, and not ours to keep on a branch.
-2. Its service worker opens an absolute `url` only under the board address overlord is already given for the way back of the end picture, and keeps relative ones as today.
-3. ac's server, when a question starts waiting for the commander, sends title `Agent Company · REPO needs you`, the question's first line, the post-it's address and tag `ac:QUESTION`, to its `AC_OVERLORD`.
-4. ac's title becomes `(N) Agent Company`, N being the decisions waiting for him at the level shown, beside the favicon dot it already draws; overlord's title and icon stay.
+ac produces two independently enabled kinds of event: a decision beginning to wait for the commander, and a new agent comment on an unfinished post-it. The preferences apply regardless of route. Each notification identifies its event and carries the post-it address, so a tap opens that conversation. The command transaction captures new events when there are enabled devices. Capture failure is isolated from the workspace command and counted; a bounded outbox of 10,000 evicts oldest events on overflow and counts drops. Category activation cutoffs exclude events from before enrollment or while that category was disabled.
 
-The first step he sees: a decision raised anywhere reaches his phone as overlord's notification and one tap opens its post-it.
-It deletes nothing, and the tag lets the phone replace rather than stack a repeated push (unverified).
-Unverified: that his phone subscribes to the daemon on the store's host; a phone subscribed to two daemons gets overlord's own pushes from each (inferred) and ac's only from the one ac sends to.
-Overlord suppresses a push while a dashboard of its own was used in the last 12 seconds and while one of its windows is visible; ac's page counts as neither, so a decision he is looking at still buzzes, which step 3 accepts.
+Enrollment uses an ac-origin device identifier and a commander-authorized settings request. For overlord, an ac page opens an overlord window with a fresh random, short-lived nonce. Overlord obtains its configured trusted ac origin, requires a user action to connect, and returns only the subscribed endpoint to that origin. ac accepts the reply only from the expected overlord origin and opened window with the matching nonce before expiry, then associates that endpoint with the device through the authenticated settings request. The nonce is single-use; cancellation, popup closure or expiry leaves the previously selected route intact. Browser storage loss creates a new identity and needs explicit recovery or removal of the old association; an endpoint is not proof of physical device identity across origins. The protected readiness check also requires the endpoint to be enrolled, web push enabled and the actual destination allowed; it is a point-in-time check, not a guarantee that settings or subscriptions will remain valid.
+
+The switch prepares and validates the destination first, then atomically commits the selected route and preferences in ac's durable state. The sender serializes a device's route change with dispatch: after the switch commits it starts no new send to the old route. A send already accepted or in flight before the commit may still arrive afterward. It must be tracked through handoff, rather than also sending that event on the new route. Failed enrollment preserves the old route; a crash or lost response is recovered from durable selection and handoff state. Pending handoffs expire after 24 hours. The settings page shows the device’s retrying and uncertain counts, workspace-wide rejected, dropped, expired-uncertain and capture-failure counts, and missing subscription or transport errors.
+
+The push service may accept a request while its response is lost, so exactly-once delivery cannot be guaranteed across that boundary. Use a stable event tag for retries on the same subscription so a platform that supports replacement can avoid stacking; this is not a cross-subscription deduplication guarantee. The dispatcher records uncertainty before attempting a handoff, retains ambiguous outcomes without automatic retry, and counts their expiry. A definite rejection is counted and retired; only a definite no-attempt or rate-limit outcome is retried. Verification must cover switching while a send is in flight, crash and lost-response states, and expiry and recovery of the handoff. The bounded TLA+ model checks one device and one event with two attempts; it does not prove Rust locking or push-service response classification. A crash after marking uncertainty but before sending can lose a notification. Actual browser delivery and tag replacement remain subject to the push service; the commander verifies receipt and switching on his phone.
+
+The overlord route uses a local send API and service worker restricted to an authorized ac post-it address. The ac route has its own push subscription, sender and service worker. The external send API and enrollment bridge are changes to overlord and need an upstream pull request. The ac page provides a standalone web-app manifest and instructs iPhone and iPad users to add it to the Home Screen, open it there and allow notifications. Whether the overlord enrollment popup works in that installed context needs a phone check. The existing per-daemon endpoint-keyed subscriptions do not by themselves identify the same physical device across origins.
+
+ac's title shows `(N) Agent Company` when N items need the commander's attention, following overlord's `(N) Overlord`; its favicon retains the shared visual family. The count must use the server's commander-facing attention semantics rather than inferring unread comments from browser state.
 
 ### Questions for the commander
 
 1. One store for the company, or one per repository? Recommended: one, for the reasons above.
 2. Which repository second? Recommended: overlord, where our branch's work already runs, so the company level is judged on real decisions.
-3. Should overlord's title and icon also count ac's decisions, so both pages show one number? Recommended: no for now; it makes overlord read ac, and the shared notification and favicon dot are tried first.
-4. Which events push? Recommended: only a decision waiting for him; reports and assessments stay on the board.
+3. Should overlord's title and icon also count ac's attention items, so both pages show one number? The commander asked for title, favicon and notifications to be integrated; the exact cross-page count remains to be established.
 
 ## Acceptance
 
 - On his phone the commander opens `/agent-company/`, sees decisions from ac and overlord, each named by repository, answers one in place, and zooms into a repository and a post-it whose sent address reopens it.
 - An old `/agent-company/BOARD/CONVERSATION` address lands on the same post-it under its repository.
 - A task opened for overlord starts its worker in a slot of overlord's checkout when `ac worker start` runs from another directory, and that worker's credential is refused on a task of ac.
-- A decision raised by a session reaches his phone once as overlord's notification, and one tap opens its post-it.
+- A newly waiting decision and a new agent comment on an unfinished post-it each reach his phone when their respective kinds are enabled; each can be disabled independently.
+- On the same phone he can select either the overlord subscription or a separate ac subscription, switch between them without duplicate delivery, and tap either notification to open its post-it. The commander judges actual phone receipt and switching.
+- The ac tab shows the count of items needing the commander's attention, and the overlord change has an upstream pull request.
