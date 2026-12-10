@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test and build frontend
+        run: |
+          npm test
+          npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
+  build:
+    needs: frontend
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Run Rust tests
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: cargo test
+
+      - name: Build and package macOS binary
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --release --target "$TARGET"
+          mkdir -p dist
+          stage="dist/overlord-${TAG}-${TARGET}"
+          mkdir -p "$stage/scripts"
+          cp "target/${TARGET}/release/overlord" "$stage/overlord"
+          cp scripts/install.sh "$stage/scripts/"
+          cp LICENSE THIRD_PARTY_LICENSES.md README.md "$stage/"
+          tar -C dist -czf "dist/overlord-${TAG}-${TARGET}.tar.gz" "overlord-${TAG}-${TARGET}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/overlord-*.tar.gz
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum overlord-*.tar.gz > SHA256SUMS.txt)
+          gh release create "$TAG" \
+            dist/overlord-${TAG}-*.tar.gz \
+            dist/SHA256SUMS.txt \
+            --title "overlord ${TAG}" \
+            --generate-notes
