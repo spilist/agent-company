@@ -1,0 +1,13 @@
+{
+  "every_seconds": 300,
+  "valid_seconds": 900,
+  "unknown_seconds": 900,
+  "settle_seconds": 300,
+  "checks": [
+    {
+      "subject": "felt-speed regression (1.5x previous day)",
+      "command": ["sh", "-c", "node web/scripts/perf-trend.mjs --check"],
+      "owner": "perf-structure"
+    }
+  ]
+}

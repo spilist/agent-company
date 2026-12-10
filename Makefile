@@ -135,14 +135,14 @@ structural: doctor
 	cargo deny --locked --all-features check advisories sources
 
 formal:
-	cd $(SPEC_DIR) && lake build
-	cd $(CONVERSATION_SPEC_DIR) && lake build
-	cd $(ISSUE_SPEC_DIR) && lake build
-	cd $(COMPANY_SPEC_DIR) && lake build
-	cd $(JOURNAL_SPEC_DIR) && lake build
-	cd $(SLOT_SPEC_DIR) && lake build
-	cd $(DUTY_SPEC_DIR) && lake build
-	cd $(SCHEDULE_SPEC_DIR) && lake build
+	@set -e; \
+	pids=''; \
+	for spec in $(SPEC_DIR) $(CONVERSATION_SPEC_DIR) $(ISSUE_SPEC_DIR) $(COMPANY_SPEC_DIR) $(JOURNAL_SPEC_DIR) $(SLOT_SPEC_DIR) $(DUTY_SPEC_DIR) $(SCHEDULE_SPEC_DIR); do \
+		(cd $$spec && lake build) & pids="$$pids $$!"; \
+	done; \
+	rc=0; \
+	for pid in $$pids; do wait $$pid || rc=1; done; \
+	exit $$rc
 
 generate: formal
 	$(DOCSPEC) generate

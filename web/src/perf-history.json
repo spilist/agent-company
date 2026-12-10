@@ -1,0 +1,25 @@
+{
+  "bound": {
+    "days": 30,
+    "max": 1000
+  },
+  "samples": [
+    {
+      "at": "2026-12-10T22:05:00.000Z",
+      "source": "installed build efaaf3f, disposable store copy, 390x844 touch",
+      "board_open_ms": 1096,
+      "key_ms": 284,
+      "comment_ms": 626,
+      "ci_queue_s": 3,
+      "ci_run_s": 403,
+      "ci_n": 171,
+      "ci_ids": [
+        48656556148,
+        48656161792,
+        48655927677
+      ]
+    }
+  ],
+  "alerts": [],
+  "updated_at": "2026-12-10T22:05:00.000Z"
+}

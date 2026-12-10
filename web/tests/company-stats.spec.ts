@@ -53,6 +53,11 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await expect(index).toContainText('member');
 		await expect(index).toContainText('Automatic devices');
 		await expect(index).toContainText('ac workspace watch');
+		await expect(index).toContainText('Performance trend');
+		await expect(index).toContainText('Board open');
+		await expect(index).toContainText('Key input visible');
+		await expect(index).toContainText('Comment delivered');
+		await expect(index).toContainText('CI queue and run medians');
 		// The partial task names its partial report once its details open.
 		await index.getByText('Company stats partial demo').click();
 		await expect(index).toContainText('partial');

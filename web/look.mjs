@@ -158,6 +158,63 @@ async function openScreen(page, screen) {
   await page.evaluate(() => scrollTo(0, 0));
 }
 
+// Felt-speed probes on the installed build (phone 390x844): board open,
+// key input visible, comment delivered. Run after the screenshots on the
+// disposable copy so the captures stay untouched by the probe comment.
+// The board-open half runs in its own context, because the capture page is
+// already connected and shows no access-key form.
+async function perfProbes(browser) {
+  const perf = {};
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  {
+    const t0 = Date.now();
+    await page.goto(`${origin}${root}`);
+    await page.getByLabel('Access key', { exact: true }).fill(token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).waitFor({ state: 'visible' });
+    perf.boardOpenMs = Date.now() - t0;
+  }
+  {
+    const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+    if (await close.isVisible()) await close.click();
+    const drawn = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
+    if (!await drawn.isVisible()) {
+      const home = page.getByRole('region', { name: 'ac repository', exact: true });
+      if (!await home.isVisible()) { await page.getByRole('button', { name: 'Whiteboards', exact: true }).click(); }
+      if (!await drawn.isVisible()) await home.getByRole('link', { name: 'ac', exact: true }).click();
+    }
+    await drawn.getByRole('link', { name: 'Everything else', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: 'Everything else', exact: true }).waitFor({ state: 'visible' });
+  }
+  const tKey = Date.now();
+  await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
+  const box = page.getByRole('textbox', { name: 'New post-it', exact: true });
+  await box.click();
+  await box.pressSequentially('hello', { delay: 0 });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('textarea[aria-label="New post-it"]');
+    return el && el.value === 'hello';
+  });
+  perf.keyVisibleMs = Date.now() - tKey;
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const tComment = Date.now();
+  let found = false;
+  for (let i = 0; i < 50; i++) {
+    const data = await state();
+    if (JSON.stringify(data).includes('hello')) { found = true; break; }
+    await new Promise(done => setTimeout(done, 100));
+  }
+  perf.commentMs = Date.now() - tComment;
+  perf.commentFound = found;
+  const tState = Date.now();
+  const payload = JSON.stringify(await state());
+  perf.stateMs = Date.now() - tState;
+  perf.stateBytes = payload.length;
+  await context.close();
+  return perf;
+}
+
 async function main() {
   await mkdir(outdir, { recursive: true });
   const data = await state();
@@ -168,6 +225,7 @@ async function main() {
   ];
   const browser = await chromium.launch();
   const report = { origin, screens: [] };
+  let perf = null;
   try {
     for (const size of sizes) {
       const context = await browser.newContext(size);
@@ -183,12 +241,14 @@ async function main() {
         const found = await checkRules(page);
         report.screens.push({ screen: screen.name, size: size.name, file, rules: rulesFor(page, found, screen.name, size.name) });
       }
+      if (size.name === '390x844-touch') perf = await perfProbes(browser);
       await context.close();
     }
   } finally {
     await browser.close();
   }
   const failed = report.screens.flatMap(s => s.rules.filter(r => !r.pass).map(r => `${s.screen} ${s.size}: ${r.rule} (${r.actual})`));
+  await writeFile(join(outdir, 'perf.json'), JSON.stringify({ at: new Date().toISOString(), ...perf }, null, 2));
   await writeFile(join(outdir, 'rules.json'), JSON.stringify(report, null, 2));
   const sections = report.screens.map(s => [`## ${s.screen} ${s.size}`, ...s.rules.map(r => `- ${r.pass ? 'pass' : 'FAIL'} ${r.rule}: ${r.actual}`)]);
   await writeFile(join(outdir, 'rules.md'), ['# Look rules', '', ...sections.flat()].join('\n') + '\n');

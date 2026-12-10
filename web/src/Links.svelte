@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
   import SNAPSHOT from './company-stats.json';
+  import PERF from './perf-history.json';
   let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
   const groups = $derived.by(() => {
     const found = new Map<string, Workspace['links']>();
@@ -13,6 +14,8 @@
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 ${seconds % 60}초` : `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds % 3600 / 60)}분`;
+  const fmtMs = (ms: number | null) => ms === null ? 'no record' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+  const perf = PERF as { samples?: { at: string; source: string; board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null; ci_n?: number | null }[]; alerts?: { metric: string; now: number; prev_median: number; ratio: number; at: string }[] };
   const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
@@ -112,6 +115,24 @@
         {/each}
       </details>
     {/each}
+    <h3>Performance trend</h3>
+    {#if (perf.samples?.length ?? 0) > 0}
+      {@const latest = perf.samples!.at(-1)!}
+      <p class="muted">Felt speeds from installed-build captures; newest {latest.at}, source {latest.source}. Folded with <code>node web/scripts/perf-trend.mjs</code>. A median above 1.5 times its previous window is raised to main as an occurrence.</p>
+      <p class="item"><span>Board open</span><span>{fmtMs(latest.board_open_ms ?? null)}</span></p>
+      <p class="item"><span>Key input visible</span><span>{fmtMs(latest.key_ms ?? null)}</span></p>
+      <p class="item"><span>Comment delivered</span><span>{fmtMs(latest.comment_ms ?? null)}</span></p>
+      <p class="item"><span>CI queue and run medians</span><span>{fmt(latest.ci_queue_s ?? null)} · {fmt(latest.ci_run_s ?? null)}{latest.ci_n ? ` · ${latest.ci_n} runs` : ''}</span></p>
+      {#if (perf.alerts?.length ?? 0) > 0}
+        {#each perf.alerts as alert (alert.metric)}
+          <p class="item"><span>{alert.metric} regression</span><span>{alert.now} against a previous median of {alert.prev_median} ({alert.ratio}×) at {alert.at}</span></p>
+        {/each}
+      {:else}
+        <p class="muted">No felt-speed median is above 1.5 times its previous window.</p>
+      {/if}
+    {:else}
+      <p class="muted">No performance capture is recorded yet.</p>
+    {/if}
   </section>
   {#each groups as [group, links] (group)}
     <h2>{group}</h2>

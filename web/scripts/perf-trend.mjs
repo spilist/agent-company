@@ -1,0 +1,154 @@
+// Folds installed-build perf captures into the committed trend history and
+// evaluates the regression gate. Run with:
+//   node web/scripts/perf-trend.mjs [PERF.json]
+//   node web/scripts/perf-trend.mjs --check
+// Fold mode takes the newest `perf.json` named by the argument, or the one
+// under the AC_PERF_OUTDIR capture folder, appends one sample with fresh GitHub
+// CI medians to web/src/perf-history.json, and prints the readings JSON.
+// --check mode only evaluates the history as it stands, which is what a watch
+// check runs between captures. A median above 1.5 times the previous 24-hour
+// median is an alert and exits 1; otherwise it exits 0. An absent source is
+// written as null, never estimated.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const ROOT = resolve(import.meta.dirname, '..', '..');
+const REPO = 'spilist/agent-company';
+const OUT = process.env.AC_PERF_HISTORY ?? join(ROOT, 'web/src/perf-history.json');
+const REGRESSION = 1.5;
+const KEEP_DAYS = 30;
+const MAX_ROWS = 1000;
+const DAY = 86_400_000;
+
+function seconds(start, end) {
+  const a = new Date(start).getTime();
+  const b = new Date(end).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+  return Math.round((b - a) / 1000);
+}
+
+function median(values) {
+  const rows = values.filter(v => typeof v === 'number' && Number.isFinite(v)).sort((a, b) => a - b);
+  if (!rows.length) return null;
+  const mid = Math.floor(rows.length / 2);
+  return rows.length % 2 ? rows[mid] : Math.round(((rows[mid - 1] + rows[mid]) / 2) * 10) / 10;
+}
+
+function readHistory() {
+  if (!existsSync(OUT)) return { bound: { days: KEEP_DAYS, max: MAX_ROWS }, samples: [], alerts: [] };
+  return JSON.parse(readFileSync(OUT, 'utf8'));
+}
+
+function ciMedians() {
+  const list = JSON.parse(execFileSync('gh', ['run', 'list', '--repo', REPO, '--limit', '400', '--json', 'databaseId,status,createdAt'], { encoding: 'utf8', cwd: ROOT }));
+  const now = Date.now();
+  const buckets = { d24: [], prev: [] };
+  for (const run of list.filter(r => r.status === 'completed')) {
+    const age = now - new Date(run.createdAt).getTime();
+    const bucket = age <= DAY ? 'd24' : age <= 2 * DAY ? 'prev' : null;
+    if (!bucket) continue;
+    const detail = JSON.parse(execFileSync('gh', ['run', 'view', String(run.databaseId), '--repo', REPO, '--json', 'createdAt,jobs'], { encoding: 'utf8', cwd: ROOT }));
+    const jobs = (detail.jobs ?? []).filter(j => j.startedAt && j.completedAt);
+    if (!jobs.length) continue;
+    const first = Math.min(...jobs.map(j => new Date(j.startedAt).getTime()));
+    const last = Math.max(...jobs.map(j => new Date(j.completedAt).getTime()));
+    buckets[bucket].push({ id: run.databaseId, queue: seconds(detail.createdAt, new Date(first).toISOString()), run: Math.round((last - first) / 1000) });
+  }
+  const describe = rows => ({
+    queue_s: median(rows.map(r => r.queue)),
+    run_s: median(rows.map(r => r.run)),
+    n: rows.length,
+    ids: rows.slice(0, 3).map(r => r.id),
+  });
+  return { d24: describe(buckets.d24), prev: describe(buckets.prev) };
+}
+
+function evaluate(history) {
+  const samples = history.samples ?? [];
+  const alerts = [];
+  if (!samples.length) return alerts;
+  const latest = samples[samples.length - 1];
+  const at = new Date(latest.at).getTime();
+  if (!Number.isFinite(at)) return alerts;
+  const prev = samples.filter(s => {
+    const t = new Date(s.at).getTime();
+    return Number.isFinite(t) && t > at - 2 * DAY && t <= at - DAY;
+  });
+  const metrics = [
+    ['board_open_ms', latest.board_open_ms],
+    ['key_ms', latest.key_ms],
+    ['comment_ms', latest.comment_ms],
+    ['ci_queue_s', latest.ci_queue_s],
+    ['ci_run_s', latest.ci_run_s],
+  ];
+  for (const [metric, now] of metrics) {
+    const prevMedian = median(prev.map(s => s[metric]));
+    if (typeof now !== 'number' || prevMedian === null || prevMedian <= 0) continue;
+    if (now > REGRESSION * prevMedian) {
+      alerts.push({ metric, now, prev_median: prevMedian, ratio: Math.round((now / prevMedian) * 100) / 100, at: latest.at });
+    }
+  }
+  return alerts;
+}
+
+function newestPerfJson(arg) {
+  if (arg) return arg;
+  const outdir = process.env.AC_PERF_OUTDIR;
+  if (outdir && existsSync(join(outdir, 'perf.json'))) return join(outdir, 'perf.json');
+  const target = join(ROOT, 'target');
+  if (existsSync(target)) {
+    const found = readdirSync(target, { withFileTypes: true })
+      .filter(e => e.isDirectory() && e.name.startsWith('look-'))
+      .map(e => join(target, e.name, 'perf.json'))
+      .filter(p => existsSync(p));
+    if (found.length) return found[found.length - 1];
+  }
+  throw new Error('No perf.json found: pass one as the argument or set AC_PERF_OUTDIR.');
+}
+
+function fold(perfPath) {
+  const perf = JSON.parse(readFileSync(perfPath, 'utf8'));
+  const ci = ciMedians();
+  const history = readHistory();
+  const sample = {
+    at: perf.at ?? new Date().toISOString(),
+    source: perfPath,
+    board_open_ms: perf.boardOpenMs ?? null,
+    key_ms: perf.keyVisibleMs ?? null,
+    comment_ms: perf.commentMs ?? null,
+    ci_queue_s: ci.d24.queue_s,
+    ci_run_s: ci.d24.run_s,
+    ci_n: ci.d24.n,
+    ci_ids: ci.d24.ids,
+  };
+  history.samples = [...(history.samples ?? []), sample];
+  const newest = new Date(sample.at).getTime();
+  history.samples = history.samples
+    .filter(s => newest - new Date(s.at).getTime() <= KEEP_DAYS * DAY)
+    .slice(-MAX_ROWS);
+  history.bound = { days: KEEP_DAYS, max: MAX_ROWS };
+  history.alerts = evaluate(history);
+  history.updated_at = new Date().toISOString();
+  mkdirSync(join(ROOT, 'web/src'), { recursive: true });
+  writeFileSync(OUT, JSON.stringify(history, null, 2) + '\n');
+  return history;
+}
+
+function readings(history) {
+  const latest = history.samples?.at(-1);
+  const alerts = history.alerts ?? [];
+  return {
+    ok: alerts.length === 0,
+    at: latest?.at ?? null,
+    alerts,
+    latest: latest ?? null,
+  };
+}
+
+const args = process.argv.slice(2);
+const history = args.includes('--check') ? readHistory() : fold(newestPerfJson(args.find(a => !a.startsWith('--'))));
+if (args.includes('--check')) history.alerts = evaluate(history);
+const out = readings(history);
+console.log(JSON.stringify(out, null, 2));
+process.exit(out.alerts.length ? 1 : 0);

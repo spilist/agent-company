@@ -67,6 +67,11 @@ test('look captures the installed build on a disposable copy and leaves the stor
       for (const rule of screen.rules) expect(rule.pass, `${screen.screen} ${screen.size} ${rule.rule}: ${rule.actual}`).toBe(true);
     }
     expect(await readFile(join(out, 'rules.md'), 'utf8')).toContain('- pass squares-only');
+    const perf = JSON.parse(await readFile(join(out, 'perf.json'), 'utf8')) as { boardOpenMs: number; keyVisibleMs: number; commentMs: number; commentFound: boolean };
+    expect(perf.boardOpenMs).toBeGreaterThan(0);
+    expect(perf.keyVisibleMs).toBeGreaterThan(0);
+    expect(perf.commentMs).toBeGreaterThan(0);
+    expect(perf.commentFound).toBe(true);
   } finally {
     await f.close();
   }
