@@ -149,6 +149,10 @@ A goal and a task each carry the `repository` they belong to, a goal's or task's
 `links` lists the main addresses that exist: the whiteboards, the sample page, each repository's documents with its `repository`, and the wiki publications, each with one line of what it is.
 Which folder holds a repository's checkout is the host's own fact: `~/.config/agent-company/repositories.json`, or the file `AC_REPOSITORIES` names, maps slugs to absolute paths, a slug it does not map or maps to no folder lists no documents and no areas, and nothing reads the server's own location or the directory it runs in.
 The first segment of a page address is a registered repository, a board key of the earlier shape (it holds a colon, or is `other`), or neither; the rules are in [Repository.lean](<../journal/spec/Repository.lean>).
+The repository file browser is available only to the authenticated commander and only for a registered repository with a mapped checkout.
+On Linux, it opens each component of the configured absolute checkout without following links, then walks visible relative components with `openat` and `O_NOFOLLOW`; it never follows symbolic links or reads hidden components, and on other systems it refuses access.
+Directory listings return at most 2,000 visible regular files or directories, and text previews require UTF-8 and are limited to 1 MiB; search filters names in the current directory.
+The browser exposes no write operations.
 A document is listed from the first 4096 bytes of a regular file, and a symbolic link, to a file or to a folder, is never followed.
 An `answer` may carry preserved `images`, kept with its message as a comment's are.
 Each goal's `work` lists its tasks with the `judge`, the consumer named to assess it, the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.

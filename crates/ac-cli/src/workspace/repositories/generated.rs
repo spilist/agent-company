@@ -1,4 +1,18 @@
 // Generated from journal/spec/Repository.lean.
+/// File access requires the commander and a registered, locally mapped checkout.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn file_access(commander: bool, registered: bool, checkout: bool) -> bool {
+    (commander && registered) && checkout
+}
+
+/// Each filesystem component is normal and visible; the OS must separately refuse symlinks.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn file_component(normal: bool, hidden: bool) -> bool {
+    normal && !hidden
+}
+
 /// The repository this checkout is, and the one every record made before repositories existed
 /// belongs to.
 #[rustfmt::skip]
@@ -53,6 +67,8 @@ pub fn area_key(repository: &str, area: &str) -> String {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "file_access" => file_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "file_component" => file_component(Case::read(&args[0]), Case::read(&args[1])).show(),
         "home" => home().show(),
         "reserved_slug" => reserved_slug(&<String>::read(&args[0])).show(),
         "slug" => slug(Case::read(&args[0]), &<String>::read(&args[1])).show(),

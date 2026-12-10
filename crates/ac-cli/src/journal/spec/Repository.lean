@@ -61,7 +61,21 @@ theorem an_area_key_starts_with_its_kind (repository area : String) :
 def Segment.name : Segment → String
   | .repository => "repository" | .board => "board" | .missing => "missing"
 
+/-- File access requires the commander and a registered, locally mapped checkout. -/
+def fileAccess (commander registered checkout : Bool) : Bool := commander && registered && checkout
+
+/-- Each filesystem component is normal and visible; the OS must separately refuse symlinks. -/
+def fileComponent (normal hidden : Bool) : Bool := normal && !hidden
+
+theorem a_worker_cannot_access_files (registered checkout : Bool) :
+    fileAccess false registered checkout = false := by simp [fileAccess]
+
+theorem a_hidden_component_is_denied (normal : Bool) :
+    fileComponent normal true = false := by simp [fileComponent]
+
 rust_module rules where
+  emit_fn fileAccess
+  emit_fn fileComponent
   emit_fn home
   emit_fn reservedSlug
   emit_fn slug
