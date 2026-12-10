@@ -98,6 +98,8 @@ Submit a report with observations and references that the consumer can inspect:
 }
 ```
 
+A report may also carry `commit`, the full lowercase 40- or 64-character Git object ID of the delivered commit. The journal preserves it with the report; older reports and reports without a commit remain valid but do not identify a commit for automated integration.
+
 The named consumer records its own assessment of the delivered result:
 
 ```json

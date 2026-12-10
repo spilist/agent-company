@@ -8,6 +8,17 @@ use std::{
 };
 
 impl Workspace {
+    pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
+        let view = self.show();
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|thread| thread["id"] == task)
+            .unwrap()["basis"]["task"]["expected"]
+            .clone()
+    }
+
     pub(super) fn start(&mut self) {
         static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _start = START.lock().unwrap();
@@ -35,6 +46,89 @@ impl Workspace {
                 std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
             }
             server.env("AC_REPOSITORIES", &hosted);
+            if self.directory.path().join("resume-enabled").exists() {
+                server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
+                server.env("AC_WORKER_RESUME_TARGET", "%1");
+                server.env("AC_SLOTS", self.directory.path().join("slots"));
+                server.env("AC_SLOT_COUNT", "5");
+                server.env("HOME", self.directory.path());
+                server.env("CODEX_HOME", self.directory.path().join("codex-home"));
+                server.env(
+                    "AC_WORKER_AGENTS",
+                    self.directory.path().join("agents.json"),
+                );
+            }
+            if self.directory.path().join("repair-provider").exists() {
+                server.env(
+                    "AC_LANDING_PROVIDER",
+                    self.directory.path().join("repair-provider"),
+                );
+                server.env("AC_LANDING_KEY", self.credential("z-main"));
+            }
+            if self.directory.path().join("landing-enabled").exists() {
+                server.env(
+                    "AC_LANDING_PROVIDER",
+                    self.directory.path().join("landing-provider"),
+                );
+                server.env("AC_LANDING_KEY", self.credential("worker-b"));
+            }
+            if self.directory.path().join("builtin-landing").exists() {
+                let root = self.directory.path();
+                server.env("AC_LANDING_PROVIDER", "builtin:github");
+                server.env("AC_LANDING_KEY", self.credential("worker-b"));
+                server.env("AC_LANDING_GITHUB_REPO", "owner/repo");
+                server.env("AC_LANDING_GITHUB_SLUG", "ac");
+                server.env("AC_LANDING_GITHUB_CHECKOUT", root.join("builtin-checkout"));
+                server.env("AC_LANDING_GITHUB_GH", root.join("builtin-bin/gh"));
+                server.env("AC_LANDING_GITHUB_GIT", root.join("builtin-bin/git"));
+                server.env("AC_LANDING_MANAGED_INSTALL", "1");
+                server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
+                server.env("AC_LANDING_SYSTEMCTL", root.join("fake-systemctl"));
+                server.env("AC_STORE", &self.store);
+                server.env("AC_SLOTS", root.join("builtin-slots"));
+                server.env("AC_SLOT_COUNT", "5");
+                server.env("GIT_CONFIG_GLOBAL", "/dev/null");
+                if root.join("builtin-delayed").exists() {
+                    server.env("AC_LANDING_PROVIDER_SECONDS", "1");
+                }
+                server.env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        root.join("builtin-bin").display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                );
+                if root.join("builtin-resume").exists() {
+                    server.env("AC_WORKER_RESUME_KEY", self.credential("worker-b"));
+                    server.env("AC_WORKER_RESUME_TARGET", "%1");
+                    server.env("HOME", root);
+                    server.env("CODEX_HOME", root.join("codex-home"));
+                    server.env("AC_WORKER_AGENTS", root.join("agents.json"));
+                }
+            }
+            if self.directory.path().join("managed-landing").exists() {
+                server.env(
+                    "AC_SETTINGS",
+                    self.directory.path().join("nondefault-settings.env"),
+                );
+                server.env("AC_LANDING_MANAGED_INSTALL", "1");
+                server.env(
+                    "AC_LANDING_SYSTEMD_RUN",
+                    self.directory.path().join("fake-systemd-run"),
+                );
+                server.env(
+                    "AC_LANDING_SYSTEMCTL",
+                    self.directory.path().join("fake-systemctl"),
+                );
+                server.env("AC_STORE", &self.store);
+                let path = format!(
+                    "{}:{}",
+                    self.directory.path().join("bin").display(),
+                    std::env::var("PATH").unwrap_or_default()
+                );
+                server.env("PATH", path);
+            }
             server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
             let mut child = server
                 .args(["workspace", "serve"])

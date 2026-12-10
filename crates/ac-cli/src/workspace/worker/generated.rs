@@ -13,6 +13,38 @@ pub fn trust_remove(consented: bool, owned: bool, unchanged: bool) -> bool {
     (!consented && owned) && unchanged
 }
 
+/// A waiting sortie or explicitly requested reported repair may be restarted only after an
+/// authorized newer message, once its old worker is gone. A registered next name is not retried.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn resume(eligible: bool, newer: bool, held: bool, registered: bool) -> bool {
+    ((eligible && newer) && !held) && !registered
+}
+
+/// Two attempts for one exact report and trigger, reset only by a changed basis.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn retry_allowed(same_basis: bool, attempts: u64) -> bool {
+    !same_basis || (attempts < 2)
+}
+
+/// Definite no-window failures are retried with a bounded delay.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn retry_delay(failures: u64) -> u64 {
+    if failures < 2 {
+        2
+    } else {
+        8
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn retry_due(now: u64, deadline: u64) -> bool {
+    deadline <= now
+}
+
 /// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 /// whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
 /// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
@@ -237,6 +269,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "retry_allowed" => retry_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "retry_delay" => retry_delay(Case::read(&args[0])).show(),
+        "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),

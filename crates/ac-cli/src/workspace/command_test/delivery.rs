@@ -28,14 +28,15 @@ struct Stand {
     observations: usize,
     draft: String,
     screen: String,
+    quota_exhausted: bool,
     posts: Vec<(bool, u16, Value)>,
 }
 
 #[derive(Clone)]
-struct Overlord(Arc<Mutex<Stand>>);
+pub(super) struct Overlord(Arc<Mutex<Stand>>);
 
 impl Overlord {
-    fn start(w: &Workspace, panes: Vec<Value>) -> Self {
+    pub(super) fn start(w: &Workspace, panes: Vec<Value>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         std::fs::write(w.directory.path().join("overlord"), base).unwrap();
@@ -83,6 +84,15 @@ impl Overlord {
             (200, json!({"text":stand.screen}))
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":[]}))
+        } else if head.starts_with("get /api/quotas ") {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64;
+            (
+                200,
+                json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":if stand.quota_exhausted { 0 } else { 75 }}]}]}),
+            )
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {
@@ -132,8 +142,11 @@ impl Overlord {
     fn screen(&self, value: &str) {
         self.0.lock().unwrap().screen = value.to_owned();
     }
-    fn set(&self, panes: Vec<Value>) {
+    pub(super) fn set(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().panes = panes;
+    }
+    pub(super) fn quota_exhausted(&self, exhausted: bool) {
+        self.0.lock().unwrap().quota_exhausted = exhausted;
     }
     fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);
@@ -152,7 +165,7 @@ impl Overlord {
             (self.0.lock().unwrap().waiting > 0).then_some(())
         });
     }
-    fn posts(&self, status: u16) -> Vec<Value> {
+    pub(super) fn posts(&self, status: u16) -> Vec<Value> {
         let posts = &self.0.lock().unwrap().posts;
         assert!(posts.iter().all(|post| post.0), "every request is marked");
         let chosen = posts.iter().filter(|post| post.1 == status);
@@ -169,7 +182,7 @@ impl Overlord {
     }
 }
 
-fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
+pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
     let mut pane = json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1});
     for (key, value) in more.as_object().into_iter().flatten() {
         pane[key] = value.clone();
@@ -177,7 +190,7 @@ fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value
     pane
 }
 
-fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(found) = ready() {
@@ -187,6 +200,9 @@ fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[path = "worker_helpers.rs"]
+pub(super) mod worker_helpers;
 
 fn receiver(w: &Workspace, word: &str) -> Value {
     until(word, || {
