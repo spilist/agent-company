@@ -28,6 +28,7 @@ pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 mod images;
+mod landing;
 mod lifecycle;
 mod links;
 mod operations;
@@ -63,6 +64,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("delivery", delivery::generated::rule),
             ("wiki", wiki::generated::rule),
             ("worker", worker::generated::rule),
+            ("landing", landing::generated::rule),
             ("rotation", worker::rotation_generated::rule),
             ("workspace", generated::rule),
             ("compose", drafts::generated::rule),
@@ -171,6 +173,28 @@ pub fn run(args: &[String]) -> Result<()> {
         ["watch", tail @ ..] => watch::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
+        ["landing-github-provider"] => landing::github_provider::run()?,
+        ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
+            Path::new(store),
+            Path::new(checkout),
+            commit,
+            Path::new("make"),
+        )?,
+        ["landing-install-start", store, report, checkout, commit] => {
+            let unit = landing::installer::launch(
+                Path::new(store),
+                report,
+                Path::new(checkout),
+                commit,
+                &std::env::current_exe()?,
+                Path::new("systemd-run"),
+            )?;
+            println!("{unit}");
+        }
+        ["landing-install-status", store] => print(&landing::installer::status(
+            Path::new(store),
+            Path::new("systemctl"),
+        )?)?,
         #[cfg(unix)]
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;

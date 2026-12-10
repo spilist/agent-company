@@ -173,6 +173,7 @@ model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)
 	$(call TLC,$(JOURNAL_SPEC_DIR),delivery,Delivery)
 	$(call TLC,$(JOURNAL_SPEC_DIR),rotation,Rotation)
+	$(call TLC,$(JOURNAL_SPEC_DIR),continuation,Continuation)
 	$(call TLC,$(JOURNAL_SPEC_DIR),terminal-open,TerminalOpen)
 	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
 	$(MAKE) broken-models SPECS="$(JOURNAL_SPEC_DIR) $(SLOT_SPEC_DIR)"

@@ -1,0 +1,27 @@
+Independent design reviews of [Automatic Worker Continuation](<../Automatic Worker Continuation.md>), requested before implementation. Both reviewed the same original snapshot, SHA-256 `b47809cd44db58923b33aa256dad65cc6906a83a5c58e1de59e0c884ccc9321d`, retained as `docs/design/Automatic Worker Continuation.md` at Git commit `2eece20` (`git show 2eece20:'docs/design/Automatic Worker Continuation.md'`). The revised design is a different subject and these verdicts do not approve it.
+
+- `/root/design_intent_review`: **BLOCK**. The proposal did not specify an authorized transition from a reported task to rework, the actor, execution of `make upgrade`, or qualification of the production provider. The revised design specifies main-authenticated, report-fenced rework, the installation boundary and that no production provider is qualified. The implementation and its authorization boundary still need verification.
+- `/root/design_safety_review`: **BLOCK**. The proposal did not establish a total order for waits and comments; did not fence report repair, cancellation and the prior commit; and did not establish crash recovery, bounded retention, or real identities and compare-and-set in fake-process tests. The reviewer did not read the full implementation or a production provider. The revised design specifies shared request-receipt ordering, fail-closed legacy cases, report identity and task/thread fences, and retry reconciliation. The exact prior commit must reach the rework worker, and bounded retention, cancellation races, crash recovery, and real identity and compare-and-set at process boundaries remain to be demonstrated.
+
+Both reviewers' findings were sent to the implementers. A fresh review of the final implementation and its exact design is required; this record does not assert either that these findings are fixed in code or that a production integration is safe to enable.
+
+Two independent shipment reviews examined commit `e6ee674` (`Add automatic worker continuation and landing prototype`). Neither verdict applies to subsequent uncommitted changes.
+
+- `/root/shipment_safety`: **BLOCK**. Systemd commands could block without a bound; changing the active report could wedge the landing lane; an asynchronous install could race cancellation; an unrelated worker error could prevent another task from resuming; a wait could lose a committed checkpoint. The review also found no TLA+ model, identity decisions in handwritten code, and no GitHub provider.
+- `/root/shipment_intent`: **BLOCK**. The reviewed candidate lacked a GitHub provider; early assessment could strand the lane; systemd calls could block; core decisions remained outside Lean; and the resume test stopped before the new worker took the task.
+
+Implementers report candidate changes for bounded subprocesses, a durable installation fence, progress when stale pending work is cancelled, checkpointed waits, per-worker failure isolation, expanded tests, Lean identity decisions and a TLA+ model. These are subsequent changes, not evidence that either reviewer approved them; they still require checks and independent review of the exact final candidate. A production GitHub integration remains unfinished and unqualified. The uncommitted presence of an adapter does not establish its provider guarantees, current-base conditional merge, installation or recovery behavior. No full verification result or end-to-end production observation is asserted here.
+
+Two further independent shipment reviews examined commit `f0b3284` (`Fence automatic continuation and qualify queue landing`):
+
+- `/root/final_safety`: **BLOCK**. An uncertain enqueue followed by removal could race reconciliation; event decisions needed Lean placement; and the main-authority boundary needed clarification.
+- `/root/final_intent`: **BLOCK**. The provider's repository scope, repeated use of an untaken worker name, and the installer's execution environment needed correction.
+
+Implementers report subsequent candidate fixes and tests covering enqueue/removal recovery, modeled event selection, authority and repository scoping, durable bounded worker-name reservations, and installer environment. Those changes are later than the reviewed commit; the reviewers have not independently approved them here, and the reported tests do not establish production qualification. The actual GitHub merge queue and systemd installation remain unverified, and a managed-install process test timeout remains unexplained. A fresh review and successful checks of the exact final candidate are still needed.
+
+Two independent final reviews examined commit `466b92b`:
+
+- `/root/last_safety`: **BLOCK**. An accepted queue entry removed before its first observation leaves the enqueue outcome unknown and fenced, so automatic repair does not proceed.
+- `/root/last_intent`: **BLOCK**. The same immediate-removal scenario was reproduced in a test and leaves the requested automatic repair unmet. The review also found that transient launch failures consumed retry attempts.
+
+The GitHub adapter's observed `RemovedFromMergeQueueEvent` does not identify the queue entry, so it cannot safely resolve the ambiguous enqueue using that event alone. The resume implementer reports a subsequent fix for transient launch failures and a passing quota-recovery process test; that change is later than the reviewed commit and is not independent approval. The immediate-removal issue remains unresolved, and the task is not complete.

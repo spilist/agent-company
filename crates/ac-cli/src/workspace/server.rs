@@ -22,9 +22,11 @@ use std::{
 };
 use tower_http::{compression::CompressionLayer, services::ServeDir};
 
+mod clock;
 mod drafts;
 pub(super) mod identity;
 mod push;
+use clock::every;
 mod repo_files;
 mod sidebar;
 mod terminal;
@@ -121,6 +123,16 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
     push::start(state.clone());
+    let worker_endpoint = format!("http://{address}/agent-company");
+    every(
+        2,
+        state.root.clone(),
+        "resume waiting workers",
+        move |store| super::worker::resume::configured(store, &worker_endpoint),
+    );
+    every(2, state.root.clone(), "integrate reported work", |store| {
+        super::landing::supervisor::configured(store)
+    });
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
@@ -179,34 +191,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .await
     })?;
     Ok(())
-}
-
-fn every(
-    seconds: u64,
-    store: PathBuf,
-    work: &'static str,
-    pass: impl Fn(&Path) -> Result<Option<Duration>> + Send + 'static,
-) {
-    std::thread::spawn(move || {
-        let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
-        loop {
-            let (revision, now) = (storage::revision(&store).ok(), SystemTime::now());
-            if revision.is_none()
-                || rest.is_none_or(|(seen, since, until)| {
-                    seen != revision || now < since || until.is_some_and(|until| now >= until)
-                })
-            {
-                rest = match pass(&store) {
-                    Ok(wait) => wait.map(|wait| (revision, now, now.checked_add(wait))),
-                    Err(error) => {
-                        eprintln!("Agent Company could not {work}: {error}");
-                        None
-                    }
-                };
-            }
-            std::thread::sleep(Duration::from_secs(seconds));
-        }
-    });
 }
 
 async fn authenticate(

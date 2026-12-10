@@ -42,6 +42,37 @@ test('repository drawer reads a real file through the workspace server', async (
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Project files' });
     await drawer.getByRole('button', { name: 'README.md' }).click();
+    await expect(drawer.locator('.markdown')).toContainText('live workspace');
+    await drawer.getByRole('button', { name: 'Source' }).click();
     await expect(drawer.locator('pre')).toContainText('live workspace');
+    await drawer.getByRole('button', { name: 'Preview' }).click();
+    await expect(drawer.locator('.markdown')).toContainText('live workspace');
+  } finally { await f.close(); }
+});
+
+test('phone search opens a nested image preview', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.route('**/api/repo-files?*', async route => {
+      const url = new URL(route.request().url());
+      const entries = url.searchParams.get('q') === 'logo' ? [{ name: 'logo.png', rel: 'docs/logo.png', path: 'docs/logo.png', is_dir: false, previewable: true }] : [];
+      await route.fulfill({ json: { dir: '', entries } });
+    });
+    await page.route('**/api/repo-file?*', async route => {
+      expect(new URL(route.request().url()).searchParams.get('path')).toBe('docs/logo.png');
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aV8AAAAASUVORK5CYII=', 'base64');
+      await route.fulfill({ json: { image: [...png], mime: 'image/png' } });
+    });
+    await f.connect(page);
+    await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Project files' });
+    await drawer.getByRole('searchbox', { name: 'Search files' }).fill('logo');
+    await drawer.getByRole('button', { name: 'docs/logo.png' }).click();
+    const image = drawer.getByRole('img', { name: 'docs/logo.png' });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(1);
   } finally { await f.close(); }
 });
