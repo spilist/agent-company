@@ -29,6 +29,7 @@ struct Stand {
     draft: String,
     screen: String,
     quota_exhausted: bool,
+    extensions: Vec<Value>,
     posts: Vec<(bool, u16, Value)>,
 }
 
@@ -83,7 +84,7 @@ impl Overlord {
         } else if head.starts_with("get /api/screen?") {
             (200, json!({"text":stand.screen}))
         } else if head.starts_with("get /api/capabilities ") {
-            (200, json!({"extensions":[]}))
+            (200, json!({"extensions":stand.extensions}))
         } else if head.starts_with("get /api/quotas ") {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -113,8 +114,13 @@ impl Overlord {
                 .unwrap();
                 return;
             }
-            let record = format!("{}/tree/.worker/worker.json", sent["cwd"].as_str().unwrap());
-            let record = std::fs::read_to_string(record).ok();
+            let root = sent["cwd"].as_str().unwrap();
+            let record = [
+                format!("{root}/tree/.worker/worker.json"),
+                format!("{root}/.worker/worker.json"),
+            ]
+            .into_iter()
+            .find_map(|path| std::fs::read_to_string(path).ok());
             stand
                 .posts
                 .push((true, 201, json!({"sent":sent,"record":record})));
@@ -147,6 +153,9 @@ impl Overlord {
     }
     pub(super) fn quota_exhausted(&self, exhausted: bool) {
         self.0.lock().unwrap().quota_exhausted = exhausted;
+    }
+    pub(super) fn extensions(&self, extensions: Vec<Value>) {
+        self.0.lock().unwrap().extensions = extensions;
     }
     fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);
@@ -434,7 +443,7 @@ mod hook;
 mod idle;
 
 #[test]
-fn upgrade_delivers_the_missed_main_message_but_not_the_one_the_worker_read() {
+fn upgrade_delivers_the_missed_commander_message_but_not_own_messages() {
     let (mut w, stand, thread) = started(vec![]);
     w.apply("register-b", "commander", json!({"operation":"register","session":"worker-b","engine":"codex","provider_session":"fixture-b","label":"worker-b"}));
     for id in ["worker-a", "worker-b"] {
@@ -482,6 +491,7 @@ fn upgrade_delivers_the_missed_main_message_but_not_the_one_the_worker_read() {
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     let delivered = stand.post(200, 0);
     let text = delivered["text"].as_str().unwrap();
-    assert!(text.contains("Missed by worker"), "{text}");
+    assert!(text.contains("First line"), "{text}");
+    assert!(!text.contains("Missed by worker"), "{text}");
     assert!(!text.contains("Already seen by worker"), "{text}");
 }

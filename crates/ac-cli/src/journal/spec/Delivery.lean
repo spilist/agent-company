@@ -38,6 +38,12 @@ def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assi
 theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
     recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
 
+/-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
+def notOwn (actor recipient : String) : Bool := !(actor == recipient)
+
+theorem an_own_message_is_never_delivered (actor recipient : String) (h : actor = recipient) :
+    notOwn actor recipient = false := by simp [notOwn, h]
+
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -337,6 +343,7 @@ rust_module rules where
   emit_fn due
   emit_fn automated
   emit_fn recipientEligible
+  emit_fn notOwn
   emit_fn runs
   emit_fn isIdle
   emit_type Pane

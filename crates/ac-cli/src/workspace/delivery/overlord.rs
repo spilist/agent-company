@@ -72,10 +72,18 @@ pub fn quotas(base: &str) -> Result<Value> {
 }
 
 pub fn muse_available(base: &str) -> Result<bool> {
+    extension_available(base, "muse")
+}
+
+pub fn opencode_available(base: &str) -> Result<bool> {
+    extension_available(base, "opencode")
+}
+
+fn extension_available(base: &str, id: &str) -> Result<bool> {
     let caps: Value = read(base, "capabilities")?;
     Ok(caps["extensions"].as_array().is_some_and(|extensions| {
         extensions.iter().any(|e| {
-            e["id"] == "muse"
+            e["id"] == id
                 && e["kind"] == "agent"
                 && e["builtin"] == false
                 && e["enabled"] == true

@@ -97,7 +97,7 @@
         <button class="note-content" aria-label={`Open conversation: ${threadTitle(data, thread)}`} aria-pressed={selected === thread.id} onclick={() => open(thread.id)}>
           <h3>{shortTitle}</h3>
           <InputStatus {data} {thread} {connected} {pending} {busy} compact />
-          <div class="kept-slot">{#if kept(thread.id)}<p class="kept">{kept(thread.id)} {written.toLowerCase()}</p>{/if}</div>
+          {#if kept(thread.id)}<p class="kept">{kept(thread.id)} {written.toLowerCase()}</p>{/if}
           {#if sharedQuestion}<p class="affected">Shared choice · {sharedQuestion.affects.length} affected · inspect ↗</p>{/if}
           {#if frame || continuation || (recent && normalized !== title)}<p class="summary">{preview}</p>{/if}
             {#if frame}<p class="next"><span>{thread.interpretation?.current ? 'NEXT' : 'EARLIER INTERPRETATION'}</span> {frame.next}</p>{/if}
@@ -112,7 +112,6 @@
 <style>
   .board { width: 100%; max-width: 100%; flex: 0 0 auto; }
   .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: var(--fs-ui); white-space: nowrap; color: var(--fg); text-decoration: underline; }.new-note { margin: 0 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
-  .kept-slot { min-height: 1.4em; }
   .board-line { margin: 4px 0 10px; padding: 0 10px 6px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: var(--fs-ui); }.notes { position: relative; min-height: 320px; }
   .note { position: absolute; width: 238px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 1px; box-shadow: 2px 3px 5px oklch(0 0 0 / .22); overflow: hidden; }.note.needs-attention { border-left: 5px solid var(--need); background: var(--need-bg); }.chosen { background: var(--row); outline: 2px solid var(--fg); outline-offset: 2px; }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: var(--fg-muted); font-size: var(--fs-meta); line-height: 15px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-l); }.needs-attention .status { color: var(--need); border-color: var(--need); font-weight: 600; }.grip { background: transparent; padding: 2px 4px; color: var(--dim); cursor: grab; touch-action: none; }

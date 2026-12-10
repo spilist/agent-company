@@ -144,6 +144,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             label,
         } => authority::register(db, session, engine, provider_session, label, at),
         Command::Wip { .. } => super::wip::execute(db, request, at),
+        Command::Retro { .. } => super::retro::execute(db, request),
         Command::Open {
             title,
             body,
@@ -386,7 +387,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 [thread],
                 |row| row.get(0),
             )?;
-            if u64::try_from(current)? != *generation {
+            if !generated::assign_wins(*generation, u64::try_from(current)?) {
                 return Err("Assignment generation changed; read it again".into());
             }
             if let Target::Task { id } = threads::target(db, thread)? {
@@ -434,7 +435,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
-            Ok(json!({"thread":thread,"session":session,"generation":generation+1}))
+            Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     }
 }
