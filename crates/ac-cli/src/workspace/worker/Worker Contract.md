@@ -17,7 +17,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Whose authority
 
 `start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
-`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`.
+`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`. Before closing the pane or releasing the slot, it returns conversations still assigned to the worker to the current main, using the starter’s manage authority and a generation check; the return changes no task revision or report. A changed route or a failed return leaves the slot held for another pass.
 Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
 Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
 The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.

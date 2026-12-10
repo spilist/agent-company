@@ -3,7 +3,7 @@ import Translate
 namespace AcWorkspace
 
 inductive Action where
-  | register | grant | revoke | open | discuss | context | comment | assign | take
+  | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
   | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository
   deriving Repr, DecidableEq
@@ -19,7 +19,7 @@ inductive Capability where
   deriving Repr, DecidableEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
-  .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
+  .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
@@ -33,7 +33,7 @@ def required : Action → List Guard
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .revise | .cancel | .hold | .repository => [.manage]
+  | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository => [.manage]
   | .comment | .acknowledge => [.participant]
   | .observe => [.session]
   | .amend => [.participant, .author]
@@ -86,6 +86,20 @@ theorem administration_passes_exactly_register_grant_and_revoke (action : Action
     allowed action (administration evidence) = true ↔
       action = .register ∨ action = .grant ∨ action = .revoke := by
   cases action <;> simp [allowed, required, administration]
+
+/-- A recorded ended worker grant can recover its task route only if no later assignment
+supersedes the end. The identity and scoped grant are facts read from the store. -/
+def recoverWorkerRoute (worker scopeMatches ended laterAssignment : Bool) : Bool :=
+  worker && scopeMatches && ended && !laterAssignment
+
+theorem recovery_never_overrides_a_later_assignment (worker scopeMatches ended : Bool) :
+    recoverWorkerRoute worker scopeMatches ended true = false := by simp [recoverWorkerRoute]
+
+/-- A return is valid only for the session and route generation the caller observed. -/
+def returnRoute (sameSession sameGeneration : Bool) : Bool := sameSession && sameGeneration
+
+theorem return_never_overrides_a_changed_route (sameSession : Bool) :
+    returnRoute sameSession false = false := by simp [returnRoute]
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
@@ -187,7 +201,7 @@ theorem routine_summary_without_independent_review : reviewReady 0 0 false = tru
 def Action.name : Action → String
   | .register => "Register" | .grant => "Grant" | .revoke => "Revoke" | .open => "Open"
   | .discuss => "Discuss" | .context => "Context" | .comment => "Comment" | .assign => "Assign"
-  | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
+  | .returnThread => "ReturnThread" | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
@@ -237,6 +251,7 @@ def Action.fields : Action → List (String × String)
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
+  | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .wait => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool")]
@@ -365,6 +380,8 @@ rust_module rules where
   emit_fn reserved
   emit_fn sessionActor
   emit_fn actingStands
+  emit_fn recoverWorkerRoute
+  emit_fn returnRoute
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible

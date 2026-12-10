@@ -3,6 +3,15 @@ use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+pub(super) fn upgrade_from_15(w: &mut Workspace) {
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("DROP TABLE workspace_returns; PRAGMA user_version=15;")
+        .unwrap();
+    drop(db);
+    w.start();
+}
+
 fn fixture(root: &Path, input: &Value) {
     fs::create_dir_all(root).unwrap();
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
@@ -85,7 +94,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         for table in [
             "missions",

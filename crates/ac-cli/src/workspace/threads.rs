@@ -131,6 +131,39 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
     )?;
     Ok(())
 }
+/// Returns the observed route to main without revising the task or invalidating its report.
+pub fn return_to_main(
+    db: &Connection,
+    thread: &str,
+    generation: u64,
+    session: &str,
+) -> Result<serde_json::Value> {
+    let main = super::lifecycle::main_session(db)?;
+    let (current_session, current_generation): (Option<String>, i64) = db.query_row(
+        "SELECT session,generation FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if !super::generated::return_route(
+        current_session.as_deref() == Some(session),
+        u64::try_from(current_generation)? == generation,
+    ) {
+        return Err("Conversation route changed; read it before returning it".into());
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) SELECT id,session,COALESCE((SELECT MAX(sequence) FROM workspace_comments WHERE thread=?1),0) FROM workspace_threads WHERE id=?1 AND generation=?2 AND session=?3",
+        params![thread, i64::try_from(generation)?, session],
+    )?;
+    let changed = db.execute(
+        "UPDATE workspace_threads SET session=?4,route_role='main',generation=generation+1 WHERE id=?1 AND generation=?2 AND session=?3",
+        params![thread, i64::try_from(generation)?, session, main],
+    )?;
+    if changed != 1 {
+        return Err("Conversation route changed; read it before returning it".into());
+    }
+    Ok(serde_json::json!({"thread":thread,"session":main,"generation":generation+1}))
+}
+
 pub fn initial_route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()> {
     let target = self::target(db, thread)?;
     let explicit = session.map(String::from).or({

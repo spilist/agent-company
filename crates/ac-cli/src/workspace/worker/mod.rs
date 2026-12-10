@@ -222,6 +222,30 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
         client::acting_call(endpoint, by, proof, "commands", Some(&request))
     };
     let apply = |key: &str, command: Value| send(&admin, key, acting, command);
+    let return_threads = || -> Result<()> {
+        for thread in view["threads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|thread| thread["session"] == name)
+        {
+            let thread_id = thread["id"]
+                .as_str()
+                .ok_or("Conversation has no identity")?;
+            let generation = thread["generation"]
+                .as_u64()
+                .ok_or("Conversation has no generation")?;
+            let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
+            let digest = crate::storage::digest(thread_id.as_bytes());
+            send(
+                starter,
+                &format!("return-{}-{generation}", &digest[..16]),
+                None,
+                command,
+            )?;
+        }
+        Ok(())
+    };
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {
@@ -263,9 +287,11 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
+            return_threads()?;
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
+            return_threads()?;
             if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
                 apply(
                     "revoke",
