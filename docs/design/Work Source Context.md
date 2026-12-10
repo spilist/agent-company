@@ -51,6 +51,8 @@ For a linked `work` basis, the read projection may propose each message version 
 
 An isolated Claude Code 2.1.341 print session used one approved real-provider turn with a $0.05 client budget. Its PreToolUse hook reported a prompt ID matching the transcript user event and a tool-use ID matching the transcript tool invocation. The hook's updated Bash input took effect, and the provider reported $0.001814 cost. The probe expanded shell variables before its temporary assignments, so its empty output does not establish that the child received either ID. This single sequential invocation says nothing about queued input, concurrency, resume or rewinds, and does not qualify automatic linkage. The earlier local mock is a separate observation, not proof of real-provider behavior.
 
+A later isolated Claude Code 2.1.341 print probe used the corrected environment assignment with a $0.01 client budget. The hook's `prompt_id` and `tool_use_id` matched the values printed by the Bash child; reported cost was $0.00138434. A second probe asked for two parallel Bash calls: both hook records had the same prompt ID and different tool IDs, and each child independently appended the matching pair to a file. The provider reported $0.00156468 for that probe. These observations establish the carrier in these invocations, not queued-input behavior, transcript lineage, or that the calls actually overlapped in time. With the earlier $0.001814 call, reported spend totals $0.00476302.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
