@@ -229,6 +229,7 @@ test: .tools/lib/tla2tools.jar
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
 verify:
+	@mkdir -p target; date +%s > target/perf-verify-start
 	@echo "== Doctor =="; time $(MAKE) doctor
 	@echo "== Lean =="; time $(MAKE) formal
 	@echo "== Hooks and cargo build =="; time $(MAKE) hook-test context-hook-build
@@ -251,3 +252,4 @@ verify:
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural
 	@echo "== Web verification =="; time $(MAKE) web-verify
+	@start=$$(cat target/perf-verify-start 2>/dev/null || echo 0); end=$$(date +%s); mkdir -p target; printf '{"at":"%s","verify_wall_s":%s}\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$((end - start))" > target/perf-verify.json; echo "perf verify wall $$((end - start))s -> target/perf-verify.json"

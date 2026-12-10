@@ -41,27 +41,30 @@ function readHistory() {
 }
 
 function ciMedians() {
+  // Only the current window is fetched live; the previous window for the gate
+  // comes from the history samples themselves, so a fold stays one list call
+  // plus one view per current-window run.
   const list = JSON.parse(execFileSync('gh', ['run', 'list', '--repo', REPO, '--limit', '400', '--json', 'databaseId,status,createdAt'], { encoding: 'utf8', cwd: ROOT }));
   const now = Date.now();
-  const buckets = { d24: [], prev: [] };
+  const rows = [];
   for (const run of list.filter(r => r.status === 'completed')) {
-    const age = now - new Date(run.createdAt).getTime();
-    const bucket = age <= DAY ? 'd24' : age <= 2 * DAY ? 'prev' : null;
-    if (!bucket) continue;
+    // A fresh fold covers the newest window; cap the per-run views so the
+    // fold inside `ac workspace look` stays well inside the capture budget.
+    if (rows.length >= 80) break;
+    if (now - new Date(run.createdAt).getTime() > DAY) continue;
     const detail = JSON.parse(execFileSync('gh', ['run', 'view', String(run.databaseId), '--repo', REPO, '--json', 'createdAt,jobs'], { encoding: 'utf8', cwd: ROOT }));
     const jobs = (detail.jobs ?? []).filter(j => j.startedAt && j.completedAt);
     if (!jobs.length) continue;
     const first = Math.min(...jobs.map(j => new Date(j.startedAt).getTime()));
     const last = Math.max(...jobs.map(j => new Date(j.completedAt).getTime()));
-    buckets[bucket].push({ id: run.databaseId, queue: seconds(detail.createdAt, new Date(first).toISOString()), run: Math.round((last - first) / 1000) });
+    rows.push({ id: run.databaseId, queue: seconds(detail.createdAt, new Date(first).toISOString()), run: Math.round((last - first) / 1000) });
   }
-  const describe = rows => ({
+  return {
     queue_s: median(rows.map(r => r.queue)),
     run_s: median(rows.map(r => r.run)),
     n: rows.length,
     ids: rows.slice(0, 3).map(r => r.id),
-  });
-  return { d24: describe(buckets.d24), prev: describe(buckets.prev) };
+  };
 }
 
 function evaluate(history) {
@@ -79,6 +82,7 @@ function evaluate(history) {
     ['board_open_ms', latest.board_open_ms],
     ['key_ms', latest.key_ms],
     ['comment_ms', latest.comment_ms],
+    ['verify_s', latest.verify_s],
     ['ci_queue_s', latest.ci_queue_s],
     ['ci_run_s', latest.ci_run_s],
   ];
@@ -110,6 +114,8 @@ function newestPerfJson(arg) {
 function fold(perfPath) {
   const perf = JSON.parse(readFileSync(perfPath, 'utf8'));
   const ci = ciMedians();
+  const verifyPath = join(ROOT, 'target/perf-verify.json');
+  const verifyWall = existsSync(verifyPath) ? (JSON.parse(readFileSync(verifyPath, 'utf8')).verify_wall_s ?? null) : null;
   const history = readHistory();
   const sample = {
     at: perf.at ?? new Date().toISOString(),
@@ -117,10 +123,11 @@ function fold(perfPath) {
     board_open_ms: perf.boardOpenMs ?? null,
     key_ms: perf.keyVisibleMs ?? null,
     comment_ms: perf.commentMs ?? null,
-    ci_queue_s: ci.d24.queue_s,
-    ci_run_s: ci.d24.run_s,
-    ci_n: ci.d24.n,
-    ci_ids: ci.d24.ids,
+    verify_s: verifyWall,
+    ci_queue_s: ci.queue_s,
+    ci_run_s: ci.run_s,
+    ci_n: ci.n,
+    ci_ids: ci.ids,
   };
   history.samples = [...(history.samples ?? []), sample];
   const newest = new Date(sample.at).getTime();

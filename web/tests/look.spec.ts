@@ -52,7 +52,10 @@ test('look captures the installed build on a disposable copy and leaves the stor
     await symlink(assets, join(current, 'workspace'));
     const out = join(f.directory, 'captured');
     const before = await digest(f.store);
-    const look = execFileSync(binary, ['workspace', 'look', f.store, out], { encoding: 'utf8', cwd: resolve('..'), env: { ...process.env, AC_REPOSITORIES: f.repositories() } });
+    // The capture folds its perf.json into the trend history; keep a test
+    // fold out of the committed history file.
+    const history = join(f.directory, 'perf-history.json');
+    const look = execFileSync(binary, ['workspace', 'look', f.store, out], { encoding: 'utf8', cwd: resolve('..'), env: { ...process.env, AC_REPOSITORIES: f.repositories(), AC_PERF_HISTORY: history } });
     expect(look).toContain('Captured into');
     expect(await digest(f.store)).toEqual(before);
     const files = await readdir(out);

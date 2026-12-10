@@ -8,6 +8,7 @@
 // Machine-checkable product rules (Standing Decisions: no duplicate information,
 // squares only, numbers carry sources) are evaluated per screen and listed.
 import { chromium } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -248,7 +249,18 @@ async function main() {
     await browser.close();
   }
   const failed = report.screens.flatMap(s => s.rules.filter(r => !r.pass).map(r => `${s.screen} ${s.size}: ${r.rule} (${r.actual})`));
-  await writeFile(join(outdir, 'perf.json'), JSON.stringify({ at: new Date().toISOString(), ...perf }, null, 2));
+  const perfPath = join(outdir, 'perf.json');
+  await writeFile(perfPath, JSON.stringify({ at: new Date().toISOString(), ...perf }, null, 2));
+  // Fold the capture into the committed trend history hands free. A fold
+  // failure (offline GitHub, missing checkout file) never fails the capture;
+  // the watch check runs the fold's --check between captures.
+  try {
+    const folded = execFileSync('node', [join(import.meta.dirname, 'scripts/perf-trend.mjs'), perfPath], { encoding: 'utf8' });
+    console.log(`perf folded: ${folded.trim().split('\n')[0] ?? ''}`);
+  } catch (error) {
+    const stdout = error.stdout ? String(error.stdout).split('\n')[0] : '';
+    console.log(`perf fold skipped: ${error.message}${stdout ? ` (${stdout})` : ''}`);
+  }
   await writeFile(join(outdir, 'rules.json'), JSON.stringify(report, null, 2));
   const sections = report.screens.map(s => [`## ${s.screen} ${s.size}`, ...s.rules.map(r => `- ${r.pass ? 'pass' : 'FAIL'} ${r.rule}: ${r.actual}`)]);
   await writeFile(join(outdir, 'rules.md'), ['# Look rules', '', ...sections.flat()].join('\n') + '\n');

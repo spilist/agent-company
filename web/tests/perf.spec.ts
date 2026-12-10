@@ -85,7 +85,7 @@ test('the trend gate exits 1 exactly when a median crosses 1.5 times the previou
     updated_at: new Date().toISOString(),
   };
   const sample = (at: string, board: number) => ({
-    at, source: 'stand-in', board_open_ms: board, key_ms: 200, comment_ms: 600, ci_queue_s: 3, ci_run_s: 400, ci_n: 10, ci_ids: [1],
+    at, source: 'stand-in', board_open_ms: board, key_ms: 200, comment_ms: 600, verify_s: 300, ci_queue_s: 3, ci_run_s: 400, ci_n: 10, ci_ids: [1],
   });
   const now = Date.now();
   const prevAt = new Date(now - 36 * 3600_000).toISOString();

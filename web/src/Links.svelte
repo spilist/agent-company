@@ -15,7 +15,7 @@
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 ${seconds % 60}초` : `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds % 3600 / 60)}분`;
   const fmtMs = (ms: number | null) => ms === null ? 'no record' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
-  const perf = PERF as { samples?: { at: string; source: string; board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null; ci_n?: number | null }[]; alerts?: { metric: string; now: number; prev_median: number; ratio: number; at: string }[] };
+  const perf = PERF as { samples?: { at: string; source: string; board_open_ms?: number | null; key_ms?: number | null; comment_ms?: number | null; verify_s?: number | null; ci_queue_s?: number | null; ci_run_s?: number | null; ci_n?: number | null }[]; alerts?: { metric: string; now: number; prev_median: number; ratio: number; at: string }[] };
   const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
@@ -122,6 +122,7 @@
       <p class="item"><span>Board open</span><span>{fmtMs(latest.board_open_ms ?? null)}</span></p>
       <p class="item"><span>Key input visible</span><span>{fmtMs(latest.key_ms ?? null)}</span></p>
       <p class="item"><span>Comment delivered</span><span>{fmtMs(latest.comment_ms ?? null)}</span></p>
+      <p class="item"><span>make verify wall</span><span>{fmt(latest.verify_s ?? null)}</span></p>
       <p class="item"><span>CI queue and run medians</span><span>{fmt(latest.ci_queue_s ?? null)} · {fmt(latest.ci_run_s ?? null)}{latest.ci_n ? ` · ${latest.ci_n} runs` : ''}</span></p>
       {#if (perf.alerts?.length ?? 0) > 0}
         {#each perf.alerts as alert (alert.metric)}
