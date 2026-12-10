@@ -335,4 +335,7 @@ pub struct View {
     pub idle_offer: super::idle_offer::IdleOffer,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
+    /// The returning main's one-place briefing: valid, superseded and uncertain
+    /// commander instructions, with open work, promises and waiting reports.
+    pub main_brief: super::brief::Brief,
 }

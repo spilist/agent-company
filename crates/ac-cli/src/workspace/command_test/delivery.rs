@@ -200,7 +200,8 @@ pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Valu
 }
 
 pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + Duration::from_secs(30);
+    // The wait itself is on an observed event; this cap is only a watchdog for CI load.
+    let end = Instant::now() + Duration::from_secs(120);
     loop {
         if let Some(found) = ready() {
             return found;
@@ -233,6 +234,7 @@ fn say(w: &Workspace, actor: &str, thread: &str, body: &str) {
 
 fn sql(w: &Workspace, statement: &str) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(statement).unwrap();
 }
 

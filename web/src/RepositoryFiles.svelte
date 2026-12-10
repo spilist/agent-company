@@ -59,7 +59,7 @@
   @keyframes files-in-phone { from { transform: translateY(100%); } to { transform: none; } }
   .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: min(560px, 100vw); height: calc(100dvh - var(--workspace-top, 0px)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); animation: files-in .18s ease-out; }
   header { display: flex; align-items: center; gap: 8px; }
-  header button { min-height: 44px; padding: 0 10px; }
+  header button { min-height: 44px; min-width: 44px; padding: 0 10px; }
   header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .panel-top { flex: none; }
   .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,7 +68,7 @@
   .drawer-empty { margin: 0; padding: 20px 14px; color: var(--dim); }.drawer-row { flex: none; display: flex; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
   .row-main { width: 100%; gap: 8px; padding: 6px 12px; text-align: left; color: var(--fg); background: none; font: var(--fs-ui) var(--mono); }.row-main:active { background: var(--row); }.row-main.muted { color: var(--dim); opacity: .55; }
   .row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.dir-ic { flex: none; width: 14px; color: var(--work); }.file-ic { flex: none; width: 14px; color: var(--dim); text-align: center; }.dir-up { color: var(--dim); }
-  .search-bar { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
+  .search-bar { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; min-height: var(--tap); padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
   footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }
   .changes { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--fg); font: var(--fs-ui) var(--mono); text-decoration: underline; white-space: nowrap; }
   .preview img { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }

@@ -264,6 +264,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
+    let main_brief = super::brief::project(&tx, &journal)?;
     Ok(View {
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
@@ -297,6 +298,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         wip: super::wip::view(&tx)?,
         idle_offer,
         retro: super::retro::view(&tx)?,
+        main_brief,
     })
 }
 
