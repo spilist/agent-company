@@ -4,7 +4,6 @@
 570 crates/ac-cli/src/conversations/sources.rs
 528 crates/ac-cli/src/conversations/spec/Containers.lean
 526 crates/ac-cli/src/conversations/tests.rs
-962 crates/ac-cli/src/workspace/command_test.rs
-614 crates/ac-cli/src/workspace/command_test/worker.rs
-521 crates/ac-cli/src/workspace/worker/mod.rs
+965 crates/ac-cli/src/workspace/command_test.rs
+503 crates/ac-cli/src/workspace/worker/mod.rs
 503 vendor/overlord/src/files.rs
