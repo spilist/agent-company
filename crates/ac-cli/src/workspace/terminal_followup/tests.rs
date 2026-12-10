@@ -5,6 +5,8 @@ fn fixture() -> Connection {
     db.execute_batch("CREATE TABLE tasks(id TEXT,document TEXT); CREATE TABLE workspace_threads(id TEXT,target TEXT,session TEXT); CREATE TABLE workspace_tool_claims(task TEXT,provider_session TEXT,tool_id TEXT); CREATE TABLE workspace_tool_receipts(token TEXT,actor TEXT,provider_session TEXT,tool_id TEXT,transcript TEXT,command_digest TEXT); INSERT INTO tasks VALUES('t','{\"state\":{\"phase\":\"running\"}}'); INSERT INTO workspace_threads VALUES('thread','{\"kind\":\"task\",\"id\":\"t\"}','worker'); INSERT INTO workspace_tool_claims VALUES('t','p','tool-old'); INSERT INTO workspace_tool_receipts VALUES('new','main','p','tool-new','/tmp/fixture','digest');").unwrap();
     db.execute_batch(include_str!("../terminal_followup.sql"))
         .unwrap();
+    db.execute_batch(include_str!("../terminal_followup_compact.sql"))
+        .unwrap();
     db
 }
 
@@ -132,4 +134,47 @@ fn capacity_unknown_can_be_acknowledged_but_a_later_miss_refences() {
     record_overflow(&db).unwrap();
     assert!(!report_clear(&db, root.path(), "t", "worker").unwrap());
     assert!(acknowledge(&db, root.path(), "t", "overflow", "worker", None, digest).is_err());
+}
+
+#[test]
+fn full_capacity_compacts_only_acknowledged_history_and_admits_next_candidate() {
+    let db = fixture();
+    db.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4096) INSERT INTO workspace_terminal_followups(id,task,invocation_token,source_actor,provider_session,prior_tool,later_tool,transcript,command_digest,state,source_digest) SELECT 'f'||i,'t','token'||i,'main','p','old','later','/tmp/x','digest','unknown','ack' FROM n; INSERT INTO workspace_terminal_followup_receivers(followup,session,acknowledged_digest) SELECT id,'worker','ack' FROM workspace_terminal_followups; UPDATE workspace_terminal_followup_receivers SET acknowledged_digest=NULL WHERE followup='f1';").unwrap();
+    enqueue(&db, "new").unwrap();
+    let (count,retained,compacted): (i64,bool,i64) = db.query_row("SELECT (SELECT count(*) FROM workspace_terminal_followups), EXISTS(SELECT 1 FROM workspace_terminal_followups WHERE id='f1'),(SELECT count FROM workspace_terminal_followup_compacted WHERE task='t')",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(count, 4096);
+    assert!(retained, "unacknowledged observations are never compacted");
+    assert_eq!(compacted, 1);
+    assert!(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_terminal_followups WHERE invocation_token='new')",[],|r|r.get::<_,bool>(0)).unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let value = read(&db, root.path(), "t", "compacted", "worker").unwrap();
+    assert_eq!(value["state"], "unknown");
+    assert!(
+        value["reason"]
+            .as_str()
+            .unwrap()
+            .contains("individual history is unavailable")
+    );
+    let digest = value["digest"].as_str().unwrap();
+    acknowledge(&db, root.path(), "t", "compacted", "worker", None, digest).unwrap();
+    assert!(!compact::outstanding(&db, "t", "worker").unwrap());
+}
+
+#[test]
+fn migration_purges_unscoped_later_text_and_revalidates_coverage() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../terminal_followup.sql"))
+        .unwrap();
+    db.execute("INSERT INTO workspace_terminal_followups(id,task,invocation_token,source_actor,provider_session,prior_tool,later_tool,transcript,command_digest,state,source_digest,source) VALUES('f','t','token','main','p','old','later','/tmp/x','command','ready','digest','sensitive secret')",[]).unwrap();
+    db.execute(
+        "INSERT INTO workspace_terminal_followup_heads VALUES('t','p','later')",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(include_str!("../terminal_followup_compact.sql"))
+        .unwrap();
+    let (state,source,heads):(String,Option<String>,i64)=db.query_row("SELECT state,source,(SELECT count(*) FROM workspace_terminal_followup_heads) FROM workspace_terminal_followups WHERE id='f'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(state, "pending");
+    assert_eq!(source, None);
+    assert_eq!(heads, 0);
 }

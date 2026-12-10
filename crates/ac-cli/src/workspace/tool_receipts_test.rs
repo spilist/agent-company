@@ -1,13 +1,20 @@
 use super::*;
 
-#[test]
-fn invocation_supports_multiple_tasks_and_closure_prevents_stale_claims() {
+fn fixture() -> Connection {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE workspace_commissions(role TEXT,revoked_at TEXT,session TEXT); CREATE TABLE workspace_sessions(id TEXT,document TEXT); INSERT INTO workspace_commissions VALUES('main',NULL,'main'); INSERT INTO workspace_sessions VALUES('main','{\"id\":\"main\",\"engine\":\"claude\",\"provider_session\":\"p\",\"label\":\"main\",\"registered_at\":\"now\"}');").unwrap();
     db.execute_batch(include_str!("tool_receipts.sql")).unwrap();
     db.execute_batch("CREATE TABLE tasks(id TEXT,document TEXT); CREATE TABLE workspace_threads(target TEXT,session TEXT);").unwrap();
     db.execute_batch(include_str!("terminal_followup.sql"))
         .unwrap();
+    db.execute_batch(include_str!("terminal_followup_compact.sql"))
+        .unwrap();
+    db
+}
+
+#[test]
+fn invocation_supports_multiple_tasks_and_closure_prevents_stale_claims() {
+    let db = fixture();
     let command_digest = "a".repeat(64);
     let observation = Observation {
         session: "p".into(),
@@ -37,12 +44,7 @@ fn invocation_supports_multiple_tasks_and_closure_prevents_stale_claims() {
 
 #[test]
 fn expired_receipt_without_post_hook_is_never_marked_closed() {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE workspace_commissions(role TEXT,revoked_at TEXT,session TEXT); CREATE TABLE workspace_sessions(id TEXT,document TEXT); INSERT INTO workspace_commissions VALUES('main',NULL,'main'); INSERT INTO workspace_sessions VALUES('main','{\"id\":\"main\",\"engine\":\"claude\",\"provider_session\":\"p\",\"label\":\"main\",\"registered_at\":\"now\"}');").unwrap();
-    db.execute_batch(include_str!("tool_receipts.sql")).unwrap();
-    db.execute_batch("CREATE TABLE tasks(id TEXT,document TEXT); CREATE TABLE workspace_threads(target TEXT,session TEXT);").unwrap();
-    db.execute_batch(include_str!("terminal_followup.sql"))
-        .unwrap();
+    let db = fixture();
     let make = |tool: &str| Observation {
         session: "p".into(),
         tool: tool.into(),

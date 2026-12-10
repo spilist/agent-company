@@ -3,7 +3,7 @@ use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-const DROP_FOLLOWUPS: &str = "DROP TABLE IF EXISTS workspace_terminal_followup_receivers; DROP TABLE IF EXISTS workspace_terminal_followup_heads; DROP TABLE IF EXISTS workspace_terminal_followup_overflow; DROP TABLE IF EXISTS workspace_terminal_followups;";
+const DROP_FOLLOWUPS: &str = "DROP TABLE IF EXISTS workspace_terminal_followup_compacted_ack; DROP TABLE IF EXISTS workspace_terminal_followup_compacted; DROP TABLE IF EXISTS workspace_terminal_followup_receivers; DROP TABLE IF EXISTS workspace_terminal_followup_heads; DROP TABLE IF EXISTS workspace_terminal_followup_overflow_ack; DROP TABLE IF EXISTS workspace_terminal_followup_overflow; DROP TABLE IF EXISTS workspace_terminal_followups;";
 
 pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.stop();
@@ -35,7 +35,7 @@ fn open_upgraded(w: &mut Workspace) -> Connection {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     db
 }
@@ -49,7 +49,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     for table in [
         "workspace_returns",
@@ -240,7 +240,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -259,7 +259,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -278,7 +278,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row(
@@ -371,7 +371,7 @@ fn schema22_upgrade_adds_linked_correction_queue() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row(
@@ -391,7 +391,7 @@ fn schema23_upgrade_adds_terminal_interpretations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row(
@@ -413,7 +413,7 @@ fn schema24_upgrade_adds_tool_receipts() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM workspace_tool_receipts", [], |r| r
@@ -429,7 +429,8 @@ fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
     w.start();
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("DROP TABLE workspace_terminal_followup_receivers; DROP TABLE workspace_terminal_followup_heads; DROP TABLE workspace_terminal_followup_overflow; DROP TABLE workspace_terminal_followups; PRAGMA user_version=25;").unwrap();
+    db.execute_batch(DROP_FOLLOWUPS).unwrap();
+    db.execute_batch("PRAGMA user_version=25;").unwrap();
     db.execute("INSERT INTO workspace_tool_receipts VALUES ('token','actor','session','tool','transcript','digest',42,1)", []).unwrap();
     let before = rows(&db, "workspace_tool_receipts");
     drop(db);
@@ -440,6 +441,9 @@ fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
         "workspace_terminal_followup_receivers",
         "workspace_terminal_followup_heads",
         "workspace_terminal_followup_overflow",
+        "workspace_terminal_followup_overflow_ack",
+        "workspace_terminal_followup_compacted",
+        "workspace_terminal_followup_compacted_ack",
     ] {
         assert_eq!(
             db.query_row(
@@ -457,6 +461,71 @@ fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
                 .unwrap(),
             0,
             "{table}"
+        );
+    }
+}
+
+#[test]
+fn schema26_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
+    let mut w = Workspace::empty();
+    w.start();
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("DROP TABLE workspace_terminal_followup_compacted_ack; DROP TABLE workspace_terminal_followup_compacted; PRAGMA user_version=26;").unwrap();
+    for (id, prior, later) in [("initial", "one", "one"), ("later", "one", "two")] {
+        db.execute("INSERT INTO workspace_terminal_followups(id,task,invocation_token,source_actor,provider_session,prior_tool,later_tool,transcript,command_digest,state,head_digest,source_digest,source,reason) VALUES (?1,?1,?1,'actor','session',?2,?3,'transcript','command','ready','head','digest','source','reason')", [id, prior, later]).unwrap();
+        db.execute(
+            "INSERT INTO workspace_terminal_followup_heads VALUES (?1,'session',?2)",
+            [id, later],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let db = open_upgraded(&mut w);
+    let observed = |id| {
+        db.query_row("SELECT state,head_digest,source_digest,source,reason FROM workspace_terminal_followups WHERE id=?1", [id], |r| Ok((r.get::<_, String>(0)?,r.get::<_, Option<String>>(1)?,r.get::<_, Option<String>>(2)?,r.get::<_, Option<String>>(3)?,r.get::<_, Option<String>>(4)?))).unwrap()
+    };
+    assert_eq!(
+        observed("later"),
+        ("pending".into(), None, None, None, None)
+    );
+    assert_eq!(
+        observed("initial"),
+        (
+            "ready".into(),
+            Some("head".into()),
+            Some("digest".into()),
+            Some("source".into()),
+            Some("reason".into())
+        )
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_terminal_followup_heads WHERE task='later'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_terminal_followup_heads WHERE task='initial'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    for table in [
+        "workspace_terminal_followup_compacted",
+        "workspace_terminal_followup_compacted_ack",
+    ] {
+        assert_eq!(
+            db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
         );
     }
 }

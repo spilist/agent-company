@@ -1,16 +1,18 @@
 use super::*;
 
+#[path = "tool_source_helpers.rs"]
+mod tool_source_helpers;
+#[path = "tool_source_image_test.rs"]
+mod tool_source_image_test;
+use tool_source_helpers as fixture;
+
 #[test]
 fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
     use crate::success;
     use sha2::{Digest, Sha256};
     use std::io::Write;
     use std::process::Command;
-    let mut w = Workspace::new();
-    w.stop();
-    let projects = w.directory.path().join("provider/projects/fixture");
-    std::fs::create_dir_all(&projects).unwrap();
-    let transcript = projects.join("fixture-worker-b.jsonl");
+    let (mut w, transcript) = fixture::transcript_fixture();
     let prompt = "The dashboard icon toggles like a switch; find revised wording.";
     let command = "write first request; open first; write second request; open second";
     let mut rows = vec![
@@ -29,40 +31,12 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
     )
     .unwrap();
     w.start();
-    w.apply("stranger", "commander", json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-c")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply("followup-worker", "commander", json!({"operation":"register","session":"worker-d","engine":"claude","provider_session":"fixture-worker-d","label":"worker-d"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-d")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    start(&w);
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    fixture::enroll(&w, "stranger", "worker-c", "codex");
+    fixture::enroll(&w, "followup-worker", "worker-d", "claude");
+    fixture::bind_main(&w, "bind-b");
     let key = std::fs::read_to_string(w.credential("worker-b")).unwrap();
-    let http: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut registered = http.post(format!("{}/api/tool-observations",w.endpoint))
-        .header("authorization", format!("Bearer {}",key.trim()))
-        .send_json(json!({"session":"fixture-worker-b","tool":"tool-one","transcript":transcript,"command_digest":Sha256::digest(command.as_bytes()).iter().map(|b|format!("{b:02x}")).collect::<String>()})).unwrap();
-    assert!(registered.status().is_success());
-    let result: Value = registered.body_mut().read_json().unwrap();
+    let http = fixture::http();
+    let result = fixture::observe(&w, &http, &key, "tool-one", &transcript, command);
     let token = result["token"].as_str().unwrap();
     let open = json!({"operation":"open","title":"Task","body":"Details","requirements":"Do it","consumer":"worker-b","session":"worker-a"});
     let output = w
@@ -192,7 +166,7 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
             .status()
             .is_success()
     );
-    let correction = "Later correction: keep the icon toggling.";
+    let correction = "Sensitive later input about a different task.";
     let later_command = "observe later correction";
     let later_rows = [
         json!({"uuid":"later-input","parentUuid":"tool-row","sessionId":"fixture-worker-b","timestamp":"2026-12-10T00:01:00Z","type":"user","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":correction}}),
@@ -208,7 +182,7 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
     drop(file);
     let later = http.post(format!("{}/api/tool-observations",w.endpoint)).header("authorization", format!("Bearer {}",key.trim())).send_json(json!({"session":"fixture-worker-b","tool":"tool-two","transcript":transcript,"command_digest":Sha256::digest(later_command.as_bytes()).iter().map(|b|format!("{b:02x}")).collect::<String>()})).unwrap();
     assert!(later.status().is_success());
-    let report = |sortie: &Value| json!({"operation":"report","task":task,"sortie":sortie,"expected":thread(&w,task)["basis"]["task"]["expected"],"summary":"Done","evidence":[{"reference":"test","observation":"Verified"}]});
+    let report = |sortie: &Value| json!({"operation":"report","task":task,"sortie":sortie,"expected":thread(&w,task)["basis"]["task"]["expected"],"summary":"Visible work complete; later input relevance remains unknown.","evidence":[{"reference":"test","observation":"Verified"}]});
     w.reject("before-followup", "worker-d", report(&sortie));
     let started = std::time::Instant::now();
     loop {
@@ -217,13 +191,39 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|f| f["state"] == "ready" && f["recipient"] == "worker-d")
+            .any(|f| f["state"] == "unknown" && f["recipient"] == "worker-d")
         {
             break;
         }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(20),
-            "follow-up did not become ready: {source}"
+            "follow-up uncertainty did not become visible: {source}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let worker_a_key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
+    loop {
+        let mut worker_a = http
+            .get(format!(
+                "{}/api/task-sources/ws-tool-open-task?offset=0",
+                w.endpoint
+            ))
+            .header("authorization", format!("Bearer {}", worker_a_key.trim()))
+            .call()
+            .unwrap();
+        let page: Value = worker_a.body_mut().read_json().unwrap();
+        assert!(!page.to_string().contains(correction));
+        if page["followups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["state"] == "unknown")
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "second task uncertainty not visible: {page}"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
@@ -246,23 +246,14 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
     )["result"]["key"]
         .clone();
     let worker_key = std::fs::read_to_string(w.credential("worker-d")).unwrap();
-    let mut delivered = false;
-    for _ in 0..3 {
-        let mut response = http
-            .post(format!("{}/api/hook-claims", w.endpoint))
-            .header("authorization", format!("Bearer {}", worker_key.trim()))
-            .send_json(json!({"session":"fixture-worker-d"}))
-            .unwrap();
-        let value: Value = response.body_mut().read_json().unwrap();
-        if value["text"]
-            .as_str()
-            .is_some_and(|s| s.contains(correction))
-        {
-            delivered = true;
-            break;
-        }
-    }
-    assert!(delivered, "worker must receive the exact later input");
+    let notified = fixture::claim_text(&w, &http, &worker_key, "fixture-worker-d", |text| {
+        assert!(
+            !text.contains(correction),
+            "unlinked sensitive input must not reach the worker"
+        );
+        text.contains("unknown")
+    });
+    assert!(notified, "worker must receive the unknown-status notice");
     w.apply("after-followup", "worker-d", report(&resumed));
     let after = w
         .command("late-tool-open", "worker-b", open)
@@ -284,44 +275,23 @@ fn hook_receipt_binds_compound_tool_opens_once_and_closes() {
 
 #[test]
 fn late_initial_source_is_verified_and_delivered_before_report() {
-    use sha2::{Digest, Sha256};
     use std::{
         io::Write,
-        process::Command,
         time::{Duration, Instant},
     };
-    let mut w = Workspace::new();
-    w.stop();
-    let projects = w.directory.path().join("provider/projects/fixture");
-    std::fs::create_dir_all(&projects).unwrap();
-    let transcript = projects.join("fixture-worker-b.jsonl");
+    let (mut w, transcript) = fixture::transcript_fixture();
     let text = "Original request: the icon toggles like a switch.";
     let command = "open work then wait for the worker";
     let human = json!({"uuid":"original","parentUuid":null,"sessionId":"fixture-worker-b","timestamp":"2026-12-10T00:00:00Z","type":"user","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":text}});
     std::fs::write(&transcript, format!("{human}\n")).unwrap();
     w.start();
-    w.apply("late-worker", "commander", json!({"operation":"register","session":"worker-d","engine":"claude","provider_session":"fixture-worker-d","label":"worker-d"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-d")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    start(&w);
-    w.apply("late-bind", "worker-b", binding(1, "worker-b"));
+    fixture::enroll(&w, "late-worker", "worker-d", "claude");
+    fixture::bind_main(&w, "late-bind");
     w.apply("late-grant", "commander", json!({"operation":"grant","session":"worker-d","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Fixture work authority"}));
     let main_key = std::fs::read_to_string(w.credential("worker-b")).unwrap();
     let worker_key = std::fs::read_to_string(w.credential("worker-d")).unwrap();
-    let http: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut response = http.post(format!("{}/api/tool-observations",w.endpoint)).header("authorization",format!("Bearer {}",main_key.trim())).send_json(json!({"session":"fixture-worker-b","tool":"late-tool","transcript":transcript,"command_digest":Sha256::digest(command.as_bytes()).iter().map(|b|format!("{b:02x}")).collect::<String>()})).unwrap();
-    let receipt: Value = response.body_mut().read_json().unwrap();
+    let http = fixture::http();
+    let receipt = fixture::observe(&w, &http, &main_key, "late-tool", &transcript, command);
     let token = receipt["token"].as_str().unwrap();
     let task = "ws-late-source-task";
     let open = json!({"operation":"open","title":"Task","body":"Details","requirements":"Do it","consumer":"worker-b","session":"worker-d"});
@@ -392,19 +362,9 @@ fn late_initial_source_is_verified_and_delivered_before_report() {
     );
     drop(db);
     w.reject("late-before-handoff", "worker-d", report());
-    let mut received = false;
-    for _ in 0..3 {
-        let mut response = http
-            .post(format!("{}/api/hook-claims", w.endpoint))
-            .header("authorization", format!("Bearer {}", worker_key.trim()))
-            .send_json(json!({"session":"fixture-worker-d"}))
-            .unwrap();
-        let value: Value = response.body_mut().read_json().unwrap();
-        if value["text"].as_str().is_some_and(|s| s.contains(text)) {
-            received = true;
-            break;
-        }
-    }
+    let received = fixture::claim_text(&w, &http, &worker_key, "fixture-worker-d", |body| {
+        body.contains(text)
+    });
     assert!(received, "worker must receive the original pinned input");
     w.apply("late-after-handoff", "worker-d", report());
 }

@@ -333,11 +333,12 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     }
     warned(&w, "Stop", json!({}), "Stop limit reached");
     warned(&w, "Stop", json!({}), "Stop limit reached");
-    quiet(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
-        "a reply command",
+    let reply_hook: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"safe-reply","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace reply t hello"}})))).unwrap();
+    assert!(
+        reply_hook["hookSpecificOutput"]["updatedInput"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("ac workspace reply t hello")
     );
     let send = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -395,5 +396,38 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         json!({"tool_name":"Read"}),
         "credential is unavailable",
     );
+    let denied: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"controller-unavailable","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}})))).unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
     std::fs::rename(saved, credential).unwrap();
+    let retry: Value = serde_json::from_str(&said(hook(&w,"PreToolUse",json!({"tool_name":"Bash","tool_use_id":"controller-restored","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}})))).unwrap();
+    assert!(
+        retry["hookSpecificOutput"]["updatedInput"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("ac workspace show endpoint key")
+    );
+
+    // The controller can commit after the hook's HTTP deadline. An uncertain
+    // response still denies the tool, and retry recovers the same receipt.
+    let lock = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let event = json!({"tool_name":"Bash","tool_use_id":"late-registration","transcript_path":"/tmp/fixture-transcript","tool_input":{"command":"ac workspace show endpoint key"}});
+    let timed_out: Value =
+        serde_json::from_str(&said(hook(&w, "PreToolUse", event.clone()))).unwrap();
+    assert_eq!(
+        timed_out["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    lock.execute_batch("COMMIT").unwrap();
+    until("late registration commits", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).ok()?;
+        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_tool_receipts WHERE tool_id='late-registration')",[],|r|r.get::<_,bool>(0)).ok()?.then_some(())
+    });
+    let recovered: Value = serde_json::from_str(&said(hook(&w, "PreToolUse", event))).unwrap();
+    assert!(
+        recovered["hookSpecificOutput"]["updatedInput"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("ac workspace show endpoint key")
+    );
 }

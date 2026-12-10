@@ -355,6 +355,13 @@ pub fn tool_observation_allowed(current_main: bool, supported: bool, bound_provi
     (((current_main && supported) && bound_provider) && valid_fields) && room
 }
 
+/// A supported main Bash tool runs only after its registration outcome is confirmed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_hook_may_execute(registration_confirmed: bool) -> bool {
+    registration_confirmed
+}
+
 /// A repeated tool observation must preserve its entire original payload and stay open.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
@@ -411,11 +418,11 @@ pub fn followup_ack_allowed(current_recipient: bool, matches_head: bool, matches
     ((current_recipient && matches_head) && matches_digest) && readable
 }
 
-/// A follow-up may be attributed only after ancestry, human origin and bytes are established.
+/// Later input needs explicit task-specific access as well as verified origin and bytes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
-pub fn followup_sendable(descendant: bool, verified_human: bool, source_integrity: bool) -> bool {
-    (descendant && verified_human) && source_integrity
+pub fn followup_sendable(descendant: bool, verified_human: bool, source_integrity: bool, task_scope_authorized: bool) -> bool {
+    ((descendant && verified_human) && source_integrity) && task_scope_authorized
 }
 
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
@@ -714,6 +721,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "tool_observation_allowed" => tool_observation_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "tool_hook_may_execute" => tool_hook_may_execute(Case::read(&args[0])).show(),
         "tool_observation_replay_allowed" => tool_observation_replay_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tool_claim_allowed" => tool_claim_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "tool_promotion_allowed" => tool_promotion_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
@@ -722,7 +730,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "tool_source_timeout_allowed" => tool_source_timeout_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "followup_report_clear" => followup_report_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "followup_ack_allowed" => followup_ack_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "followup_sendable" => followup_sendable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "followup_sendable" => followup_sendable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })

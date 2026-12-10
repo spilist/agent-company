@@ -7,6 +7,7 @@ use std::{path::Path, time::Duration};
 
 const ARCHIVE: &str = "terminal-source.sqlite3";
 const CAPACITY: i64 = 4096;
+mod compact;
 type Candidate = (String, String, String, String, String, String, String);
 type ReadRow = (
     String,
@@ -25,6 +26,12 @@ pub(crate) fn enqueue(db: &Connection, token: &str) -> Result<()> {
     let targets = db.prepare("SELECT c.task,c.provider_session,COALESCE((SELECT tool_id FROM workspace_terminal_followup_heads h WHERE h.task=c.task AND h.provider_session=c.provider_session),c.tool_id),w.session FROM workspace_tool_claims c JOIN tasks t ON t.id=c.task JOIN workspace_threads w ON json_extract(w.target,'$.kind')='task' AND json_extract(w.target,'$.id')=c.task WHERE (c.provider_session!=?1 OR c.tool_id!=?2) AND json_extract(t.document,'$.state.phase') IN ('ready','running','waiting','reported') ORDER BY c.task")?
         .query_map(params![session,later], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM workspace_terminal_followups",
+        [],
+        |r| r.get(0),
+    )?;
+    compact::reclaim(db, count + i64::try_from(targets.len())? - CAPACITY)?;
     let count: i64 = db.query_row(
         "SELECT count(*) FROM workspace_terminal_followups",
         [],
@@ -69,7 +76,7 @@ pub(crate) fn enroll_thread(db: &Connection, thread: &str) -> Result<()> {
 /// Checked atomically with the report.
 pub(crate) fn report_clear(db: &Connection, root: &Path, task: &str, actor: &str) -> Result<bool> {
     let overflow: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_tool_claims c JOIN workspace_terminal_followup_overflow o ON o.provider_session IN (c.provider_session,'*') WHERE c.task=?1 AND NOT EXISTS(SELECT 1 FROM workspace_terminal_followup_overflow_ack a WHERE a.task=c.task AND a.session=?2 AND a.provider_session=o.provider_session AND a.generation=o.generation))",params![task,actor],|r|r.get(0))?;
-    let mut pending = overflow;
+    let mut pending = overflow || compact::outstanding(db, task, actor)?;
     let mut unknown = false;
     let mut unread = false;
     let mut stmt = db.prepare("SELECT f.state, f.source_digest, r.acknowledged_digest, f.source, f.id FROM workspace_terminal_followups f JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.task=?1 AND r.session=?2")?;
@@ -140,10 +147,15 @@ pub(crate) fn tick(root: &Path) -> Result<Option<Duration>> {
         tx.execute("INSERT INTO workspace_terminal_followup_heads(task,provider_session,tool_id) SELECT task,provider_session,later_tool FROM workspace_terminal_followups WHERE id=?1 AND state='pending' ON CONFLICT(task) DO UPDATE SET provider_session=excluded.provider_session,tool_id=excluded.tool_id",[&id])?;
     }
     match outcome {
-        Ok(Some((head, Some(event), partial))) => {
-            let source = serde_json::to_string(&event)?;
-            let digest = storage::digest(source.as_bytes());
-            tx.execute("UPDATE workspace_terminal_followups SET state='ready',head_digest=?2,source_digest=?3,source=?4,reason=?5 WHERE id=?1 AND state='pending'",params![id,head,digest,source,if partial {Some("Earlier or additional input remains unknown; relevance is unverified")} else {Some("Relevance to this task is unverified")}])?;
+        Ok(Some((head, Some(_event), _partial))) => {
+            // An ancestral later input is not necessarily related to this task.
+            // No task-specific scope has authorized sharing its contents.
+            unknown(
+                &tx,
+                &id,
+                Some(&head),
+                "A later input was observed, but its task relevance and sharing authorization are unknown",
+            )?;
         }
         Ok(Some((_, None, false))) => {
             tx.execute(
@@ -160,7 +172,7 @@ pub(crate) fn tick(root: &Path) -> Result<Option<Duration>> {
                 &tx,
                 &id,
                 Some(&head),
-                "The later input's origin or earlier coverage is unknown",
+                "The later input's origin, task relevance or sharing scope is unknown",
             )?;
         }
         Err(_) => {
@@ -241,6 +253,7 @@ fn capture(
         true,
         event.is_some(),
         !input_unknown && count == 1 && text_only,
+        false,
     );
     let partial = unknown || !sendable;
     Ok(Some((head, if sendable { event } else { None }, partial)))
@@ -321,6 +334,9 @@ pub(crate) fn status(db: &Connection, task: &str) -> Result<Vec<Value>> {
     if let Some((provider, generation)) = overflow(db, task)? {
         rows.push(json!({"id":"overflow","state":"unknown","head":null,"digest":overflow_digest(task,&provider,generation)?,"reason":"Terminal follow-up storage is full; later input coverage cannot be established"}));
     }
+    if let Some((count, last)) = compact::get(db, task)? {
+        rows.push(json!({"id":"compacted","state":"unknown","head":null,"digest":compact::digest(task,count,&last)?,"reason":format!("{count} acknowledged follow-up statuses were compacted; their individual history is unavailable")}));
+    }
     Ok(rows)
 }
 
@@ -332,10 +348,16 @@ pub(crate) fn read(
     id: &str,
     actor: &str,
 ) -> Result<Value> {
-    if id == "overflow" {
+    if id == "overflow" || id == "compacted" {
         let authorized: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?1 AND session=?2) OR EXISTS(SELECT 1 FROM workspace_terminal_followups f JOIN workspace_terminal_followup_receivers r ON r.followup=f.id WHERE f.task=?1 AND r.session=?2)",params![task,actor],|r|r.get(0))?;
         if !authorized {
             return Err("Follow-up is unavailable to this session".into());
+        }
+        if id == "compacted" {
+            let (count, last) = compact::get(db, task)?.ok_or("No compacted history remains")?;
+            return Ok(
+                json!({"id":id,"task":task,"state":"unknown","head":null,"digest":compact::digest(task,count,&last)?,"source":null,"reason":format!("{count} acknowledged follow-up statuses were compacted; their individual history is unavailable"),"relevance":"unknown"}),
+            );
         }
         let (provider, generation) = overflow(db, task)?.ok_or("No overflow remains")?;
         return Ok(
@@ -382,8 +404,21 @@ pub(crate) fn acknowledge(
     }
     if id == "overflow" {
         let (provider, generation) = overflow(db, task)?.ok_or("No overflow remains")?;
+        let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_terminal_followup_overflow_ack WHERE task=?1 AND session=?2 AND provider_session=?3)",params![task,actor,provider],|r|r.get(0))?;
+        let size: i64 = db.query_row(
+            "SELECT count(*) FROM workspace_terminal_followup_overflow_ack",
+            [],
+            |r| r.get(0),
+        )?;
+        if !exists && size >= CAPACITY {
+            return Err("Overflow acknowledgment capacity is full".into());
+        }
         db.execute("INSERT INTO workspace_terminal_followup_overflow_ack(task,session,provider_session,generation) VALUES(?1,?2,?3,?4) ON CONFLICT(task,session,provider_session) DO UPDATE SET generation=excluded.generation",params![task,actor,provider,generation])?;
         return Ok(());
+    }
+    if id == "compacted" {
+        let (count, _) = compact::get(db, task)?.ok_or("No compacted history remains")?;
+        return compact::acknowledge(db, task, actor, count);
     }
     db.execute("UPDATE workspace_terminal_followup_receivers SET acknowledged_digest=?3 WHERE followup=?1 AND session=?2",params![id,actor,digest])?;
     Ok(())
@@ -408,6 +443,9 @@ fn overflow_digest(task: &str, provider: &str, generation: i64) -> Result<String
 fn verify_source(db: &Connection, root: &Path, id: &str) -> Result<bool> {
     let row: (String,String,String,String,String,String,String,String) = db.query_row("SELECT source_actor,provider_session,prior_tool,later_tool,head_digest,command_digest,source_digest,source FROM workspace_terminal_followups WHERE id=?1 AND state='ready'",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?)))?;
     let (actor, session, prior, later, head, command, digest, source) = row;
+    if prior != later {
+        return Ok(false);
+    }
     if storage::digest(source.as_bytes()) != digest {
         return Ok(false);
     }

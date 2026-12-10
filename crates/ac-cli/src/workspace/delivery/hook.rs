@@ -290,6 +290,13 @@ fn warning(reason: &str) -> String {
     format!("{}\n", json!({"systemMessage":reason}))
 }
 
+fn deny_source(reason: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+    )
+}
+
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let run = || {
         let carried = generated::momentary(hook.subagent);
@@ -299,6 +306,19 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
+        let fenced_bash = is_main
+            && agent.tool_context()
+            && hook.moment == ac_agents::Moment::PreTool
+            && event["tool_name"] == "Bash";
+        let unavailable = |reason: &str| {
+            if fenced_bash {
+                deny_source(reason)
+            } else if is_main {
+                warning(reason)
+            } else {
+                String::new()
+            }
+        };
         if hook.moment == ac_agents::Moment::PostTool {
             if is_main && agent.tool_context() {
                 super::super::tool_hook::close(endpoint, credential.as_ref(), &hook.session, event);
@@ -306,18 +326,14 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             return Some(String::new());
         }
         if is_main && !generated::debt_gate(true, escape_available()) {
-            return Some(warning(
+            return Some(unavailable(
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
             ));
         }
         let failure = || {
-            if is_main {
-                warning(
-                    "Workspace reply gate disabled: the controller or credential is unavailable.",
-                )
-            } else {
-                String::new()
-            }
+            unavailable(
+                "Workspace source and reply controller or credential is unavailable; restore it before retrying this tool.",
+            )
         };
         let query = || -> Option<Value> {
             let (http, url, key) =
@@ -351,7 +367,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             })
         });
         if !routes_work {
-            return Some(warning(
+            return Some(unavailable(
                 "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
             ));
         }
@@ -396,9 +412,16 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
                 ));
             }
-            return Some(if is_main && agent.tool_context() {
-                super::super::tool_hook::register(endpoint, credential.as_ref(), hook, event)
-                    .unwrap_or_default()
+            return Some(if fenced_bash {
+                let receipt =
+                    super::super::tool_hook::register(endpoint, credential.as_ref(), hook, event);
+                if super::super::generated::tool_hook_may_execute(receipt.is_some()) {
+                    receipt.unwrap_or_default()
+                } else {
+                    deny_source(
+                        "Terminal input could not be registered; retry after the workspace controller is available.",
+                    )
+                }
             } else {
                 String::new()
             });

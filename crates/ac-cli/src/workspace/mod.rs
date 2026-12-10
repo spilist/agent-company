@@ -59,6 +59,7 @@ mod settings;
 mod source_capture;
 mod source_delivery;
 mod source_inventory;
+mod source_page;
 mod stats;
 mod store;
 mod terminal_followup;

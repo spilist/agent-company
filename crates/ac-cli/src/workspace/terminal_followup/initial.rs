@@ -21,6 +21,14 @@ pub(crate) fn initial_expired(db: &Connection, task: &str) -> Result<()> {
         [],
         |r| r.get(0),
     )?;
+    if !exists {
+        compact::reclaim(db, count + 1 - CAPACITY)?;
+    }
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM workspace_terminal_followups",
+        [],
+        |r| r.get(0),
+    )?;
     if !exists && count >= CAPACITY {
         record_overflow(db)?;
         return Ok(());

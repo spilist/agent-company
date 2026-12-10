@@ -11,11 +11,12 @@ test('a task reads every scoped source page under one head and reports an incomp
     let mode: 'ok' | 'changed' | 'denied' | 'pending' | 'restricted' = 'ok';
     await page.route(`**/api/task-sources/${task}?*`, async route => {
       if (mode === 'denied') { await route.fulfill({ status: 403 }); return; }
-      if (mode === 'pending') { await route.fulfill({ json: { task, state: 'pending', reason: 'Capture is pending.' } }); return; }
+      const followups = [{ id: 'followup-ready', state: 'ready', recipient: 'fixture-codex', acknowledged: true }, { id: 'followup-unknown', state: 'unknown', recipient: 'fixture-claude', acknowledged: false, reason: 'Origin is unknown.' }, { id: 'followup-pending', state: 'pending', recipient: null, acknowledged: null }];
+      if (mode === 'pending') { await route.fulfill({ json: { task, state: 'pending', reason: 'Capture is pending.', followups } }); return; }
       if (mode === 'restricted') { await route.fulfill({ json: { task, state: 'partial', head: 'head', coverage: 'digest', count: 0, earlier_access_incomplete: true, nearest_input_unavailable: true, messages: [], next_offset: null } }); return; }
       const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
-      const event = offset ? { id: 'two', timestamp: '2026-12-10T01:00:01Z', content: [{ type: 'text', text: 'Second part of the captured context.' }] } : { id: 'one', timestamp: '2026-12-10T01:00:00Z', content: [{ type: 'text', text: '상황판 아이콘이 토글되는 것처럼' }] };
-      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, nearest_verified_input: { session: 'provider-session', event: 'two' }, messages: [event], next_offset: offset ? null : 1 } });
+      const event = offset ? { id: 'two', timestamp: '2026-12-10T01:00:01Z', content: [{ type: 'text', text: 'Second part of the captured context.' }] } : { id: 'one', timestamp: '2026-12-10T01:00:00Z', content: [{ type: 'text', text: '상황판 아이콘이 토글되는 것처럼' }, { type: 'image' }] };
+      await route.fulfill({ json: { task, state: offset ? 'ready' : 'partial', head: mode === 'changed' && offset ? 'changed' : 'head', coverage: 'digest', count: 2, earlier_unknown: !offset, origin_unknown: false, nearest_verified_input: { session: 'provider-session', event: 'two' }, messages: [event], next_offset: offset ? null : 1, followups } });
     });
     await f.connect(page);
     await page.getByRole('button', { name: 'Boards and decisions' }).click();
@@ -24,6 +25,14 @@ test('a task reads every scoped source page under one head and reports an incomp
     const captured = page.getByRole('region', { name: 'Captured source context' });
     await expect(captured).toContainText('Captured source context · partial');
     await expect(captured).toContainText('Earlier input is not fully known.');
+    await expect(captured).toContainText('Some attachments or other non-text content may be unavailable');
+    const later = captured.getByRole('region', { name: 'Later terminal input status' });
+    await expect(later).toContainText('followup-ready · available');
+    await expect(later).toContainText('Recipient: fixture-codex · Acknowledged');
+    await expect(later).toContainText('followup-unknown · unknown');
+    await expect(later).toContainText('Recipient: fixture-claude · Not acknowledged');
+    await expect(later).toContainText('followup-pending · pending');
+    await expect(later).toContainText('Recipient not recorded · Acknowledgment unknown');
     await expect(captured).toContainText('whether each message relates to this work are unknown');
     await captured.getByText('Read captured messages (2)').click();
     await expect(captured).toContainText('상황판 아이콘이 토글되는 것처럼');
@@ -42,6 +51,7 @@ test('a task reads every scoped source page under one head and reports an incomp
     await captured.getByRole('button', { name: 'Retry source context' }).click();
     await expect(captured).toContainText('Captured source context · pending');
     await expect(captured).toContainText('Capture is pending.');
+    await expect(later).toContainText('followup-unknown · unknown');
     mode = 'restricted';
     await captured.getByRole('button', { name: 'Retry source context' }).click();
     await expect(captured).toContainText('Captured source context · partial');
