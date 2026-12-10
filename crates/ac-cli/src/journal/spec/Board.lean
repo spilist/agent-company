@@ -9,6 +9,27 @@ def finished : Phase → Bool
   | .accepted | .cancelled => true
   | _ => false
 
+/-- A new agent comment is eligible unless it is the decision already notified, or its
+referenced task or goal has finished. Missing referenced work is not assumed unfinished. -/
+def commentPush (registered duplicateDecision task goal : Bool)
+    (phase : Option Phase) (closed : Option Bool) : Bool :=
+  registered && !duplicateDecision &&
+    (if task then (match phase with | some p => !finished p | none => false)
+     else if goal then (match closed with | some c => !c | none => false)
+     else true)
+
+theorem an_unregistered_or_duplicate_comment_is_never_pushed
+    (registered duplicate task goal : Bool) (phase : Option Phase) (closed : Option Bool)
+    (notAgent : registered = false ∨ duplicate = true) :
+    commentPush registered duplicate task goal phase closed = false := by
+  rcases notAgent with h | h <;> simp [commentPush, h]
+
+theorem a_finished_task_comment_is_never_pushed
+    (registered duplicate goal : Bool) (phase : Phase) (closed : Option Bool)
+    (done : finished phase = true) :
+    commentPush registered duplicate true goal (some phase) closed = false := by
+  simp [commentPush, done]
+
 /-- A goal is closed once it has work and all of it is finished. -/
 def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
 
@@ -422,6 +443,7 @@ rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
   emit_fn finished
+  emit_fn commentPush
   emit_fn goalClosed
   emit_fn wipRoom
   emit_fn earlier

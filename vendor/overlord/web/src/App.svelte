@@ -22,6 +22,7 @@
   import { merge, parseMetrics, type Metrics } from './metrics';
   import { api, errorMessage, parseSessions, parseTailnet, record, headers, type Peer, type Session, type Sessions, type TailPeer } from './protocol';
   import { updateFavicon } from './favicon';
+  import { offerAcPushEnrollment } from './ac-push-bridge';
   import { backoffMs, countUnreadSessions, createHost, hasShortRunningTask, hostConnectionNotice, isHostFailed, isHostOnline, loadCachedQuotas, loadInitialPeers, metricsPollInterval, saveCachedQuotas, saveCachedSessions, sessionPollInterval, sortSessionRows, type Host } from './host-state';
   interface Selection { host: Host; pane: string }
   const lastOkAt = new Map<string, number>();
@@ -423,6 +424,7 @@
     select({ host: found, pane: route.pane });
   }
   onMount(() => {
+    offerAcPushEnrollment();
     const ctrl = new AbortController();
     const { signal } = ctrl;
     const media = matchMedia('(min-width: 900px)');

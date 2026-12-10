@@ -2,11 +2,9 @@ use super::Workspace;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
-
 #[path = "conversation_helpers.rs"]
 mod conversation_helpers;
 use conversation_helpers::{create_mission, upload_image};
-
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "intent.rs"]
@@ -15,7 +13,10 @@ mod intent;
 mod partition_tests;
 #[path = "promise_tests.rs"]
 mod promise_tests;
-
+#[path = "push_delivery.rs"]
+mod push_delivery;
+#[path = "push_events.rs"]
+mod push_events;
 fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
@@ -434,7 +435,6 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
 }
-
 #[test]
 fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     let w = Workspace::new();
