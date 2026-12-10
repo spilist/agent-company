@@ -28,13 +28,16 @@ export interface Repository { slug: string; remote: string | null; actor: string
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined'; reference: string; reason: string | null }
+export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
+export interface Partition { id: string; source: string; current: boolean; spans: PartitionSpan[] }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
+  message_partitions?: Partition[];
   drafts?: Draft[];
   delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
   conditions?: Condition[];

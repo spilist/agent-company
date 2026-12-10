@@ -70,3 +70,38 @@ fn amended_commander_image_is_unknown_in_historical_work_sources() {
         .unwrap();
     assert_eq!(picture["images"][0]["id"], image["id"]);
 }
+
+#[test]
+fn assigned_worker_receives_the_fenced_source() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut request = work(&w, &main, &mission);
+    request["session"] = json!("worker-b");
+    let task = w.apply("work", "worker-a", request)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let view = super::super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-b"))
+            .output()
+            .unwrap(),
+    );
+    let source = view["work_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["task"] == task)
+        .unwrap();
+    assert_eq!(source["state"], "verified");
+    assert_eq!(
+        source["messages"][0]["content"][0]["text"],
+        "Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope."
+    );
+}

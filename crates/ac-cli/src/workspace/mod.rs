@@ -32,6 +32,7 @@ mod lifecycle;
 mod links;
 mod operations;
 mod owed;
+mod partition;
 mod promises;
 mod provider;
 mod readings;

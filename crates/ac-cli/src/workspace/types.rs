@@ -293,6 +293,7 @@ pub struct View {
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
     pub message_outcomes: Vec<super::promises::MessageOutcome>,
+    pub message_partitions: Vec<super::partition::Partition>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
     /// What the viewer wrote and has not sent; nobody else is shown it.

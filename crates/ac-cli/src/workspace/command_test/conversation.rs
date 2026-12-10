@@ -7,6 +7,8 @@ use std::{fs, os::unix::fs::PermissionsExt};
 mod decisions;
 #[path = "intent.rs"]
 mod intent;
+#[path = "partition_tests.rs"]
+mod partition_tests;
 #[path = "promise_tests.rs"]
 mod promise_tests;
 

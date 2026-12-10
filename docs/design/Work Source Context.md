@@ -47,6 +47,10 @@ The workspace controller owns the disposition record. Every newly captured input
 
 For a linked `work` basis, the read projection may propose each message version by its recorded time, but it may expose those historical versions as verified only after recomputing the existing complete coverage digest over all message identities and versions, including non-commander messages. If a same-timestamp amendment, missing row, malformed record or changed bytes prevents a match, it returns unknown with no claimed historical messages. This is a boundary reconstruction of an existing coverage equality guard, not authority to select which words are relevant. Test it against the controller transaction as well as a unit fixture; output after creation stays separate from its historical basis.
 
+## Live provider observation (2026-12-10)
+
+An isolated Claude Code 2.1.341 print session used one approved real-provider turn with a $0.05 client budget. Its PreToolUse hook reported a prompt ID matching the transcript user event and a tool-use ID matching the transcript tool invocation. The hook's updated Bash input took effect, and the provider reported $0.001814 cost. The probe expanded shell variables before its temporary assignments, so its empty output does not establish that the child received either ID. This single sequential invocation says nothing about queued input, concurrency, resume or rewinds, and does not qualify automatic linkage. The earlier local mock is a separate observation, not proof of real-provider behavior.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
