@@ -147,6 +147,15 @@ impl Workspace {
                     let _ = sender.send(line);
                 }
             });
+            // Drain stderr for the server's lifetime: a piped-but-unread stderr
+            // fills (64KB) and then blocks the writer, which can stall server
+            // ticks and make delivery waits time out under load. The file also
+            // keeps the server's own errors for diagnosis.
+            let mut owned = child.stderr.take().unwrap();
+            let log = self.directory.path().join("server.stderr");
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut owned, &mut std::fs::File::create(log).unwrap());
+            });
             loop {
                 match lines.recv_timeout(Duration::from_secs(10)) {
                     Ok(line) if line.starts_with("Workspace listening on ") => {
@@ -162,7 +171,8 @@ impl Workspace {
                 }
             }
             let output = child.wait_with_output().unwrap();
-            let error = String::from_utf8_lossy(&output.stderr);
+            let error = std::fs::read_to_string(self.directory.path().join("server.stderr"))
+                .unwrap_or_else(|_| String::from_utf8_lossy(&output.stderr).into_owned());
             assert!(error.contains("Address already in use"), "{error}");
         }
         panic!("Server found no free port");
