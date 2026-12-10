@@ -155,6 +155,40 @@ fn positively_observed_conflict_before_enqueue_requests_repair() {
 }
 
 #[test]
+fn review_receipt_is_carried_without_a_new_merge_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let write = |review_commit: &str, review_receipt: &str| {
+        fs::write(
+            &script,
+            format!(
+                r##"#!/usr/bin/env python3
+import json, sys
+r=json.load(sys.stdin)
+if r["operation"]=="observe":
+    print(json.dumps({{"exists":True,"head":"{HEAD}","base":"{BASE}","tested_head":"{HEAD}","tested_base":"{BASE}","tested_merge":"{CANDIDATE}","ci":"success","conflict":False,"merged_commit":None,"installed_commit":None,"review_commit":"{review_commit}","review_receipt":"{review_receipt}"}}))
+    sys.exit(0)
+print('{{"ok":true}}')
+"##,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    write(HEAD, "review-head-1");
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    // The receipt follows the shipping record; the merge decision still follows CI and the exact head.
+    assert_eq!(result["review_commit"], HEAD);
+    assert_eq!(result["review_receipt"], "review-head-1");
+    assert_eq!(result["action"], "merge");
+    // A stale review head is carried, not gated: landing still follows its existing head rule.
+    write(&"4".repeat(40), "review-stale");
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    assert_eq!(result["review_commit"], "4".repeat(40));
+    assert_eq!(result["action"], "merge");
+}
+
+#[test]
 fn timed_out_provider_kills_descendant_before_delayed_effect() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("provider");

@@ -63,9 +63,15 @@ struct Observation {
     merging: bool,
     #[serde(default, rename = "pull_id")]
     _pull_id: Option<String>,
+    /// The exact head the independent review names. Carried through shipping, never a merge gate.
+    #[serde(default)]
+    review_commit: Option<String>,
+    /// The review's receipt pointer, when the provider observed one. Missing is unknown downstream.
+    #[serde(default)]
+    review_receipt: Option<String>,
 }
 
-fn oid(s: &str) -> bool {
+pub(crate) fn oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64)
         && s.bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
@@ -313,6 +319,9 @@ pub fn pass_observed(
     {
         return Err("installed revision does not match the recorded merge".into());
     }
+    if o.review_commit.as_deref().is_some_and(|v| !oid(v)) {
+        return Err("observed review commit is invalid".into());
+    }
     let matching = generated::head_matches(&work.commit, &o.head);
     let current = generated::current_test(
         &o.head,
@@ -481,6 +490,6 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging)}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt}),
     )
 }

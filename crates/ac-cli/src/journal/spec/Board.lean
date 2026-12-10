@@ -451,6 +451,31 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
+/-- The review status one line on a report card shows for that report's own commit.
+A commit-bearing report whose source is uncredited, whose head changed, or whose receipt
+is missing is unknown, never a pass; a blocked review stays blocked. Documented here and
+drawn by the web client, which already shows the summary, evidence and assessment lines
+beside it so the line repeats none of them. -/
+inductive ReviewStatus where
+  | unknown | pass | blocked
+  deriving Repr, DecidableEq
+
+def reviewStatus (hasCommit credited receiptPresent commitMatches blocked : Bool) : ReviewStatus :=
+  if !hasCommit || !credited || !receiptPresent || !commitMatches then .unknown
+  else if blocked then .blocked
+  else .pass
+
+theorem a_missing_receipt_is_unknown_not_a_pass (hasCommit credited commitMatches blocked : Bool) :
+    reviewStatus hasCommit credited false commitMatches blocked = .unknown := by
+  cases hasCommit <;> cases credited <;> cases commitMatches <;> cases blocked <;> simp [reviewStatus]
+
+theorem a_changed_head_is_unknown_not_a_pass (hasCommit credited receiptPresent blocked : Bool) :
+    reviewStatus hasCommit credited receiptPresent false blocked = .unknown := by
+  cases hasCommit <;> cases credited <;> cases receiptPresent <;> cases blocked <;> simp [reviewStatus]
+
+theorem a_commitless_report_is_unknown (credited receiptPresent commitMatches blocked : Bool) :
+    reviewStatus false credited receiptPresent commitMatches blocked = .unknown := by simp [reviewStatus]
+
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level

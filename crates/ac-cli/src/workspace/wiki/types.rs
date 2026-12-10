@@ -76,6 +76,12 @@ pub struct Review {
     pub available: bool,
     pub unread: String,
     pub findings: Vec<Finding>,
+    /// The exact full commit object ID reviewed, when the proposal names a report commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The unique receipt pointer for this review, when one was saved. Missing means unknown, not a pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<String>,
 }
 #[derive(Debug, Deserialize, Serialize)]
 pub struct RecordedReview {

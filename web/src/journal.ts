@@ -9,6 +9,7 @@ export interface Report {
   id: string; sortie: string; basis: Basis; actor: string;
   outcome: 'delivered' | 'waiting' | 'uncertain'; summary: string;
   resume_when: string | null; evidence: Evidence[]; recorded_at: string;
+  commit: string | null;
 }
 export interface Assessment {
   id: string; report: string; basis: Basis; consumer: string; verdict: 'accept' | 'reject';

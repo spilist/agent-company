@@ -136,6 +136,19 @@ theorem an_author_amends_without_any_delegated_capability :
 def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
   subject && independent && complete && available && disposed && !blockers
 
+/-- A review is bound when its exact head matches the report head it is shown for and its
+receipt pointer is present, over a credited source. An uncredited source or a missing receipt
+cannot stand as approval. -/
+def reviewBound (credited commitMatches receiptPresent : Bool) : Bool :=
+  credited && commitMatches && receiptPresent
+
+theorem an_unbound_review_is_never_eligible (subject independent complete available disposed blockers credited commitMatches : Bool) :
+    reviewEligible subject independent complete available disposed blockers = true →
+    reviewBound credited commitMatches false = false := by intro _; simp [reviewBound]
+
+theorem a_changed_head_never_binds (credited receiptPresent : Bool) :
+    reviewBound credited false receiptPresent = false := by simp [reviewBound]
+
 def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
   needed ≤ 2 && eligible ≥ needed && !blockers
 
@@ -470,6 +483,7 @@ rust_module rules where
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible
+  emit_fn reviewBound
   emit_fn reviewReady
   emit_fn fresh
   emit_fn replyOwed

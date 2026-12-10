@@ -25,6 +25,48 @@ fn evidence(items: &[journal::Evidence]) -> bool {
             .iter()
             .all(|e| !e.reference.trim().is_empty() && !e.observation.trim().is_empty())
 }
+use super::super::landing::oid;
+/// The head a review must name: the task's latest report commit, when the proposal's
+/// conversation is about a task whose latest report carries one. `None` means no head is
+/// expected (document-only work or a report without a commit). A new head therefore
+/// retires the old review even when the proposal itself is unchanged.
+fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String>> {
+    let target = crate::workspace::threads::target(db, &proposal.thread)?;
+    let task_id = match target {
+        crate::workspace::types::Target::Task { id } => id,
+        _ => return Ok(None),
+    };
+    let Ok(task) = journal::store::load::<journal::types::Task>(
+        db,
+        "SELECT document FROM tasks WHERE id=?1",
+        &task_id,
+    ) else {
+        return Ok(None);
+    };
+    let latest = task
+        .latest_report
+        .as_ref()
+        .and_then(|id| task.reports.iter().find(|r| &r.id == id))
+        .and_then(|r| r.commit.clone());
+    if latest.is_some() {
+        return Ok(latest);
+    }
+    // No latest commit (gitless report or none yet): fall back to the basis report, still None.
+    let Some(basis) = proposal.basis.as_ref() else {
+        return Ok(None);
+    };
+    let Some(task_basis) = basis.task.as_ref() else {
+        return Ok(None);
+    };
+    let Some(report_id) = task_basis.report.as_ref() else {
+        return Ok(None);
+    };
+    Ok(task
+        .reports
+        .iter()
+        .find(|r| &r.id == report_id)
+        .and_then(|r| r.commit.clone()))
+}
 fn blocking(entry: &RecordedReview) -> bool {
     (entry.review.verdict == Verdict::Block && entry.review.findings.is_empty())
         || entry.review.findings.iter().any(|f| {
@@ -38,8 +80,25 @@ fn blocking(entry: &RecordedReview) -> bool {
                 })
         })
 }
-fn eligible(proposal: &Proposal, entry: &RecordedReview) -> bool {
+fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
     let review = &entry.review;
+    let credited = review.complete && review.available && evidence(&review.evidence);
+    let commit_matches = match (want, review.commit.as_ref()) {
+        (Some(want), Some(got)) => got == want,
+        (Some(_), None) => false,
+        (None, None) => true,
+        (None, Some(_)) => false,
+    };
+    let receipt_present = review
+        .receipt
+        .as_ref()
+        .is_some_and(|r| !r.trim().is_empty());
+    // A receipt is required only where a head is expected; gitless work keeps its old rule.
+    let receipt_ok = if want.is_some() {
+        receipt_present
+    } else {
+        true
+    };
     generated::review_eligible(
         proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
         !proposal.author_context.is_empty() && proposal.author_context != review.context,
@@ -50,7 +109,7 @@ fn eligible(proposal: &Proposal, entry: &RecordedReview) -> bool {
             .iter()
             .all(|f| entry.dispositions.iter().any(|d| d.finding == f.id)),
         blocking(entry),
-    )
+    ) && generated::review_bound(credited, commit_matches, receipt_ok)
 }
 pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     let mut entries: Vec<RecordedReview> = journal::store::query(
@@ -80,12 +139,13 @@ pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
     };
     selection(critique)?;
     let entries = recorded(db, &proposal.id)?;
+    let want = expected_commit(db, proposal)?;
     let blockers = entries.iter().any(blocking);
     let mut contexts = HashSet::new();
     let mut lenses = HashSet::new();
     let mut count = 0;
     for entry in entries {
-        if eligible(proposal, &entry)
+        if eligible(proposal, &entry, &want)
             && contexts.insert(entry.review.context)
             && lenses.insert(entry.review.lens.trim().to_lowercase())
         {
@@ -120,6 +180,20 @@ pub fn record(
     if review.context.trim() != review.context || review.context == proposal.author_context {
         return Err("The review must identify a context independent of its author, without surrounding whitespace".into());
     }
+    if let Some(commit) = review.commit.as_ref()
+        && !oid(commit)
+    {
+        return Err("Review commit must be a full lowercase Git object ID".into());
+    }
+    if let Some(receipt) = review.receipt.as_ref()
+        && receipt.trim().is_empty()
+    {
+        return Err("Review receipt must contain nonblank text when one is saved".into());
+    }
+    let want = expected_commit(db, proposal)?;
+    if want != review.commit && (want.is_some() || review.commit.is_some()) {
+        return Err("Review commit differs from the report commit it reviews".into());
+    }
     let mut findings = HashSet::new();
     for finding in &review.findings {
         nonblank(&finding.id, "Finding identity")?;
@@ -139,7 +213,7 @@ pub fn record(
         ],
     )?;
     Ok(
-        serde_json::json!({"review":request.key,"eligible":eligible(proposal,&entry),"ready":ready(db,proposal)?}),
+        serde_json::json!({"review":request.key,"eligible":eligible(proposal,&entry,&want),"ready":ready(db,proposal)?}),
     )
 }
 pub fn dispose(
