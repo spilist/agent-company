@@ -114,7 +114,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.screenshot({ path: info.outputPath('post-it-keyboard-390x664.png') });
   await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
   await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).click();
-  await expect(page.getByLabel('Composing')).toHaveText('하');
+  await expect(page.getByLabel('New post-it', { exact: true })).toHaveValue('하');
+  await expect(page.getByLabel('Composing')).toHaveCount(0);
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
   const editor = page.getByLabel('New post-it', { exact: true });
   await expect(editor).toHaveValue('하');
