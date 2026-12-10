@@ -42,6 +42,7 @@ mod push;
 mod readings;
 mod reply_config;
 mod repositories;
+mod retro;
 mod server;
 mod source_inventory;
 mod stats;

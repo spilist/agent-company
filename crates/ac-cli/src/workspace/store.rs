@@ -18,6 +18,12 @@ pub fn initialize(root: &Path) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    // The first retro follows the first scheduled KST time after install, so
+    // the install time is fixed here, before the controller starts ticking.
+    tx.execute(
+        "UPDATE workspace_settings SET value=CAST(strftime('%s','now') AS INTEGER) WHERE key='retro_install_unix' AND value=0",
+        [],
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -236,7 +242,15 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;
-    let boards = super::board::boards(&journal, &threads, &goals, &conditions, &repositories);
+    let retro_threads = super::retro::thread_ids(&tx)?;
+    let boards = super::board::boards(
+        &journal,
+        &threads,
+        &goals,
+        &conditions,
+        &repositories,
+        &retro_threads,
+    );
     let stats = super::stats::project(&journal);
     let links = super::links::all(&boards, &wiki, &repositories);
     Ok(View {
@@ -269,6 +283,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
+        retro: super::retro::view(&tx)?,
     })
 }
 

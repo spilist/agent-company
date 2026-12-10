@@ -233,6 +233,7 @@ verify:
 	@echo "== Rust tests =="; time cargo test --locked
 	@echo "== Muse observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
 	@echo "== Muse quota =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
+	@echo "== OpenCode observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/opencode
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural
