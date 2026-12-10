@@ -230,10 +230,18 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
                         ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
                     });
                     if detected {
-                        let fresh = client::json_call(endpoint, Path::new(by), "state", None)?;
-                        if let Err(error) =
-                            trust_question(endpoint, Path::new(by), name, &files, &record, &fresh)
-                        {
+                        let published = client::json_call(endpoint, Path::new(by), "state", None)
+                            .and_then(|fresh| {
+                                trust_question(
+                                    endpoint,
+                                    Path::new(by),
+                                    name,
+                                    &files,
+                                    &record,
+                                    &fresh,
+                                )
+                            });
+                        if let Err(error) = published {
                             record["trust_notice"] = json!(format!(
                                 "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
                             ));
@@ -260,19 +268,43 @@ fn trust_question(
     record: &Value,
     view: &Value,
 ) -> Result<()> {
-    let key = format!(
-        "{name}-{}-trust-question",
-        record["request"].as_str().unwrap_or("unknown")
-    );
-    if named(&view["questions"], "id", &json!(key)).is_some() {
+    trust_question_impl(endpoint, starter, name, files, record, view, true)
+}
+
+fn trust_question_impl(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    files: &Path,
+    record: &Value,
+    view: &Value,
+    rebase: bool,
+) -> Result<()> {
+    let start = record["request"]
+        .as_str()
+        .ok_or("Worker has no start identity")?;
+    let identity = crate::storage::digest(start.as_bytes());
+    let prefix = format!("trust-{}-", &identity[..24]);
+    if view["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|question| {
+            question["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with(&prefix))
+        })
+    {
         return Ok(());
     }
     let path = files.join("trust-question.json");
+    let thread =
+        named(&view["threads"], "id", &record["task"]).ok_or("The task has no conversation")?;
     let request: Value = if path.exists() {
         serde_json::from_slice(&fs::read(&path)?)?
     } else {
-        let thread =
-            named(&view["threads"], "id", &record["task"]).ok_or("The task has no conversation")?;
+        let digest = crate::storage::digest(&serde_json::to_vec(&thread["basis"])?);
+        let key = format!("{prefix}{}", &digest[..16]);
         let body = format!(
             "Worker {name} is stopped at the {} folder trust dialog on this machine. Commander consent is needed before ac may configure slot trust; if consent was already given, please have main check the configuration.",
             record["agent"].as_str().unwrap_or("CLI")
@@ -281,7 +313,25 @@ fn trust_question(
         fs::write(&path, serde_json::to_vec(&request)?)?;
         request
     };
-    client::acting_call(endpoint, starter, None, "commands", Some(&request))?;
+    match client::acting_call(endpoint, starter, None, "commands", Some(&request)) {
+        Ok(_) => (),
+        Err(error) => {
+            // A 4xx is an authoritative refusal. Only discard a refused request after a fresh
+            // read proves its basis changed; uncertain outcomes keep their exact key and body.
+            if rebase && error.to_string().starts_with("Workspace request rejected:") {
+                let fresh = client::json_call(endpoint, starter, "state", None)?;
+                let current = named(&fresh["threads"], "id", &record["task"])
+                    .ok_or("The task has no conversation")?;
+                if current["basis"] != request["command"]["basis"] {
+                    fs::remove_file(&path)?;
+                    return trust_question_impl(
+                        endpoint, starter, name, files, record, &fresh, false,
+                    );
+                }
+            }
+            return Err(error);
+        }
+    }
     Ok(())
 }
 

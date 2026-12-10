@@ -23,6 +23,14 @@ struct Decision {
     at_unix_seconds: u64,
     consented: bool,
     owned: Vec<PathBuf>,
+    #[serde(default)]
+    history: Vec<PreviousDecision>,
+}
+#[derive(Serialize, Deserialize)]
+struct PreviousDecision {
+    actor: String,
+    at_unix_seconds: u64,
+    consented: bool,
 }
 
 fn save(root: &Path, state: &State) -> Result<()> {
@@ -72,17 +80,19 @@ fn reconcile(root: &Path, home: &Path, state: &mut State, cli: &str) -> Result<(
     if state.decisions[cli].consented {
         // Consent covers this machine's slots, including a later increase of AC_SLOT_COUNT.
         for number in 1..=super::generated::maximum_slots() {
-            let path = root.join(number.to_string()).join("tree");
-            let present = adapter.trust_present(home, &path)?;
-            if generated::trust_add(true, present) {
-                adapter.trust_add(home, &path)?;
-                let owned = &mut state.decisions.get_mut(cli).unwrap().owned;
-                if !owned.contains(&path) {
-                    owned.push(path);
+            let tree = root.join(number.to_string()).join("tree");
+            for path in adapter.trust_paths(&tree) {
+                let present = adapter.trust_present(home, &path)?;
+                if generated::trust_add(true, present) {
+                    adapter.trust_add(home, &path)?;
+                    let owned = &mut state.decisions.get_mut(cli).unwrap().owned;
+                    if !owned.contains(&path) {
+                        owned.push(path);
+                    }
+                    // Save each completed write. A crash between adapter write and this save leaves
+                    // an unowned entry, so revocation never removes someone else's entry.
+                    save(root, state)?;
                 }
-                // Save each completed write. A crash between adapter write and this save leaves
-                // an unowned entry, so revocation never removes someone else's entry.
-                save(root, state)?;
             }
         }
     } else {
@@ -157,7 +167,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
             false
         } else {
             let response = ask(&format!(
-                "Allow {cli} to trust all ac slot tree folders under {} on {machine}? [y/N] ",
+                "Allow {cli} to trust all ac slot directories and tree folders under {} on {machine}? [y/N] ",
                 root.display()
             ))?;
             matches!(response.as_str(), "y" | "Y" | "yes" | "YES")
@@ -167,11 +177,21 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         if state.decisions.get(cli).is_some_and(|d| d.config != config) {
             return Err(format!("{cli} configuration path changed; use the original environment to reconcile its trust decision").into());
         }
-        let owned = state
-            .decisions
-            .remove(cli)
-            .map(|d| d.owned)
-            .unwrap_or_default();
+        let (owned, history) = match state.decisions.remove(cli) {
+            Some(previous) => {
+                let mut history = previous.history;
+                history.push(PreviousDecision {
+                    actor: previous.actor,
+                    at_unix_seconds: previous.at_unix_seconds,
+                    consented: previous.consented,
+                });
+                if history.len() > 100 {
+                    history.remove(0);
+                }
+                (previous.owned, history)
+            }
+            None => (Vec::new(), Vec::new()),
+        };
         state.decisions.insert(
             cli.into(),
             Decision {
@@ -180,6 +200,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
                 at_unix_seconds: now()?,
                 consented,
                 owned,
+                history,
             },
         );
         // Record the decision before any configuration edit.
