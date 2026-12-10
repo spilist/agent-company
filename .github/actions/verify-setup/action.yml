@@ -1,5 +1,5 @@
 name: Verify setup
-description: Checkout, restore the shared tool caches, and set up Node when asked.
+description: Restore the shared tool caches, and set up Node when asked.
 
 inputs:
   node:
@@ -14,9 +14,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: tools
       with:
