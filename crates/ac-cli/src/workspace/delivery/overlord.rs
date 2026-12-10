@@ -37,7 +37,7 @@ fn agent(seconds: u64) -> ureq::Agent {
         .into()
 }
 
-pub fn sessions(base: &str) -> Result<Vec<Pane>> {
+fn read_sessions<T: serde::de::DeserializeOwned>(base: &str) -> Result<T> {
     let mut response = agent(2)
         .get(format!("{base}/api/sessions?watcher=1"))
         .header("x-overlord", "ac")
@@ -45,7 +45,15 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     if !response.status().is_success() {
         return Err(format!("overlord answered {}", response.status()).into());
     }
-    Ok(response.body_mut().read_json::<Sessions>()?.sessions)
+    Ok(response.body_mut().read_json()?)
+}
+
+pub fn sessions(base: &str) -> Result<Vec<Pane>> {
+    Ok(read_sessions::<Sessions>(base)?.sessions)
+}
+
+pub fn sidebar(base: &str) -> Result<Value> {
+    read_sessions(base)
 }
 
 pub fn host(base: &str) -> Result<String> {

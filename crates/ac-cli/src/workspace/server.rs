@@ -24,6 +24,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod drafts;
 pub(super) mod identity;
+mod sidebar;
 
 struct App {
     root: PathBuf,
@@ -105,9 +106,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
-    let policy = HeaderValue::from_str(&policy(&state.overlord))?;
+    let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
+        .route("/sidebar", get(sidebar::snapshot))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
@@ -226,13 +228,43 @@ pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
 }
 
 /// The page's security policy; fonts come from the page itself and from overlord's origin, when one is configured.
-fn policy(overlord: &Option<(String, String)>) -> String {
+fn script_hashes(assets: &Path) -> std::io::Result<String> {
+    let mut hashes = Vec::new();
+    for page in ["index.html", "design/index.html"] {
+        let html = match std::fs::read_to_string(assets.join(page)) {
+            Ok(html) => html,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && page != "index.html" => {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some((_, rest)) = html.split_once("content=\"script-src ")
+            && let Some((directives, _)) = rest.split_once('"')
+        {
+            for word in directives.split_whitespace() {
+                if let Some(hash) = word
+                    .strip_prefix("'sha256-")
+                    .and_then(|s| s.strip_suffix('\''))
+                    && hash.len() == 44
+                    && hash
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+                {
+                    hashes.push(format!(" 'sha256-{hash}'"));
+                }
+            }
+        }
+    }
+    Ok(hashes.concat())
+}
+
+fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
     let fonts = match overlord {
         Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
         _ => String::new(),
     };
     format!(
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     )
 }
 
@@ -424,21 +456,4 @@ async fn image_read(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::policy;
-
-    #[test]
-    fn fonts_come_from_the_page_and_the_configured_overlord_only() {
-        let none = policy(&None);
-        assert!(!none.contains("font-src"), "{none}");
-        let some = policy(&Some(("unix:/run".into(), "https://overlord.test".into())));
-        assert!(
-            some.contains("font-src 'self' https://overlord.test; "),
-            "{some}"
-        );
-        assert!(
-            some.contains("default-src 'self'") && !some.contains('*'),
-            "{some}"
-        );
-    }
-}
+mod tests;

@@ -5,6 +5,8 @@
   import { inputStatus, written } from './input-status.ts';
   import { actorName, contextOf, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
   let { data, board, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let canvasWidth = $state(534);
+  const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
   let composing = $state(false);
@@ -21,7 +23,15 @@
     const occupied: { x: number; y: number; height: number }[] = [];
     for (const thread of board.threads) {
       const saved = positions[thread.id];
-      if (saved) { const item = { x: saved.x, y: saved.y, height: 216 }; placed[thread.id] = item; occupied.push(item); }
+      if (saved) {
+        const item = { x: Math.max(0, Math.min(saved.x, canvasWidth - 238)), y: saved.y, height: 216 };
+        while (true) {
+          const collisions = occupied.filter(other => item.x < other.x + 238 && item.x + 238 > other.x && item.y < other.y + other.height && item.y + item.height > other.y);
+          if (!collisions.length) break;
+          item.y = Math.max(...collisions.map(other => other.y + other.height + 12));
+        }
+        placed[thread.id] = item; occupied.push(item);
+      }
     }
     for (const [index, thread] of board.threads.entries()) {
       if (placed[thread.id]) continue;
@@ -31,7 +41,7 @@
       const title = threadTitle(data, thread);
       const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
       const height = local || kept(thread.id) || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
-      const x = (index % 2) * 246; let y = 0;
+      const x = (index % columns) * 246; let y = 0;
       while (true) {
         const collisions = occupied.filter(other => x < other.x + 238 && x + 238 > other.x && y < other.y + other.height && y + height > other.y);
         if (!collisions.length) break;
@@ -53,12 +63,12 @@
     event.preventDefault();
     moved = false;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    drag = { id, x: event.clientX, y: event.clientY, startX: layout[id]?.x ?? (index % 2) * 246, startY: layout[id]?.y ?? 0 };
+    drag = { id, x: event.clientX, y: event.clientY, startX: layout[id]?.x ?? (index % columns) * 246, startY: layout[id]?.y ?? 0 };
   }
   function move(event: PointerEvent) {
     if (!drag) return;
     moved = moved || Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4;
-    positions[drag.id] = { x: Math.max(0, Math.min(262, drag.startX + event.clientX - drag.x)), y: Math.max(0, Math.min(5000, drag.startY + event.clientY - drag.y)) };
+    positions[drag.id] = { x: Math.max(0, Math.min(Math.max(0, canvasWidth - 238), drag.startX + event.clientX - drag.x)), y: Math.max(0, Math.min(5000, drag.startY + event.clientY - drag.y)) };
   }
 </script>
 
@@ -66,7 +76,7 @@
   <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div><button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting} onclick={startNote}>＋ New post-it</button></div>
   <div class="board-line"><span>{board.threads.length} {board.threads.length === 1 ? 'conversation' : 'conversations'}</span></div>
   {#if drafting}<div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = false} /></div>{/if}
-  <div class="notes" style:height={`${height}px`}>
+  <div class="notes" bind:clientWidth={canvasWidth} style:height={`${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}
       {@const title = threadTitle(data, thread)}
@@ -100,9 +110,9 @@
 </section>
 
 <style>
-  .board { width: 534px; max-width: 100%; flex: 0 0 auto; }
+  .board { width: 100%; max-width: 100%; flex: 0 0 auto; }
   .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: var(--fs-ui); white-space: nowrap; color: var(--fg); text-decoration: underline; }.new-note { margin: 0 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
-  .board-line { margin: 4px 0 10px; padding: 0 10px 6px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: var(--fs-ui); }.notes { position: relative; }
+  .board-line { margin: 4px 0 10px; padding: 0 10px 6px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: var(--fs-ui); }.notes { position: relative; min-height: 320px; }
   .note { position: absolute; width: 238px; padding: 8px 10px; background: var(--row); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; }.note.needs-attention { border-left: 5px solid var(--need); background: var(--need-bg); }.chosen { background: var(--row); outline: 2px solid var(--fg); outline-offset: 2px; }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: var(--fg-muted); font-size: var(--fs-meta); line-height: 15px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-l); }.needs-attention .status { color: var(--need); border-color: var(--need); font-weight: 600; }.grip { background: transparent; padding: 2px 4px; color: var(--dim); cursor: grab; touch-action: none; }
   .note-content { display: flex; flex-direction: column; width: 100%; height: calc(100% - 22px); overflow: auto; padding: 0; background: transparent; text-align: left; border-radius: 0; color: var(--fg); }.note-content:hover { background: transparent; }.note:has(.note-content:hover) { border-color: var(--line-strong); }

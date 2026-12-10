@@ -12,7 +12,7 @@ pub use hook::{ask, hand};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
-pub use overlord::host;
+pub use overlord::{host, sidebar as overlord_sidebar};
 pub use panes::{Watch, chosen};
 pub use store::{held, project, tick};
 pub use types::Projection;

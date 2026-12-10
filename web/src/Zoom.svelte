@@ -43,7 +43,7 @@
 </section>
 
 <style>
-  .zoom { padding: 4px 0 24px; max-width: 980px; }
+  .zoom { padding: 4px 0 24px; width: 100%; }
   .up { margin: 6px 0; }
   h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }

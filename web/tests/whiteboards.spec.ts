@@ -83,7 +83,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
   } finally { await f.close(); }
 });
 
-test('whiteboards use the width of a wide screen in several columns and stand in one column on a phone', async ({ page }) => {
+test('large whiteboards use a wide screen and stand in one column on a phone', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -91,9 +91,9 @@ test('whiteboards use the width of a wide screen in several columns and stand in
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     const columns = () => page.locator('.plot').evaluateAll(all => new Set(all.map(el => Math.round(el.getBoundingClientRect().left))).size);
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect(await columns()).toBeGreaterThanOrEqual(3);
+    expect(await page.locator('.plot').first().evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(480);
     await page.setViewportSize({ width: 1920, height: 1080 });
-    expect(await columns()).toBeGreaterThanOrEqual(4);
+    expect(await columns()).toBeGreaterThanOrEqual(3);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await columns()).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

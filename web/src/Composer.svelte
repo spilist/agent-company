@@ -1,9 +1,67 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
+  import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { context, target, thread, outbox, upload, loadImage, label, placeholder, wrote = () => {} }: { context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; wrote?: () => void } = $props();
   let body = $state('');
+  let keyboardOpen = $state(false);
+  let composing = $state('');
+  let control = $state(false);
+  let keyboard: VirtualKeyboard | undefined = $state();
+  let editor: HTMLTextAreaElement;
+  let cursorStart = 0;
+  let cursorEnd = 0;
+  function rememberCursor() { cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
+  function insert(text: string) {
+    if (text.includes('\x1b')) return;
+    text = text.slice(0, Math.max(0, 65536 - body.length + cursorEnd - cursorStart));
+    body = body.slice(0, cursorStart) + text + body.slice(cursorEnd);
+    cursorStart += text.length; cursorEnd = cursorStart;
+    void tick().then(() => { editor.setSelectionRange(cursorStart, cursorEnd); });
+  }
+  function boundary(at: number, direction: -1 | 1) {
+    const starts = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(body), part => part.index);
+    starts.push(body.length);
+    return direction < 0 ? starts.filter(index => index < at).at(-1) ?? 0 : starts.find(index => index > at) ?? body.length;
+  }
+  function keyboardKey(key: string) {
+    if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
+    if (key === 'C-c' || key === 'C-x') {
+      const captured = { body, start: cursorStart, end: cursorEnd };
+      void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).then(() => {
+        if (key === 'C-x' && body === captured.body && cursorStart === captured.start && cursorEnd === captured.end) insert('');
+      }).catch(() => { problem = 'Clipboard access was not available.'; });
+      control = false; return;
+    }
+    if (key === 'C-v') { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); control = false; return; }
+    if (key.startsWith('C-')) { control = false; return; }
+    if (key === 'BSpace') {
+      if (cursorStart === cursorEnd && cursorStart > 0) cursorStart = boundary(cursorStart, -1);
+      insert('');
+    } else if (key === 'Enter') insert('\n');
+    else {
+      const shifted = key.startsWith('S-');
+      const direction = shifted ? key.slice(2) : key;
+      if (!['Left', 'Right', 'Up', 'Down'].includes(direction)) return;
+      const at = editor.selectionDirection === 'backward' ? cursorStart : cursorEnd;
+      let next = at;
+      if (direction === 'Left') next = boundary(at, -1);
+      if (direction === 'Right') next = boundary(at, 1);
+      if (direction === 'Up' || direction === 'Down') {
+        const line = body.lastIndexOf('\n', at - 1) + 1;
+        const column = at - line;
+        if (direction === 'Up' && line > 0) { const previous = body.lastIndexOf('\n', line - 2) + 1; next = Math.min(line - 1, previous + column); }
+        if (direction === 'Down') { const after = body.indexOf('\n', at); if (after >= 0) { const end = body.indexOf('\n', after + 1); next = Math.min(end < 0 ? body.length : end, after + 1 + column); } }
+      }
+      const anchor = editor.selectionDirection === 'backward' ? cursorEnd : cursorStart;
+      cursorStart = shifted ? Math.min(anchor, next) : next;
+      cursorEnd = shifted ? Math.max(anchor, next) : next;
+      editor.setSelectionRange(cursorStart, cursorEnd, shifted && next < anchor ? 'backward' : 'forward');
+    }
+  }
+
+  onDestroy(() => keyboard?.flush());
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
@@ -16,7 +74,7 @@
   let input: HTMLInputElement;
   const key = $derived(`ac.compose.${context}`);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
-  const ready = $derived(loaded && !uploading && (!!body.trim() || images.length > 0));
+  const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
   const arriving = $derived(keeping && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
   const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
   const elsewhere = $derived(outbox.items.length - mine.length);
@@ -27,7 +85,7 @@
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
   });
-  $effect(() => { if (!loaded) return; if (body || images.length || keeping) localStorage.setItem(key, JSON.stringify({ body, images, keeping: keeping ?? undefined })); else localStorage.removeItem(key); });
+  $effect(() => { if (!loaded) return; if (body || composing || images.length || keeping) localStorage.setItem(key, JSON.stringify({ body: body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart), images, keeping: keeping ?? undefined })); else localStorage.removeItem(key); });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
@@ -38,7 +96,7 @@
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
-  function write() { const next = turn.then(keep); turn = next; return next; }
+  function write() { keyboard?.flush(); const next = turn.then(keep); turn = next; return next; }
   async function keep() {
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
@@ -90,14 +148,19 @@
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
-  <textarea class="text" aria-label={label} bind:value={body} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => keyed(e, write)}></textarea>
+  <textarea class="text" aria-label={label} bind:this={editor!} bind:value={body} inputmode={keyboardOpen ? "none" : "text"} onpointerdown={() => keyboard?.flush()} onselect={rememberCursor} onclick={rememberCursor} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => { keyboard?.flush(); keyed(e, write); }}></textarea>
   {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
+    <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) keyboard?.flush(); else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}>⌨</button>
     <button class="write" type="button" title="Keep as written, to send later · Ctrl / ⌘ + Enter" disabled={!ready} onclick={() => void write()}>Write</button>
     <button class="send" type="submit" title="Sends everything written on every post-it · Ctrl / ⌘ + Shift + Enter" disabled={!outbox.online || outbox.sending || uploading || !loaded || !total}><span>{ready ? total > 1 ? `Write and send all (${total})` : 'Send' : total ? `Send all (${total})` : 'Send'}</span>{#if elsewhere}<small>{elsewhere} on other post-its</small>{/if}</button>
   </div>
+  {#if keyboardOpen}
+    {#if composing}<p aria-label="Composing">{composing}</p>{/if}
+    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
+  {/if}
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </form>

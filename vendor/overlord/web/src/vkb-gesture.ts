@@ -1,4 +1,4 @@
-import type { Direction } from './direction-pad';
+import type { Direction } from './direction-types';
 
 const BASE_KEY_HEIGHT = 41;
 const SWIPE_UP_ON = 16;

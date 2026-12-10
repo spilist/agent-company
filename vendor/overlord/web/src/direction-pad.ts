@@ -1,6 +1,7 @@
 import { resolveDirection } from './vkb-gesture';
 
-export type Direction = 'Up' | 'Down' | 'Left' | 'Right';
+import type { Direction } from './direction-types';
+export type { Direction } from './direction-types';
 interface Options {
   enabled: () => boolean;
   input: () => HTMLTextAreaElement | undefined;

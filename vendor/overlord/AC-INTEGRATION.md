@@ -1,0 +1,11 @@
+# Overlord in Agent Company
+
+This tree was imported with Git subtree from `corca-ai/overlord` at
+`d8f061b7c9eaa2a7b6661e9861706ee28953f0e4`; the merge retains upstream history
+and the upstream MIT license is in `LICENSE`. The ac shell imports the pane tree
+and virtual keyboard directly. The pane tree's `readonly` input disables its
+mutation gestures while keeping live status and selection; the direction type
+was split from its controller to remove a type-only import cycle in ac's checker.
+The ac-specific layout, API adapter and text editor adapter live outside this
+tree. Future updates should compare against this base and carry these changes
+forward deliberately; a generally useful fix can be offered upstream separately.

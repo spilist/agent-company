@@ -269,7 +269,7 @@
   {/if}
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    <Sidebar {data} {root} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}

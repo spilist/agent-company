@@ -15,12 +15,12 @@
   import { prefersReducedMotion } from './dom-guards';
   interface Row { h: Peer; s: Session; live: boolean }
   interface Props {
-    machineStats?: Snippet<[Peer]>; machineStatus?: Snippet<[Peer]>; rows: Row[]; peers: Peer[]; knownHosts: ReadonlySet<string>; onlineHosts: ReadonlySet<string>; now: number; codexAccounts?: Readonly<Record<string,number>>; selected: string; busy: boolean; rail?: boolean;
+    machineStats?: Snippet<[Peer]>; machineStatus?: Snippet<[Peer]>; rows: Row[]; peers: Peer[]; knownHosts: ReadonlySet<string>; onlineHosts: ReadonlySet<string>; now: number; codexAccounts?: Readonly<Record<string,number>>; selected: string; busy: boolean; rail?: boolean; readonly?: boolean;
     onopen: (host: Peer, pane: string) => void;
     oncreate: (host: Peer, kind: 'window' | 'pane', basis: Session | null) => void;
     onmove: (host: Peer, source: string, target: string, mode: DropMode) => Promise<boolean>;
   }
-  let { machineStats, machineStatus, rows, peers, knownHosts, onlineHosts, now, codexAccounts = {}, selected, busy, rail = false, onopen, onmove, oncreate }: Props = $props();
+  let { machineStats, machineStatus, rows, peers, knownHosts, onlineHosts, now, codexAccounts = {}, selected, busy, rail = false, readonly = false, onopen, onmove, oncreate }: Props = $props();
   let revealed = $state<string | null>(null);
   function create(host: Peer, kind: 'window' | 'pane', basis: Session | null): void { revealed = null; oncreate(host, kind, basis); }
   let frozenRows = $state<Row[] | null>(null);
@@ -274,7 +274,7 @@
   function beginMouse(e: PointerEvent, row: Row, node: HTMLElement): void {
     if (!peekContact && railPeek) railPeek = null;
     if (rail || revealed !== null) return;
-    if (e.pointerType === 'touch' || !row.live || busy || phase === 'settling' || phase === 'armed' || e.button !== 0) return;
+    if (e.pointerType === 'touch' || !row.live || busy || readonly || phase === 'settling' || phase === 'armed' || e.button !== 0) return;
     e.preventDefault();
     contact = { id: e.pointerId, x: e.clientX, y: e.clientY, touch: false, row, node };
     if (e.isTrusted) node.setPointerCapture(e.pointerId);
@@ -306,7 +306,7 @@
   function startRailPeek(e: TouchEvent, row: Row, node: HTMLElement): void {
     if (e.touches.length !== 1) { clearPeek(true); return; }
     const t = e.touches[0];
-    if (!t || busy) return;
+    if (!t || busy || readonly) return;
     clearPeek();
     const c: PeekContact = { id: t.identifier, x: t.clientX, y: t.clientY, row, node, rect: node.getBoundingClientRect() };
     peekContact = c;
@@ -339,11 +339,11 @@
       if (rail) { startRailPeek(e, row, node); return; }
       if (e.touches.length !== 1) { void cancel(); return; }
       const t = e.touches[0];
-      if (!t || busy || phase === 'settling' || !row.live || revealed !== null) return;
+      if (!t || busy || readonly || phase === 'settling' || !row.live || revealed !== null) return;
       clearTimeout(hold);
       contact = { id: t.identifier, x: t.clientX, y: t.clientY, touch: true, row, node };
       hold = setTimeout(() => {
-        if (!destroyed && contact?.touch && contact.node === node && node.isConnected && !busy && phase === 'idle' && revealed === null && row.live) {
+        if (!destroyed && contact?.touch && contact.node === node && node.isConnected && !busy && !readonly && phase === 'idle' && revealed === null && row.live) {
           capture(row, node, contact.x, contact.y);
         }
       }, 320);
@@ -390,7 +390,7 @@
   }
   function choose(e: MouseEvent, row: Row): void {
     if (Date.now() < suppressUntil || phase === 'settling' || phase === 'dragging' || busy) { e.preventDefault(); return; }
-    if (e.shiftKey && e.detail === 0 && row.live) { source = source && id(source) === id(row) ? null : row; phase = source ? 'armed' : 'idle'; return; }
+    if (!readonly && e.shiftKey && e.detail === 0 && row.live) { source = source && id(source) === id(row) ? null : row; phase = source ? 'armed' : 'idle'; return; }
     if (phase === 'armed' && source) void drop(armedSwapTarget(source, row));
     else onopen(row.h, row.s.pane);
   }
@@ -445,12 +445,12 @@
 {#each machines as machine (machine.host.name)}
   {@const hostDragging = (phase === 'dragging' || phase === 'settling') && source?.h.name === machine.host.name}
   <div class="tree-machine" class:host-dragging={hostDragging} class:unavailable={source !== null && source.h.name !== machine.host.name}>
-    <SwipeRow open={!rail && revealed === machine.host.name} enabled={!rail && !busy && phase === 'idle' && onlineHosts.has(machine.host.name)} onreveal={(open) => { revealed = open ? machine.host.name : null; }}>
+    <SwipeRow open={!rail && revealed === machine.host.name} enabled={!rail && !busy && !readonly && phase === 'idle' && onlineHosts.has(machine.host.name)} onreveal={(open) => { revealed = open ? machine.host.name : null; }}>
       {#snippet actions()}
         <button onclick={() => create(machine.host, 'window', null)}>New window</button>
         <button disabled={!machine.hasLive} onclick={() => create(machine.host, 'pane', null)}>New pane</button>
       {/snippet}
-      <div class="machine"><h2><button aria-label={`Actions for ${machine.host.name}`} aria-expanded={!rail && revealed === machine.host.name} onclick={() => { if (!rail && onlineHosts.has(machine.host.name)) revealed = revealed === machine.host.name ? null : machine.host.name; }}>{machine.host.name}</button></h2>{#if machineStats}<div class="machine-stats">{@render machineStats(machine.host)}</div>{/if}{#if machineStatus}<div class="machine-status">{@render machineStatus(machine.host)}</div>{/if}</div>
+      <div class="machine"><h2><button aria-label={`Actions for ${machine.host.name}`} aria-expanded={!rail && revealed === machine.host.name} onclick={() => { if (!readonly && !rail && onlineHosts.has(machine.host.name)) revealed = revealed === machine.host.name ? null : machine.host.name; }}>{machine.host.name}</button></h2>{#if machineStats}<div class="machine-stats">{@render machineStats(machine.host)}</div>{/if}{#if machineStatus}<div class="machine-status">{@render machineStatus(machine.host)}</div>{/if}</div>
     </SwipeRow>
     {#each machine.sessions as session (session.name)}
       {@const sessionDragging = hostDragging && source !== null && source.s.tmuxSession === session.name}
@@ -465,7 +465,7 @@
             {#each window.children as row (row.s.pane)}
               {@const previewLine = agentPreview(row)}
               <div class="tree-row-slot" in:paneEnter|global={{ host: machine.host.name }} out:paneLeave|global={{ host: machine.host.name }}>
-              <SwipeRow open={!rail && revealed === id(row)} enabled={!rail && !busy && phase === 'idle' && row.live} onreveal={(open) => { revealed = open ? id(row) : null; }}>
+              <SwipeRow open={!rail && revealed === id(row)} enabled={!rail && !busy && !readonly && phase === 'idle' && row.live} onreveal={(open) => { revealed = open ? id(row) : null; }}>
                 {#snippet actions()}
                   <button onclick={() => create(row.h, 'window', row.s)}>New window</button>
                   <button onclick={() => create(row.h, 'pane', row.s)}>New pane</button>
@@ -479,7 +479,7 @@
                 class:armed={phase === 'armed' && source !== null && id(source) === id(row)}
                 class:rail-peeking={railPeek?.key === id(row)}
                 aria-pressed={phase === 'armed' && source !== null && id(source) === id(row)}
-                use:bindDrag={row} onclick={(e) => { choose(e, row); }} oncontextmenu={(e) => { e.preventDefault(); if (!rail && phase === 'idle' && row.live) revealed = id(row); }}
+                use:bindDrag={row} onclick={(e) => { choose(e, row); }} oncontextmenu={(e) => { e.preventDefault(); if (!readonly && !rail && phase === 'idle' && row.live) revealed = id(row); }}
                 onpointerenter={(e) => { hoverPeek(e, row, e.currentTarget); }} onpointerleave={(e) => { leavePeek(e, row); }}
                 onlostpointercapture={() => { if (contact && !contact.touch) void cancel(); }}
                 title={rail ? undefined : 'Swipe left or right-click for actions · Hold to drag · Shift+Enter to select for swap'} draggable="false">
@@ -497,7 +497,7 @@
         {/each}
         </div>
       </div>
-    {:else}{#if knownHosts.has(machine.host.name)}{#if onlineHosts.has(machine.host.name)}<button type="button" class="tree-pane row empty-host empty-action" disabled={busy} onclick={() => create(machine.host, 'window', null)} title="Start new tmux session in ~"><span class="ag"><span class="add-ic" aria-hidden="true">+</span></span><span class="main"><span class="proj">New session</span><span class="br">~</span></span></button>{:else}<div class="tree-pane row empty-host"><span class="ag"><span>-</span></span><span class="main"><span class="proj">no panes</span><span class="br">-</span></span></div>{/if}{/if}{/each}
+    {:else}{#if knownHosts.has(machine.host.name)}{#if onlineHosts.has(machine.host.name)}<button type="button" class="tree-pane row empty-host empty-action" disabled={busy || readonly} onclick={() => create(machine.host, 'window', null)} title="Start new tmux session in ~"><span class="ag"><span class="add-ic" aria-hidden="true">+</span></span><span class="main"><span class="proj">New session</span><span class="br">~</span></span></button>{:else}<div class="tree-pane row empty-host"><span class="ag"><span>-</span></span><span class="main"><span class="proj">no panes</span><span class="br">-</span></span></div>{/if}{/if}{/each}
   </div>
 {:else}<div class="empty">no panes</div>{/each}
 </div>
