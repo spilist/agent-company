@@ -39,6 +39,20 @@ pub(crate) fn append_with_images(
     images: &[String],
     at: &str,
 ) -> Result<Source> {
+    append_anchored(db, request, thread, body, images, None, at)
+}
+
+/// A comment that answers a work report, anchored to that report and to the
+/// report's commit as recorded at write time.
+pub(crate) fn append_anchored(
+    db: &Connection,
+    request: &Request,
+    thread: &str,
+    body: &str,
+    images: &[String],
+    anchor: Option<(&str, Option<&str>)>,
+    at: &str,
+) -> Result<Source> {
     if images.is_empty() || !body.is_empty() {
         nonblank(body, "Message")?;
     }
@@ -47,8 +61,15 @@ pub(crate) fn append_with_images(
         content.insert(0, json!({"type":"text","text":body}));
     }
     let (encoded, digest) = event(request, thread, body, content, at, None)?;
-    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![request.key,thread,request.actor,body,at,encoded,digest])?;
+    let (report, report_commit): (Option<String>, Option<String>) =
+        anchor.map_or((None, None), |(report, commit)| {
+            (
+                Some(report.to_owned()),
+                commit.map(|commit| commit.to_owned()),
+            )
+        });
+    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report,report_commit) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![request.key,thread,request.actor,body,at,encoded,digest,report,report_commit])?;
     Ok(Source {
         session: "ac.workspace".into(),
         event: request.key.clone(),

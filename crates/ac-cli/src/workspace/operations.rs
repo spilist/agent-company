@@ -14,7 +14,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 pub(super) use support::{
-    append_comment, append_with_images, authority_text, event, nonblank, validate_consumer,
+    append_anchored, append_comment, append_with_images, authority_text, event, nonblank,
+    validate_consumer,
 };
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
@@ -101,7 +102,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             },
         )?)?)
     };
-    match &request.command {
+    let dispatched = match &request.command {
         Command::AttestSource {
             source,
             content_digest,
@@ -136,7 +137,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Propose { .. }
         | Command::Review { .. }
         | Command::Dispose { .. }
-        | Command::Publish { .. } => wiki::execute(db, request, at),
+        | Command::Publish { .. }
+        | Command::Dismiss { .. } => wiki::execute(db, request, at),
         Command::Register {
             session,
             engine,
@@ -235,6 +237,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Partition { .. } => super::partition::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
+        | Command::RebindPromise { .. }
         | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
         Command::ResolveReply {
             thread,
@@ -437,5 +440,15 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             threads::route(db, thread, session.as_deref())?;
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
-    }
+    };
+    // An overdue open promise is notified exactly once: the first write
+    // at or after its deadline records that, later writes keep it.
+    super::promises::mark_overdue(db, at)?;
+    let skip = match &request.command {
+        Command::Promise { .. } => Some(request.key.as_str()),
+        Command::RebindPromise { promise, .. } => Some(promise.as_str()),
+        _ => None,
+    };
+    super::promise_outcomes::close_matching_outcomes(db, at, skip)?;
+    dispatched
 }

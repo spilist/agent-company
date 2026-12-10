@@ -56,6 +56,7 @@ pub(super) fn comment(
             in_reply_to: None,
             outcome: None,
             reason: None,
+            report: None,
         },
     };
     submit(db, root, &request)
@@ -90,6 +91,7 @@ pub(super) fn review_comment(
             in_reply_to: None,
             outcome: None,
             reason: None,
+            report: None,
         },
     };
     submit(db, root, &request)

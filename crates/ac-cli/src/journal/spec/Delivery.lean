@@ -88,6 +88,64 @@ theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_ques
     obtain ⟨idle, approximate, asked⟩ := pane
     cases rest <;> cases idle <;> cases approximate <;> cases asked <;> cases flying <;> simp
 
+/-- Whether some host did not answer, from the answered flags of every host read. -/
+def down (answered : List Bool) : Bool := answered.any (fun a => !a)
+
+theorem a_host_is_down_exactly_when_some_flag_is_false (answered : List Bool) :
+    down answered = true ↔ ∃ a ∈ answered, a = false := by
+  simp [down]
+
+/-- The receiver across hosts, from the facts read: whether some host is down, whether more
+than one host holds the session, and the panes on the one holding host when there is one. The
+controller gathers those facts; only answering hosts list panes, and with more than one holder
+the panes are ignored. Ready only through a single holder's one certain idle free pane, with no
+holder it reads uncertain while some host is down and unmatched once every host answered
+without the session, and more than one holder reads ambiguous and nothing is sent. -/
+def addressed (configured downed moreThanOne : Bool) (panes : List Pane) (flying : Bool) : Receiver :=
+  if !configured then .unconfigured
+  else if moreThanOne then .ambiguous
+  else match panes with
+    | [] => if downed then .unanswered else .unmatched
+    | pane :: rest => if !rest.isEmpty then .ambiguous else receiver true true flying [pane]
+
+theorem addressed_is_ready_only_with_one_holder
+    (configured downed moreThanOne : Bool) (panes : List Pane) (flying : Bool)
+    (ready : addressed configured downed moreThanOne panes flying = .ready) :
+    configured = true ∧ flying = false ∧ moreThanOne = false ∧
+      ∃ pane, panes = [pane] ∧ pane.idle = true ∧ pane.approximate = false ∧ pane.asked = false := by
+  cases configured with
+  | false => simp [addressed] at ready
+  | true =>
+    cases moreThanOne with
+    | true => simp [addressed] at ready
+    | false =>
+      cases panes with
+      | nil => simp [addressed] at ready; split at ready <;> simp at ready
+      | cons pane rest =>
+        cases rest with
+        | nil =>
+          simp [addressed] at ready
+          obtain ⟨_, _, flyingF, q, hp, idle, approx, asked⟩ :=
+            (a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_question true true flying [pane]).mp ready
+          cases hp
+          exact ⟨rfl, flyingF, rfl, pane, rfl, idle, approx, asked⟩
+        | cons _ _ => simp [addressed] at ready
+
+theorem addressed_with_no_holder_and_a_down_host_is_unanswered
+    (downed moreThanOne : Bool) (flying : Bool)
+    (hdown : downed = true) (hmulti : moreThanOne = false) :
+    addressed true downed moreThanOne [] flying = .unanswered := by
+  simp [addressed, hdown, hmulti]
+
+theorem addressed_with_two_holders_is_ambiguous
+    (configured downed : Bool) (panes : List Pane) (flying : Bool) :
+    addressed configured downed true panes flying = .ambiguous ∨ configured = false := by
+  by_cases hc : configured = false
+  · exact Or.inr hc
+  · left
+    have hcTrue : configured = true := by cases configured <;> simp_all
+    simp [addressed, hcTrue]
+
 /-- Panes are observed for a page while its last request is this many seconds old; after that the
 last observation is forgotten. -/
 def watched (age : Nat) : Bool := decide (age < 10)
@@ -336,8 +394,36 @@ theorem a_message_reads_as_written_exactly_until_it_is_posted
 def Status.name : Status → String
   | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
 
+/-- How a commander instruction stands for a returning main: valid, superseded by an
+explicit link, or uncertain when ordering or coverage is unknown or a later commander
+message exists without such a link. Nothing is guessed from text similarity. -/
+inductive Standing where
+  | valid | superseded | uncertain
+  deriving Repr, DecidableEq
+
+/-- `superseded` is an explicit invalidation (a declined or resolved outcome).
+`later` is another commander message in the same conversation. Without the link the
+earlier instruction is uncertain, not valid. An answered outcome responds without
+invalidating. -/
+def standing (ordered covered superseded later : Bool) : Standing :=
+  if !ordered || !covered then .uncertain
+  else if superseded then .superseded
+  else if later then .uncertain
+  else .valid
+
+/-- Only a valid instruction is delivered as current. -/
+def delivered (s : Standing) : Bool := s == .valid
+
+theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
+theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
+theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
+    (ordered covered superseded later : Bool) :
+    standing ordered covered superseded later = .valid ↔
+      ordered = true ∧ covered = true ∧ superseded = false ∧ later = false := by
+  cases ordered <;> cases covered <;> cases superseded <;> cases later <;> decide
+
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
@@ -349,6 +435,8 @@ rust_module rules where
   emit_type Pane
   emit_type Receiver "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn receiver
+  emit_fn down
+  emit_fn addressed
   emit_fn Receiver.label
   emit_fn Receiver.certain
   emit_fn watched
@@ -373,6 +461,9 @@ rust_module rules where
   emit_fn granted
   emit_fn reserve
   emit_fn channelNote
+  emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn standing
+  emit_fn delivered
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++

@@ -12,19 +12,19 @@ pub const NOTE_BASELINE: &str = "design-baseline.txt";
 pub const NOTE_TEMPLATE: &str = "---\nprofile: design\n---\n\nDescribe the problem, affected consumer, and constraints that make this decision necessary.\n\n## Existing practice\n\nSay how the legacy runtime or an existing tool already handles this problem and what is taken from it.\nWhen none was found, say so and where you looked.\n\n## Comparison\n\nCompare the proposal with at least 2 other alternatives using relevant evidence and costs; consider reuse or a manual approach where useful.\n\n| Option | Capability and tradeoffs | Evidence |\n|---|---|---|\n| Proposal | | |\n| Alternative 1 | | |\n| Alternative 2 | | |\n\n## Smaller alternative\n\nName the smaller approach that was tried or considered and why it was dropped.\n\n## Rule placement\n\nGive one row per decision, transition or selection this design introduces or changes.\nDecisions live in Lean and concurrency in TLA+; a Handwritten row says why a model cannot hold the rule and which test remains.\nWhen there is none, replace the table with the line `This design introduces or changes no decision, transition or selection.`\n\n| Rule | Lives in | Why a model cannot hold it | Remaining test |\n|---|---|---|---|\n| | Lean, TLA+ or Handwritten | | |\n\n## Recommendation\n\nExplain the choice and the assumption most likely to change it; link the original request and relevant decisions.\n\n## Acceptance\n\nDescribe the smallest observation or experiment that can validate the choice for its consumer.\n";
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn minimum_alternatives() -> u64 {
     2
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn model_homes() -> Vec<String> {
     vec!["Lean".to_owned(), "TLA+".to_owned()]
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn handwritten_home() -> String {
     "Handwritten".to_owned()
 }
@@ -38,14 +38,14 @@ pub struct RuleRow {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rule_row_placed(row: &RuleRow) -> bool {
     row.rule && ((&model_homes()).iter().any(|candidate| *candidate == *(&row.home)) || (((*(&row.home) == *(&handwritten_home())) && row.reason) && row.test))
 }
 
 /// Whether a comparison names enough alternatives after its proposal.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn enough(alternatives: u64) -> bool {
     minimum_alternatives() <= alternatives
 }
@@ -86,13 +86,13 @@ pub enum Rule {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rules() -> Vec<Rule> {
     vec![Rule::Title, Rule::Summary, Rule::Acceptance, Rule::ExistingPractice, Rule::Proposal, Rule::Alternatives, Rule::ComparisonEvidence, Rule::SmallerAlternative, Rule::RulesStated, Rule::RulesPlaced, Rule::Recommendation]
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rule_holds(rule: Rule, facts: &Facts) -> bool {
     match rule {
         Rule::Title => facts.title,
@@ -110,7 +110,7 @@ pub fn rule_holds(rule: Rule, facts: &Facts) -> bool {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn admits(facts: &Facts) -> bool {
     (&rules()).iter().all(|&rule| rule_holds(rule, facts))
 }
@@ -123,13 +123,13 @@ pub enum NoteRule {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn note_rules() -> Vec<NoteRule> {
     vec![NoteRule::DesignOrListed, NoteRule::LiveEntry, NoteRule::Admission]
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn note_rule_holds(rule: NoteRule, present: bool, listed: bool, facts: &Facts) -> bool {
     match rule {
         NoteRule::DesignOrListed => (!present || facts.design) || listed,
@@ -139,19 +139,19 @@ pub fn note_rule_holds(rule: NoteRule, present: bool, listed: bool, facts: &Fact
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn no_rules_statement() -> String {
     "This design introduces or changes no decision, transition or selection.".to_owned()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn home_names() -> String {
     [[(&model_homes()).join(&", ".to_owned()), " or ".to_owned()].concat(), handwritten_home()].concat()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rule_remedy(x: Rule) -> String {
     match x {
         Rule::Title => "title must contain nonblank text.".to_owned(),
@@ -169,7 +169,7 @@ pub fn rule_remedy(x: Rule) -> String {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rule_reference(x: Rule) -> String {
     match x {
         Rule::ExistingPractice => "docs/Development.md#writing-work".to_owned(),
@@ -182,31 +182,31 @@ pub fn rule_reference(x: Rule) -> String {
 
 /// What the author is told for each rule a draft fails, in the order of the rules.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn check(facts: &Facts) -> Vec<String> {
     (&(&rules()).iter().filter(|&&rule_1| !rule_holds(rule_1, facts)).cloned().collect::<Vec<_>>()).iter().map(|&rule| [[[rule_remedy(rule), " See ".to_owned()].concat(), rule_reference(rule)].concat(), ".".to_owned()].concat()).collect::<Vec<_>>()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn note_key() -> String {
     "profile".to_owned()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn note_value() -> String {
     "design".to_owned()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn baseline_name() -> String {
     "design-baseline.txt".to_owned()
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn note_rule_errors(rule: NoteRule, facts: &Facts) -> Vec<String> {
     match rule {
         NoteRule::DesignOrListed => vec![[[[["A note directly in the design directory must start with ".to_owned(), note_key()].concat(), ": ".to_owned()].concat(), note_value()].concat(), " frontmatter; start from ac docs template design, and put a qualification record or other non-design record in a subfolder. See docs/Documentation.md#metadata-and-links.".to_owned()].concat()],
@@ -217,7 +217,7 @@ pub fn note_rule_errors(rule: NoteRule, facts: &Facts) -> Vec<String> {
 
 /// What the author of a design note is told, in the order of the note rules.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn check_note(present: bool, listed: bool, facts: &Facts) -> Vec<String> {
     (&(&note_rules()).iter().filter(|&&rule_1| !note_rule_holds(rule_1, present, listed, facts)).cloned().collect::<Vec<_>>()).iter().flat_map(|&rule| note_rule_errors(rule, facts)).collect::<Vec<_>>()
 }
