@@ -55,6 +55,8 @@ A later isolated Claude Code 2.1.341 print probe used the corrected environment 
 
 A stream-json probe sent a second user input after the first Bash child started and while its `sleep 8` was running. Both Bash invocations reported the same hook `prompt_id` and distinct `tool_use_id` values; each child recorded the pair independently. The provider reported $0.00219361, bringing the observed total for the four probes to $0.00695663. With session persistence disabled, the probe did not establish transcript ancestry or the second input's transcript identity. The hook prompt ID alone must not be used to identify which queued input caused a tool call.
 
+A repeat with a separate persistent Claude configuration reported $0.00220933. The second Bash invocation again reused the first prompt ID, but its transcript tool-use event had the queued-command attachment for the second input in its parent chain; the first tool-use event did not. This is one promising lineage observation, not yet an implemented or qualified binding: it does not cover other submission modes, rewinds, incomplete logs or an atomic archive-to-work association. Reported combined probe spend was $0.00916596. The isolated credential copy and transcript were removed after inspection.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
