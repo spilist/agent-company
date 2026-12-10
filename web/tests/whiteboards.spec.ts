@@ -36,7 +36,7 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await expect(plot.locator('[data-thread]')).toHaveCount(2);
     await expect(plot).toContainText('Observe the journey');
     await expect(plot).toContainText('Repair the cause');
-    await expect(plot.locator('[data-square="unmet"]')).toHaveCount(6);
+    await expect(plot.locator('[data-square="unmet"]')).toHaveCount(3);
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
     await expect(plot).not.toContainText('0/3');
     await expect(plot.locator('.conditions li')).toHaveCount(3);
@@ -58,7 +58,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     const { goal, first } = await company(f, page);
     const root = `${f.origin}/agent-company/`;
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    await page.getByRole('link', { name: 'First use works', exact: true }).click();
+    await page.locator(`[data-board="mission:${goal}"]`).getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('heading', { level: 1, name: 'First use works' })).toBeVisible();
     await expect(page.locator('.conds li')).toHaveCount(3);
@@ -82,12 +82,12 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await page.reload();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await page.getByRole('link', { name: '← ac', exact: true }).click();
+    await page.getByRole('link', { name: 'ac', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac`);
     await page.getByRole('link', { name: 'Company', exact: true }).click();
     await expect(page).toHaveURL(root);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    await page.getByRole('link', { name: 'First use works', exact: true }).click();
+    await page.locator(`[data-board="mission:${goal}"]`).getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0);
     expect(await page.locator('.goal').count(), 'a goal no longer unfolds in place').toBe(0);
   } finally { await f.close(); }

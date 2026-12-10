@@ -19,14 +19,11 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <p class="up"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>← {board.repository ?? 'Company'}</a></p>
-  <h1>{board.title}</h1>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
   {#if goal}
-    <h2>Completion conditions</h2>
-    <p class="all"><Squares squares={goal.work.flatMap(w => w.conditions.map(c => c.square))} /></p>
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
-        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><Squares squares={work.conditions.map(c => c.square)} /><span>{work.standing} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
+        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
         <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
       </div>
     {/each}
@@ -44,10 +41,12 @@
 
 <style>
   .zoom { padding: 4px 0 24px; width: 100%; }
-  .up { margin: 6px 0; }
-  h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
+  .crumb-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 4px 0 8px; }
+  .crumbs { display: flex; align-items: baseline; gap: 0 8px; }
+  .crumbs a { font-size: var(--fs-title); line-height: 1.3; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: .12em; }
+  .crumbs .sep { font-size: var(--fs-title); line-height: 1.3; color: var(--dim); }
+  h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
-  .all { margin: 0 0 8px; }
   .work { margin: 12px 0 22px; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }

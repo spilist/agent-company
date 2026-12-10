@@ -43,6 +43,7 @@ mod reply_config;
 mod repositories;
 mod server;
 mod source_inventory;
+mod stats;
 mod store;
 mod threads;
 #[cfg(unix)]
