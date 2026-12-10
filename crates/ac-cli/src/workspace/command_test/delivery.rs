@@ -20,6 +20,8 @@ mod worker_alert;
 #[derive(Default)]
 struct Stand {
     panes: Vec<Value>,
+    peers: Vec<Value>,
+    base: String,
     then: Option<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
     lost: Option<Value>,
@@ -38,18 +40,37 @@ pub(super) struct Overlord(Arc<Mutex<Stand>>);
 
 impl Overlord {
     pub(super) fn start(w: &Workspace, panes: Vec<Value>) -> Self {
+        let (listener, base) = Self::reserve();
+        std::fs::write(w.directory.path().join("overlord"), &base).unwrap();
+        let stand = Self(Arc::default());
+        stand.0.lock().unwrap().base = base;
+        stand.set(panes);
+        Self::run(listener, stand.clone());
+        stand
+    }
+    /// A listener and its address, before the stand-in serves anything (a down host).
+    fn reserve() -> (TcpListener, String) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        std::fs::write(w.directory.path().join("overlord"), base).unwrap();
-        let stand = Self(Arc::default());
-        stand.set(panes);
-        let shared = stand.clone();
+        (listener, base)
+    }
+    /// Start serving on a reserved listener: the same host reconnecting.
+    fn run(listener: TcpListener, stand: Self) {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
-                shared.answer(stream.unwrap());
+                stand.answer(stream.unwrap());
             }
         });
-        stand
+    }
+    pub(super) fn unreachable(panes: Vec<Value>) -> (TcpListener, String, Self) {
+        let (listener, base) = Self::reserve();
+        let stand = Self(Arc::default());
+        stand.0.lock().unwrap().base = base.clone();
+        stand.set(panes);
+        (listener, base, stand)
+    }
+    pub(super) fn set_peers(&self, peers: Vec<Value>) {
+        self.0.lock().unwrap().peers = peers;
     }
     fn answer(&self, mut stream: std::net::TcpStream) {
         let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
@@ -61,7 +82,13 @@ impl Overlord {
             (request.len() >= head + length).then(|| (text[..head].to_owned(), head))
         };
         let (head, body) = loop {
-            let read = stream.read(&mut chunk).unwrap();
+            let read = match stream.read(&mut chunk) {
+                Ok(read) => read,
+                Err(_) => return,
+            };
+            if read == 0 {
+                return;
+            }
             request.extend_from_slice(&chunk[..read]);
             if let Some(found) = complete(&request) {
                 break found;
@@ -95,7 +122,7 @@ impl Overlord {
                 json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":if stand.quota_exhausted { 0 } else { 75 }}]}]}),
             )
         } else if head.starts_with("get /api/peers ") {
-            (200, json!({"self":"fixture","peers":[]}))
+            (200, json!({"self":"fixture","peers":stand.peers}))
         } else if head.starts_with("post /api/terminal-create ") {
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
             let asked_again = stand.lost.as_ref() == Some(&sent);
@@ -138,12 +165,11 @@ impl Overlord {
             (status, json!({"ok":status == 200,"error":error}))
         };
         let answer = answer.to_string();
-        write!(
+        let _ = write!(
             stream,
             "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
             answer.len()
-        )
-        .unwrap();
+        );
     }
     fn screen(&self, value: &str) {
         self.0.lock().unwrap().screen = value.to_owned();
@@ -348,6 +374,80 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     stand.set(with(vec![own("working", cut)]));
     until("the second text seen", || seen(&w, 1).then_some(()));
     assert!(!seen(&w, 0), "the first stays sent, not seen");
+}
+
+#[test]
+fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on_reconnect() {
+    let remote_id = OWN;
+    let remote_pane = |more: Value| pane("%1", "codex", remote_id, "idle", more);
+    let local_stranger = vec![pane("%7", "codex", "thread-b", "idle", json!({}))];
+    let (mut w, stand, thread) = started(local_stranger.clone());
+    let (listener, remote_base, remote) = Overlord::unreachable(vec![remote_pane(json!({}))]);
+    stand.set_peers(vec![json!({"name":"vinc","url":remote_base})]);
+    let down = receiver(&w, "unanswered");
+    assert!(down["detail"].as_str().unwrap().contains("vinc"), "{down}");
+    assert_eq!(
+        w.show()["delivery"]["attempts"],
+        json!([]),
+        "no record while down"
+    );
+    assert_eq!(stand.posts(200).len(), 0);
+    assert_eq!(remote.posts(200).len(), 0);
+
+    // Reconnect: the same host answers with one certain idle pane.
+    Overlord::run(listener, remote.clone());
+    let first = remote.post(200, 0);
+    let id = first["id"].as_str().unwrap();
+    assert_eq!(first["pane"], "%1");
+    assert_eq!(first["expect_session_id"], remote_id);
+    let view = w.show();
+    let attempt = &view["delivery"]["attempts"][0];
+    assert_eq!(attempt["id"], id);
+    assert_eq!(attempt["host"], "vinc", "the record names the remote host");
+    assert!(attempt["seen_at"].is_null());
+    assert_eq!(stand.posts(200).len(), 0, "nothing typed locally");
+
+    // The remote shows the id: seen.
+    remote.set(vec![remote_pane(
+        json!({"latest_request":format!("Agent Company delivery {id}")}),
+    )]);
+    until("the remote text seen", || seen(&w, 0).then_some(()));
+
+    // The same provider session on both hosts reads ambiguous and gets no post.
+    stand.set(vec![
+        pane("%7", "codex", "thread-b", "idle", json!({})),
+        pane("%1", "codex", remote_id, "idle", json!({})),
+    ]);
+    say(&w, "commander", &thread, "later");
+    receiver(&w, "ambiguous");
+    remote.rounds();
+    stand.rounds();
+    assert_eq!(remote.posts(200).len(), 1, "ambiguous sends nothing");
+    assert_eq!(stand.posts(200).len(), 0, "ambiguous sends nothing");
+    assert_eq!(
+        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
+        1
+    );
+
+    // Clear the local holder: the pending message arrives once on the remote,
+    // and a restart types nothing again.
+    stand.set(local_stranger);
+    let second = remote.post(200, 1);
+    assert_ne!(second["id"].as_str().unwrap(), id);
+    assert_eq!(w.show()["delivery"]["attempts"][1]["host"], "vinc");
+    w.stop();
+    w.start();
+    remote.rounds();
+    assert_eq!(
+        remote.posts(200).len(),
+        2,
+        "one post per message, no duplicate"
+    );
+    assert_eq!(stand.posts(200).len(), 0);
+    assert_eq!(
+        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
+        2
+    );
 }
 
 #[test]

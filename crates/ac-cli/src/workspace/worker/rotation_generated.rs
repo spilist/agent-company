@@ -10,7 +10,7 @@ pub struct Candidate {
 /// A candidate is eligible only if the operator enabled it, quota is known positive,
 /// and the observed login and launcher capability match.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn eligible(enabled: bool, quota: bool, login: bool) -> bool {
     (enabled && quota) && login
 }
@@ -24,7 +24,7 @@ pub struct Walk {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn finish(result: &Walk) -> Option<String> {
     match (&result.after) {
         Some(id) => Some(id.to_owned()),
@@ -34,7 +34,7 @@ pub fn finish(result: &Walk) -> Option<String> {
 
 /// Start immediately after the previous selection, wrapping to the first eligible candidate.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String> {
     finish(&candidates.iter().fold(Walk { passed: false, first: None, after: None }, |state, candidate| Walk { passed: state.passed || (*(&Some(candidate.id.to_owned())) == *last), first: if (candidate.enabled && candidate.available) && (*(&state.first) == *(&None)) {
             Some(candidate.id.to_owned())
