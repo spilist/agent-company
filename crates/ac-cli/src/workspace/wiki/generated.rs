@@ -154,6 +154,24 @@ pub fn critique_label(required: Option<u64>, ready: bool) -> String {
     }
 }
 
+/// Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
+/// `hasAnswered` from the answered question·answer records on the thread.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decisions_section_required(has_answered: bool) -> bool {
+    has_answered
+}
+
+/// Whether the published page carries a complete Decisions Made section. Rust supplies both bools:
+/// `sectionPresent` says the frozen content holds the heading, `allAnsweredListed` says every answered
+/// question appears after it with its answer and source reference (containment is a heuristic, named as
+/// such, not a proof of sense). The server injects the canonical section, so a stub cannot pass.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decisions_ready(section_present: bool, all_answered_listed: bool) -> bool {
+    section_present && all_answered_listed
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for File {
@@ -251,6 +269,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "conclusion_label" => conclusion_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "proposal_label" => proposal_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "critique_label" => critique_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "decisions_section_required" => decisions_section_required(Case::read(&args[0])).show(),
+        "decisions_ready" => decisions_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,
     })
 }

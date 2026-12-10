@@ -65,7 +65,7 @@
       <InputStatus {data} {thread} {connected} {pending} {busy} />
       {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
       <Conversation {data} {thread} {send} {disabled} {upload} {loadImage} {visit} />
-    {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
+    {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
   <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
