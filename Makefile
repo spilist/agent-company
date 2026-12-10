@@ -161,9 +161,13 @@ docs-verify:
 	awiki lint -root . -recursive
 
 model-check: .tools/lib/tla2tools.jar
-	$(MAKE) -j3 model-journal model-duty model-conversations
+	$(MAKE) -j4 model-journal model-duty model-conversations model-push
 
-.PHONY: model-journal model-duty model-conversations
+.PHONY: model-journal model-duty model-conversations model-push
+model-push:
+	$(call TLC,crates/ac-cli/src/workspace/push/spec,push-route,PushRoute)
+	$(MAKE) broken-models SPECS="crates/ac-cli/src/workspace/push/spec"
+
 model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),journal,Journal)
 	$(call TLC,$(JOURNAL_SPEC_DIR),publication,Publication)

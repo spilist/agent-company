@@ -24,6 +24,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod drafts;
 pub(super) mod identity;
+mod push;
 mod sidebar;
 
 struct App {
@@ -36,6 +37,9 @@ struct App {
     host: std::sync::OnceLock<String>,
     watch: super::delivery::Watch,
     started: SystemTime,
+    push_lock: Arc<std::sync::Mutex<()>>,
+    push_generation: std::sync::atomic::AtomicU64,
+    direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
 }
 
 #[derive(Clone)]
@@ -87,6 +91,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         host: std::sync::OnceLock::new(),
         watch: Default::default(),
         started: SystemTime::now(),
+        push_lock: Arc::new(std::sync::Mutex::new(())),
+        push_generation: std::sync::atomic::AtomicU64::new(0),
+        direct: std::sync::Mutex::new(None),
     });
     every(
         1,
@@ -111,11 +118,17 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
+    push::start(state.clone());
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/commands", post(command))
+        .route("/push/vapid", get(push::vapid))
+        .route(
+            "/push/settings/{id}",
+            get(push::settings).put(push::save).delete(push::forget),
+        )
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))

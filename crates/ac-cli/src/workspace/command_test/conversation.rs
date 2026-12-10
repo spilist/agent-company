@@ -9,6 +9,10 @@ mod decisions;
 mod intent;
 #[path = "promise_tests.rs"]
 mod promise_tests;
+#[path = "push_delivery.rs"]
+mod push_delivery;
+#[path = "push_events.rs"]
+mod push_events;
 
 fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
