@@ -27,7 +27,7 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span></a>
   {#if goal(board)}<ul class="goal-conditions">{#each goal(board)!.work.flatMap(w => w.conditions) as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>{/if}</div>
 {/snippet}
 
@@ -72,8 +72,7 @@
   .goal-conditions { font-family: var(--sans); list-style: none; margin: 0 10px 4px; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
   .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
   .goal-conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .board { grid-template-columns: minmax(0, 1fr) auto; }
-  .board :global(.squares) { max-width: 90px; justify-content: flex-end; }
+  .board { grid-template-columns: minmax(0, 1fr); }
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
   .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
