@@ -30,3 +30,5 @@ Two fresh parent-delegated reviewers examined commit `83c880b964dc30425e753cc21d
 - The state review found unbounded history and unscoped reads, destination changes not invalidating claims, and destination selection absent from rule placement. Disposition: repair these before relying on this candidate; verify the repaired version separately.
 
 Fresh-Eye Satisfaction: parent-delegated. Delivery of the reviews is not approval or consumer acceptance.
+
+The state reviewer followed up on commit `8ff9acf75fadaadc4b426e142b308da007a8465c` and found its original three concerns addressed in principle, but blocked its new treatment of ordinary task and promise lifecycle changes as destination edits. Disposition: fence the relevant task definition and promise text instead of their routine lifecycle state, and test those transitions. The follow-up did not independently rerun the full suite or inspect the phone view.

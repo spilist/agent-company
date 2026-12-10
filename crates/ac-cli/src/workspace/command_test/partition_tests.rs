@@ -131,3 +131,45 @@ fn partition_capacity_refuses_without_writing() {
         4096
     );
 }
+
+#[test]
+fn work_claim_survives_take_and_report_but_not_revised_requirements() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let view = w.show();
+    let message = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap();
+    let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"work","reference":task,"reason":null}]});
+    w.apply("work-claim", "worker-a", claim);
+    let picked = w.apply("work-pickup", "worker-a", json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], true);
+    w.apply("work-report", "worker-a", json!({"operation":"report","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"sortie":picked["result"]["key"],"summary":"Done", "evidence":[{"reference":"fixture","observation":"Observed"}]}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], true);
+    w.apply("work-revise", "worker-a", json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Changed","requirements":"New work","consumer":"worker-b","reason":"Requirements changed"}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], false);
+}
+
+#[test]
+fn promise_claim_survives_fulfillment_but_not_edited_promise_text() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("partition-promise", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"2027-01-01T00:00:00Z"}));
+    let view = w.show();
+    let message = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap();
+    let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"promise","reference":"partition-promise","reason":null}]});
+    w.apply("promise-claim", "worker-a", claim);
+    w.apply("promise-fulfill", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"partition-promise","evidence":"0123456789abcdef0123456789abcdef01234567","reason":null}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], true);
+    w.apply("promise-edit", "worker-a", json!({"operation":"amend","thread":main,"comment":"partition-promise","body":"I will verify the updated journey."}));
+    assert_eq!(w.show()["message_partitions"][0]["current"], false);
+}
