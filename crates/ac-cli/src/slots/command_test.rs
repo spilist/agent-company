@@ -319,7 +319,9 @@ fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
     let home = fixture.root.path().join("home");
     fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".codex")).unwrap();
-    let preexisting = fixture.slots().join("1");
+    // Trust records use the canonical slot root, including macOS's /private/var.
+    let slots = fs::canonicalize(fixture.root.path()).unwrap().join("slots");
+    let preexisting = slots.join("1");
     fs::write(
         home.join(".codex/config.toml"),
         format!(
@@ -370,7 +372,7 @@ fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
     assert!(!state["machine"].as_str().unwrap().is_empty());
     let owned = state["decisions"]["codex"]["owned"].as_array().unwrap();
     assert!(!owned.iter().any(|p| p.as_str() == preexisting.to_str()));
-    let actual_cwd = fixture.slots().join("2");
+    let actual_cwd = slots.join("2");
     assert!(owned.iter().any(|p| p.as_str() == actual_cwd.to_str()));
     assert!(!home.join(".claude.json").exists());
     assert!(
