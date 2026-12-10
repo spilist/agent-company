@@ -275,6 +275,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             consumer,
             session,
             repository,
+            in_reply_to,
         } => {
             require_destination(db, &request.actor, mission, Capability::Create)?;
             super::repositories::require(db, repository)?;
@@ -292,6 +293,17 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             threads::initial_route(db, &receipt.object, session.as_deref())?;
             let doc = json!({"id":request.key,"kind":"work","thread":thread,"basis":basis,"object":receipt.object,"mission":mission,"mission_revision":mission_revision,"actor":request.actor,"recorded_at":at});
             record_interpretation(db, request, thread, &doc)?;
+            if let Some(source) = in_reply_to {
+                super::promises::link_outcome(
+                    db,
+                    &request.key,
+                    thread,
+                    source,
+                    "work",
+                    &receipt.object,
+                    None,
+                )?;
+            }
             Ok(doc)
         }
         Command::Reconcile {

@@ -14,6 +14,11 @@
       "family_id": "2ab78425c0ecb467",
       "reason": "These SQLite row decoders read different schemas into a typed comment and a thread tuple. Their matching tokens are positional row.get calls with zero shared whole lines. A shared decoder would couple independent column layouts without sharing domain behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "0b2985237b6a9c6f",
+      "reason": "These positional SQLite decoders read unrelated provider handoff and message outcome layouts. They have no shared whole source lines; sharing them would couple unrelated schemas without removing behavior.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

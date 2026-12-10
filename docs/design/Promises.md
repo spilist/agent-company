@@ -1,0 +1,42 @@
+---
+profile: design
+---
+
+The commander needs to see what agents committed to do, which words caused each commitment, and how each of those words was handled. A conversation comment alone cannot express an open obligation or its deadline.
+
+## Existing practice
+
+The legacy `~/.cache/ceal-orchestration` promise store records source, task, deadline, opening and closure evidence; its timeline design requires opening the promise alongside the reply and exposing overdue work. Its timeline describes promises scattered across asks, jobs and notes, and an unobserved recurring promise. The historical store also includes inferred sources and timestamps and old completion signals that do not establish the promised action. This design takes the immediate explicit record and visible deadlines, without importing those uncertain historical claims or running the legacy system.
+
+## Comparison
+
+| Option | Capability and tradeoffs | Evidence |
+|---|---|---|
+| Atomic promise comment with small links | Keeps the actual words and author in the existing conversation, adds source and deadline, and resolves with a visible comment. | The conversation already owns comments and authenticated authors. |
+| Ordinary comments only | Less storage, but cannot reliably select open commitments or distinguish a deadline from prose. | The legacy timeline documents commitments dispersed in unstructured notes. |
+| Separate workflow for every promise | Tasks already support progress and evidence, but creating a task for every brief assurance adds lifecycle and authority that small replies need not have. | Existing work is linked as a possible outcome rather than duplicated. |
+
+## Smaller alternative
+
+A structured comment alone was considered. Without a durable source and resolution link, selecting open and overdue promises depends on guessing from text or overwriting history. The new records hold only those links and the deadline; comments, work and authorship remain existing records.
+
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Participation and ownership of recording and resolution | Lean | | Authenticated request boundary and rejection of a different owner. |
+| Commander source, outcome kind, and resolution state | Lean | | Database boundary verifies source and existing linked records. |
+| Promise and resolution written together with their comments | Handwritten | Atomicity belongs to the existing single-writer transaction; Lean does not model database failure. | Request replay and rollback at the workspace boundary. |
+| Deadline syntax and reference existence | Handwritten | SQLite and the database contain the actual time and records; the model receives their validity as facts. | Invalid deadline, missing or wrong-thread references. |
+| Overdue selection | Lean | | Browser view with an overdue and a future promise. |
+| Ordering by deadline | Handwritten | Presentation sorts supplied timestamps; it does not decide or persist state. | Browser view with an overdue and a future promise. |
+
+## Recommendation
+
+Add the explicit links to the existing [workspace](<../../crates/ac-cli/src/workspace/Workspace Contract.md>), not a second copy of task or comment history. Record no outcome for an unlinked commander message rather than guessing a relationship from chronology. A human must assess whether cited evidence actually proves completion and whether a cited response or refusal is adequate.
+
+## Acceptance
+
+An agent sends a promise referencing a commander's message; the commander sees its owner, words, deadline and overdue status on the first page and in the conversation. A resolution records evidence or a reason, and an explicit outcome points to the existing reply or work. Invalid source, second resolution and unauthorized resolution fail without leaving a partial comment.
+
+The [shipment reviews](<reviews/Promises.md>) record findings, scope and dispositions.
