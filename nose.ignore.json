@@ -2,12 +2,12 @@
   "ignores": [
     {
       "family_id": "0be63f75c89af05b",
-      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access, worker eligibility and retrospective scheduling. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
     {
       "family_id": "08f363456691edbf",
-      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access, worker eligibility and retrospective scheduling. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
     {
@@ -46,8 +46,8 @@
       "owner": "Workspace contract maintainers"
     },
     {
-      "family_id": "2c036c4b8da6632f",
-      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "family_id": "14b6e3495c663feb",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access, worker eligibility and retrospective scheduling. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
     {
