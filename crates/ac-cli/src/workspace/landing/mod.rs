@@ -117,6 +117,7 @@ fn bounded_mode(
         .take()
         .ok_or("provider stdin unavailable")?
         .write_all(input)
+        && error.kind() != std::io::ErrorKind::BrokenPipe
     {
         kill();
         let _ = child.wait();
