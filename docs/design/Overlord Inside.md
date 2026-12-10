@@ -16,7 +16,8 @@ Overlord's Svelte frontend is embedded in its Rust daemon and has no library ent
 The [end picture](<End Picture.md>) records the earlier inspection at overlord revision `fe53c9c`; these implementation details should be rechecked before migration.
 The legacy orchestration board and ceal atlas are described in that note: the board supplies information density and the atlas demonstrates shared components, but neither already embeds overlord as a package.
 
-The desired product has ac's shell and navigation around reusable overlord capabilities, not two independently styled applications connected by links.
+The desired product has ac's own layout and style around imported overlord components, including the terminal, keyboard, session list and file explorer.
+Ac owns and adapts that internal code for its product, rather than requiring changes to upstream overlord.
 The commander described an overlord-like left sidebar with Decisions and Goals, a whiteboard on the right, an atlas at a URL, and no gratuitous login transition.
 Terminal mode should retain overlord's strengths, while the board uses its restrained visual system, light mode, efficient space and the legacy board's Tufte and Few information design.
 The mobile keyboard, file explorer and preview should also be usable from the board, with a convenient return from a post-it's temporary terminal.
@@ -55,6 +56,18 @@ Harden script execution with a nonce or hash based CSP without unsafe inline scr
 These controls reduce exposure but cannot make a compromised script in an actively authorized page equivalent to the old separate-origin boundary; preserving that stronger boundary requires a separately isolated terminal origin or equivalent isolation.
 Tailnet identity is not by itself proof that every script on a shared origin is entitled to type, and the current workspace-only tailnet login assumption must be reviewed before serving terminal routes there.
 
+## Upstream and divergence
+
+Import overlord into ac with its upstream revision, history where practical, and license attribution recorded so the common base and later differences remain traceable.
+Ac owns the imported package and may reshape it for its shell, including components, layout, styling and interfaces, without asking upstream to accept those changes.
+Keep ac-specific adaptations in identifiable commits or a maintained patch series, separate from general fixes, and record the upstream base and the reason for substantial local divergence beside the package.
+Offer a general fix upstream only when it is independently useful there, with its own reproduction and tests; a dropped-keystroke fix is a candidate, while ac-specific navigation stays local.
+Upstream acceptance is not required for ac to use a fix, and a rejected or unsubmitted change remains maintained here.
+Review upstream releases and security fixes when they are published, and also before a planned integration or dependency upgrade; do not automatically replace ac's package on every upstream commit.
+Select a tested upstream revision when it contains a relevant security fix, bug fix or capability, then compare it with the recorded base, import or cherry-pick the useful changes, and reconcile local adaptations explicitly.
+Run the package, terminal authorization and phone keyboard checks on the combined result, update the recorded base and divergence notes, and retain the prior revision for rollback.
+If upstream changes conflict with ac's product direction, keep the ac behavior and document the skipped change and reason rather than assuming upstream is authoritative for ac.
+
 ## Smaller alternative
 
 A linked terminal with a shared color palette is the smallest change and can retain the current boundary, but it does not deliver the requested internal package, shared layout or board keyboard.
@@ -67,10 +80,10 @@ This design introduces or changes no decision, transition or selection.
 
 Any implementation must separately specify authorization, pane selection and lifecycle rules in their owning contracts and place modelable decisions in Lean, concurrent behavior in TLA+, and browser or network boundaries under integration tests.
 
-First extract a small Svelte package with the actual overlord sidebar, tokens and mobile keyboard, and expose explicit inputs and callbacks instead of importing its app root.
+First extract a small Svelte package with the actual overlord sidebar, tokens and mobile keyboard, adapting them under ac ownership of the layout and style, and expose explicit inputs and callbacks instead of importing its app root.
 Adapt its text, key and composition callbacks to the existing composer and verify IME behavior and editor semantics.
 Compose it inside an ac-owned shell and retain per-machine daemons; do not promise direct terminal input until the authorization design and tests above pass.
-Preserve portable changes as upstream-ready commits and propose generally useful extraction or atlas improvements to corca-ai, while keeping ac-specific navigation local.
+Keep ac-specific integration, layout and styling changes in ac, and offer corca-ai only fixes that benefit overlord and other users, such as a verified dropped-keystroke fix.
 
 1. On a phone, open one ac URL and see the real shared sidebar or rail, Decisions and Goals navigation, a board pane, and the real overlord keyboard attached to the ac post-it composer, using its existing submission controls; label terminal input and cross-machine access as not yet connected.
 2. Measure keyboard latency, dropped input and typo rate on the commander's phone, compare with current overlord, and fix observed regressions; verify light mode and an addressable atlas using the same components.
@@ -79,7 +92,7 @@ Preserve portable changes as upstream-ready commits and propose generally useful
 
 ## Decisions for the commander
 
-1. Should ac own the surrounding shell and import a traceable overlord package while keeping per-machine daemons? Recommended: yes, because it makes one product without inventing remote tmux access.
+1. Which import mechanism and daemon placement should implement the established ac-owned internal package? Recommended: a traceable in-tree import or subtree and per-machine daemons, without inventing remote tmux access.
 2. Is the reduced same-origin isolation acceptable after the scoped authorization and browser hardening above, or must raw terminal input keep a separate isolated origin? Recommended: retain isolation for live input until the alternative has a reviewed threat model and boundary tests.
 
 ## Acceptance
