@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { Workspace, Condition } from './workspace.ts';
   let { data, subjects }: { data: Workspace; subjects?: string[] } = $props();
-  const all = $derived((data.conditions ?? []).filter(c => !subjects || subjects.includes(c.subject)));
+  const all = $derived((data.conditions ?? []).filter(c => !subjects || subjects.includes(c.subject)).sort((a, b) => {
+    const order: Record<string, number> = { attention: 0, unknown: 1, ok: 2 };
+    const d = (order[a.level] ?? 3) - (order[b.level] ?? 3);
+    return d !== 0 ? d : a.subject.localeCompare(b.subject);
+  }));
   const label = (c: Condition) => data.sessions.find(s => s.id === c.session)?.label ?? c.session;
   const when = (value: string) => new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const state = { attention: 'Needs attention', unknown: 'Unknown', ok: 'Fine' };
@@ -14,7 +18,7 @@
 {#if all.length}
   <section class="conditions" aria-label="Standing conditions">
     {#each all as c (`${c.session}/${c.subject}`)}
-      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><span class="state">{state[c.level]}</span><b>{c.subject}</b><span class="note">{note(c)}</span>{#if c.occurrence}<span class="duty" data-duty={c.occurrence.placement}>{c.occurrence.state} · since <time datetime={c.occurrence.began_at}>{when(c.occurrence.began_at)}</time></span>{/if}<span class="muted">{#if !c.stale}since <time datetime={c.since}>{when(c.since)}</time>{' · '}{/if}{label(c)}</span></p>
+      <p class="row" class:attention={c.level === 'attention'} data-level={c.level}><b>{c.subject}</b><span class="state">{state[c.level]}</span><span class="note">{note(c)}</span>{#if c.occurrence}<span class="duty" data-duty={c.occurrence.placement}>{c.occurrence.state} · since <time datetime={c.occurrence.began_at}>{when(c.occurrence.began_at)}</time></span>{/if}<span class="muted">{#if !c.stale}since <time datetime={c.since}>{when(c.since)}</time>{' · '}{/if}{label(c)}</span></p>
     {/each}
   </section>
 {/if}

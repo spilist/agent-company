@@ -44,6 +44,18 @@ def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
 theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
     wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
 
+/-- Whether a periodic retro is due: the last window end plus the period has been reached, in
+unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
+once the first scheduled KST time is reached. Written without an addition past `now` so the
+translated Rust cannot overflow a `u64`. -/
+def retroDue (lastDue now periodSecs : Nat) : Bool :=
+  periodSecs ≤ now && lastDue ≤ now - periodSecs
+
+theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
+    (lastDue now periodSecs : Nat) :
+    retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
+  simp [retroDue]; omega
+
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
 def earlier (frame : Nat) : Option Nat → Bool
@@ -484,6 +496,17 @@ theorem a_failed_or_missing_preview_never_opens_an_address (hasCommit filesBase 
     (h : previewOf hasCommit filesBase ≠ .ready) :
     previewOf hasCommit filesBase = .none ∨ previewOf hasCommit filesBase = .failed := by
   cases hasCommit <;> cases filesBase <;> simp [previewOf] at h ⊢ <;> simp [h]
+/-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
+def offerable (idle free ready taken held predecessor : Bool) : Bool :=
+  idle && free && ready && !taken && !held && !predecessor
+theorem an_offer_needs_all_six (idle free ready taken held predecessor : Bool) :
+    offerable idle free ready taken held predecessor = true ↔
+      idle = true ∧ free = true ∧ ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
+  cases idle <;> cases free <;> cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
+/-- Idle seconds since the latest finished or waiting report; never negative. -/
+def idleSeconds (reportAt now : Nat) : Nat := now - reportAt
+theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by
+  unfold idleSeconds; exact Nat.sub_le now reportAt
 
 rust_module rules where
   emit_foreign Raised as Attention
@@ -492,6 +515,7 @@ rust_module rules where
   emit_fn commentPush
   emit_fn goalClosed
   emit_fn wipRoom
+  emit_fn retroDue
   emit_fn earlier
   emit_fn frameCurrent
   emit_type Work
@@ -525,6 +549,8 @@ rust_module rules where
   emit_fn mark
   emit_fn urgency
   emit_fn reportBound
+  emit_fn offerable
+  emit_fn idleSeconds
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++

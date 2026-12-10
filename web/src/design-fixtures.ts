@@ -56,6 +56,7 @@ export const ATLAS: Workspace = {
   ] },
   delivery: { attempts: [{ id: 'atlas-attempt', thread: 'atlas-decision', session: 'atlas-owner', provider_session: 'atlas-owner', generation: 0, messages: [{ id: 'atlas-comment-6', digest: 'atlas' }], sent_at: at(6), seen_at: null }], receivers: [], pending: [] },
   wip: { max_open_goals: 5, open_goals: 2, full: false },
+  retro: { time_kst: '09:00', period_hours: 24, latest: { id: 'retro-20261211', thread: 'retro-20261211-thread', window_start: '2026-12-10T00:00:00Z', window_end: '2026-12-11T00:00:00Z', next_proposal: '다음 회고는 09:00(KST)로 유지하고 주기를 24시간으로 유지하는 것을 제안합니다.' } },
   conditions: [
     condition('deployment', 'attention', 'waiting 70 minutes', { id: 1, kind: 'condition', cause: 'attention', began_at: at(1), placement: 'owner', state: 'told owner on atlas', told: 'atlas-owner' }),
     condition('runner', 'unknown', ''), condition('main branch', 'ok', ''), condition('disk', 'ok', '61% used'),

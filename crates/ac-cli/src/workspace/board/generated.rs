@@ -48,6 +48,16 @@ pub fn wip_room(open_count: u64, max_open: u64) -> bool {
     open_count < max_open
 }
 
+/// Whether a periodic retro is due: the last window end plus the period has been reached, in
+/// unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
+/// once the first scheduled KST time is reached. Written without an addition past `now` so the
+/// translated Rust cannot overflow a `u64`.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn retro_due(last_due: u64, now: u64, period_secs: u64) -> bool {
+    (period_secs <= now) && (last_due <= now.saturating_sub(period_secs))
+}
+
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
 /// `none` is a time that could not be read.
 #[rustfmt::skip]
@@ -475,6 +485,20 @@ pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
     !has_report || (found && same_work)
 }
 
+/// Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn offerable(idle: bool, free: bool, ready: bool, taken: bool, held: bool, predecessor: bool) -> bool {
+    ((((idle && free) && ready) && !taken) && !held) && !predecessor
+}
+
+/// Idle seconds since the latest finished or waiting report; never negative.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn idle_seconds(report_at: u64, now: u64) -> u64 {
+    now.saturating_sub(report_at)
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Attention {
@@ -652,6 +676,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "comment_push" => comment_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
@@ -679,6 +704,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
         "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,
     })
 }

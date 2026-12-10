@@ -70,13 +70,14 @@ Adopt the first option as `ac worker start`, `enter`, `pass` and `check`, with o
 - What main hears: one [occurrence](<../../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) while the check, one of the host's [standing checks](<../../web/Workspace.md#show-standing-conditions>), needs attention, and each report for assessment; nothing on a start, a take or an exit, and a second failure inside an open occurrence only changes its summary.
 - Long-lived means until the report; subagents are the CLI's own and ac starts none; the adapter method is the only cost per CLI.
 
-Marks: V read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.4.28), L ran in the legacy; nothing was started, so step 1 must observe each row, and opencode and `agy` have no method yet.
+Marks: V read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.4.28), L ran in the legacy, D public documentation and source; nothing was started, so each row must be observed, and the OpenCode row is from docs and source only, never observed on a binary, while `agy` has no method yet.
 
 | Agent | Argv before the prompt | First start in a slot | Ends with |
 |---|---|---|---|
 | Codex | `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` V, observed 2026-12-10, and the title option of the [operations guide](<../../web/Workspace.md#deliver-input-through-overlord>) | `--trust` exists only under `exec` V; a person accepts each slot path once, since slots are fixed paths | `/exit` L |
 | Claude Code | `claude --dangerously-skip-permissions` V, observed 2026-12-10; the user's `skipDangerousModePermissionPrompt` setting answers the mode's own confirmation | The trust dialog is skipped only in print mode V and not by this mode; accepted once per slot path | `/exit` |
 | Muse Code | `muse --approval-mode never --trust-workspace --sandbox-network enabled` V; writable directories unverified | `--trust-workspace` V | Unverified |
+| OpenCode | `opencode --auto --prompt "Read the file PROMPT and do what it says."` D, in the slot tree | No folder trust dialog appears in the docs or the source | `exit` D |
 
 | Step | What is usable after it | Expected lines |
 |---|---|---|

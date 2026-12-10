@@ -266,3 +266,32 @@ pub fn held(db: &Connection, thread: &str) -> Result<u64> {
         .optional()?;
     Ok(u64::try_from(seconds.unwrap_or(0))?)
 }
+
+/// The hold grounds and releaser recorded with one thread hold, when one is set:
+/// the hold request's reason and actor from the stored document.
+pub fn hold_detail(db: &Connection, thread: &str) -> Result<Option<(String, String)>> {
+    use rusqlite::OptionalExtension;
+    let document: Option<String> = db
+        .query_row(
+            "SELECT document FROM workspace_holds WHERE thread=?1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(document) = document else {
+        return Ok(None);
+    };
+    let value: serde_json::Value = serde_json::from_str(&document)
+        .map_err(|_| format!("Hold record for {thread} is not JSON"))?;
+    let reason = value
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("기록 없음")
+        .to_owned();
+    let actor = value
+        .get("actor")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("기록 없음")
+        .to_owned();
+    Ok(Some((reason, actor)))
+}

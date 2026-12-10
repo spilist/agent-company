@@ -20,7 +20,10 @@
   let editor: HTMLTextAreaElement;
   let cursorStart = 0;
   let cursorEnd = 0;
-  function rememberCursor() { cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
+  // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
+  const shown = $derived(body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart));
+  $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(cursorStart + composing.length, cursorStart + composing.length)); });
+  function rememberCursor() { if (composing) return; cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
   function insert(text: string) {
     if (text.includes('\x1b')) return;
     text = text.slice(0, Math.max(0, 65536 - body.length + cursorEnd - cursorStart));
@@ -159,7 +162,7 @@
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
-  <textarea class="text" aria-label={label} bind:this={editor!} bind:value={body} inputmode={keyboardOpen ? "none" : "text"} onpointerdown={e => {
+  <textarea class="text" aria-label={label} bind:this={editor!} value={shown} inputmode={keyboardOpen ? "none" : "text"} oninput={e => { body = e.currentTarget.value; rememberCursor(); }} onpointerdown={e => {
     keyboard?.flush();
     if (e.pointerType === 'touch' && !keyboardOpen) {
       editor.inputMode = 'none';
@@ -170,16 +173,15 @@
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
-    <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) keyboard?.flush(); else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
+    <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) { keyboard?.flush(); editor.blur(); } else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
     <button class="write action" type="button" aria-label="Write" title="Write · Ctrl / ⌘ + Enter" disabled={!ready} onpointerdown={e => tipStart('write', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => actionClick(e, () => void write())}><span aria-hidden="true">✎</span><span class="tip" class:visible={tip === 'write'} role="tooltip">Write · Ctrl / ⌘ + Enter</span></button>
     <button class="send action" type="submit" aria-label={sendLabel} title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
   </div>
-  {#if keyboardOpen}
-    {#if composing}<p aria-label="Composing">{composing}</p>{/if}
-    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
-  {/if}
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+  {#if keyboardOpen}
+    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; editor.blur(); }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
+  {/if}
 </form>
 <style>
   .composer { position: relative; z-index: 3; background: var(--row); padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
