@@ -227,6 +227,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             repository,
         } => {
+            if mission.is_none() {
+                super::wip::require_room(db)?;
+            }
             nonblank(reason, "Interpretation rationale")?;
             super::repositories::require(db, repository)?;
             journal::intent::preserved(db, root, source)?;

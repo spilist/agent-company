@@ -255,6 +255,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         conditions,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
+        wip: super::wip::view(&tx)?,
     })
 }
 

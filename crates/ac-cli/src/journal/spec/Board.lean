@@ -16,6 +16,13 @@ theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work :
     goalClosed work = true ↔ work ≠ [] ∧ ∀ phase ∈ work, finished phase = true := by
   cases work <;> simp [goalClosed]
 
+/-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
+below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
+def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
+
+theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
+    wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
+
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
 def earlier (frame : Nat) : Option Nat → Bool
@@ -416,6 +423,7 @@ rust_module rules where
   emit_foreign Level as Level
   emit_fn finished
   emit_fn goalClosed
+  emit_fn wipRoom
   emit_fn earlier
   emit_fn frameCurrent
   emit_type Work

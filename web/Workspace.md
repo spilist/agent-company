@@ -79,6 +79,13 @@ Use the current thread basis returned by the snapshot when proposing knowledge, 
 A session takes the main role with the `relieve` skill in `.agents/skills/relieve`, which sends `revoke_commission`, `commission`, `bind` and `hold` in order; the [relief design](<../docs/design/Relief.md>) records why it is not one operation.
 The [contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) defines capabilities, original source evidence and operation fields.
 
+## Open-goal limit
+
+At most five goals stay open by default, and the page says when that many are open and new goals are paused.
+At the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens.
+The commander changes the limit in the company panel (gear button) or with `{\"key\": \"set-wip\", \"command\": {\"operation\": \"wip\", \"limit\": 8, \"reason\": \"…\"}}`; the limit is 1 to 100 and a reason is required.
+`ac workspace show` carries the same numbers under `wip`.
+
 ## Promises and outcomes
 
 When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:

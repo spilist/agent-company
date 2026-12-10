@@ -20,6 +20,14 @@ pub fn goal_closed(work: &[Phase]) -> bool {
     !work.is_empty() && work.iter().all(|&a| finished(a))
 }
 
+/// Whether a new goal may open below the open-goal WIP limit: only while the open count is
+/// below the limit. Work under an existing goal is not a new goal and is not gated by this.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn wip_room(open_count: u64, max_open: u64) -> bool {
+    open_count < max_open
+}
+
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
 /// `none` is a time that could not be read.
 #[rustfmt::skip]
@@ -614,6 +622,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "finished" => finished(Case::read(&args[0])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
+        "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
