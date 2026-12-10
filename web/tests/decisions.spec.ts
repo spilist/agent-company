@@ -47,7 +47,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(card.getByText('Board Main')).toBeVisible();
     await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}`);
     await expect(card.locator('textarea')).toHaveCount(0);
-    await expect(region(page)).toContainText('1 waiting for you');
+    await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
     await shots('one', 1);
 
@@ -71,7 +71,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(also).toHaveAttribute('data-also', judged);
     await expect(also).toContainText('Your assessment');
     await expect(page).toHaveTitle('(4) Agent Company');
-    await expect(region(page).locator('.count')).toHaveText('3 waiting for you');
+    await expect(region(page)).not.toContainText('waiting for you');
     await shots('several', 3);
 
     const areas = await region(touch).locator('button, a').evaluateAll(all => all.map(control => { const r = control.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
