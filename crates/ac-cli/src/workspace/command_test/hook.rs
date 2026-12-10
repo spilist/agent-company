@@ -218,7 +218,10 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         .path()
         .join("run/agent-company/pending")
         .join(OWN);
-    until("a reply marker", || marker.exists().then_some(()));
+    assert!(
+        marker.exists(),
+        "binding writes the main marker before returning"
+    );
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");
@@ -253,5 +256,20 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         json!({"tool_name":"Read","tool_input":{}}),
         "after the reply",
     );
-    until("reply marker removed", || (!marker.exists()).then_some(()));
+    assert!(marker.exists(), "main marker persists after the reply");
+    say(&w, "commander", &thread, "new-message");
+    let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(
+        blocked["decision"], "block",
+        "post immediately followed by Stop"
+    );
+    let credential = w.credential("worker-a");
+    let saved = credential.with_extension("saved");
+    std::fs::rename(&credential, &saved).unwrap();
+    let unavailable: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(unavailable["decision"], "block");
+    let denied: Value =
+        serde_json::from_str(&said(hook(&w, "PreToolUse", json!({"tool_name":"Read"})))).unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    std::fs::rename(saved, credential).unwrap();
 }

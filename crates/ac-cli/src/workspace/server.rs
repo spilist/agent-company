@@ -103,6 +103,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         });
     }
     let local = format!("http://{address}/agent-company");
+    refresh_markers(&state.root, &local)?;
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
@@ -357,7 +358,7 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        store::apply(
+        let receipt = store::apply(
             &app.root,
             &Request {
                 key: input.key,
@@ -366,9 +367,22 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
-        )
+        )?;
+        let local = format!("http://{}/agent-company", app.address);
+        refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
+            format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
+        Ok(receipt)
     })
     .await
+}
+
+fn refresh_markers(root: &Path, endpoint: &str) -> Result<()> {
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint)?;
+    if super::lifecycle::main_session(&db)?.is_some() && !marked {
+        return Err("The main session's hook marker could not be written".into());
+    }
+    Ok(())
 }
 
 async fn hook_claim(
