@@ -31,6 +31,10 @@
       <h2>Recent</h2>
       <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
     {/if}
+    {#if data.wiki.owed.some(o => board.threads.includes(o.thread))}
+      <h2>Wiki owed</h2>
+      <ul class="products">{#each data.wiki.owed.filter(o => board.threads.includes(o.thread)) as item}<li><a href={addressOf(data, root, board.key, item.thread)} onclick={e => inside(e, () => open(item.thread))}>{item.label}</a></li>{/each}</ul>
+    {/if}
   {/if}
   {#if board.kind === 'area'}
     <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>

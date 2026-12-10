@@ -49,6 +49,11 @@
       "family_id": "af89510169456301",
       "reason": "Independent workspace tests share only the opening workspace, main session, work creation and thread lookup lines. Each test then covers a different route and delivery scenario; extracting the setup would hide which fixture each scenario starts from without sharing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "095552dc0982208b",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

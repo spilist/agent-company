@@ -42,7 +42,7 @@ export interface Stats {
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
-  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
+  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[] };
   terminal_openings?: TerminalOpening[];
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
@@ -108,8 +108,11 @@ export interface Critique { required: number; reason: string; exception: string 
 export interface Disposition { finding: string; decision: string; reason: string; resolution: { reference: string; observation: string }[] }
 export interface DispositionRecord { id: string; actor: string; recorded_at: string; dispositions: Disposition[] }
 export interface RecordedReview { id: string; proposal: string; recorder: string; provenance: string; context: string; lens: string; verdict: 'pass' | 'block' | 'defer'; complete: boolean; available: boolean; unread: string; evidence: { reference: string; observation: string }[]; findings: { id: string; description: string; evidence: { reference: string; observation: string }[] }[]; dispositions: Disposition[]; disposition_history: DispositionRecord[] }
-export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string }
-export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null }
+export interface DecisionMade { thread: string; question: string; question_body: string; answer: string; answer_body: string }
+export interface Raised { thread: string; kind: string; reference: string }
+export interface OwedWiki { thread: string; task: string | null; owner: string; label: string; needs_new_proposal: boolean }
+export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
+export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions: DecisionMade[]; raised: Raised[] }
 
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {

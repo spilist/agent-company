@@ -16,7 +16,7 @@ export const ATLAS: Workspace = {
   schema: 'ac.workspace.v3', actor: 'commander',
   journal: { schema: 'ac.journal.v1', store: 'atlas', observed_at: at(30), missions: [], tasks: [], entries: [] },
   sessions: [{ id: 'atlas-owner', engine: 'agent', provider_session: 'atlas-owner', label: 'owner on atlas', registered_at: at(0) }, { id: 'atlas-judge', engine: 'agent', provider_session: 'atlas-judge', label: 'judge on atlas', registered_at: at(0) }, { id: 'atlas-watch', engine: 'watch', provider_session: 'atlas:watch', label: 'Checks on atlas', registered_at: at(0) }],
-  grants: [], commissions: [], interpretations: [], wiki: { proposals: [], publications: [] },
+  grants: [], commissions: [], interpretations: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] },
   frames: [
     { id: 'atlas-decision-frame', thread: 'atlas-decision', actor: 'atlas-owner', basis: basis(2), title: 'First use, without the friction', summary: 'Own the installation journey and keep responding to new cases.', next: 'Inspect the real caller and verify the cause.', attention: 'commander', links: [], evidence: [], recorded_at: at(4) },
     { id: 'atlas-aged-frame', thread: 'atlas-aged', actor: 'atlas-owner', basis: basis(1), title: 'Release notes before Friday', summary: 'Collect what changed since the last tag.', next: 'Read the merged pull requests.', attention: 'owner', links: [], evidence: [], recorded_at: at(8) },

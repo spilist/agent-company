@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 21;
+pub(crate) const SCHEMA_VERSION: u32 = 22;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -50,6 +50,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/delivery/nudge.sql"),
             include_str!("../workspace/partition.sql"),
             include_str!("../workspace/terminal.sql"),
+            include_str!("../workspace/wiki_dismiss.sql"),
         ],
     )
 }

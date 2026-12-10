@@ -3,12 +3,12 @@ import Translate
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
-  | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
+  | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
   | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip | partition
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
-  | publish | routed | basis | covered | previous | proposal | reviewed
+  | publish | routed | basis | covered | previous | proposal | reviewed | decisions
   | lifecycle | enrolled | respondent | author
   deriving Repr, DecidableEq
 
@@ -17,10 +17,10 @@ inductive Capability where
   deriving Repr, DecidableEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
-  .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
+  .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip, .partition]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
-  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
+  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
   .lifecycle, .enrolled, .respondent, .author]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
@@ -31,7 +31,7 @@ def required : Action → List Guard
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository => [.manage]
+  | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .dismiss => [.manage]
   | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
   | .resolvePromise => [.participant, .session, .author]
@@ -41,7 +41,7 @@ def required : Action → List Guard
   | .dispose => [.publish, .proposal]
   | .assess => [.assess]
   | .propose => [.participant, .basis, .covered, .previous]
-  | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed]
+  | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed, .decisions]
   | .take | .report | .wait => [.session, .work, .routed]
 
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
@@ -170,13 +170,12 @@ theorem grant_changes_require_administrator (facts : Guard → Bool)
 theorem publication_requires_current_covered_authorized_reviewed_proposal (facts : Guard → Bool)
     (h : allowed .publish facts = true) :
     facts .publish = true ∧ facts .basis = true ∧ facts .covered = true ∧
-    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true := by
+    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true ∧ facts .decisions = true := by
   exact ⟨successful_checks_required .publish facts h .publish (by simp [required]),
     successful_checks_required .publish facts h .basis (by simp [required]),
     successful_checks_required .publish facts h .covered (by simp [required]),
     successful_checks_required .publish facts h .proposal (by simp [required]),
-    successful_checks_required .publish facts h .previous (by simp [required]),
-    successful_checks_required .publish facts h .reviewed (by simp [required])⟩
+    successful_checks_required .publish facts h .previous (by simp [required]), successful_checks_required .publish facts h .reviewed (by simp [required]), successful_checks_required .publish facts h .decisions (by simp [required])⟩
 
 theorem unknown_review_never_eligible (subject independent disposed blockers : Bool) :
     reviewEligible subject independent false false disposed blockers = false := by simp [reviewEligible]
@@ -207,7 +206,7 @@ def Action.name : Action → String
   | .discuss => "Discuss" | .context => "Context" | .comment => "Comment" | .assign => "Assign"
   | .returnThread => "ReturnThread" | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
-  | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
+  | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
@@ -217,7 +216,7 @@ def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
   | .participant => "participant" | .create => "create" | .work => "work" | .manage => "manage"
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
-  | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
+  | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed" | .decisions => "decisions"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
   | .author => "author"
 
@@ -318,6 +317,7 @@ def Action.fields : Action → List (String × String)
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
   | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]
   | .publish => [("thread", "String"), ("proposal", "String"), ("digest", "String")]
+  | .dismiss => [("thread", "String"), ("reason", "String")]
   | .commission => [("role", "String"), ("sessions", "Vec<String>"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revokeCommission => [("commission", "String"), ("reason", "String")]
   | .bind => [("commission", "String"), ("generation", "u64"), ("session", "String"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]

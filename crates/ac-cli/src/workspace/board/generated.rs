@@ -288,6 +288,20 @@ pub struct Thread {
     pub pending: bool,
 }
 
+/// Whether a completed conversation owes its conclusion wiki: completed, not published and not dismissed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn wiki_outstanding(completed: bool, published: bool, dismissed: bool) -> bool {
+    (completed && !published) && !dismissed
+}
+
+/// Whether a new proposal is needed: outstanding without a current proposal; this only hides the action.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn needs_new_proposal(outstanding: bool, proposed: bool) -> bool {
+    outstanding && !proposed
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn assessing(t: &Thread) -> bool {
@@ -364,6 +378,17 @@ pub fn phase_label(x: Phase) -> String {
         Phase::Accepted => "Complete".to_owned(),
         Phase::Cancelled => "Cancelled".to_owned(),
     }
+}
+
+/// The words an owed wiki is listed with.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn wiki_owed_label(owner: &str, proposed: bool) -> String {
+    [["Wiki owed · owner: ".to_owned(), owner.to_owned()].concat(), (if proposed {
+        " · proposal exists".to_owned()
+    } else {
+        " · proposal needed".to_owned()
+    })].concat()
 }
 
 /// The words a goal's work is listed with. A question the viewer must answer replaces them, and
@@ -660,11 +685,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
+        "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
         "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
+        "wiki_owed_label" => wiki_owed_label(&<String>::read(&args[0]), Case::read(&args[1])).show(),
         "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),

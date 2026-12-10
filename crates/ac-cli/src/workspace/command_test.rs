@@ -239,7 +239,6 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
     let out = digest_call("source-session", &oversized);
     assert!(!out.status.success());
 }
-
 #[test]
 fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
     let w = Workspace::new();
@@ -267,7 +266,6 @@ fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("8 MiB"));
 }
-
 impl Workspace {
     fn empty() -> Self {
         let directory = tempfile::tempdir().unwrap();
@@ -960,3 +958,5 @@ mod upgrade_test;
 
 #[path = "command_test/terminal.rs"]
 mod terminal;
+#[path = "command_test/wiki_completion.rs"]
+mod wiki_completion;
