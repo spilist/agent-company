@@ -263,15 +263,20 @@ fn work_with_worker_grant(w: &Workspace) -> String {
 }
 
 #[test]
-fn upgrade_returns_an_ended_worker_and_redelivers_its_unread_main_message() {
+fn upgrade_returns_an_ended_worker_and_redelivers_commander_but_not_own_messages() {
     let mut w = Workspace::new();
     let task = work_with_worker_grant(&w);
     let current = thread(&w, &task);
     w.apply("assign-worker", "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}));
     w.apply(
         "backlog",
-        "worker-a",
+        "commander",
         json!({"operation":"comment","thread":task,"body":"Please see this when you resume."}),
+    );
+    w.apply(
+        "own-backlog",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"Own missed note."}),
     );
     w.apply(
         "worker-ended",
@@ -284,13 +289,20 @@ fn upgrade_returns_an_ended_worker_and_redelivers_its_unread_main_message() {
     assert_eq!(thread(&w, &task)["route_role"], "main");
     assert_eq!(w.show()["journal"]["tasks"], previous);
     let pending = w.show()["delivery"]["pending"].clone();
+    let entry = pending
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["thread"] == task && p["session"] == "worker-a")
+        .cloned();
     assert!(
-        pending
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-a"),
-        "the missed main message returns to main: {pending}"
+        entry.is_some(),
+        "the missed commander message returns to main: {pending}"
+    );
+    assert_eq!(
+        entry.unwrap()["count"],
+        1,
+        "own messages are not redelivered on return: {pending}"
     );
 }
 
@@ -313,4 +325,49 @@ fn upgrade_does_not_reverse_an_assignment_made_after_the_worker_ended() {
     super::super::migration::upgrade_from_15(&mut w);
     assert_eq!(thread(&w, &task)["session"], "worker-b");
     assert_eq!(thread(&w, &task)["generation"], before["generation"]);
+}
+
+#[test]
+fn an_assignment_observed_before_a_return_still_wins_and_a_stale_return_never_overrides_it() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let current = thread(&w, &task);
+    w.apply(
+        "assign-b",
+        "worker-a",
+        json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
+    );
+    // Main reassigns with the generation observed before the return landed.
+    let stale_generation = current["generation"].clone();
+    let returned = thread(&w, &task);
+    w.apply(
+        "return-to-main",
+        "worker-a",
+        json!({"operation":"return_thread","thread":task,"generation":returned["generation"],"session":"worker-b"}),
+    );
+    assert_eq!(thread(&w, &task)["session"], "worker-a");
+    let fresh = thread(&w, &task);
+    // The assignment wins even though the return bumped the generation past the observed one.
+    w.apply(
+        "assign-again",
+        "worker-a",
+        json!({"operation":"assign","thread":task,"generation":stale_generation,"expected":fresh["basis"]["task"]["expected"],"session":"worker-b","reason":"New worker starts after return"}),
+    );
+    assert_eq!(thread(&w, &task)["session"], "worker-b");
+    assert_eq!(
+        thread(&w, &task)["generation"],
+        fresh["generation"].as_u64().unwrap() + 1
+    );
+    // A stale return from the old route is fenced and must be rejected.
+    let stale = w
+        .command(
+            "stale-return",
+            "worker-a",
+            json!({"operation":"return_thread","thread":task,"generation":stale_generation,"session":"worker-b"}),
+        )
+        .output()
+        .unwrap();
+    assert!(!stale.status.success(), "stale return must be fenced");
+    assert_eq!(thread(&w, &task)["session"], "worker-b");
 }
