@@ -64,11 +64,11 @@
     </div>
   </section>
   <section id="intent" aria-labelledby="intent-heading">
-    <div class="section-heading"><span class="eyebrow">02 / Preserved intent</span><h2 id="intent-heading">Where the work began</h2><p>Interpretation and the original request remain distinct.</p></div>
+    <div class="section-heading"><span class="eyebrow">02 / Preserved intent</span><h2 id="intent-heading">Where the work began</h2><p>Interpretation and the cited source remain distinct. For delegated work, the cited source may establish authority rather than contain the request.</p></div>
     {#each data.missions as mission}
       {@const current = mission.revisions.at(-1)!}
       <article class="mission" id={'mission-' + mission.id}><span class="eyebrow">Mission {current.revision}</span><h3>{current.title}</h3><p>{current.intent}</p>
-        <details><summary>Read original requests and prior intent</summary>
+        <details><summary>Read cited sources and prior intent</summary>
           {#each mission.revisions as prior}<div class="record"><h4>Revision {prior.revision}: {prior.title}</h4><p>{prior.intent}</p><p class="muted">Adopted by {prior.actor} · {prior.recorded_at}</p>
             {#each prior.before as original}{@render message(original, false)}{/each}
             {@render message(prior.original, true)}
@@ -86,7 +86,7 @@
 </main>
 
 {#snippet message(original: Original, selected: boolean)}
-  <div class:request={selected} class="original"><span class="eyebrow">{selected ? 'Original request' : original.role + ' · context'}</span><blockquote>{#each original.content as part}{#if part.text}<p>{part.text}</p>{/if}{/each}</blockquote></div>
+  <div class:request={selected} class="original"><span class="eyebrow">{selected ? 'Cited source' : original.role + ' · context'}</span><blockquote>{#each original.content as part}{#if part.text}<p>{part.text}</p>{/if}{/each}</blockquote></div>
 {/snippet}
 
 {#snippet evidence(items: Evidence[])}

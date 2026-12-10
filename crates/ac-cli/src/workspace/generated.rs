@@ -349,6 +349,13 @@ pub fn promise_resolution(is_open: bool, owner: bool, evidence: bool, reason: bo
     (is_open && owner) && ((evidence && !reason) || (!evidence && reason))
 }
 
+/// A reconstructed historical source stands only when its entire saved coverage agrees.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
+    (count && last) && digest
+}
+
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
 /// readable address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -655,6 +662,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "promise_status" => promise_status(Case::read(&args[0]), Case::read(&args[1])).show(),
         "promise_overdue" => promise_overdue(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "promise_resolution" => promise_resolution(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })

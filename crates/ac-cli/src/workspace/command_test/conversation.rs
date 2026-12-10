@@ -489,3 +489,6 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
         }
     }
 }
+
+#[path = "work_sources_test.rs"]
+mod work_sources_test;

@@ -421,6 +421,12 @@ theorem the_credential_is_given_exactly_to_the_own_page_forwarded_from_another_m
         origin = true ∧ site = true := by
   cases login <;> simp [identity] <;> split <;> grind
 
+/-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
+def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
+
+theorem historical_source_wrong_digest_unknown (count last : Bool) :
+    historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
+
 rust_module rules where
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
@@ -450,6 +456,7 @@ rust_module rules where
   emit_fn promiseStatus
   emit_fn promiseOverdue
   emit_fn promiseResolution
+  emit_fn historicalSourceKnown
   emit_type Source
   emit_type Identity
   emit_fn identity

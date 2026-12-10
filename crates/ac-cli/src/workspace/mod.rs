@@ -47,6 +47,7 @@ mod upgrade;
 mod watch;
 mod wiki;
 mod wip;
+mod work_sources;
 pub mod worker;
 
 #[test]
