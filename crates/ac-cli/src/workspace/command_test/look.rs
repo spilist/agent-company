@@ -78,6 +78,12 @@ fn look_refuses_a_capture_folder_inside_the_store() {
     );
     assert_eq!(digest(&store), before);
     assert!(!store.join("captured-here").exists());
+    let alias = directory.path().join("store-alias");
+    std::os::unix::fs::symlink(&store, &alias).unwrap();
+    let done = look(&store, Some(&alias.join("captured-via-alias")));
+    assert!(!done.status.success());
+    assert!(String::from_utf8_lossy(&done.stderr).contains("inside the store"));
+    assert!(!store.join("captured-via-alias").exists());
 }
 
 #[test]

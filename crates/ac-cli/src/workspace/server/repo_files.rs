@@ -4,6 +4,8 @@ use super::{
 use serde::Deserialize;
 
 #[derive(Deserialize)]
+// Other hosts still deserialize requests before returning the unsupported-host error.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) struct Request {
     repo: String,
     #[serde(default)]

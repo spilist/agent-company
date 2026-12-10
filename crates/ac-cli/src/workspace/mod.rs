@@ -48,6 +48,7 @@ mod repositories;
 mod retro;
 mod schedule;
 mod server;
+mod settings;
 mod source_inventory;
 mod stats;
 mod store;
@@ -109,6 +110,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
+       ac workspace init --help
        ac workspace upgrade --help
        ac workspace look --help
        ac workspace admin-apply STORE REQUEST.json
@@ -183,6 +185,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["watch", tail @ ..] => watch::run(tail)?,
+        ["init", tail @ ..] => settings::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
         ["look", "--help" | "-h"] => println!("{}", look::HELP),

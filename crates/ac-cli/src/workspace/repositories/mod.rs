@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+// The generated file-component rule is used only by the Linux file browser.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod generated;
 
 /// A repository as the store records it.

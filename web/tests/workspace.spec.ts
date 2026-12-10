@@ -341,6 +341,7 @@ test('an unchanged workspace answers a poll without its state, and the page keep
 });
 
 test('the configured tailnet identity opens the workspace without an access key, and another identity is asked for one', async ({ browser }) => {
+  test.skip(process.platform !== 'linux', 'Proxy owner evidence is available only on Linux.');
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
   try {
     await f.start();

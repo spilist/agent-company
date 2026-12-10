@@ -268,7 +268,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     // A legacy executable at the exact PATH name must not strand the session.
     let path_ac = w.directory.path().join("hook-bin/ac");
     std::fs::remove_file(&path_ac).unwrap();
-    std::os::unix::fs::symlink("/bin/false", &path_ac).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", &path_ac).unwrap();
     warned(&w, "Stop", json!({}), "ac on PATH");
     warned(&w, "PreToolUse", json!({"tool_name":"Read"}), "ac on PATH");
     std::fs::remove_file(&path_ac).unwrap();
