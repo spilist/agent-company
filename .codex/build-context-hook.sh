@@ -40,7 +40,7 @@ chmod 0444 "$generation/source.manifest" "$generation/binary.manifest"
 chmod 0555 "$generation"
 tmp=".tools/.context-current-$$"
 ln -s "context-generations/${generation##*/}" "$tmp"
-mv -Tf "$tmp" .tools/context-current
+python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$tmp" .tools/context-current
 # In-flight hooks finish within seconds, and sessions cite a generation's path in recovery text.
 # Keep the three newest generations; an older one becomes a link to the selected one, so a cited
 # path still runs, and all but the thirty newest links are removed.
