@@ -136,7 +136,7 @@ pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pend
 
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
-        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1")?
+        .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1 UNION ALL SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_nudges WHERE session=?1")?
         .query_map([session], |r| r.get::<_, Option<i64>>(0))?
         .map(|age| Ok(u64::try_from(age?.unwrap_or(0).max(0))?))
         .collect::<Result<_>>()

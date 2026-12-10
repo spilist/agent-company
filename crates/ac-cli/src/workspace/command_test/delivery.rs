@@ -22,6 +22,7 @@ struct Stand {
     held: bool,
     waiting: usize,
     observations: usize,
+    draft: String,
     posts: Vec<(bool, u16, Value)>,
 }
 
@@ -104,8 +105,12 @@ impl Overlord {
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
-            let (status, error) = stand.answer.unwrap_or((200, ""));
-            let sent = serde_json::from_slice(&request[body..]).unwrap();
+            let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
+                (409, "input box is not empty")
+            } else {
+                stand.answer.unwrap_or((200, ""))
+            };
             stand.posts.push((marked, status, sent));
             (status, json!({"ok":status == 200,"error":error}))
         };
@@ -125,6 +130,9 @@ impl Overlord {
     }
     fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
+    }
+    fn draft(&self, value: &str) {
+        self.0.lock().unwrap().draft = value.to_owned();
     }
     fn holds(&self, held: bool) {
         self.0.lock().unwrap().held = held;
@@ -251,7 +259,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     );
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
-    stand.answers(Some((409, "input box is not empty")));
+    stand.draft("human is typing");
     stand.set(with(vec![idle(json!({}))]));
     assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
     let view = w.show();
@@ -262,7 +270,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(waiting["detail"], "overlord: input box is not empty");
     assert_eq!(waiting["label"], "Waiting to deliver");
 
-    stand.answers(None);
+    stand.draft("");
     let first = stand.post(200, 0);
     let view = w.show();
     let id = first["id"].as_str().unwrap();
@@ -500,6 +508,10 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     );
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "same debt is throttled");
+    sql(
+        &w,
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')",
+    );
     stand.set(vec![pane("%1", "codex", OWN, "working", json!({}))]);
     w.apply("second-request", "commander", json!({"operation":"open","title":"Second","body":"A second debt","requirements":"Reply","session":"worker-a","consumer":"commander"}));
     let second = w.show()["threads"]
