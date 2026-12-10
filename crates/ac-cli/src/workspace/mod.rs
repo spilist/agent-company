@@ -1,6 +1,7 @@
 mod amendments;
 mod authority;
 mod board;
+mod brief;
 mod client;
 mod conversation;
 mod credentials;
@@ -32,9 +33,12 @@ mod images;
 mod landing;
 mod lifecycle;
 mod links;
+pub mod look;
 mod operations;
 mod owed;
 mod partition;
+mod promise_generated;
+mod promise_outcomes;
 mod promises;
 mod provider;
 mod push;
@@ -71,6 +75,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("landing", landing::generated::rule),
             ("rotation", worker::rotation_generated::rule),
             ("workspace", generated::rule),
+            ("promise", promise_generated::rule),
             ("compose", drafts::generated::rule),
             ("repository", repositories::generated::rule),
         ],
@@ -105,6 +110,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace upgrade --help
+       ac workspace look --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
        ac workspace source-inventory STORE [grants|commissions:ROWID]
@@ -179,6 +185,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["watch", tail @ ..] => watch::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
+        ["look", "--help" | "-h"] => println!("{}", look::HELP),
+        ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
+        ["look", store] => look::run(&[store])?,
         ["landing-github-provider"] => landing::github_provider::run()?,
         ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
             Path::new(store),

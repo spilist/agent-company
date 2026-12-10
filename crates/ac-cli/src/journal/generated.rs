@@ -69,7 +69,7 @@ pub struct Rule {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn action_rule(x: Action) -> Rule {
     match x {
         Action::Claim => Rule { action: Action::Claim, phases: vec![Phase::Ready], into: Phase::Running, guards: vec![Guard::Mission], revision: false, generation: true, clear_owner: false },
@@ -92,14 +92,14 @@ pub struct State {
 
 /// The largest revision or generation the journal stores.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn limit() -> u64 {
     18446744073709551615
 }
 
 /// The number after a Action.rule has or has not advanced it; none when it has no next.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn bump(n: u64, advances: bool) -> Option<u64> {
     if advances {
         if n < limit() {
@@ -113,13 +113,13 @@ pub fn bump(n: u64, advances: bool) -> Option<u64> {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn tokens_match(s: &State, revision: u64, generation: u64) -> bool {
     (s.revision == revision) && (s.generation == generation)
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn advance(s: &State, action: Action) -> Option<State> {
     match (bump(s.revision, (&action_rule(action)).revision), bump(s.generation, (&action_rule(action)).generation)) {
         (Some(revision), Some(generation)) => Some(State { phase: (&action_rule(action)).into, revision, generation }),
@@ -138,7 +138,7 @@ pub enum Refusal {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refusal(s: &State, action: Action, matching: bool, facts: &Facts) -> Option<Refusal> {
     if !matching {
         Some(Refusal::Tokens)
@@ -159,7 +159,7 @@ pub fn refusal(s: &State, action: Action, matching: bool, facts: &Facts) -> Opti
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn guard_meaning(x: Guard) -> String {
     match x {
         Guard::Mission => "The expected mission revision must match the current mission.".to_owned(),
@@ -172,7 +172,7 @@ pub fn guard_meaning(x: Guard) -> String {
 
 /// The word a refusal names an action by.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn action_word(x: Action) -> String {
     match x {
         Action::Claim => "claim".to_owned(),
@@ -187,7 +187,7 @@ pub fn action_word(x: Action) -> String {
 
 /// What the actor is told when a command is refused.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refusal_message(refused: Refusal, action: Action) -> String {
     match refused {
         Refusal::Tokens => "Expected task revision and generation must match; read the task before issuing a new command.".to_owned(),

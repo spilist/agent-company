@@ -35,7 +35,7 @@ structure Emitted where
   cases : List String := []
 
 /-- The style lints translated text trips; correctness lints stay on. -/
-def allowed : String := "#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]\n"
+def allowed : String := "#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]\n"
 
 def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let info ← getConstInfoDefn declName

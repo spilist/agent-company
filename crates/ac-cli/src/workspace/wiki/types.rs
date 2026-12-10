@@ -139,6 +139,31 @@ pub struct Publication {
     #[serde(default)]
     pub progress: bool,
 }
+#[derive(Debug, Serialize)]
+pub struct DecisionMade {
+    pub thread: String,
+    pub question: String,
+    pub question_body: String,
+    pub answer: String,
+    pub answer_body: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Raised {
+    pub thread: String,
+    pub kind: String,
+    pub reference: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Owed {
+    pub thread: String,
+    pub task: Option<String>,
+    pub owner: String,
+    pub label: String,
+    pub needs_new_proposal: bool,
+}
+
 #[derive(Serialize)]
 pub struct ProposalView {
     #[serde(flatten)]
@@ -150,6 +175,8 @@ pub struct ProposalView {
     pub critique_status: String,
     pub reviews: Vec<RecordedReview>,
     pub html: String,
+    pub decisions: Vec<DecisionMade>,
+    pub raised: Vec<Raised>,
 }
 #[derive(Serialize)]
 pub struct PublicationView {
@@ -164,9 +191,13 @@ pub struct PublicationView {
     pub status: String,
     pub observation: String,
     pub html: Option<String>,
+    pub decisions: Vec<DecisionMade>,
+    pub raised: Vec<Raised>,
 }
 #[derive(Serialize)]
 pub struct Wiki {
     pub proposals: Vec<ProposalView>,
     pub publications: Vec<PublicationView>,
+    pub owed: Vec<Owed>,
+    pub decisions_made: Vec<DecisionMade>,
 }

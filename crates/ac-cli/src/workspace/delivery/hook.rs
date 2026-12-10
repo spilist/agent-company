@@ -138,7 +138,7 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
     let known = generated::Receiver::Ready;
-    let text = attempts::claim(&mut db, root, (actor, provider), known, Some(limit))?;
+    let text = attempts::claim(&mut db, root, (actor, provider, None), known, Some(limit))?;
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 

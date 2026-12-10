@@ -6,7 +6,9 @@
   import { amending } from './compose.generated.ts';
   import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { data, thread, send, disabled, upload, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
-  const comments = $derived(data.comments.filter(c => c.thread === thread.id));
+  // A reply written on a report card shows on that card, not here: the same
+  // words are drawn once.
+  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
   const entries = $derived([
     ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
     ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
@@ -35,7 +37,7 @@
   $effect(() => { if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !comments.length && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#if !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
     {#if entry.kind === 'message'}
     {@const message = entry.value}
@@ -58,7 +60,7 @@
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
         {#if outcomes.length}<p class="outcome">These links reference the message.{#if message.amended} Their applicability to the edited text is unverified.{/if}</p>{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : outcome.kind === 'resolved' ? 'Reply obligation resolved' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
-          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
+          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
       {/if}
       {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}

@@ -9,6 +9,7 @@ export interface Report {
   id: string; sortie: string; basis: Basis; actor: string;
   outcome: 'delivered' | 'waiting' | 'uncertain'; summary: string;
   resume_when: string | null; evidence: Evidence[]; recorded_at: string;
+  /** The commit the report was made at, when the worker recorded one. */
   commit: string | null;
 }
 export interface Assessment {

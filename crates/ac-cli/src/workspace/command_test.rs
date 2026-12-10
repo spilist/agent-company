@@ -239,7 +239,6 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
     let out = digest_call("source-session", &oversized);
     assert!(!out.status.success());
 }
-
 #[test]
 fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
     let w = Workspace::new();
@@ -267,7 +266,6 @@ fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("8 MiB"));
 }
-
 impl Workspace {
     fn empty() -> Self {
         let directory = tempfile::tempdir().unwrap();
@@ -708,6 +706,8 @@ mod delivery;
 mod builtin_github_test;
 #[path = "command_test/landing.rs"]
 mod landing;
+#[path = "command_test/landing_parallel.rs"]
+mod landing_parallel;
 
 #[path = "command_test/conversation.rs"]
 mod conversation;
@@ -724,14 +724,14 @@ mod serve;
 #[path = "command_test/drafts.rs"]
 mod drafts;
 
+#[path = "command_test/brief.rs"]
+mod brief;
 #[path = "command_test/idle_offer_test.rs"]
 mod idle_offer_test;
-#[path = "command_test/wip.rs"]
-mod wip;
-
 #[path = "command_test/retro.rs"]
 mod retro;
-
+#[path = "command_test/wip.rs"]
+mod wip;
 #[cfg(unix)]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
@@ -965,3 +965,8 @@ mod upgrade_test;
 
 #[path = "command_test/terminal.rs"]
 mod terminal;
+#[path = "command_test/wiki_completion.rs"]
+mod wiki_completion;
+
+#[path = "command_test/look.rs"]
+mod look;

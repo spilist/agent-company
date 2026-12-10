@@ -10,6 +10,7 @@ import Landing
 import Rotation
 import Compose
 import Repository
+import Promise
 import Lean
 open AcJournal Lean
 
@@ -17,6 +18,7 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/generated.rs", rustSource),
   ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
+  ("crates/ac-cli/src/workspace/promise_generated.rs", AcPromise.rustSource),
   ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
   ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
   ("crates/ac-cli/src/workspace/repositories/generated.rs", AcRepository.rustSource),
@@ -51,7 +53,7 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules),
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
     return 0
   | _ =>

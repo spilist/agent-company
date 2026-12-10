@@ -24,7 +24,7 @@ fn sha_ci_ignores_other_heads_and_uses_latest_run_for_each_workflow() {
     rows[2]["status"] = json!("completed");
     rows[2]["conclusion"] = json!("cancelled");
     fs::write(&runs, rows.to_string()).unwrap();
-    assert_eq!(gh.workflow_ci(&head).unwrap().as_deref(), Some("failure"));
+    assert_eq!(gh.workflow_ci(&head).unwrap().as_deref(), Some("cancelled"));
     rows[2]["conclusion"] = json!("success");
     fs::write(&runs, rows.to_string()).unwrap();
     assert_eq!(gh.workflow_ci(&head).unwrap().as_deref(), Some("success"));
@@ -35,12 +35,13 @@ fn sha_ci_ignores_other_heads_and_uses_latest_run_for_each_workflow() {
 }
 
 #[test]
-fn update_rejection_is_distinguished_from_unknown_transport_failure() {
+fn rerun_targets_failed_jobs_on_the_same_run() {
     let dir = tempfile::tempdir().unwrap();
     let binary = dir.path().join("gh");
+    let args = dir.path().join("args");
     fs::write(
         &binary,
-        "#!/bin/sh\ncat >/dev/null\necho 'rejected (HTTP 422)' >&2\nexit 1\n",
+        format!("#!/bin/sh\nprintf '%s' \"$@\" > {}\n", args.display()),
     )
     .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
@@ -48,13 +49,10 @@ fn update_rejection_is_distinguished_from_unknown_transport_failure() {
         repository: "o/r",
         executable: &binary,
     };
-    assert!(!gh.update_branch(1, &"1".repeat(40)).unwrap());
-    fs::write(
-        &binary,
-        "#!/bin/sh\ncat >/dev/null\necho 'network timeout' >&2\nexit 1\n",
-    )
-    .unwrap();
-    assert!(gh.update_branch(1, &"1".repeat(40)).is_err());
+    gh.rerun("123").unwrap();
+    let recorded = fs::read_to_string(&args).unwrap();
+    assert!(recorded.contains("rerun") && recorded.contains("--failed"));
+    assert!(gh.rerun("nope").is_err());
 }
 
 #[test]

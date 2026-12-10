@@ -174,7 +174,7 @@ curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq 
 
 Read the entry's `session_id`, `PROVIDER` below.
 Tell main `SESSION`, `PROVIDER` and the task.
-The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key.
+The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key. Do not run land2.sh on `NEW`; landing runs on `MAIN` with `AC_LANDING_PROVIDER=builtin:github` as documented in the landing provider.
 Replace uppercase placeholders in each example with the actual values before running it:
 
 ```sh
@@ -243,9 +243,10 @@ These gaps required the manual steps named below for the remote handoff.
 | Missing | Bridge used | Where |
 |---|---|---|
 | `ac worker start` and `pass` for another machine's window: they use the local `AC_OVERLORD`, local tmux, local slots and the local store's `administration.key` | Start the CLI by hand, register it as the commander with `register`, `grant` and `assign`, and let the commander mint its key | [Start the session and register it](#start-the-session-and-register-it) |
-| Typing into another machine's window from `MAIN`: the delivery reads only the overlord named by `AC_OVERLORD` | Type the prompt with `tmux send-keys` on `NEW` | [Give the session its task](#give-the-session-its-task) |
 | Delivering a credential to another machine | The commander pipes a key minted for that one session over `ssh` | [Start the session and register it](#start-the-session-and-register-it) |
 | One command that checks a machine against this page | Run the check blocks by eye | [Check the machine](#check-the-machine) |
+
+The delivery itself needs no bridge: the controller reads overlord's peer list and types into another machine's window through that peer's overlord, so the task prompt above still goes by hand once for a hand-started session, and later input to it is delivered.
 
 ## Undo
 

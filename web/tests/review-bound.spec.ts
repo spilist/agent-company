@@ -12,7 +12,7 @@ function fixture(): Workspace {
     goals: [{ mission: 'goal', repository: 'ac', title: 'Goal', closed: false, met: 0, dropped: 0, untouched: false, work: [{ task: 'work', repository: 'ac', title: 'Work', judge: 'consumer', phase: 'reported', label: 'Needs consumer assessment', standing: 'Awaiting judgement', undecided: false, conditions: [{ text: 'Work', square: 'unmet' }] }] }],
     links: [], repositories: [{ slug: 'ac', remote: null, actor: 'upgrade', reason: 'Home', recorded_at: '2026-12-09T00:00:00.000Z', checkout: true, areas: [] }],
     boards: { no_area: { goals: 1, threads: 1 }, list: [{ key: 'mission:goal', kind: 'goal', repository: 'ac', title: 'Goal', threads: ['work'], goals: [], readings: [] }, { key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: [], goals: [], readings: [] }] },
-    comments: [], wiki: { proposals: [], publications: [] }, delivery: { attempts: [], receivers: [], pending: [] },
+    comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 1, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: {
       schema: 'ac.journal.v1', store: 'test-only', observed_at: '2026-12-09T00:00:00.000Z',
