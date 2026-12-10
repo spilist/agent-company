@@ -24,6 +24,16 @@
       "family_id": "0b2985237b6a9c6f",
       "reason": "These positional SQLite decoders read unrelated provider handoff and message outcome layouts. They have no shared whole source lines; sharing them would couple unrelated schemas without removing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "3ff0a16bda51b0ec",
+      "reason": "The handoff row decoder and reply debt projection select unrelated data and have no shared whole lines. Sharing these flows would couple separate contracts without removing common behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "ac005844d61a50d3",
+      "reason": "The handoff and message outcome decoders read different SQLite schemas and have no shared whole lines. A shared decoder would couple unrelated column layouts.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }
