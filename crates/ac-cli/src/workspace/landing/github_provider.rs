@@ -182,7 +182,7 @@ impl Config {
         match super::bounded_nested(
             command,
             &serde_json::to_vec(&input).unwrap_or_default(),
-            Duration::from_secs(20),
+            Duration::from_secs(55),
         ) {
             Ok(bytes) => {
                 let out: Value = match serde_json::from_slice(&bytes) {
