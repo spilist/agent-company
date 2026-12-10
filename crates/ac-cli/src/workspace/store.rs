@@ -232,6 +232,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;
     let boards = super::board::boards(&journal, &threads, &goals, &conditions, &repositories);
+    let stats = super::stats::project(&journal);
     let links = super::links::all(&boards, &wiki, &repositories);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -247,6 +248,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         boards,
         links,
         repositories,
+        stats,
         journal,
         sessions,
         threads,
