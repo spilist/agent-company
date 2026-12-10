@@ -20,8 +20,7 @@ def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .cont
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip, .partition, .retro]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
-  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
-  .lifecycle, .enrolled, .respondent, .author]
+  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .lifecycle, .enrolled, .respondent, .author]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .attestSource | .wip | .retro => [.commander]
