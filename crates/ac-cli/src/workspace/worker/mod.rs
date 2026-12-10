@@ -46,6 +46,22 @@ const KEPT: [&str; 11] = [
 ];
 
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
+    if agent == "opencode" {
+        return Ok(ac_agents::Start {
+            cwd: tree.into(),
+            argv: vec![
+                "opencode".into(),
+                "--auto".into(),
+                "--prompt".into(),
+                format!(
+                    "Read the file {} and do what it says.",
+                    files.join("prompt.txt").display()
+                )
+                .into(),
+            ],
+            env: &[],
+        });
+    }
     if agent == "muse" {
         return Ok(ac_agents::Start {
             cwd: tree.into(),
@@ -102,6 +118,10 @@ fn start(
     if agent == "muse" {
         if !overlord::muse_available(&base).unwrap_or(false) {
             return Err("Refused: enable the Muse agent observation extension in overlord before starting a Muse worker; no slot was claimed".into());
+        }
+    } else if agent == "opencode" {
+        if !overlord::opencode_available(&base).unwrap_or(false) {
+            return Err("Refused: enable the OpenCode agent observation extension in overlord before starting an OpenCode worker; no slot was claimed".into());
         }
     } else {
         ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
@@ -345,6 +365,8 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             let agent = record["agent"].as_str().unwrap_or_default();
             let exit = if agent == "muse" {
                 "/exit"
+            } else if agent == "opencode" {
+                "exit"
             } else {
                 ac_agents::agent(agent)
                     .ok_or("AGENT is not a known agent")?

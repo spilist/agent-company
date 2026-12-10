@@ -1,0 +1,11 @@
+{
+  "api_version": 1,
+  "id": "opencode",
+  "kind": "agent",
+  "description": "OpenCode: session id and busy/idle state from its session database, process from the pane tree",
+  "command": "python3 ./observe.py",
+  "timeout_ms": 3000,
+  "poll_ms": 5000,
+  "process_match": { "argv_contains": ["opencode"] },
+  "requires": ["python3", "tmux"]
+}

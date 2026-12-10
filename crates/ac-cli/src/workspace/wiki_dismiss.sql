@@ -4,4 +4,4 @@ CREATE TABLE IF NOT EXISTS workspace_wiki_dismissals (
     actor TEXT NOT NULL,
     recorded_at TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 22;
+PRAGMA user_version = 23;
