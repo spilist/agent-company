@@ -94,3 +94,15 @@ pub fn owner(table: &str, client: SocketAddr, server: SocketAddr) -> Option<u32>
         _ => None,
     }
 }
+
+pub(super) fn exact(origin: &str) -> bool {
+    origin.parse::<axum::http::Uri>().is_ok_and(|uri| {
+        uri.authority().is_some()
+            && uri.path() == "/"
+            && uri.query().is_none()
+            && (uri.scheme_str() == Some("https")
+                || (uri.scheme_str() == Some("http")
+                    && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+            && !origin.ends_with('/')
+    })
+}

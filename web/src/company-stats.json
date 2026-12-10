@@ -1,0 +1,1388 @@
+{
+  "date": "2026-12-10",
+  "generated_by": "web/scripts/company-stats.mjs",
+  "scope": "Pull requests created on 2026-12-10 KST, their eight newest GitHub runs per branch and refresh commits, weekly git additions since 2026-12-01, and this host’s timer units. Every number links to its source; absent records are null or empty.",
+  "revert_commits_in_range": 0,
+  "ci": [
+    {
+      "pr": 79,
+      "title": "Design the end picture: the board embeds overlord",
+      "branch": "design/end-picture",
+      "state": "MERGED",
+      "created_at": "2026-12-09T15:44:03Z",
+      "merged_at": "2026-12-09T15:54:10Z",
+      "url": "https://github.com/spilist/agent-company/pull/79",
+      "runs": [
+        {
+          "id": 48340547906,
+          "conclusion": "success",
+          "queue_seconds": 22,
+          "run_seconds": 419,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48340547906"
+        },
+        {
+          "id": 48340060772,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 152,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48340060772"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 80,
+      "title": "Hand the commander's unread input to a running turn through the agent's own hook",
+      "branch": "hook/channel",
+      "state": "MERGED",
+      "created_at": "2026-12-09T15:47:57Z",
+      "merged_at": "2026-12-09T16:11:14Z",
+      "url": "https://github.com/spilist/agent-company/pull/80",
+      "runs": [
+        {
+          "id": 48344166154,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 424,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48344166154"
+        },
+        {
+          "id": 48340882187,
+          "conclusion": "failure",
+          "queue_seconds": 3,
+          "run_seconds": 369,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48340882187"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 81,
+      "title": "Give boards and conversations addresses",
+      "branch": "board/addresses",
+      "state": "MERGED",
+      "created_at": "2026-12-09T16:10:49Z",
+      "merged_at": "2026-12-09T16:31:50Z",
+      "url": "https://github.com/spilist/agent-company/pull/81",
+      "runs": [
+        {
+          "id": 48348192812,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 534,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48348192812"
+        },
+        {
+          "id": 48345722152,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 342,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48345722152"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 82,
+      "title": "Add the member skill a worker session follows",
+      "branch": "skill/member",
+      "state": "MERGED",
+      "created_at": "2026-12-09T16:12:38Z",
+      "merged_at": "2026-12-09T16:19:59Z",
+      "url": "https://github.com/spilist/agent-company/pull/82",
+      "runs": [
+        {
+          "id": 48346107511,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 410,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48346107511"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 83,
+      "title": "Start worker CLIs in their no-ask mode",
+      "branch": "worker/no-ask",
+      "state": "MERGED",
+      "created_at": "2026-12-09T16:34:05Z",
+      "merged_at": "2026-12-09T16:42:10Z",
+      "url": "https://github.com/spilist/agent-company/pull/83",
+      "runs": [
+        {
+          "id": 48350690074,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 429,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48350690074"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 84,
+      "title": "Name the product's five areas and record the decisions since the end picture",
+      "branch": "design/areas",
+      "state": "MERGED",
+      "created_at": "2026-12-09T16:46:21Z",
+      "merged_at": "2026-12-09T17:02:33Z",
+      "url": "https://github.com/spilist/agent-company/pull/84",
+      "runs": [
+        {
+          "id": 48355061530,
+          "conclusion": "success",
+          "queue_seconds": 33,
+          "run_seconds": 379,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48355061530"
+        },
+        {
+          "id": 48353406032,
+          "conclusion": "cancelled",
+          "queue_seconds": 8,
+          "run_seconds": 496,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48353406032"
+        },
+        {
+          "id": 48353278030,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 39,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48353278030"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 85,
+      "title": "Keep ownerless duty occurrences quiet",
+      "branch": "quiet-ownerless-2",
+      "state": "MERGED",
+      "created_at": "2026-12-09T16:51:28Z",
+      "merged_at": "2026-12-09T16:59:08Z",
+      "url": "https://github.com/spilist/agent-company/pull/85",
+      "runs": [
+        {
+          "id": 48354351726,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 438,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48354351726"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 86,
+      "title": "Link a post-it to its session's terminal in overlord, with the way back",
+      "branch": "overlord/links",
+      "state": "MERGED",
+      "created_at": "2026-12-09T17:19:21Z",
+      "merged_at": "2026-12-09T17:38:38Z",
+      "url": "https://github.com/spilist/agent-company/pull/86",
+      "runs": [
+        {
+          "id": 48362634064,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 427,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48362634064"
+        },
+        {
+          "id": 48360187238,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 434,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48360187238"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 87,
+      "title": "Start a worker without the commander's key, and close four launch defects",
+      "branch": "worker-launch-fixes",
+      "state": "MERGED",
+      "created_at": "2026-12-09T18:26:14Z",
+      "merged_at": "2026-12-09T19:51:46Z",
+      "url": "https://github.com/spilist/agent-company/pull/87",
+      "runs": [
+        {
+          "id": 48389294618,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 461,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48389294618"
+        },
+        {
+          "id": 48373796257,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 471,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48373796257"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 88,
+      "title": "Record the first onboarding walk and draft the installation page",
+      "branch": "onboarding/walk",
+      "state": "MERGED",
+      "created_at": "2026-12-09T18:42:02Z",
+      "merged_at": "2026-12-09T18:51:00Z",
+      "url": "https://github.com/spilist/agent-company/pull/88",
+      "runs": [
+        {
+          "id": 48377007199,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 488,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48377007199"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 89,
+      "title": "Write comments where they go, keep them as drafts, send together, and amend what was sent",
+      "branch": "worker/comment-ux-2",
+      "state": "MERGED",
+      "created_at": "2026-12-09T19:28:51Z",
+      "merged_at": "2026-12-09T19:37:27Z",
+      "url": "https://github.com/spilist/agent-company/pull/89",
+      "runs": [
+        {
+          "id": 48386396121,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 467,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48386396121"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 90,
+      "title": "Draw the board with overlord's tokens and add a specimen page",
+      "branch": "worker/board-style",
+      "state": "MERGED",
+      "created_at": "2026-12-09T19:58:12Z",
+      "merged_at": "2026-12-09T20:07:19Z",
+      "url": "https://github.com/spilist/agent-company/pull/90",
+      "runs": [
+        {
+          "id": 48392130672,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 501,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48392130672"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 91,
+      "title": "Put the decisions waiting for the viewer first on level 0 and compress the state",
+      "branch": "worker/decisions-first",
+      "state": "MERGED",
+      "created_at": "2026-12-09T20:33:06Z",
+      "merged_at": "2026-12-09T21:57:29Z",
+      "url": "https://github.com/spilist/agent-company/pull/91",
+      "runs": [
+        {
+          "id": 48410956265,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 423,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48410956265"
+        },
+        {
+          "id": 48398972291,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 459,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48398972291"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 92,
+      "title": "Fix two CI races and count the identity socket by inode",
+      "branch": "fix/ci-flakes",
+      "state": "MERGED",
+      "created_at": "2026-12-09T21:56:41Z",
+      "merged_at": "2026-12-09T22:15:46Z",
+      "url": "https://github.com/spilist/agent-company/pull/92",
+      "runs": [
+        {
+          "id": 48416908546,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 415,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48416908546"
+        },
+        {
+          "id": 48414770316,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 459,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48414770316"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 93,
+      "title": "Record the board's look and structure as the commander decided them",
+      "branch": "design/board-decisions",
+      "state": "MERGED",
+      "created_at": "2026-12-09T22:33:58Z",
+      "merged_at": "2026-12-09T22:41:29Z",
+      "url": "https://github.com/spilist/agent-company/pull/93",
+      "runs": [
+        {
+          "id": 48421586315,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 438,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48421586315"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 94,
+      "title": "Give the board light and dark modes, three colour meanings and overlord's font by its URL",
+      "branch": "board-light",
+      "state": "MERGED",
+      "created_at": "2026-12-09T22:40:31Z",
+      "merged_at": "2026-12-09T22:48:00Z",
+      "url": "https://github.com/spilist/agent-company/pull/94",
+      "runs": [
+        {
+          "id": 48422737780,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 407,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48422737780"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 95,
+      "title": "Lay the board out as overlord does: a sidebar, whiteboards with their threads, and zoom by address",
+      "branch": "worker/board-whiteboards",
+      "state": "MERGED",
+      "created_at": "2026-12-09T23:06:45Z",
+      "merged_at": "2026-12-09T23:18:29Z",
+      "url": "https://github.com/spilist/agent-company/pull/95",
+      "runs": [
+        {
+          "id": 48427209176,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 427,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48427209176"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 96,
+      "title": "Let a conversation's decisions become knowledge while its work is in progress",
+      "branch": "knowledge-progress",
+      "state": "MERGED",
+      "created_at": "2026-12-09T23:08:58Z",
+      "merged_at": "2026-12-09T23:21:49Z",
+      "url": "https://github.com/spilist/agent-company/pull/96",
+      "runs": [
+        {
+          "id": 48429710042,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 483,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48429710042"
+        },
+        {
+          "id": 48427582004,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 493,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48427582004"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 97,
+      "title": "Name the repository the main links page reads, and do not follow symlinks there",
+      "branch": "fix/main-links",
+      "state": "MERGED",
+      "created_at": "2026-12-09T23:30:17Z",
+      "merged_at": "2026-12-09T23:38:44Z",
+      "url": "https://github.com/spilist/agent-company/pull/97",
+      "runs": [
+        {
+          "id": 48431087827,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 463,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48431087827"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 98,
+      "title": "Design serving several repositories from one company store",
+      "branch": "design/several-repositories",
+      "state": "MERGED",
+      "created_at": "2026-12-09T23:37:12Z",
+      "merged_at": "2026-12-09T23:44:33Z",
+      "url": "https://github.com/spilist/agent-company/pull/98",
+      "runs": [
+        {
+          "id": 48432192609,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 405,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48432192609"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 99,
+      "title": "Have a worker check its plan and its result against the commander's own words",
+      "branch": "skill/intent-critique",
+      "state": "MERGED",
+      "created_at": "2026-12-10T00:21:00Z",
+      "merged_at": "2026-12-10T00:29:23Z",
+      "url": "https://github.com/spilist/agent-company/pull/99",
+      "runs": [
+        {
+          "id": 48438928173,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 482,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48438928173"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 100,
+      "title": "Serve several repositories from one company store: ac and overlord",
+      "branch": "worker/several-repos",
+      "state": "MERGED",
+      "created_at": "2026-12-10T00:29:09Z",
+      "merged_at": "2026-12-10T01:01:43Z",
+      "url": "https://github.com/spilist/agent-company/pull/100",
+      "runs": [
+        {
+          "id": 48440142068,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 462,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48440142068"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 101,
+      "title": "Design overlord as an internal package of ac",
+      "branch": "work/overlord-inside-design",
+      "state": "MERGED",
+      "created_at": "2026-12-10T00:51:59Z",
+      "merged_at": "2026-12-10T03:34:25Z",
+      "url": "https://github.com/spilist/agent-company/pull/101",
+      "runs": [
+        {
+          "id": 48443491501,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 497,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48443491501"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 102,
+      "title": "Bring overlord inside ac: the shell, large whiteboards, semantic zoom and the keyboard",
+      "branch": "work/inside-step1",
+      "state": "MERGED",
+      "created_at": "2026-12-10T01:56:34Z",
+      "merged_at": "2026-12-10T02:05:12Z",
+      "url": "https://github.com/spilist/agent-company/pull/102",
+      "runs": [
+        {
+          "id": 48452493214,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 478,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48452493214"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 103,
+      "title": "Switch the sidebar between terminal and board modes",
+      "branch": "worker/shell-modes",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:21:58Z",
+      "merged_at": "2026-12-10T03:30:51Z",
+      "url": "https://github.com/spilist/agent-company/pull/103",
+      "runs": [
+        {
+          "id": 48463793496,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 494,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48463793496"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 104,
+      "title": "Return ended worker conversations and deliver main answers",
+      "branch": "worker/orphan-threads",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:22:00Z",
+      "merged_at": "2026-12-10T03:30:55Z",
+      "url": "https://github.com/spilist/agent-company/pull/104",
+      "runs": [
+        {
+          "id": 48463800253,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 495,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48463800253"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 105,
+      "title": "Connect another machine from one Install document",
+      "branch": "worker/install-oc-3",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:22:02Z",
+      "merged_at": "2026-12-10T03:30:58Z",
+      "url": "https://github.com/spilist/agent-company/pull/105",
+      "runs": [
+        {
+          "id": 48463804524,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 491,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48463804524"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 106,
+      "title": "Record main's promises against the commander's words",
+      "branch": "worker/promises-2-20261210",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:42:59Z",
+      "merged_at": "2026-12-10T03:52:26Z",
+      "url": "https://github.com/spilist/agent-company/pull/106",
+      "runs": [
+        {
+          "id": 48466468967,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 515,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48466468967"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 107,
+      "title": "Keep send status from shifting conversations and hide source and receipt",
+      "branch": "worker/send-shift",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:49:28Z",
+      "merged_at": "2026-12-10T03:58:24Z",
+      "url": "https://github.com/spilist/agent-company/pull/107",
+      "runs": [
+        {
+          "id": 48467290992,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 510,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48467290992"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 108,
+      "title": "Support Muse workers with an Overlord observer",
+      "branch": "worker/muse-observer",
+      "state": "MERGED",
+      "created_at": "2026-12-10T03:52:17Z",
+      "merged_at": "2026-12-10T04:00:36Z",
+      "url": "https://github.com/spilist/agent-company/pull/108",
+      "runs": [
+        {
+          "id": 48467646599,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 472,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48467646599"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 109,
+      "title": "Limit open goals with a commander-set WIP",
+      "branch": "worker/goal-wip",
+      "state": "MERGED",
+      "created_at": "2026-12-10T04:27:27Z",
+      "merged_at": "2026-12-10T04:36:07Z",
+      "url": "https://github.com/spilist/agent-company/pull/109",
+      "runs": [
+        {
+          "id": 48472091185,
+          "conclusion": "success",
+          "queue_seconds": 4,
+          "run_seconds": 489,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48472091185"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 110,
+      "title": "Rotate worker CLIs when no agent is named",
+      "branch": "worker/cli-rotation",
+      "state": "MERGED",
+      "created_at": "2026-12-10T04:27:29Z",
+      "merged_at": "2026-12-10T04:36:31Z",
+      "url": "https://github.com/spilist/agent-company/pull/110",
+      "runs": [
+        {
+          "id": 48472095297,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 498,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48472095297"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 111,
+      "title": "Use the Overlord keyboard in board inputs",
+      "branch": "worker/ac-keyboard",
+      "state": "MERGED",
+      "created_at": "2026-12-10T04:39:40Z",
+      "merged_at": "2026-12-10T05:06:53Z",
+      "url": "https://github.com/spilist/agent-company/pull/111",
+      "runs": [
+        {
+          "id": 48475883753,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 504,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48475883753"
+        },
+        {
+          "id": 48473621175,
+          "conclusion": "failure",
+          "queue_seconds": 3,
+          "run_seconds": 399,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48473621175"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "10a2fb115bc9f70175c7926de495c979611b294b",
+          "url": "https://github.com/spilist/agent-company/commit/10a2fb115bc9f70175c7926de495c979611b294b",
+          "at": "2026-12-10T13:57:38+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 112,
+      "title": "Retarget the promise and rotation clone ignore",
+      "branch": "fix/nose-rotation-promise",
+      "state": "MERGED",
+      "created_at": "2026-12-10T04:47:36Z",
+      "merged_at": "2026-12-10T04:56:37Z",
+      "url": "https://github.com/spilist/agent-company/pull/112",
+      "runs": [
+        {
+          "id": 48474630008,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 494,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48474630008"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 113,
+      "title": "Polish board navigation and mobile composition",
+      "branch": "worker/board-polish",
+      "state": "MERGED",
+      "created_at": "2026-12-10T05:03:15Z",
+      "merged_at": "2026-12-10T05:24:43Z",
+      "url": "https://github.com/spilist/agent-company/pull/113",
+      "runs": [
+        {
+          "id": 48478248808,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 480,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48478248808"
+        },
+        {
+          "id": 48476585437,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 489,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48476585437"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "5745b4054b3070e3be4bc324138566ff51c715c6",
+          "url": "https://github.com/spilist/agent-company/commit/5745b4054b3070e3be4bc324138566ff51c715c6",
+          "at": "2026-12-10T14:03:17+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 114,
+      "title": "Answer page messages on the page: owed replies, one-line reply, Stop block",
+      "branch": "worker/owed-replies",
+      "state": "MERGED",
+      "created_at": "2026-12-10T05:22:32Z",
+      "merged_at": "2026-12-10T05:33:54Z",
+      "url": "https://github.com/spilist/agent-company/pull/114",
+      "runs": [
+        {
+          "id": 48479356550,
+          "conclusion": "success",
+          "queue_seconds": 20,
+          "run_seconds": 503,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48479356550"
+        },
+        {
+          "id": 48479057732,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 155,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48479057732"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "cc1acd3b2fb82ef98e30c8a56c484b4b18064ec9",
+          "url": "https://github.com/spilist/agent-company/commit/cc1acd3b2fb82ef98e30c8a56c484b4b18064ec9",
+          "at": "2026-12-10T14:24:51+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 115,
+      "title": "Nudge an idle main with owed replies, whatever its CLI",
+      "branch": "worker/idle-nudge",
+      "state": "MERGED",
+      "created_at": "2026-12-10T05:52:35Z",
+      "merged_at": "2026-12-10T06:01:58Z",
+      "url": "https://github.com/spilist/agent-company/pull/115",
+      "runs": [
+        {
+          "id": 48482894000,
+          "conclusion": "success",
+          "queue_seconds": 7,
+          "run_seconds": 507,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48482894000"
+        },
+        {
+          "id": 48482882847,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 7,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48482882847"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "f69d69a34098552a329fd324d349cf0893029100",
+          "url": "https://github.com/spilist/agent-company/commit/f69d69a34098552a329fd324d349cf0893029100",
+          "at": "2026-12-10T14:52:38+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 116,
+      "title": "Prevent reply hook lockouts",
+      "branch": "worker/owed-lock",
+      "state": "MERGED",
+      "created_at": "2026-12-10T06:06:54Z",
+      "merged_at": "2026-12-10T06:16:02Z",
+      "url": "https://github.com/spilist/agent-company/pull/116",
+      "runs": [
+        {
+          "id": 48484750110,
+          "conclusion": "success",
+          "queue_seconds": 5,
+          "run_seconds": 508,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48484750110"
+        },
+        {
+          "id": 48484739671,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 4,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48484739671"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "9f77410232558f966acf3d5f695f2aca58c54ff1",
+          "url": "https://github.com/spilist/agent-company/commit/9f77410232558f966acf3d5f695f2aca58c54ff1",
+          "at": "2026-12-10T15:06:56+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 117,
+      "title": "Browse registered checkouts and preview text, commander only",
+      "branch": "worker/ac-files",
+      "state": "MERGED",
+      "created_at": "2026-12-10T07:37:05Z",
+      "merged_at": "2026-12-10T07:46:45Z",
+      "url": "https://github.com/spilist/agent-company/pull/117",
+      "runs": [
+        {
+          "id": 48497185870,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 559,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48497185870"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 118,
+      "title": "Clarify board zoom and highlight decisions",
+      "branch": "worker/legacy-design",
+      "state": "MERGED",
+      "created_at": "2026-12-10T07:54:15Z",
+      "merged_at": "2026-12-10T08:02:21Z",
+      "url": "https://github.com/spilist/agent-company/pull/118",
+      "runs": [
+        {
+          "id": 48499702036,
+          "conclusion": "success",
+          "queue_seconds": 5,
+          "run_seconds": 455,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48499702036"
+        },
+        {
+          "id": 48499690564,
+          "conclusion": "cancelled",
+          "queue_seconds": 2,
+          "run_seconds": 6,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48499690564"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "3fb64962f9c05edfcee9bdb097eac54799684a89",
+          "url": "https://github.com/spilist/agent-company/commit/3fb64962f9c05edfcee9bdb097eac54799684a89",
+          "at": "2026-12-10T16:54:17+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 119,
+      "title": "Give workers the verified conversation originals of their work",
+      "branch": "worker/originals-2",
+      "state": "CLOSED",
+      "created_at": "2026-12-10T07:54:56Z",
+      "merged_at": null,
+      "url": "https://github.com/spilist/agent-company/pull/119",
+      "runs": [],
+      "refresh_commits": []
+    },
+    {
+      "pr": 120,
+      "title": "Show and copy the commander's terminal command beside the terminal link",
+      "branch": "worker/postit-command",
+      "state": "CLOSED",
+      "created_at": "2026-12-10T08:07:18Z",
+      "merged_at": null,
+      "url": "https://github.com/spilist/agent-company/pull/120",
+      "runs": [
+        {
+          "id": 48501664455,
+          "conclusion": "failure",
+          "queue_seconds": 6,
+          "run_seconds": 477,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48501664455"
+        },
+        {
+          "id": 48501651532,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 5,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48501651532"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "b8eb92efc35f1fbd04d40a662ea9425f4542d6bf",
+          "url": "https://github.com/spilist/agent-company/commit/b8eb92efc35f1fbd04d40a662ea9425f4542d6bf",
+          "at": "2026-12-10T17:07:20+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 121,
+      "title": "Give workers the verified conversation originals of their work",
+      "branch": "worker/originals-3",
+      "state": "MERGED",
+      "created_at": "2026-12-10T08:08:15Z",
+      "merged_at": "2026-12-10T08:17:16Z",
+      "url": "https://github.com/spilist/agent-company/pull/121",
+      "runs": [
+        {
+          "id": 48501806863,
+          "conclusion": "success",
+          "queue_seconds": 4,
+          "run_seconds": 523,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48501806863"
+        },
+        {
+          "id": 48501796320,
+          "conclusion": "cancelled",
+          "queue_seconds": 2,
+          "run_seconds": 4,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48501796320"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "06aa1466482cc7796eea76917c7aaf197c04802c",
+          "url": "https://github.com/spilist/agent-company/commit/06aa1466482cc7796eea76917c7aaf197c04802c",
+          "at": "2026-12-10T17:08:18+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 122,
+      "title": "Fill whiteboards, tidy outside, show every condition, band section heads",
+      "branch": "worker/board-density",
+      "state": "CLOSED",
+      "created_at": "2026-12-10T08:34:36Z",
+      "merged_at": null,
+      "url": "https://github.com/spilist/agent-company/pull/122",
+      "runs": [],
+      "refresh_commits": []
+    },
+    {
+      "pr": 123,
+      "title": "Open a temporary terminal from a post-it",
+      "branch": "worker/postit-terminal",
+      "state": "MERGED",
+      "created_at": "2026-12-10T08:38:05Z",
+      "merged_at": "2026-12-10T09:03:57Z",
+      "url": "https://github.com/spilist/agent-company/pull/123",
+      "runs": [
+        {
+          "id": 48509397476,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 457,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48509397476"
+        },
+        {
+          "id": 48506466828,
+          "conclusion": "failure",
+          "queue_seconds": 2,
+          "run_seconds": 522,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48506466828"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "acb6a090f84975646337fd3e67d18913de12845c",
+          "url": "https://github.com/spilist/agent-company/commit/acb6a090f84975646337fd3e67d18913de12845c",
+          "at": "2026-12-10T17:56:03+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 124,
+      "title": "Fill whiteboards, tidy outside, show every condition, band section heads",
+      "branch": "worker/board-density-3",
+      "state": "MERGED",
+      "created_at": "2026-12-10T08:46:27Z",
+      "merged_at": "2026-12-10T08:55:32Z",
+      "url": "https://github.com/spilist/agent-company/pull/124",
+      "runs": [
+        {
+          "id": 48507819549,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 528,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48507819549"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 125,
+      "title": "Trust coding CLI folders by recorded consent",
+      "branch": "worker/cli-trust",
+      "state": "MERGED",
+      "created_at": "2026-12-10T09:38:07Z",
+      "merged_at": "2026-12-10T09:46:36Z",
+      "url": "https://github.com/spilist/agent-company/pull/125",
+      "runs": [
+        {
+          "id": 48516570807,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 489,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48516570807"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 126,
+      "title": "Device-specific push for decisions and open post-it comments, count in the tab title",
+      "branch": "worker/push-20261210b",
+      "state": "CLOSED",
+      "created_at": "2026-12-10T13:22:48Z",
+      "merged_at": null,
+      "url": "https://github.com/spilist/agent-company/pull/126",
+      "runs": [],
+      "refresh_commits": []
+    },
+    {
+      "pr": 127,
+      "title": "Let a member build from a quoted terminal statement until show holds it",
+      "branch": "skill/terminal-quote",
+      "state": "MERGED",
+      "created_at": "2026-12-10T13:25:03Z",
+      "merged_at": "2026-12-10T13:32:26Z",
+      "url": "https://github.com/spilist/agent-company/pull/127",
+      "runs": [
+        {
+          "id": 48556038970,
+          "conclusion": "success",
+          "queue_seconds": 3,
+          "run_seconds": 418,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48556038970"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 128,
+      "title": "Search checkouts, preview sanitized Markdown and images",
+      "branch": "worker/ac-preview",
+      "state": "MERGED",
+      "created_at": "2026-12-10T13:35:20Z",
+      "merged_at": "2026-12-10T13:42:29Z",
+      "url": "https://github.com/spilist/agent-company/pull/128",
+      "runs": [
+        {
+          "id": 48557982243,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 387,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48557982243"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "25263342f0a4c0c73f712d33876af658055b79e3",
+          "url": "https://github.com/spilist/agent-company/commit/25263342f0a4c0c73f712d33876af658055b79e3",
+          "at": "2026-12-10T22:35:23+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 129,
+      "title": "Resume waiting workers when answered; serial PR, exact-SHA CI, merge and install",
+      "branch": "worker/auto-resume",
+      "state": "MERGED",
+      "created_at": "2026-12-10T13:41:59Z",
+      "merged_at": "2026-12-10T13:57:18Z",
+      "url": "https://github.com/spilist/agent-company/pull/129",
+      "runs": [
+        {
+          "id": 48560679062,
+          "conclusion": "success",
+          "queue_seconds": 2,
+          "run_seconds": 403,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48560679062"
+        },
+        {
+          "id": 48559414650,
+          "conclusion": "failure",
+          "queue_seconds": 17,
+          "run_seconds": 260,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48559414650"
+        },
+        {
+          "id": 48559154841,
+          "conclusion": "cancelled",
+          "queue_seconds": 2,
+          "run_seconds": 92,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48559154841"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "9b8a3c066bb2cd06e7fe9a38eef5f49a5da7f8a7",
+          "url": "https://github.com/spilist/agent-company/commit/9b8a3c066bb2cd06e7fe9a38eef5f49a5da7f8a7",
+          "at": "2026-12-10T22:43:16+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 130,
+      "title": "Device-specific push for decisions and open post-it comments, count in the tab title",
+      "branch": "worker/push-2-20261210",
+      "state": "OPEN",
+      "created_at": "2026-12-10T13:57:02Z",
+      "merged_at": null,
+      "url": "https://github.com/spilist/agent-company/pull/130",
+      "runs": [
+        {
+          "id": 48564699595,
+          "conclusion": "failure",
+          "queue_seconds": 526,
+          "run_seconds": 313,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48564699595"
+        },
+        {
+          "id": 48562019062,
+          "conclusion": "success",
+          "queue_seconds": 4,
+          "run_seconds": 367,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48562019062"
+        }
+      ],
+      "refresh_commits": []
+    },
+    {
+      "pr": 131,
+      "title": "Rank what the legacy runtime still has that ac lacks",
+      "branch": "worker/legacy-coverage-2",
+      "state": "MERGED",
+      "created_at": "2026-12-10T13:58:56Z",
+      "merged_at": "2026-12-10T14:08:31Z",
+      "url": "https://github.com/spilist/agent-company/pull/131",
+      "runs": [
+        {
+          "id": 48562610815,
+          "conclusion": "success",
+          "queue_seconds": 18,
+          "run_seconds": 449,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48562610815"
+        },
+        {
+          "id": 48562366612,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 88,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48562366612"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "8f677ac901cd3bb4fcc2715b1631029441e1e5fe",
+          "url": "https://github.com/spilist/agent-company/commit/8f677ac901cd3bb4fcc2715b1631029441e1e5fe",
+          "at": "2026-12-10T23:00:07+09:00"
+        }
+      ]
+    },
+    {
+      "pr": 132,
+      "title": "Link the file explorer's changes to Overlord",
+      "branch": "worker/ac-keyboard-12",
+      "state": "MERGED",
+      "created_at": "2026-12-10T14:18:20Z",
+      "merged_at": "2026-12-10T14:25:14Z",
+      "url": "https://github.com/spilist/agent-company/pull/132",
+      "runs": [
+        {
+          "id": 48566186591,
+          "conclusion": "success",
+          "queue_seconds": 4,
+          "run_seconds": 366,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48566186591"
+        },
+        {
+          "id": 48566173426,
+          "conclusion": "cancelled",
+          "queue_seconds": 3,
+          "run_seconds": 3,
+          "url": "https://github.com/spilist/agent-company/actions/runs/48566173426"
+        }
+      ],
+      "refresh_commits": [
+        {
+          "commit": "2a9c0767de1e43f750b784b25b9e085449556624",
+          "url": "https://github.com/spilist/agent-company/commit/2a9c0767de1e43f750b784b25b9e085449556624",
+          "at": "2026-12-10T23:18:23+09:00"
+        }
+      ]
+    }
+  ],
+  "growth": {
+    "weeks": [
+      {
+        "week": "2026-11-30",
+        "added_handwritten": 38190,
+        "deleted_handwritten": 5245,
+        "added_generated": 1590
+      },
+      {
+        "week": "2026-12-07",
+        "added_handwritten": 113823,
+        "deleted_handwritten": 27843,
+        "added_generated": 6939
+      }
+    ],
+    "totals_lines": [
+      "rust: 36878 lines",
+      "rust-test: 17232 lines",
+      "lean: 5828 lines",
+      "tla: 862 lines",
+      "generated: 5591 lines",
+      "docs: 11058 lines",
+      "web: 2829 lines"
+    ],
+    "note": "Weekly additions are physical lines from git numstat, generated files excluded (the growth gate classes). Totals lines are the growth gate’s own printed output."
+  },
+  "timers": [
+    {
+      "name": "ceal-agent-upgrade.timer",
+      "description": "Daily coding-agent upgrade (a1960)",
+      "schedule": "*-*-* 04:23:00 Asia/Seoul"
+    },
+    {
+      "name": "ceal-artifacts-prune-ceal-prod.timer",
+      "description": "Ceal artifacts prune timer (ceal-prod)",
+      "schedule": "daily"
+    },
+    {
+      "name": "ceal-card-expense.timer",
+      "description": "Poll Gowid every five minutes for corporate card expenses",
+      "schedule": "*-*-* *:0/5:00"
+    },
+    {
+      "name": "ceal-d663-goal-pick.timer",
+      "description": "d663 goal-pick",
+      "schedule": "15min"
+    },
+    {
+      "name": "ceal-d663-goal-watch.timer",
+      "description": "d663 goal-watch",
+      "schedule": "2min"
+    },
+    {
+      "name": "ceal-d663-thread-watch.timer",
+      "description": "d663 thread-watch",
+      "schedule": "2min"
+    },
+    {
+      "name": "ceal-demo-table-daily.timer",
+      "description": "Ceal demo table daily runner timer (goal 3, #6509)",
+      "schedule": "daily"
+    },
+    {
+      "name": "ceal-follow-main.timer",
+      "description": "Deploy merged main (follow-main)",
+      "schedule": "*:0/5"
+    },
+    {
+      "name": "ceal-goal-measures.timer",
+      "description": "Collect goal observations hourly",
+      "schedule": "1h"
+    },
+    {
+      "name": "ceal-load-sample.timer",
+      "description": "Sample host load every minute",
+      "schedule": "minutely"
+    },
+    {
+      "name": "ceal-logrotate.timer",
+      "description": "Ceal log rotation timer",
+      "schedule": "*:0/15"
+    },
+    {
+      "name": "ceal-orch-fastgate.timer",
+      "description": "Ceal orchestration fast gate every 2 minutes",
+      "schedule": "*:01/2"
+    },
+    {
+      "name": "ceal-orch-repo-repack.timer",
+      "description": "Keep the product checkout's pack count bounded",
+      "schedule": "*-*-* *:05/15:00"
+    },
+    {
+      "name": "ceal-orch-tick.timer",
+      "description": "Ceal orchestration tick every 15 minutes at :02/:17/:32/:47",
+      "schedule": "*:02/15"
+    },
+    {
+      "name": "ceal-ro-snapshot.timer",
+      "description": "ceal-ro refresh: journals every 5 minutes, trees hourly (log-only runs take ~10 s wall and full runs ~2 min wall on narnia 11-11, inside the 5-minute slot; deploy-now.sh schedules one after each deploy)",
+      "schedule": "*-*-* *:0/5"
+    },
+    {
+      "name": "ceal-room.timer",
+      "description": "Poll the team room",
+      "schedule": "55s"
+    },
+    {
+      "name": "ceal-tmp-reap.timer",
+      "description": "Daily reap of hwidong-owned /tmp entries older than 7 days",
+      "schedule": "*-*-* 04:17:00"
+    },
+    {
+      "name": "ceal-worktree-reap.timer",
+      "description": "Daily reap of ceal worktrees older than 7 days",
+      "schedule": "*-*-* 04:29:00"
+    }
+  ],
+  "devices": [
+    {
+      "name": "ac workspace watch",
+      "note": "Standing checks with occurrences; crates/ac-cli/src/workspace/watch"
+    },
+    {
+      "name": "Duty run occurrences",
+      "note": "Ownerless occurrences counted per week; crates/ac-cli/src/workspace/duty"
+    },
+    {
+      "name": "Worker sessions",
+      "note": "Manual start and pass; no timer yet (Worker Sessions step 2); crates/ac-cli/src/workspace/worker"
+    }
+  ]
+}

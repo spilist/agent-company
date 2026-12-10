@@ -245,6 +245,7 @@ Overlord refuses source and data types such as `.json` and `.log` on a dot-path 
 List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
+Diff is in overlord: the file explorer here is commander-only and draws only its own search, text, sanitized-markdown and raster-image previews from the registered checkout, and its **변경사항 보기** link opens overlord's file screen for that host (`/f/HOST`) in the same tab when overlord is configured, where changes and diff are shown in the pane drawer for the pane in that checkout; nothing here renders changes or diff, and SVG, PDF and images over 1 MiB have no preview.
 
 ## Open a receiver's terminal
 

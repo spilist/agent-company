@@ -16,7 +16,9 @@ impl std::error::Error for ReceiptUncertain {}
 pub fn initialize(root: &Path) -> Result<()> {
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    journal::store::begin(&mut db)?.commit()?;
+    let tx = journal::store::begin(&mut db)?;
+    tx.execute_batch(super::push::outbox::SCHEMA)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -30,6 +32,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
+    tx.execute_batch(super::push::outbox::SCHEMA)?;
     let encoded = serde_json::to_string(request)?;
     if let Some(receipt) = storage::replay(
         &tx,
@@ -48,7 +51,9 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     })?;
     super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
+    let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
+    super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);
@@ -232,6 +237,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;
     let boards = super::board::boards(&journal, &threads, &goals, &conditions, &repositories);
+    let stats = super::stats::project(&journal);
     let links = super::links::all(&boards, &wiki, &repositories);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -247,6 +253,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         boards,
         links,
         repositories,
+        stats,
         journal,
         sessions,
         threads,
