@@ -58,6 +58,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
             ("delivery", delivery::generated::rule),
             ("wiki", wiki::generated::rule),
             ("worker", worker::generated::rule),
+            ("rotation", worker::rotation_generated::rule),
             ("workspace", generated::rule),
             ("compose", drafts::generated::rule),
             ("repository", repositories::generated::rule),

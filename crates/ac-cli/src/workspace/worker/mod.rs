@@ -9,8 +9,10 @@ use std::{
 };
 
 pub mod generated;
+mod rotation;
+pub mod rotation_generated;
 
-const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK AGENT TARGET
+const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
 
@@ -123,7 +125,7 @@ fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
 }
 
 fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
-    let [by, name, task, agent, target] = names;
+    let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
@@ -140,6 +142,13 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
+    let (selected, binding) = if requested.is_empty() {
+        let (agent, bound) = rotation::select(&store, &base)?;
+        (Some(agent), Some(bound))
+    } else {
+        (None, None)
+    };
+    let agent = selected.as_deref().unwrap_or(requested);
     if agent == "muse" {
         if !overlord::muse_available(&base).unwrap_or(false) {
             return Err("Refused: enable the Muse agent observation extension in overlord before starting a Muse worker; no slot was claimed".into());
@@ -174,6 +183,9 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     let cwd = begun.cwd.to_string_lossy();
     let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
     let mut record = json!({"task":task,"agent":agent,"request":request});
+    if let Some(binding) = binding {
+        record["account_binding"] = serde_json::to_value(binding)?;
+    }
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
     save(&record)?;
     let made = overlord::create(&base, &request, target, &cwd)
@@ -345,6 +357,17 @@ fn enter(name: &str) -> Result<()> {
     }
     let start = begin(&record["agent"], &tree, &files)?;
     std::env::set_current_dir(&start.cwd)?;
+    let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
+        None
+    } else {
+        let binding: ac_agents::account::Binding =
+            serde_json::from_value(record["account_binding"].clone())?;
+        if let Err(error) = binding.verify() {
+            fs::write(files.join("status"), format!("not started: {error}"))?;
+            return Err(error);
+        }
+        Some(binding)
+    };
     let mut mark = fs::File::create_new(files.join("entered"))
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     write!(mark, "{}", std::process::id())?;
@@ -353,6 +376,9 @@ fn enter(name: &str) -> Result<()> {
     let mut command = std::process::Command::new(&start.argv[0]);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    if let Some(binding) = binding {
+        binding.apply(&mut command);
+    }
     let status = match command.spawn() {
         Ok(mut child) => {
             fs::write(files.join("agent"), child.id().to_string())?;
@@ -369,6 +395,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let standing = match args.as_slice() {
         ["start", store, endpoint, key, name, task, agent, target] => {
             start(Path::new(store), endpoint, [key, name, task, agent, target])?
+        }
+        ["start", store, endpoint, key, name, task, target] => {
+            start(Path::new(store), endpoint, [key, name, task, "", target])?
         }
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
