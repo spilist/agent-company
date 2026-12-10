@@ -40,10 +40,7 @@ impl Fake {
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut request = Vec::new();
                         let mut chunk = [0; 4096];
-                        loop {
-                            let Ok(n) = stream.read(&mut chunk) else {
-                                break;
-                            };
+                        while let Ok(n) = stream.read(&mut chunk) {
                             if n == 0 {
                                 break;
                             }
@@ -290,8 +287,80 @@ fn temporary_terminal_records_one_attempt_per_key_and_exposes_uncertainty() {
         calls[4]["cwd"],
         other_checkout.canonicalize().unwrap().to_str().unwrap()
     );
+    let link = w.apply("linked-discussion", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Linked original post-it","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let before_link = w.show();
+    let mission = before_link["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["mission"]
+        .clone();
+    let basis = |view: &Value| {
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == link)
+            .unwrap()["basis"]
+            .clone()
+    };
+    w.apply("linked-work", "commander", json!({"operation":"work","thread":link,"basis":basis(&before_link),"mission":mission,"mission_revision":1,"title":"Linked task","requirements":"Open a shell.","consumer":"commander","session":null}));
+    let linked = request(
+        &w.endpoint,
+        &commander,
+        json!({"key":"linked-open","thread":link}),
+    );
+    assert_eq!(linked.0, 200, "{}", linked.1);
+    assert_eq!(linked.1["status"], "opened");
+    assert_eq!(
+        fake.state.lock().unwrap().calls[5]["cwd"],
+        checkout.canonicalize().unwrap().to_str().unwrap()
+    );
+    let updated = w.show();
+    w.apply("linked-work-2", "commander", json!({"operation":"work","thread":link,"basis":basis(&updated),"mission":mission,"mission_revision":1,"title":"Another task","requirements":"Also open a shell.","consumer":"commander","session":null}));
+    let ambiguous = request(
+        &w.endpoint,
+        &commander,
+        json!({"key":"ambiguous-open","thread":link}),
+    );
+    assert_eq!(ambiguous.0, 409, "{}", ambiguous.1);
+    assert!(
+        ambiguous.1["error"]
+            .as_str()
+            .unwrap()
+            .contains("exactly one")
+    );
+    w.apply(
+        "register-missing",
+        "commander",
+        json!({"operation":"repository","slug":"missing","remote":null,"reason":"Fixture"}),
+    );
+    w.apply("missing-task", "commander", json!({"operation":"open","title":"Missing checkout","body":"Missing repo","requirements":"Do it.","consumer":"commander","repository":"missing"}));
+    let absent = request(
+        &w.endpoint,
+        &commander,
+        json!({"key":"missing-open","thread":"ws-missing-task-task"}),
+    );
+    assert_eq!(absent.0, 409, "{}", absent.1);
+    assert!(absent.1["error"].as_str().unwrap().contains("no checkout"));
+    assert_eq!(fake.state.lock().unwrap().calls.len(), 6);
     w.stop();
     w.start();
     assert_eq!(request(&w.endpoint, &commander, lost).1, uncertain);
-    assert_eq!(fake.state.lock().unwrap().calls.len(), 5);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<9994) INSERT INTO workspace_terminal_openings(key,thread,actor,recorded_at,status) SELECT 'filler-' || x,'ws-request-task','commander','2026-01-01T00:00:00Z','uncertain' FROM n").unwrap();
+    let full = request(
+        &w.endpoint,
+        &commander,
+        json!({"key":"over-capacity","thread":thread}),
+    );
+    assert_eq!(full.0, 409, "{}", full.1);
+    assert!(
+        full.1["error"]
+            .as_str()
+            .unwrap()
+            .contains("history is full")
+    );
+    assert_eq!(fake.state.lock().unwrap().calls.len(), 6);
 }

@@ -61,7 +61,7 @@ pub(super) fn all(root: &Path, threads: &[super::super::board::ThreadView]) -> R
     ))
 }
 
-fn repository(db: &Connection, thread: &str) -> Result<String> {
+fn repository(db: &Connection, thread: &str) -> Result<(String, bool)> {
     let target: Option<String> = db
         .query_row(
             "SELECT target FROM workspace_threads WHERE id=?1",
@@ -71,16 +71,18 @@ fn repository(db: &Connection, thread: &str) -> Result<String> {
         .optional()?;
     let target: Value = serde_json::from_str(&target.ok_or("No such conversation")?)?;
     let mut tasks = Vec::new();
-    if target["kind"] == "task" {
-        if let Some(id) = target["id"].as_str() {
-            tasks.push(id.to_owned());
-        }
+    if target["kind"] == "task"
+        && let Some(id) = target["id"].as_str()
+    {
+        tasks.push(id.to_owned());
     }
     let linked = db.prepare("SELECT json_extract(document,'$.object') FROM workspace_interpretations WHERE thread=?1 AND json_extract(document,'$.kind')='work'")?.query_map([thread], |r| r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     tasks.extend(linked);
     tasks.sort();
     tasks.dedup();
-    if tasks.len() != 1 {
+    let unambiguous = tasks.len() == 1;
+    if !super::super::repositories::generated::terminal_access(true, true, true, true, unambiguous)
+    {
         return Err(
             "This conversation needs exactly one linked task to choose a repository.".into(),
         );
@@ -93,9 +95,9 @@ fn repository(db: &Connection, thread: &str) -> Result<String> {
     let task: Value = serde_json::from_str(&task)?;
     let mission: Value = serde_json::from_str(&mission)?;
     let named = |value: &Value| value["repository"].as_str().map(str::to_owned);
-    Ok(super::super::repositories::generated::repository_of(
-        &named(&task),
-        &named(&mission),
+    Ok((
+        super::super::repositories::generated::repository_of(&named(&task), &named(&mission)),
+        unambiguous,
     ))
 }
 
@@ -111,7 +113,7 @@ fn create(app: &App, input: &Open) -> Result<Value> {
     }
     let (base, _) = app.overlord.as_ref().ok_or("Overlord is not configured")?;
     let local_daemon = local(base);
-    let slug = repository(&tx, &input.thread)?;
+    let (slug, unambiguous) = repository(&tx, &input.thread)?;
     let registered = super::super::repositories::exists(&tx, &slug)?;
     let checkout = super::super::repositories::checkouts()
         .remove(&slug)
@@ -123,7 +125,7 @@ fn create(app: &App, input: &Open) -> Result<Value> {
         registered,
         checkout.is_some(),
         local_daemon,
-        true,
+        unambiguous,
     ) {
         return Err(if !local_daemon {
             "Terminal opening requires an Overlord on this machine's loopback address."
@@ -193,4 +195,33 @@ fn create(app: &App, input: &Open) -> Result<Value> {
             super::store::ReceiptUncertain("Opening record disappeared; check Overlord.".into())
                 .into()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repository;
+    use rusqlite::Connection;
+
+    #[test]
+    fn repository_requires_one_distinct_linked_task() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            r#"
+            CREATE TABLE workspace_threads(id TEXT, target TEXT);
+            CREATE TABLE workspace_interpretations(thread TEXT, document TEXT);
+            CREATE TABLE missions(id TEXT, document TEXT);
+            CREATE TABLE tasks(id TEXT, mission TEXT, document TEXT);
+            INSERT INTO workspace_threads VALUES('postit', '{"kind":"main"}');
+            INSERT INTO missions VALUES('goal', '{"repository":"goal-repo"}');
+            INSERT INTO tasks VALUES('one', 'goal', '{"repository":"first"}');
+            INSERT INTO tasks VALUES('two', 'goal', '{"repository":"second"}');
+        "#,
+        )
+        .unwrap();
+        assert!(repository(&db, "postit").is_err());
+        db.execute_batch(r#"INSERT INTO workspace_interpretations VALUES('postit', '{"kind":"work","object":"one"}');"#).unwrap();
+        assert_eq!(repository(&db, "postit").unwrap(), ("first".into(), true));
+        db.execute_batch(r#"INSERT INTO workspace_interpretations VALUES('postit', '{"kind":"work","object":"two"}');"#).unwrap();
+        assert!(repository(&db, "postit").is_err());
+    }
 }
