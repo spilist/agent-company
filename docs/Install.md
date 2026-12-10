@@ -1,6 +1,8 @@
 This page connects one new machine to a running ac workspace, and an agent can follow it from this page alone.
 It ends with a coding CLI session in a tmux window on the new machine that takes a task from the workspace over the tailnet, reports it and exits, while the new machine's overlord and the workspace host's overlord list each other as peers.
-A walk started on 2026-12-10 from `ceal-dev-linux` to `vinc` (Ubuntu 22.04, aarch64, two cores), reached as `ssh oc`; the remote task handoff remains subject to the result recorded on the task thread.
+A walk on 2026-12-10 connected `ceal-dev-linux` to `vinc` (Ubuntu 22.04, aarch64, two cores), reached as `ssh oc`.
+The remote Codex session took and reported test task `ws-open-oc-hello-20261210-task`: `hostname` printed `vinc`, and commit `e7e3e0d56c6d10b5fbcd7226fbf55d1b7ca1077c` contains the requested file.
+Its `make verify` stopped at the prerequisite check because Java was absent; the test task's report records that limitation.
 [Installation](Installation.md) owns the first machine, where the workspace itself starts; the [operations guide](../web/Workspace.md) owns services, Tailscale and upgrades.
 
 ## Names used below
@@ -32,15 +34,17 @@ Never copy a token, key or login from `MAIN` to `NEW`.
 Run on `NEW`.
 
 ```sh
-tailscale status | head -3
+tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Peer[] | {HostName, Online}]}'
 git --version; tmux -V; node --version; jq --version; cargo --version
 gh auth status
+git config --get user.name; git config --get user.email
 ```
 
 - Tailscale must show `NEW` and `MAIN` and a MagicDNS suffix; HTTPS certificates must be enabled for the tailnet.
 - tmux must be 3.2 or newer; Ubuntu 22.04's 3.2a is enough.
 - `gh auth status` must show a login that can read `corca-ai/overlord` and `spilist/agent-company`, which are private.
 - Install what is missing with the system's package manager and [rustup](https://rustup.rs); change nothing that is already there.
+- A task that commits needs a Git name and email configured on `NEW`.
 - Allow about 6 GB for the two builds.
 - Before installing, inspect the target clone directories, `~/.local/bin/overlord`, `~/.cargo/bin/ac`, user unit and drop-ins, and `tailscale serve status`.
   Do not overwrite an existing resource or serve mapping; ask its owner how to proceed if it conflicts.
@@ -216,7 +220,8 @@ tmux send-keys -t factory Enter
 ```
 
 Follow it with `tmux capture-pane -p -t factory` and, on `MAIN`, `ac workspace show`: confirm that the session takes the task and that it reaches `reported`.
-When it has reported, close the window and free the slot on `NEW`, and revoke the grant on `MAIN`:
+On the walk the first Enter left the prompt in the input; checking the pane and sending Enter again started the turn.
+After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it. Free the slot on `NEW`, and revoke the grant on `MAIN`:
 
 ```sh
 tmux kill-session -t factory
@@ -225,7 +230,7 @@ ac slot release TOKEN
 
 ## What does not exist yet
 
-These gaps require the manual steps named below; the remote handoff still needs end-to-end confirmation.
+These gaps required the manual steps named below for the remote handoff.
 
 | Missing | Bridge used | Where |
 |---|---|---|
