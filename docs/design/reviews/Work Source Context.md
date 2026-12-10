@@ -32,3 +32,5 @@ Two fresh parent-delegated reviewers examined commit `83c880b964dc30425e753cc21d
 Fresh-Eye Satisfaction: parent-delegated. Delivery of the reviews is not approval or consumer acceptance.
 
 The state reviewer followed up on commit `8ff9acf75fadaadc4b426e142b308da007a8465c` and found its original three concerns addressed in principle, but blocked its new treatment of ordinary task and promise lifecycle changes as destination edits. Disposition: fence the relevant task definition and promise text instead of their routine lifecycle state, and test those transitions. The follow-up did not independently rerun the full suite or inspect the phone view.
+
+A bounded follow-up on `e82b944` found the lifecycle regression resolved and no new defect in that narrow scope. The reviewer inspected the tests but did not run them independently. The parent ran the focused tests and remains responsible for integrated validation.

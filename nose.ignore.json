@@ -1,8 +1,8 @@
 {
   "ignores": [
     {
-      "family_id": "97cef4599836a94a",
-      "reason": "The generated rules independently decide promise permission, historical source reconstruction, and worker CLI eligibility. Each happens to conjoin three Boolean facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "family_id": "a6486a586745ebcd",
+      "reason": "The generated rules independently decide promise permission, historical source reconstruction, partition fencing, and worker CLI eligibility. Each conjoins three Boolean facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
     {
@@ -33,6 +33,11 @@
     {
       "family_id": "ac005844d61a50d3",
       "reason": "The handoff and message outcome decoders read different SQLite schemas and have no shared whole lines. A shared decoder would couple unrelated column layouts.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "6b72bca88ef03722",
+      "reason": "These positional SQLite decoders read unrelated partition and context handoff schemas; they have no shared whole source lines. Combining them would couple different layouts without removing shared behavior.",
       "owner": "Workspace contract maintainers"
     }
   ]
