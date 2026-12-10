@@ -722,6 +722,9 @@ mod serve;
 #[path = "command_test/drafts.rs"]
 mod drafts;
 
+#[path = "command_test/settings.rs"]
+mod settings;
+
 #[path = "command_test/brief.rs"]
 mod brief;
 #[path = "command_test/idle_offer_test.rs"]

@@ -157,7 +157,7 @@ pub fn critique_label(required: Option<u64>, ready: bool) -> String {
 /// Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
 /// `hasAnswered` from the answered question·answer records on the thread.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decisions_section_required(has_answered: bool) -> bool {
     has_answered
 }
@@ -167,7 +167,7 @@ pub fn decisions_section_required(has_answered: bool) -> bool {
 /// question appears after it with its answer and source reference (containment is a heuristic, named as
 /// such, not a proof of sense). The server injects the canonical section, so a stub cannot pass.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decisions_ready(section_present: bool, all_answered_listed: bool) -> bool {
     section_present && all_answered_listed
 }

@@ -93,6 +93,7 @@ Each block is one of three kinds: a command should do it, a page is enough, or a
 ## What `ac init` would do
 
 The walk argues for one command, run in the repository, that changes little and checks much; it was not built.
+`ac workspace init` was built after this walk (see [settings](../Settings.md)); its file-writing and check behaviour are covered by `workspace/settings.rs` tests and a process test, and its wording still follows the list below.
 
 1. Check, and name each failure in one line with its remedy: `HEAD` is a commit; Git has an identity; a built page exists where the settings say; `AC_OVERLORD` answers and lists at least one pane; the named agent is on `PATH`, answers one print-mode prompt, and has this repository's trust recorded.
 2. Write the settings file `~/.config/agent-company/workspace.env` with `AC_STORE`, `AC_ASSETS`, `AC_BIND`, `AC_ORIGIN` and `AC_OVERLORD`, only when it does not exist, and print the store's key path, never the key.
