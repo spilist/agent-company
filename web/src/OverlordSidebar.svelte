@@ -27,8 +27,7 @@
   function open(peer: Peer, pane: string) { location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}`; }
 </script>
 <section aria-label="Overlord terminals">
-  <h2>Terminals</h2>
   {#if error}<p role="status">{error}</p>{/if}
   {#if host}<PaneTree {rows} peers={[peer]} knownHosts={new Set([host])} onlineHosts={new Set([host])} now={Date.now()} selected="" busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}} />{/if}
 </section>
-<style>h2 { margin: 12px 0 4px; font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); } p { color: var(--dim); }</style>
+<style>p { color: var(--dim); }</style>

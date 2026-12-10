@@ -291,7 +291,7 @@ test('finished tasks retain their result when their conversation has no assigned
       await f.zoom(page, phase);
       await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
-      await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
+      await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
@@ -408,7 +408,8 @@ test('An open conversation links to the pane of its receiver in overlord with th
     const link = pane.getByRole('link', { name: 'Open the terminal' });
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
     await expect(link).not.toHaveAttribute('target');
-    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveAttribute('href', `https://overlord.test/?from=${from}`);
+    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Terminal sessions' })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);
     expect(overlord).toEqual([]);
     await link.click();

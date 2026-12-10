@@ -40,7 +40,7 @@ test('the board and conversation follow the reported currency of an interpretati
   const card = page.locator(`article[data-thread="${thread.id}"]`);
   await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
   await expect(page.locator('[data-board="mission:goal"] [data-square="unmet"]')).toHaveCount(1);
-  await page.getByRole('link', { name: 'Goal', exact: true }).click(); await expect(page.locator('.doing')).toContainText('Awaiting judgement'); await expect(page.locator('.doing')).toContainText('judge consumer'); await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
+  await page.getByRole('link', { name: 'Goal', exact: true }).click(); await expect(page.locator('.doing')).toContainText('Awaiting judgement'); await expect(page.locator('.doing')).toContainText('judge consumer'); await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
   await card.locator('.note-content').click();
@@ -86,7 +86,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
+  await page.getByRole('button', { name: 'Terminal sessions' }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
+  await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
+  await expect(page.getByLabel('Find a conversation')).toBeVisible();
+  await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'New post-it on Everything else' }).click();
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();

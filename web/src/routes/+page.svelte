@@ -206,7 +206,7 @@
   function open(id: string) { selected = id; menu = false; }
   const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollTo({ top: 0 }); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollTo({ top: 0 }); }
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
@@ -245,7 +245,7 @@
     const observer = new ResizeObserver(update); observer.observe(element); update();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workspace-top'); };
   });
-  // An on-screen keyboard that overlays the page shrinks only the visual viewport: fixed panes end where it ends.
+  // An on-screen keyboard that overlays the page shrinks only the visual viewport.
   $effect(() => {
     const view = window.visualViewport; if (!view) return;
     const update = () => { const style = document.documentElement.style; style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`); };
@@ -256,21 +256,22 @@
 </script>
 
 <svelte:head><title>Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-{#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
+{#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (e.defaultPrevented) return;
   if (e.key === 'Escape') { close(); showCompany = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}><header class="topbar"><a class="wordmark" href={root} onclick={e => { if (!data || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); lost = false; company(); }}>Agent Company</a><div class="connection">{#if data && !needsLogin && written.length}<button class="send-written" title="Ctrl / ⌘ + Shift + Enter" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}{#if data && !connected}<span class="dot"></span><span>Disconnected · showing last observation</span>{/if}{#if data?.overlord}<a href={`${data.overlord}/?from=${encodeURIComponent(location.origin + address)}`}>Terminals</a>{/if}{#if data}<button aria-label="Company and connection" onclick={() => showCompany = !showCompany}>◌</button>{/if}</div></header>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
+  <div class="top" bind:this={top}>{#if data && !needsLogin && (error || connectionError || pending)}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
+      {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
@@ -291,23 +292,22 @@
 </div>
 
 <style>
-  .top { position: sticky; top: 0; z-index: 25; background: var(--bg); }.topbar { height: 48px; padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: var(--g3); border-bottom: 1px solid var(--line); }
-  .wordmark { font-size: var(--fs-read); font-weight: 700; letter-spacing: .03em; text-decoration: none; color: var(--fg); white-space: nowrap; }
-  .connection { display: flex; align-items: center; gap: var(--g2); color: var(--fg-muted); font-size: var(--fs-ui); }.connection button { background: none; font-size: var(--fs-title); padding: 4px 8px; }.connection .send-written { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); font-size: var(--fs-ui); padding: 4px 10px; white-space: nowrap; }.connection .send-written:hover { background: var(--surface-hi); }.dot { width: 7px; height: 7px; background: var(--err); border-radius: 50%; }
+  .top { position: sticky; top: 0; z-index: 35; }
   .frame { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .frame[hidden] { display: none; }
   .stage { min-width: 0; }
   @media (min-width: 900px) {
-    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 48px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
     .frame.collapsed { grid-template-columns: 52px minmax(0, 1fr) auto; }
     .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
   .workspace { padding: 12px 16px 36px; }
   .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-panel { position: fixed; right: 12px; top: calc(var(--workspace-top, 48px) + 8px); width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--workspace-top, 48px) - 20px); overflow: auto; z-index: 26; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--row); box-shadow: var(--shade); padding: 12px 16px; }.company-panel h2 { font-size: var(--fs-read); margin: 0; }.company-panel h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-panel p, .company-panel details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; padding: 0 4px; background: none; font-size: var(--fs-title); }
+  .company-panel { position: fixed; right: 12px; top: 8px; width: 350px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 20px); overflow: auto; z-index: 26; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--row); box-shadow: var(--shade); padding: 12px 16px; }.company-panel h2 { font-size: var(--fs-read); margin: 0; }.company-panel h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-panel p, .company-panel details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-panel summary { cursor: pointer; }.panel-close { float: right; padding: 0 4px; background: none; font-size: var(--fs-title); }
   .notice { width: 100%; padding: 6px 10px; background: var(--need-bg); color: var(--need); display: flex; align-items: center; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
-  @media (max-width: 650px) { .connection .send-written { display: none; } }
+  .send-written { margin-bottom: 8px; }
+  @media (max-width: 650px) { .send-written { display: none; } }
   .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  @media (max-width: 650px) { .topbar { padding: 4px 12px; }.workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; }.connection { min-width: 0; }.connection > span:not(.dot) { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  @media (max-width: 650px) { .workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
 </style>

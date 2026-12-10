@@ -112,7 +112,7 @@ export class Fixture {
     // A goal or an area is drawn inside its repository; the board of everything else belongs to the company.
     if (!await drawn.isVisible()) {
       const home = page.getByRole('region', { name: 'ac repository', exact: true });
-      if (!await home.isVisible()) { await page.getByRole('link', { name: 'Agent Company', exact: true }).click(); await expect(home).toBeVisible(); }
+      if (!await home.isVisible()) { await page.getByRole('button', { name: 'Whiteboards', exact: true }).click(); await expect(home).toBeVisible(); }
       if (!await drawn.isVisible()) await home.getByRole('link', { name: 'ac', exact: true }).click();
     }
     await drawn.getByRole('link', { name: board, exact: true }).click();

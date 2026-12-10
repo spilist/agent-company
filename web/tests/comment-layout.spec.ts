@@ -25,7 +25,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
-      await page.getByRole('link', { name: 'Agent Company', exact: true }).focus();
+      await page.getByRole('button', { name: 'Whiteboards', exact: true }).focus();
       await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
       await expect(note, 'and the button leads to it').toBeFocused();

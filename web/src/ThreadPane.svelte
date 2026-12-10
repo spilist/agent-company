@@ -45,7 +45,7 @@
 </aside>
 <style>
   .work-line { margin: 0 0 10px; font-size: var(--fs-ui); }.work-line summary { cursor: pointer; font-weight: 700; }
-  .pane { position: fixed; top: max(var(--workspace-top, 48px), var(--visible-top, 0px)); right: 0; bottom: var(--keyboard, 0px); width: 560px; max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
+  .pane { position: fixed; top: max(var(--workspace-top, 0px), var(--visible-top, 0px)); right: 0; bottom: var(--keyboard, 0px); width: 560px; max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: 8px 12px 0; display: flex; align-items: center; justify-content: space-between; gap: var(--g5); }.parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.close { background: none; font-size: var(--fs-title); padding: 0 6px; }
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: 2px 12px; overflow-wrap: anywhere; }.owner { margin: 0 12px 2px; color: var(--dim); font-size: var(--fs-ui); line-height: 1.3; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 14px; min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
