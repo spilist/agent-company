@@ -15,8 +15,8 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
     let second = w.apply("second", "worker-a", question(&w, &main, "commander"))["result"].clone();
     let listed = json!([
-        {"question":"first","thread":task,"goal":mission},
-        {"question":"second","thread":main,"goal":null}
+        {"question":"first","thread":task,"goal":mission,"repository":"ac"},
+        {"question":"second","thread":main,"goal":null,"repository":null}
     ]);
     assert_eq!(decisions(&w), listed);
     assert_eq!(inbox(&w, "worker-a")["decisions"], json!([]));
@@ -45,7 +45,7 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(w.show()["questions"][0]["state"], "superseded");
     assert_eq!(
         decisions(&w),
-        json!([listed[1], {"question":"first-again","thread":task,"goal":mission}])
+        json!([listed[1], {"question":"first-again","thread":task,"goal":mission,"repository":"ac"}])
     );
     w.apply("answer", "commander", json!({"operation":"answer","thread":main,"question":"second","basis":second["response_basis"],"body":"Installation"}));
     assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
@@ -75,11 +75,11 @@ fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
     assert_eq!(
         decisions(&w),
         json!([
-            {"question":"on-goal","thread":about,"goal":mission},
-            {"question":"on-work","thread":task,"goal":mission}
+            {"question":"on-goal","thread":about,"goal":mission,"repository":"ac"},
+            {"question":"on-work","thread":task,"goal":mission,"repository":"ac"}
         ])
     );
-    let theirs = json!([{"question":"elsewhere","thread":main,"goal":null}]);
+    let theirs = json!([{"question":"elsewhere","thread":main,"goal":null,"repository":null}]);
     assert_eq!(show_as(&w, "worker-b")["decisions"], theirs);
     assert_eq!(inbox(&w, "worker-b")["decisions"], theirs);
 
@@ -152,18 +152,18 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
         keys,
         [
             format!("mission:{mission}").as_str(),
-            "area:conversation",
-            "area:board",
-            "area:company",
-            "area:correctness",
-            "area:developer",
+            "area:ac:conversation",
+            "area:ac:board",
+            "area:ac:company",
+            "area:ac:correctness",
+            "area:ac:developer",
             "other"
         ]
     );
     let on = |key: &str| list.iter().find(|b| b["key"] == key).unwrap()["threads"].clone();
     assert_eq!(on(&format!("mission:{mission}")), json!([task]));
     assert_eq!(on("other"), json!([main, plain]));
-    assert_eq!(on("area:board"), json!([]));
+    assert_eq!(on("area:ac:board"), json!([]));
     let placed: usize = list
         .iter()
         .map(|b| b["threads"].as_array().unwrap().len())

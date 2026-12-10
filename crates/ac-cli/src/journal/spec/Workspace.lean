@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -33,7 +33,7 @@ def required : Action → List Guard
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .revise | .cancel | .hold => [.manage]
+  | .context | .assign | .revise | .cancel | .hold | .repository => [.manage]
   | .comment | .acknowledge => [.participant]
   | .observe => [.session]
   | .amend => [.participant, .author]
@@ -192,7 +192,7 @@ def Action.name : Action → String
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
-  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .observe => "Observe"
+  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
   | .amend => "Amend"
 
 def Guard.name : Guard → String
@@ -232,7 +232,7 @@ def Action.fields : Action → List (String × String)
   | .register => [("session", "String"), ("engine", "String"), ("provider_session", "String"), ("label", "String")]
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revoke => [("grant", "String"), ("reason", "String")]
-  | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String")]
+  | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>")]
@@ -254,11 +254,12 @@ def Action.fields : Action → List (String × String)
   | .frame => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("summary", "String"), ("next", "String"), ("attention", "super::types::Attention"), ("links", "Vec<super::types::Target>"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>")]
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>")]
-  | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String")]
-  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>")]
+  | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String"), ("repository", "Option<String>")]
+  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("repository", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
   | .attestSource => [("source", "crate::journal::Source"), ("content_digest", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
+  | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
 
@@ -272,7 +273,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++

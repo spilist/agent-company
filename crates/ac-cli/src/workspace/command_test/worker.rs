@@ -20,6 +20,11 @@ fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
     command.arg("worker").args(args);
     command.current_dir(root.join("project"));
     command.env("AC_SLOTS", root.join("slots"));
+    command.env("AC_REPOSITORIES", root.join("worker-repositories.json"));
+    let hosted = root.join("worker-repositories.json");
+    if !hosted.exists() {
+        std::fs::write(&hosted, json!({"ac": root.join("project")}).to_string()).unwrap();
+    }
     command
         .env("AC_SLOT_COUNT", "5")
         .env("TMUX_PANE", tmux_pane);
@@ -358,4 +363,90 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     refused(begin(&w, "w5", "codex", "%1"), "already registered");
     refused(begin(&w, "w7", "codex", "uncertain"), "the slot stays held");
     refused(begin(&w, "w7", "codex", "%1"), "already holds a slot");
+}
+
+#[test]
+fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_directory() {
+    let mut w = Workspace::empty();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    let root = std::fs::canonicalize(w.directory.path()).unwrap();
+    let (project, elsewhere, bin) = (
+        root.join("project"),
+        root.join("elsewhere"),
+        root.join("bin"),
+    );
+    for folder in [&project, &elsewhere, &bin] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    for folder in [&project, &elsewhere] {
+        git(folder, &["init", "--quiet"]);
+        git(
+            folder,
+            &["commit", "--quiet", "--allow-empty", "--message", "First"],
+        );
+    }
+    std::fs::write(bin.join("codex"), AGENT).unwrap();
+    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    w.apply(
+        "repository",
+        "commander",
+        json!({"operation":"repository","slug":"overlord","remote":null,"reason":"Fixture"}),
+    );
+    let refused_open = w.command("unknown", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":"nowhere"})).output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&refused_open.stderr)
+            .contains("Repository nowhere is not registered")
+    );
+    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":"overlord"}));
+    w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
+    let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])
+        .output();
+    assert!(keyed.unwrap().status.success());
+    let view = w.show();
+    assert_eq!(view["goals"][0]["repository"], "overlord");
+    assert_eq!(view["goals"][0]["work"][0]["repository"], "overlord");
+    // The machine maps overlord to a checkout, and the worker is started from the other repository.
+    let hosted = root.join("worker-repositories.json");
+    std::fs::write(
+        &hosted,
+        json!({"ac": project, "overlord": elsewhere}).to_string(),
+    )
+    .unwrap();
+    let slot = format!("{}/slots/1", root.display());
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":77,"started":5,"cwd":slot}),
+    )]);
+    let started = begin(&w, "w1", "codex", "lost").output().unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let common = |tree: &Path| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(tree)
+            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(
+        common(&Path::new(&slot).join("tree")),
+        format!("{}/.git", elsewhere.display())
+    );
+    let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/prompt.txt")).unwrap();
+    assert!(prompt.contains(TASK), "{prompt}");
+    // A machine that does not map the repository starts nothing.
+    std::fs::write(&hosted, json!({"ac": project}).to_string()).unwrap();
+    refused(
+        begin(&w, "w2", "codex", "lost"),
+        "no checkout for repository overlord",
+    );
 }

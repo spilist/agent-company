@@ -291,7 +291,7 @@ test('finished tasks retain their result when their conversation has no assigned
       await f.zoom(page, phase);
       await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
-      await page.getByRole('link', { name: '← Company', exact: true }).click();
+      await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
@@ -367,6 +367,7 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
+    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     const plot = page.getByRole('region', { name: "The company's work whiteboard", exact: true });
     await expect(plot).toContainText('No goal names this area yet.');
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });

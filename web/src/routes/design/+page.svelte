@@ -68,7 +68,7 @@
       <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} {upload} {loadImage} />{/each}</div>
     </section>{/if}
     {#if visible('goals')}<section class="atlas-section" data-area="goals">{@render head('goals', 'Whiteboards on Level 0 and a Goal Zoomed In')}
-      <div class="frame"><Plots data={ATLAS} root={resolve('/')} open={noop} zoom={noop} outbox={none} {upload} {loadImage} /></div>
+      <div class="frame"><Plots data={ATLAS} root={resolve('/')} repo="" enter={noop} company={noop} open={noop} zoom={noop} outbox={none} {upload} {loadImage} /></div>
       <div class="frame"><Zoom data={ATLAS} root={resolve('/')} board={ATLAS.boards.list[0]} up={noop} selected="" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('conditions')}<section class="atlas-section" data-area="conditions">{@render head('conditions', 'Condition Lines')}

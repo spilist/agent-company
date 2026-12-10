@@ -17,6 +17,9 @@ pub enum Command {
         title: String,
         intent: String,
         source: Source,
+        /// The repository the goal belongs to; none leaves it to the home repository.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<String>,
     },
     ReviseMission {
         mission: String,
@@ -33,6 +36,9 @@ pub enum Command {
         consumer: String,
         authority: String,
         reference: Option<String>,
+        /// The repository the task names, when it is not its goal's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<String>,
     },
     Revise {
         task: String,
@@ -111,6 +117,9 @@ pub enum Verdict {
 pub struct Mission {
     pub id: String,
     pub revisions: Vec<MissionRevision>,
+    /// Fixed when the goal is made; a goal made before repositories existed names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -138,6 +147,8 @@ pub struct Task {
     pub current_sortie: Option<String>,
     pub latest_report: Option<String>,
     pub reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
     pub revisions: Vec<TaskRevision>,
     pub sorties: Vec<Sortie>,
     pub reports: Vec<Report>,
@@ -242,6 +253,7 @@ impl Task {
         mission: String,
         revision: TaskRevision,
         reference: Option<String>,
+        repository: Option<String>,
     ) -> Self {
         Self {
             id,
@@ -254,6 +266,7 @@ impl Task {
             current_sortie: None,
             latest_report: None,
             reference,
+            repository,
             revisions: vec![revision],
             sorties: vec![],
             reports: vec![],

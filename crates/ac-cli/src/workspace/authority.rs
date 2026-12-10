@@ -179,3 +179,29 @@ pub fn execute(
         _ => Err("A grant operation is required".into()),
     }
 }
+
+/// Registers a session under its own name and the provider session that runs it.
+pub fn register(
+    db: &Connection,
+    session: &str,
+    engine: &str,
+    provider_session: &str,
+    label: &str,
+    at: &str,
+) -> Result<serde_json::Value> {
+    journal::store::validate_key(session)?;
+    if generated::reserved(session) {
+        return Err("Session identity is reserved".into());
+    }
+    if !super::provider::generated::provider_kind(engine) {
+        return Err("Provider kind must be a lowercase ASCII identifier of 1 to 64 bytes".into());
+    }
+    super::operations::nonblank(provider_session, "Provider session")?;
+    super::operations::nonblank(label, "Session label")?;
+    let document = serde_json::json!({"id":session,"engine":engine,"provider_session":provider_session,"label":label,"registered_at":at});
+    db.execute(
+        "INSERT INTO workspace_sessions(id,document) VALUES (?1,?2)",
+        params![session, document.to_string()],
+    )?;
+    Ok(document)
+}

@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { addressOf, keyOfTarget, parentTitle, placeOf, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, root, send, disabled, open, visit, at }: { data: Workspace; root: string; send: Submit; disabled: boolean; open: (thread: string) => void; visit: (target: Target) => void; at?: number } = $props();
+  import { addressOf, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  let { data, root, send, disabled, open, visit, at, repository = '', enter }: { data: Workspace; repository?: string; enter?: (slug: string) => void; root: string; send: Submit; disabled: boolean; open: (thread: string) => void; visit: (target: Target) => void; at?: number } = $props();
   let clock = $state(Date.now());
   let changed = $state<{ thread: string; place: number } | null>(null);
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
-  const cards = $derived((data.decisions ?? []).flatMap(listed => {
+  // At the company every repository's decisions are listed; inside a repository, its own.
+  const cards = $derived((data.decisions ?? []).filter(listed => !repository || listed.repository === repository).flatMap(listed => {
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
-    return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal) }] : [];
+    return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal), repository: listed.repository }] : [];
   }));
-  const also = $derived(data.threads.filter(t => t.status.also_needs_me));
+  const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || repositoryOf(data, placeOf(data, t)) === repository)));
   const lost = $derived(changed && data.threads.find(t => t.id === changed!.thread));
   function waited(since: string): string {
     const minutes = Math.max(0, Math.floor(((at ?? clock) - Date.parse(since)) / 60000));
@@ -25,24 +26,24 @@
 </script>
 
 {#snippet refused()}
-  <p class="changed" role="status">This question changed; {#if lost}<a href={addressOf(root, placeOf(data, lost), lost.id)} onclick={e => inside(e, () => { open(lost.id); changed = null; })}>open the conversation</a>{:else}open the conversation{/if}</p>
+  <p class="changed" role="status">This question changed; {#if lost}<a href={addressOf(data, root, placeOf(data, lost), lost.id)} onclick={e => inside(e, () => { open(lost.id); changed = null; })}>open the conversation</a>{:else}open the conversation{/if}</p>
 {/snippet}
 
 <section class="decisions" aria-label="Decisions waiting for you">
   <p class="head"><strong>Decisions</strong>{#if cards.length}<span class="count">{cards.length} waiting for you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
-  {#each cards as { question, thread, goal }, place (question.id)}
+  {#each cards as { question, thread, goal, repository: home }, place (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
-    {@const post = addressOf(root, placeOf(data, thread), thread.id)}
+    {@const post = addressOf(data, root, placeOf(data, thread), thread.id)}
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       <p class="prose ask">{question.body}</p>
       <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}</div>
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time><span>{goal ? 'Goal' : 'Board'} <a href={addressOf(root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={post} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)} ↗</a></p>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={post} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}
   {#each also as thread (thread.id)}
-    <a class="also" data-also={thread.id} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)} ↗</span></a>
+    <a class="also" data-also={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)} ↗</span></a>
   {/each}
 </section>
 

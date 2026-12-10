@@ -1,4 +1,5 @@
 use super::Workspace;
+use serde_json::json;
 use std::{
     io::{BufRead, BufReader},
     process::{Command, Stdio},
@@ -27,8 +28,13 @@ impl Workspace {
             let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
             server.env("AC_OVERLORD", overlord.unwrap_or_default());
             server.env("AC_OVERLORD_PAGE", "https://overlord.test");
-            let repository = std::fs::read_to_string(self.directory.path().join("repository"));
-            server.env("AC_REPOSITORY", repository.unwrap_or_default());
+            let hosted = self.directory.path().join("repositories.json");
+            if !hosted.exists() {
+                let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+                let home = home.canonicalize().unwrap();
+                std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
+            }
+            server.env("AC_REPOSITORIES", &hosted);
             server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
             let mut child = server
                 .args(["workspace", "serve"])
@@ -70,49 +76,74 @@ impl Workspace {
 }
 
 #[test]
-fn the_named_repository_lists_its_documents_and_a_missing_one_stops_the_server() {
+fn each_repository_lists_its_documents_from_the_checkout_this_machine_maps_it_to() {
     let mut w = Workspace::empty();
-    let checkout = w.directory.path().join("checkout");
-    std::fs::create_dir_all(checkout.join("docs")).unwrap();
-    std::fs::write(checkout.join("docs/Kept.md"), "What is kept.\n").unwrap();
-    let checkout = checkout.canonicalize().unwrap();
+    let (kept, other) = (
+        w.directory.path().join("kept"),
+        w.directory.path().join("other"),
+    );
+    std::fs::create_dir_all(kept.join("docs")).unwrap();
+    std::fs::write(kept.join("docs/Kept.md"), "What is kept.\n").unwrap();
     std::fs::write(
-        w.directory.path().join("repository"),
-        checkout.to_str().unwrap(),
+        kept.join("docs/Areas.yaml"),
+        "areas:\n  - id: first\n    name: First area\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(other.join("docs")).unwrap();
+    std::fs::write(other.join("docs/Other.md"), "What the other keeps.\n").unwrap();
+    let kept = kept.canonicalize().unwrap();
+    let absent = w.directory.path().join("absent");
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": kept, "overlord": other, "gone": absent}).to_string(),
     )
     .unwrap();
     w.start();
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let view: serde_json::Value = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call()
+    for (slug, remote) in [("overlord", Some("git@example.test:o.git")), ("gone", None)] {
+        w.apply(
+            &format!("repository-{slug}"),
+            "commander",
+            json!({"operation":"repository","slug":slug,"remote":remote,"reason":"Fixture repository"}),
+        );
+    }
+    let view = w.show();
+    let seen: Vec<_> = view["repositories"]
+        .as_array()
         .unwrap()
-        .body_mut()
-        .read_json()
-        .unwrap();
-    assert_eq!(view["repository"], checkout.to_str().unwrap());
-    let kept = checkout.join("docs/Kept.md");
-    assert!(
-        view["links"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|link| link["path"] == kept.to_str().unwrap() && link["text"] == "What is kept."),
-        "{}",
-        view["links"]
+        .iter()
+        .map(|r| {
+            (
+                r["slug"].as_str().unwrap(),
+                r["checkout"].as_bool().unwrap(),
+                r["areas"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [("ac", true, 1), ("overlord", true, 0), ("gone", false, 0)]
     );
-    let assets = w.directory.path().join("assets");
-    let refused = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .env("AC_REPOSITORY", w.directory.path().join("absent"))
-        .args(["workspace", "serve"])
-        .arg(&w.store)
-        .arg(&assets)
-        .args(["127.0.0.1:0", "http://127.0.0.1"])
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
+    let links = view["links"].as_array().unwrap();
+    let document = |repository: &str, title: &str| {
+        links.iter().any(|link| {
+            link["repository"] == repository
+                && link["title"] == title
+                && link["group"] == "Documents"
+        })
+    };
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("AC_REPOSITORY must name a checkout"),
-        "{refused:?}"
+        document("ac", "Kept") && document("overlord", "Other"),
+        "{links:?}"
     );
+    assert!(
+        !links.iter().any(|link| link["repository"] == "gone"),
+        "{links:?}"
+    );
+    let keys: Vec<_> = view["boards"]["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["area:ac:first", "other"]);
 }

@@ -225,8 +225,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             intent,
             source,
             reason,
+            repository,
         } => {
             nonblank(reason, "Interpretation rationale")?;
+            super::repositories::require(db, repository)?;
             journal::intent::preserved(db, root, source)?;
             let in_thread = source.session == "ac.workspace" && db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND digest=?3) OR EXISTS(SELECT 1 FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE a.id=?1 AND c.thread=?2 AND a.digest=?3)",params![source.event,thread,source.snapshot],|r|r.get::<_,bool>(0))?;
             let origin = operations::decision_authority(db, request)?
@@ -239,6 +241,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     title: title.clone(),
                     intent: intent.clone(),
                     source: source.clone(),
+                    repository: repository.clone(),
                 },
                 (Some(id), Some(revision)) => {
                     require_destination(db, &request.actor, id, Capability::Manage)?;
@@ -271,8 +274,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             requirements,
             consumer,
             session,
+            repository,
         } => {
             require_destination(db, &request.actor, mission, Capability::Create)?;
+            super::repositories::require(db, repository)?;
             operations::validate_consumer(db, consumer)?;
             let receipt = run(JournalCommand::Task {
                 mission: mission.clone(),
@@ -282,6 +287,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 consumer: consumer.clone(),
                 authority: operations::authority_text(db, request)?,
                 reference: Some(format!("ac:thread:{thread}")),
+                repository: repository.clone(),
             })?;
             threads::initial_route(db, &receipt.object, session.as_deref())?;
             let doc = json!({"id":request.key,"kind":"work","thread":thread,"basis":basis,"object":receipt.object,"mission":mission,"mission_revision":mission_revision,"actor":request.actor,"recorded_at":at});

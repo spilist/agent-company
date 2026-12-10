@@ -17,7 +17,7 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{board.title}</span>{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>●</span>{/if}{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+  <a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{board.title}</span>{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>●</span>{/if}{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
 {/snippet}
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
@@ -26,7 +26,7 @@
     <div class="list">
       {#if wide}<Decisions {data} {root} {send} {disabled} {open} {visit} />{/if}
       {#if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
+        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else}
         <a class="home" class:here={!zoomed && view === 'boards'} href={root} onclick={e => inside(e, () => { setView('boards'); zoomTo(''); })}>Company</a>
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}

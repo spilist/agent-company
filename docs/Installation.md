@@ -61,6 +61,15 @@ git commit -m "Add the member skill"
 The skill tells a worker to verify as `docs/Development.md` says, with `make verify`.
 A repository without those has no check, and a worker says so in its report; name the check you want in each task's requirements.
 
+The store serves every repository of the company, so a second repository is registered once by the commander or main, and each machine maps the repository to its own checkout, which the page and `ac worker start` read and no other directory:
+
+```sh
+ac workspace apply ENDPOINT STORE/commander.key repository.json   # {"key":"repo-mine","command":{"operation":"repository","slug":"mine","remote":null,"reason":"My repository"}}
+printf '{"ac": "AC_CLONE", "mine": "%s"}\n' "$PWD" > ~/.config/agent-company/repositories.json
+```
+
+A task or goal opened with `"repository":"mine"` starts its worker in a slot of that checkout; one that names none belongs to `ac`.
+
 ## Prepare the agent CLI
 
 Run the CLI once by hand in the repository, in the mode a worker uses, answer every dialog and leave [step 18].

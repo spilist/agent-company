@@ -60,7 +60,7 @@ test('long and prefix-sharing messages retain their meaningful content on the bo
     const summary = firstCard.locator('.summary'); await expect(summary).toContainText('CRITICAL RESTRICTION');
     const visibleTail = await summary.evaluate(el => { const node = el.firstChild; if (!node || !node.textContent) return false; const offset = node.textContent.indexOf('CRITICAL RESTRICTION'); if (offset < 0) return false; const range = document.createRange(); range.setStart(node, offset); range.setEnd(node, offset + 'CRITICAL RESTRICTION'.length); const r = range.getBoundingClientRect(); const box = el.getBoundingClientRect(); return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom; });
     expect(visibleTail).toBe(true); await page.screenshot({ path: info.outputPath('long-message-card.png') });
-    await page.getByRole('link', { name: '← Company', exact: true }).click();
+    await page.getByRole('link', { name: 'Agent Company', exact: true }).click();
     const second = await f.say(page, 'Hello');
     await f.reply(page, 'Hello, this is a distinct new instruction');
     await f.zoom(page);

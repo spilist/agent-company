@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 14;
+pub(crate) const SCHEMA_VERSION: u32 = 15;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -42,6 +42,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/delivery/overlord.sql"),
             include_str!("../workspace/amend.sql"),
             include_str!("../workspace/drafts/schema.sql"),
+            include_str!("../workspace/repositories.sql"),
         ],
     )
 }
@@ -76,11 +77,12 @@ pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Resul
 
 fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Receipt> {
     match &request.command {
-        Command::Mission { .. } => {
+        Command::Mission { repository, .. } => {
             let revision = mission_revision(db, root, request, 1, at)?;
             let mission = Mission {
                 id: request.key.clone(),
                 revisions: vec![revision],
+                repository: repository.clone(),
             };
             db.execute(
                 "INSERT INTO missions (id, document) VALUES (?1, ?2)",
@@ -128,6 +130,7 @@ fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<
             consumer,
             authority,
             reference,
+            repository,
         } => {
             let mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
             if *mission_revision != mission.current().revision {
@@ -159,6 +162,7 @@ fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<
                     recorded_at: at.into(),
                 },
                 reference.clone(),
+                repository.clone(),
             );
             db.execute(
                 "INSERT INTO tasks (id, mission, document) VALUES (?1, ?2, ?3)",
@@ -255,6 +259,7 @@ fn mission_revision(
             title,
             intent,
             source,
+            ..
         }
         | Command::ReviseMission {
             title,

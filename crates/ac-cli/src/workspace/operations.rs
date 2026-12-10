@@ -139,35 +139,19 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             engine,
             provider_session,
             label,
-        } => {
-            journal::store::validate_key(session)?;
-            if generated::reserved(session) {
-                return Err("Session identity is reserved".into());
-            }
-            if !super::provider::generated::provider_kind(engine) {
-                return Err(
-                    "Provider kind must be a lowercase ASCII identifier of 1 to 64 bytes".into(),
-                );
-            }
-            nonblank(provider_session, "Provider session")?;
-            nonblank(label, "Session label")?;
-            let document = json!({"id":session,"engine":engine,"provider_session":provider_session,"label":label,"registered_at":at});
-            db.execute(
-                "INSERT INTO workspace_sessions(id,document) VALUES (?1,?2)",
-                params![session, document.to_string()],
-            )?;
-            Ok(document)
-        }
+        } => authority::register(db, session, engine, provider_session, label, at),
         Command::Open {
             title,
             body,
             requirements,
             session,
             consumer,
+            repository,
         } => {
             if let Some(session) = session {
                 store::load_session(db, session)?;
             }
+            super::repositories::require(db, repository)?;
             validate_consumer(db, consumer)?;
             nonblank(title, "Title")?;
             nonblank(requirements, "Requirements")?;
@@ -185,6 +169,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     title: title.clone(),
                     intent: requirements.clone(),
                     source,
+                    repository: repository.clone(),
                 },
             )?;
             let result = run(
@@ -197,6 +182,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     consumer: consumer.clone(),
                     authority: authority_text(db, request)?,
                     reference: None,
+                    repository: repository.clone(),
                 },
             )?;
             threads::initial_route(db, &task, session.as_deref())?;
@@ -232,6 +218,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
+        Command::Repository {
+            slug,
+            remote,
+            reason,
+        } => super::repositories::register(db, request, slug, remote, reason, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment {

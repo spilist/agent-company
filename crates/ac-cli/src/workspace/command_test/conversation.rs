@@ -338,7 +338,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &main)["status"]["state"], "awaiting");
     assert_eq!(
         w.show()["goals"],
-        json!([{"mission":mission,"title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"work":[{"task":task,"title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
+        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
     );
     w.apply(
         "more",

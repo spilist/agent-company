@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, boardOf, addressOf, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, boardOf, addressOf, repositoryAddress, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, board, up, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; compose: (board: import('./workspace.ts').Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));
@@ -19,7 +19,7 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <p class="up"><a href={root} onclick={e => inside(e, up)}>← Company</a></p>
+  <p class="up"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>← {board.repository ?? 'Company'}</a></p>
   <h1>{board.title}</h1>
   {#if goal}
     <h2>Completion conditions</h2>
@@ -32,11 +32,11 @@
     {/each}
     {#if products.length}
       <h2>Recent</h2>
-      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
+      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
     {/if}
   {/if}
   {#if board.kind === 'area'}
-    <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
+    <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
     {#if board.readings.length}<h2>Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
   {#if drawn}<h2>Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
