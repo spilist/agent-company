@@ -232,10 +232,11 @@ pub(super) fn claim(
         let fact = "The commander posted this on the workspace page at";
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
+    let reply = format!("\nReply on the page: ac workspace reply {thread} 'TEXT'\n");
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(
-            heading.len() + usize::try_from(reserve)?,
+            heading.len() + usize::try_from(reserve)? + reply.len(),
             &render::Entry {
                 id: &row.id,
                 actor: &row.actor,
@@ -247,7 +248,8 @@ pub(super) fn claim(
             },
         ));
     }
-    let (count, text) = render::text(heading, &blocks, reserve);
+    let (count, mut text) = render::text(heading, &blocks, reserve + reply.len() as u64);
+    text.push_str(&reply);
     if count == 0 {
         return Ok(None);
     }

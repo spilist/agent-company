@@ -87,6 +87,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
+       ac workspace reply THREAD TEXT
+       ac workspace resolve THREAD REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
@@ -100,6 +102,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
+reply and resolve read AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL from the environment.
+Set AC_REPLY_KEY to the printed request key to retry an uncertain reply with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
@@ -181,6 +185,44 @@ pub fn run(args: &[String]) -> Result<()> {
                 "commands",
                 Some(&request),
             )?)?;
+        }
+        [verb @ ("reply" | "resolve"), thread, body] => {
+            crate::journal::store::validate_key(thread)?;
+            let endpoint = std::env::var("AC_WORKSPACE_ENDPOINT")
+                .map_err(|_| "Set AC_WORKSPACE_ENDPOINT to the workspace endpoint")?;
+            let credential = std::env::var("AC_SESSION_CREDENTIAL")
+                .map_err(|_| "Set AC_SESSION_CREDENTIAL to the session credential file")?;
+            let key = match std::env::var("AC_REPLY_KEY") {
+                Ok(key) => key,
+                Err(std::env::VarError::NotPresent) => {
+                    let mut bytes = [0u8; 16];
+                    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate reply identity")?;
+                    format!(
+                        "reply-{}",
+                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                    )
+                }
+                Err(error) => return Err(error.into()),
+            };
+            crate::journal::store::validate_key(&key)?;
+            let command = if *verb == "reply" {
+                serde_json::json!({"operation":"comment", "thread":thread, "body":body})
+            } else {
+                serde_json::json!({"operation":"resolve_reply", "thread":thread, "reason":body})
+            };
+            let request = serde_json::json!({"key": key, "command": command});
+            let receipt = client::json_call(
+                &endpoint,
+                Path::new(&credential),
+                "commands",
+                Some(&request),
+            )
+            .map_err(|error| {
+                format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+            })?;
+            print(&receipt).map_err(|error| {
+                format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+            })?;
         }
         ["show", endpoint, credential] => print(&client::call(
             endpoint,

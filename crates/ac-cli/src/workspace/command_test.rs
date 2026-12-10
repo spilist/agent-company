@@ -1118,3 +1118,30 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     );
     assert!(!upgrade("short").status.success());
 }
+
+#[test]
+fn reply_command_uses_configured_identity_and_replays_a_request() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "reply", &thread, "A page reply."])
+            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+            .env("AC_REPLY_KEY", "reply-replay")
+            .output()
+            .unwrap()
+    };
+    let first = success(send());
+    assert_eq!(first, success(send()));
+    let state = w.show();
+    let messages = state["comments"].as_array().unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m["body"] == "A page reply." && m["actor"] == "worker-a")
+            .count(),
+        1
+    );
+}

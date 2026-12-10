@@ -89,7 +89,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let id = attempts[0]["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(
-        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n"
+        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\n"
     );
     let context = json!({"hookEventName":name,"additionalContext":text});
     let output: Value = serde_json::from_str(&outputs.concat()).unwrap();
@@ -115,7 +115,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     until("a marker", || marker.exists().then_some(()));
     sql(&w, EXPIRE);
     let second = handed(&w);
-    let chosen = second.contains(side.as_str().unwrap()) && second.ends_with("> second\n");
+    let chosen = second.contains(side.as_str().unwrap()) && second.contains("> second\n");
     assert!(
         chosen,
         "the conversation the commander wrote in, not the oldest due: {second}"
@@ -131,7 +131,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(typed, 0, "nothing is typed beside a hook attempt");
     sql(&w, EXPIRE);
     let typed = stand.post(200, 0)["text"].as_str().unwrap().to_owned();
-    let whole = typed.starts_with("Agent Company delivery ") && typed.ends_with("> third\n");
+    let whole = typed.starts_with("Agent Company delivery ") && typed.contains("> third\n");
     assert!(whole && typed.contains("> job\n"), "{typed}");
     stand.set(own("working"));
     for (key, size) in [("b1", 5_500), ("b2", 5_501), ("b3", 11_000)] {
@@ -152,7 +152,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let rest = handed(&w);
     let pointed = "> [11000 bytes, too long to type; read message b3 with ac workspace show]\n";
     assert!(
-        rest.contains("message b2:") && rest.ends_with(pointed),
+        rest.contains("message b2:") && rest.contains(pointed),
         "{rest}"
     );
     assert_eq!(stand.posts(200).len(), 1);

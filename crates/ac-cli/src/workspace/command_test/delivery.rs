@@ -268,7 +268,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let id = first["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(
-        "Agent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n"
+        "Agent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\n"
     );
     let sent = json!({"pane":"%1","text":text,"submit":true,"id":id,"expect_session_id":OWN,"expect_idle":true});
     assert_eq!(first, sent);
@@ -293,7 +293,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let second = stand.post(200, 1);
     let text = second["text"].as_str().unwrap();
     assert!(text.contains("). 1 earlier comments"), "{text}");
-    assert!(text.ends_with(", message second:\n> second\n"), "{text}");
+    assert!(text.contains(", message second:\n> second\n"), "{text}");
     let cut = json!({"latest_request":format!("<wrapped id=\"f2b2\"> Agent Company delivery {} Conversation…", second["id"].as_str().unwrap())});
     let foreign = pane("%7", "codex", "thread-b", "idle", cut.clone());
     let other = pane("%8", "other", "thread-worker-b", "idle", cut.clone());

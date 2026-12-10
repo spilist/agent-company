@@ -61,6 +61,10 @@ An inline question accepts a choice or written response only against its current
 Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
+## Reply from a delegated CLI
+
+Set `AC_WORKSPACE_ENDPOINT` to the workspace endpoint and `AC_SESSION_CREDENTIAL` to the delegated session's credential file in that CLI's environment. `ac workspace reply THREAD "TEXT"` posts a comment as that session. `ac workspace resolve THREAD "REASON"` records why a reply is unnecessary. Delivery includes the reply command for its conversation. Each invocation creates a request identity; if its outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` value printed in the error to recover the receipt without posting twice. Keep the credential file private.
+
 ## Use a delegated CLI
 
 Ordinary commands use the same authenticated server as the browser:
