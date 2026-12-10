@@ -50,7 +50,8 @@ fn valid_push_url(url: &str, origin: Option<&str>, prefix: Option<&str>) -> bool
     }) else {
         return false;
     };
-    if url.contains('\\')
+    if url.starts_with("//")
+        || url.contains('\\')
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
         || ["%2e", "%2f", "%5c"]
             .iter()
@@ -214,6 +215,7 @@ mod external_push_tests {
         ] {
             assert!(!valid_push_url(path, trusted, prefix), "{path}");
         }
+        assert!(!valid_push_url("//evil.test/path", None, Some("/")));
         assert!(!valid_push_url("/app/", None, None));
         assert!(!valid_push_url("/app/", None, Some("/app/../")));
         assert!(!valid_push_url("https://example.test/app/", None, prefix));
