@@ -96,7 +96,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Written message', exact: true })).toContainText('Sending');
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeVisible();
-    await page.getByRole('button', { name: 'Company and connection', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.getByLabel('Access key', { exact: true }).fill(f.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -308,8 +308,9 @@ test('registered provider identity is visible before its pane is observed', asyn
     const label = `Member${'x'.repeat(90)}`;
     await f.apply('commander', { operation: 'register', session: 'future-member', engine: kind, provider_session: 'native-future-1', label });
     await f.connect(page);
-    await page.getByRole('button', { name: 'Company and connection' }).click();
-    const panel = page.getByRole('complementary', { name: 'Company and connection' });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const panel = page.getByRole('dialog', { name: 'Settings' });
+    await panel.getByText('People & responsibility').click();
     await panel.getByText('Registered sessions').click();
     const row = panel.getByText(`${label} · ${kind}`);
     await expect(row).toBeVisible();
@@ -409,7 +410,7 @@ test('An open conversation links to the pane of its receiver in overlord with th
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
     await expect(link).not.toHaveAttribute('target');
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Terminal sessions' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show terminal sessions' })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);
     expect(overlord).toEqual([]);
     await link.click();
