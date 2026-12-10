@@ -18,18 +18,13 @@ struct Config {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct EnqueueAttempt {
+struct Round {
     report: String,
-    commit: String,
-    last_removal: Option<String>,
-    #[serde(default)]
-    entry: Option<String>,
-    #[serde(default)]
-    entry_observed: bool,
-}
-
-fn queue_details(gh: &GitHub<'_>, pull: &Value) -> Result<Value> {
-    gh.queue_details(pull["number"].as_u64().ok_or("Pull number missing")?)
+    original: String,
+    head: String,
+    base: String,
+    state: String,
+    updated_head: Option<String>,
 }
 
 impl Config {
@@ -173,58 +168,39 @@ impl Config {
             .map(str::to_owned))
     }
 
-    fn enqueue_attempt(&self, work: &Work) -> Result<Option<EnqueueAttempt>> {
-        let path = self.store.join("landing-github-enqueue.json");
+    fn round(&self, work: &Work) -> Result<Option<Round>> {
+        let path = self.store.join("landing-github-round.json");
         if !path.exists() {
             return Ok(None);
         }
-        let marker: EnqueueAttempt = serde_json::from_slice(&fs::read(path)?)?;
-        if marker.report != work.report {
+        let round: Round = serde_json::from_slice(&fs::read(path)?)?;
+        if round.report != work.report {
             return Ok(None);
         }
-        if marker.commit != work.commit {
-            return Err("Queue attempt marker has a different commit".into());
-        }
-        if marker.last_removal.as_ref().is_some_and(String::is_empty)
-            || marker.entry.as_ref().is_some_and(String::is_empty)
-            || (marker.entry_observed && marker.entry.is_none())
+        if round.original != work.commit
+            || !super::oid(&round.head)
+            || !super::oid(&round.base)
+            || round
+                .updated_head
+                .as_deref()
+                .is_some_and(|v| !super::oid(v))
+            || !matches!(
+                round.state.as_str(),
+                "pending" | "updated" | "rejected" | "merging"
+            )
         {
-            return Err("Queue attempt marker is invalid".into());
+            return Err("Invalid GitHub landing round".into());
         }
-        Ok(Some(marker))
+        Ok(Some(round))
     }
 
-    fn save_enqueue_attempt(&self, marker: &EnqueueAttempt) -> Result<()> {
+    fn save_round(&self, round: &Round) -> Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.store)?;
-        write!(tmp, "{}", serde_json::to_string(marker)?)?;
+        write!(tmp, "{}", serde_json::to_string(round)?)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(self.store.join("landing-github-enqueue.json"))?;
+        tmp.persist(self.store.join("landing-github-round.json"))?;
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
-    }
-
-    fn record_enqueue_baseline(&self, work: &Work, last_removal: Option<&str>) -> Result<()> {
-        if self.enqueue_attempt(work)?.is_some() {
-            return Err(
-                "Queue attempt already recorded; observe it before any further action".into(),
-            );
-        }
-        self.save_enqueue_attempt(&EnqueueAttempt {
-            report: work.report.clone(),
-            commit: work.commit.clone(),
-            last_removal: last_removal.map(str::to_owned),
-            entry: None,
-            entry_observed: false,
-        })
-    }
-
-    fn supervisor_attempted(&self, work: &Work) -> Result<bool> {
-        let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
-        Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM landing_queue_attempt WHERE task=?1 AND report=?2)",
-            rusqlite::params![work.task, work.report],
-            |r| r.get(0),
-        )?)
     }
 
     fn prepare(&self, work: &Work, commit: &str) -> Result<()> {
@@ -293,7 +269,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         executable: &config.gh,
     };
     let lookup = || {
-        github_publish::lookup(
+        github_publish::lookup_updated(
             &config.repo,
             &work.report,
             &work.commit,
@@ -305,7 +281,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         Some("observe") => {
             let Some(pull) = lookup()? else {
                 return Ok(
-                    json!({"mode":"queue","exists":false,"head":null,"base":null,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":null,"installed_commit":null}),
+                    json!({"mode":"sha","exists":false,"head":null,"base":null,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":null,"installed_commit":null}),
                 );
             };
             github_publish::confirm_observed(
@@ -315,49 +291,96 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 &work.commit,
                 &pull,
             )?;
-            let installed = config.installed(&work)?;
-            let mut attempt = config.enqueue_attempt(&work)?;
-            if let Some(marker) = attempt.as_mut()
-                && let Some(entry) = marker.entry.as_deref().filter(|_| !marker.entry_observed)
-            {
-                let details = queue_details(&gh, &pull)?;
-                let remote = &details["data"]["repository"]["pullRequest"];
-                if remote["headRefOid"] == work.commit && remote["mergeQueueEntry"]["id"] == entry {
-                    let events = remote["timelineItems"]["nodes"]
-                        .as_array()
-                        .ok_or("Queue removal history missing")?;
-                    marker.last_removal = match events.last() {
-                        None => None,
-                        Some(event) => Some(
-                            event["id"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .ok_or("Queue removal event ID missing")?
-                                .into(),
-                        ),
-                    };
-                    marker.entry_observed = true;
-                    config.save_enqueue_attempt(marker)?;
-                }
+            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
+            let remote = gh.pull(number)?;
+            let head = remote["head"]["sha"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Pull head missing")?;
+            let base = remote["base"]["sha"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Pull base missing")?;
+            if pull["head"]["sha"] != head {
+                return Err("Pull changed during observation".into());
             }
-            let attempted = attempt.is_some() || config.supervisor_attempted(&work)?;
-            let baseline = if attempted {
-                Some(attempt.as_ref().and_then(|m| m.last_removal.as_deref()))
+            let merged = if remote["merged"] == true {
+                Some(
+                    remote["merge_commit_sha"]
+                        .as_str()
+                        .filter(|s| super::oid(s))
+                        .ok_or("Merged commit missing")?,
+                )
             } else {
                 None
             };
-            let mut observation = gh.observe(
-                &pull,
-                &work.commit,
-                installed.as_deref(),
-                baseline,
-                attempt.as_ref().is_some_and(|m| m.entry_observed),
-            )?;
-            if let Some(merged) = observation["merged_commit"].as_str().map(str::to_owned) {
-                if let Some(tree) = config.verified_tree(&work, &merged)? {
+            let mut round = config.round(&work)?;
+            if let Some(r) = round.as_mut() {
+                if r.state == "pending" && (r.base != base || r.head != head) {
+                    if r.base == base
+                        && gh.is_update_commit(&r.head, base, head)?
+                        && gh.contains(base, head)?
+                    {
+                        r.updated_head = Some(head.into());
+                    } else {
+                        // A different head or base starts another update round.
+                        r.updated_head = Some(r.head.clone());
+                    }
+                    r.state = "updated".into();
+                    config.save_round(r)?;
+                } else if r.state == "pending" && gh.contains(base, head)? {
+                    r.state = "updated".into();
+                    r.updated_head = Some(head.into());
+                    config.save_round(r)?;
+                }
+            }
+            if let Some(merged) = merged {
+                let authorized = round.as_ref().is_some_and(|r| {
+                    r.state == "merging" && r.updated_head.as_deref() == Some(head)
+                });
+                if !authorized || !gh.contains(head, merged)? {
+                    return Err(
+                        "Merged pull is not the fenced, submitted head; reconcile externally"
+                            .into(),
+                    );
+                }
+                if config.fenced(&work, head).is_err() && config.fenced(&work, merged).is_err() {
+                    return Err(
+                        "Merged pull has no matching durable fence; reconcile externally".into(),
+                    );
+                }
+            }
+            let current = round
+                .as_ref()
+                .is_some_and(|r| r.base == base && r.updated_head.as_deref() == Some(head));
+            let updated = round
+                .as_ref()
+                .is_some_and(|r| matches!(r.state.as_str(), "updated" | "merging"));
+            let updating = round
+                .as_ref()
+                .is_some_and(|r| r.state == "pending" && r.base == base && r.head == head);
+            let rejected = round
+                .as_ref()
+                .is_some_and(|r| r.state == "rejected" && r.base == base && r.head == head);
+            let merging = round.as_ref().is_some_and(|r| r.state == "merging") && merged.is_none();
+            let ci = if current && updated {
+                gh.workflow_ci(head)?
+            } else {
+                None
+            };
+            let installed = config.installed(&work)?;
+            let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,
+                "tested_head":round.as_ref().and_then(|r| r.updated_head.as_deref()),
+                "tested_base":round.as_ref().filter(|r| r.updated_head.is_some()).map(|r| r.base.as_str()),
+                "tested_merge":round.as_ref().and_then(|r| r.updated_head.as_deref()),
+                "ci":ci,"conflict":remote["mergeable"] == false || remote["mergeable_state"] == "dirty",
+                "updated":updated,"updating":updating,"update_rejected":rejected,"merging":merging,
+                "merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged)});
+            if let Some(merged) = merged {
+                if let Some(tree) = config.verified_tree(&work, merged)? {
                     observation["checkout"] = json!(tree);
                 }
-                if installed.as_deref() == Some(&merged)
+                if installed.as_deref() == Some(merged)
                     && let Some((token, _)) = config.held(&work)?
                 {
                     crate::slots::release(&token, false)?;
@@ -377,54 +400,73 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             )?;
             Ok(json!({"ok":true}))
         }
-        Some("enqueue") => {
-            config.fenced(&work, &work.commit)?;
-            if request["expected_head"] != work.commit {
-                return Err("Enqueue head does not match the report".into());
-            }
+        Some("update") => {
             let pull = lookup()?.ok_or("Pull request missing")?;
-            let observed = gh.observe(&pull, &work.commit, None, None, false)?;
-            if observed["queue_policy_verified"] != true
-                || observed["head"] != work.commit
-                || observed["queue_state"] != "unqueued"
-            {
-                return Err("Queue policy or head is not qualified for enqueue".into());
-            }
-            let id = observed["pull_id"]
+            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
+            let remote = gh.pull(number)?;
+            let head = remote["head"]["sha"]
                 .as_str()
-                .ok_or("Pull identity missing")?;
-            let details = queue_details(&gh, &pull)?;
-            let remote = &details["data"]["repository"]["pullRequest"];
-            if remote["id"] != id
-                || remote["headRefOid"] != work.commit
-                || !remote["mergeQueueEntry"].is_null()
-                || remote["merged"] != false
+                .filter(|v| super::oid(v))
+                .ok_or("Pull head missing")?;
+            let base = remote["base"]["sha"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Pull base missing")?;
+            if request["expected_head"] != head
+                || request["expected_base"] != base
+                || remote["merged"] == true
             {
-                return Err("Queue state changed before enqueue".into());
+                return Err("Pull changed before update; re-observe".into());
             }
-            let events = remote["timelineItems"]["nodes"]
-                .as_array()
-                .ok_or("Queue removal history missing")?;
-            let last = match events.last() {
-                None => None,
-                Some(event) => Some(
-                    event["id"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .ok_or("Queue removal event ID missing")?,
-                ),
+            let mut round = Round {
+                report: work.report.clone(),
+                original: work.commit.clone(),
+                head: head.into(),
+                base: base.into(),
+                state: "pending".into(),
+                updated_head: None,
             };
-            config.record_enqueue_baseline(&work, last)?;
-            let result = gh.enqueue(id, &work.commit)?;
-            let entry = result["data"]["enqueuePullRequest"]["mergeQueueEntry"]["id"]
+            if gh.contains(base, head)? {
+                round.state = "updated".into();
+                round.updated_head = Some(head.into());
+                config.save_round(&round)?;
+            } else {
+                config.save_round(&round)?;
+                if !gh.update_branch(number, head)? {
+                    round.state = "rejected".into();
+                    config.save_round(&round)?;
+                }
+            }
+            Ok(json!({"ok":true}))
+        }
+        Some("merge") => {
+            let pull = lookup()?.ok_or("Pull request missing")?;
+            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
+            let remote = gh.pull(number)?;
+            let head = remote["head"]["sha"]
                 .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or("Queue entry ID missing")?;
-            let mut marker = config
-                .enqueue_attempt(&work)?
-                .ok_or("Queue attempt marker disappeared")?;
-            marker.entry = Some(entry.into());
-            config.save_enqueue_attempt(&marker)?;
+                .filter(|v| super::oid(v))
+                .ok_or("Pull head missing")?;
+            let base = remote["base"]["sha"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Pull base missing")?;
+            config.fenced(&work, head)?;
+            let mut round = config.round(&work)?.ok_or("Missing update round")?;
+            if round.state != "updated"
+                || round.updated_head.as_deref() != Some(head)
+                || round.base != base
+                || request["expected_head"] != head
+                || request["expected_base"] != base
+                || remote["merged"] == true
+                || !gh.contains(base, head)?
+                || gh.workflow_ci(head)?.as_deref() != Some("success")
+            {
+                return Err("Pull or CI changed before merge; re-observe".into());
+            }
+            round.state = "merging".into();
+            config.save_round(&round)?;
+            gh.merge_head(number, head)?;
             Ok(json!({"ok":true}))
         }
         Some("prepare_install") => {
@@ -458,38 +500,4 @@ pub fn run() -> Result<()> {
     let result = evaluate(&Config::from_env()?, &serde_json::from_slice(&bytes)?)?;
     println!("{}", serde_json::to_string(&result)?);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn enqueue_baseline_is_durable_and_never_blindly_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = Config {
-            repo: "owner/repo".into(),
-            checkout: dir.path().into(),
-            store: dir.path().into(),
-            gh: "gh".into(),
-            git: "git".into(),
-        };
-        let work = Work {
-            task: "task".into(),
-            report: "report".into(),
-            commit: "1".repeat(40),
-        };
-        assert!(config.enqueue_attempt(&work).unwrap().is_none());
-        config
-            .record_enqueue_baseline(&work, Some("old-event"))
-            .unwrap();
-        let marker = config.enqueue_attempt(&work).unwrap().unwrap();
-        assert_eq!(marker.last_removal.as_deref(), Some("old-event"));
-        assert!(marker.entry.is_none() && !marker.entry_observed);
-        assert!(config.record_enqueue_baseline(&work, None).is_err());
-        let changed = Work {
-            commit: "2".repeat(40),
-            ..work
-        };
-        assert!(config.enqueue_attempt(&changed).is_err());
-    }
 }

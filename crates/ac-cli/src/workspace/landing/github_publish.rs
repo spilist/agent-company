@@ -58,16 +58,20 @@ pub(super) fn verify_remote(git: &Path, checkout: &Path, repo: &str) -> Result<(
     Ok(())
 }
 
-fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
+fn pull_identity(pr: &Value, repo: &str, branch: &str) -> bool {
     (pr["state"] == "open"
         || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
         && pr["head"]["ref"] == branch
-        && pr["head"]["sha"] == commit
+        && pr["head"]["sha"].as_str().is_some_and(oid)
         && pr["head"]["repo"]["full_name"] == repo
         && pr["base"]["ref"] == "main"
         && pr["base"]["repo"]["full_name"] == repo
         && pr["number"].as_u64().is_some_and(|n| n > 0)
         && pr["node_id"].as_str().is_some_and(|id| !id.is_empty())
+}
+
+fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
+    pull_identity(pr, repo, branch) && pr["head"]["sha"] == commit
 }
 
 /// Clear a creation reservation only after observing the exact open or merged PR.
@@ -78,12 +82,12 @@ pub fn confirm_observed(
     commit: &str,
     pr: &Value,
 ) -> Result<()> {
-    if !pull_valid(pr, repo, &branch(report)?, commit) {
-        return Err("Cannot reconcile a PR creation with a different pull request".into());
-    }
     let marker_path = store.join("landing-github-pr-create.json");
     if !marker_path.exists() {
         return Ok(());
+    }
+    if !pull_valid(pr, repo, &branch(report)?, commit) {
+        return Err("Cannot reconcile a PR creation with a different pull request".into());
     }
     let recorded: Value = serde_json::from_slice(&fs::read(&marker_path)?)?;
     if recorded != json!({"repo": repo, "report": report, "commit": commit}) {
@@ -101,6 +105,28 @@ pub fn lookup(
     commit: &str,
     checkout: &Path,
     gh: &Path,
+) -> Result<Option<Value>> {
+    lookup_impl(repo, report, commit, checkout, gh, false)
+}
+
+/// Observe the report PR after update-branch, verifying the reported commit remains an ancestor.
+pub fn lookup_updated(
+    repo: &str,
+    report: &str,
+    commit: &str,
+    checkout: &Path,
+    gh: &Path,
+) -> Result<Option<Value>> {
+    lookup_impl(repo, report, commit, checkout, gh, true)
+}
+
+fn lookup_impl(
+    repo: &str,
+    report: &str,
+    commit: &str,
+    checkout: &Path,
+    gh: &Path,
+    updated: bool,
 ) -> Result<Option<Value>> {
     let (owner, _) = repository(repo)?;
     if !oid(commit) {
@@ -127,8 +153,31 @@ pub fn lookup(
         );
     }
     if let Some(pr) = pulls.first() {
-        if !pull_valid(pr, repo, &branch, commit) {
-            return Err("Existing pull request does not match report, head and base, or was closed without merging".into());
+        if !pull_identity(pr, repo, &branch) {
+            return Err("Existing pull request does not match report branch, repository or base, or was closed without merging".into());
+        }
+        let head = pr["head"]["sha"].as_str().ok_or("PR head missing")?;
+        if head != commit {
+            if !updated {
+                return Err("Existing pull request does not match report head".into());
+            }
+            let compare = format!("repos/{repo}/compare/{commit}...{head}");
+            let value: Value = serde_json::from_slice(&run(
+                gh,
+                checkout,
+                &[
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "--method",
+                    "GET",
+                    &compare,
+                ],
+                &[],
+            )?)?;
+            if value["status"] != "ahead" && value["status"] != "identical" {
+                return Err("Report commit is not an ancestor of the PR head".into());
+            }
         }
         return Ok(Some(pr.clone()));
     }

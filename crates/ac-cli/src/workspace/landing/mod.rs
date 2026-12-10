@@ -53,6 +53,14 @@ struct Observation {
     queue_state: Option<String>,
     #[serde(default)]
     merged_commit_checks_verified: bool,
+    #[serde(default)]
+    updated: bool,
+    #[serde(default)]
+    updating: bool,
+    #[serde(default)]
+    update_rejected: bool,
+    #[serde(default)]
+    merging: bool,
     #[serde(default, rename = "pull_id")]
     _pull_id: Option<String>,
 }
@@ -295,7 +303,7 @@ pub fn pass_observed(
     }
     if o.ci
         .as_deref()
-        .is_some_and(|c| !matches!(c, "pending" | "success" | "failure"))
+        .is_some_and(|c| !matches!(c, "pending" | "success" | "failure" | "cancelled"))
     {
         return Err("unknown CI state".into());
     }
@@ -328,11 +336,28 @@ pub fn pass_observed(
         merged: o.merged_commit.is_some(),
         installed: o.installed_commit.is_some(),
     };
-    if o.mode.as_deref().is_some_and(|mode| mode != "queue") {
+    if o.mode
+        .as_deref()
+        .is_some_and(|mode| mode != "queue" && mode != "sha")
+    {
         return Err("Unknown landing provider mode".into());
     }
     let queue = o.mode.as_deref() == Some("queue");
-    let action = if queue {
+    let sha = o.mode.as_deref() == Some("sha");
+    let action = if sha {
+        generated::sha_action(&generated::ShaFacts {
+            present: o.exists,
+            merged: o.merged_commit.is_some(),
+            installed: o.installed_commit.is_some(),
+            update_rejected: o.update_rejected,
+            conflict: o.conflict,
+            updated: o.updated,
+            updating: o.updating,
+            merging: o.merging,
+            current,
+            ci: o.ci.clone(),
+        })
+    } else if queue {
         generated::queue_action(
             &generated::QueueFacts {
                 present: o.exists,
@@ -364,6 +389,7 @@ pub fn pass_observed(
         Action::Install => Some("install"),
         Action::Wait | Action::Retry | Action::Done => None,
         Action::Enqueue => Some("enqueue"),
+        Action::Update => Some("update"),
     };
     if matches!(operation, Some("merge" | "install" | "enqueue")) {
         let candidate = if operation == Some("merge") {
@@ -454,6 +480,6 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging)}),
     )
 }

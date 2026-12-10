@@ -84,6 +84,9 @@ fn builtin_provider_flow(mode: u8) {
     };
     let base = commit("base");
     let head = commit("head");
+    let updated = commit("updated");
+    let changed = commit("changed");
+    let updated_again = commit("updated-again");
     let merged = commit("merged");
     let bare = root.join("remote.git");
     let out = Command::new("git")
@@ -127,50 +130,60 @@ os.execv(real,[real]+a)
         ),
     );
     let state = root.join("builtin-state.json");
-    let count = root.join("builtin-queue-count");
+    let count = root.join("builtin-merge-count");
+    let trace = root.join("builtin-gh-trace");
     executable(
         &bin.join("gh"),
         &format!(
             r##"#!/usr/bin/env python3
-import json,os,pathlib,subprocess,sys,time,urllib.parse
-p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); bare={bare:?}; git={real_git:?}
-s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'removed':False,'queued':False,'branch':None}}
-args=sys.argv; method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
-head={head:?}; base={base:?}; merged={merged:?}
-if '/pulls?' in path:
- pr={{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'head':{{'ref':s['branch'],'sha':head,'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
- result=[pr] if s['pr'] else []
-elif path=='repos/owner/repo/pulls' and method=='POST':
- body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); p.write_text(json.dumps(s)); result={{'number':1}}
-elif '/rules/branches/' in path:
- result=[{{'type':'merge_queue','ruleset_id':1,'ruleset_source_type':'Repository','ruleset_source':'owner/repo','parameters':{{'grouping_strategy':'ALLGREEN','merge_method':'MERGE','max_entries_to_merge':1,'min_entries_to_merge':1}}}},{{'type':'required_status_checks','ruleset_id':1,'ruleset_source_type':'Repository','ruleset_source':'owner/repo','parameters':{{'required_status_checks':[{{'context':'verify','integration_id':9}}]}}}}]
-elif path=='repos/owner/repo/rulesets/1': result={{'id':1,'source_type':'Repository','source':'owner/repo','enforcement':'active','bypass_actors':[]}}
-elif path=='graphql':
- body=json.load(sys.stdin)
- if 'enqueuePullRequest' in body['query']:
-  assert body['variables']['head']==head and not counter.exists(); counter.write_text('1')
-  if {delayed}:
-   s['removed']=True; p.write_text(json.dumps(s))
-   code="import json,pathlib,time;time.sleep(5);p=pathlib.Path("+repr(str(p))+");s=json.loads(p.read_text());s['queued']=True;p.write_text(json.dumps(s))"
-   subprocess.Popen([sys.executable,'-c',code],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-   time.sleep(8)
-  s['queued']={failure}; s['removed']={immediate}; s['merged']=not (s['queued'] or s['removed']); p.write_text(json.dumps(s));
-  if s['merged']: subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged])
-  result={{'data':{{'enqueuePullRequest':{{'mergeQueueEntry':{{'id':'Q'}}}}}}}}
- else:
-  result={{'data':{{'repository':{{'pullRequest':{{'id':'PR_1','headRefOid':head,'mergeable':'MERGEABLE','merged':s['merged'],'mergeCommit':{{'oid':merged}} if s['merged'] else None,'mergeQueueEntry':{{'id':'Q','state':'AWAITING_CHECKS'}} if s['queued'] else None,'timelineItems':{{'nodes':[{{'id':'removed-1','reason':'Required check failed'}}] if s['removed'] else []}}}}}}}}}}
-  if s['queued']: s['queued']=False; s['removed']=True; p.write_text(json.dumps(s))
-elif '/check-runs?' in path: result={{'total_count':1,'check_runs':[{{'name':'verify','app':{{'id':9}},'status':'completed','conclusion':'success'}}]}}
-elif '/status?' in path: result={{'total_count':0,'statuses':[]}}
-else: raise Exception((method,path))
+import json,pathlib,subprocess,sys
+p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
+head={head:?}; updated={updated:?}; changed={changed:?}; updated_again={updated_again:?}; base={base:?}; merged={merged:?}; mode={mode}
+s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'updates':0,'runs':0,'changed':False,'needs_update':True}}
+args=sys.argv[1:]
+with trace.open('a') as f: f.write(json.dumps(args)+'\n')
+def save(): p.write_text(json.dumps(s))
+def pull():
+ return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'behind' if s['needs_update'] else 'clean','head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
+if args[:2]==['run','list']:
+ assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
+ s['runs']+=1
+ tested=s['head']
+ # Simulate another push while the first successful result is being fetched.
+ if mode==2 and not s['changed']:
+  s.update(head=changed,changed=True,needs_update=True); save()
+ else: save()
+ conclusion='failure' if mode==1 else ('cancelled' if mode==3 else 'success')
+ # Old and unrelated success must never authorize a current failing run.
+ result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}},{{'headSha':tested,'status':'completed','conclusion':conclusion,'databaseId':20,'workflowDatabaseId':1}}]
+else:
+ method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
+ if '/pulls?' in path: result=[pull()] if s['pr'] else []
+ elif path=='repos/owner/repo/pulls' and method=='POST':
+  body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); save(); result={{'number':1}}
+ elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull()
+ elif '/compare/' in path and method=='GET': result={{'status':'behind' if path.split('/compare/')[1].startswith(base+'...') and s['needs_update'] else 'ahead'}}
+ elif '/commits/' in path and method=='GET':
+  rev=path.split('/commits/')[1]; parents={{updated:[head,base],changed:[updated],updated_again:[changed,base]}}.get(rev,[])
+  result={{'parents':[{{'sha':v}} for v in parents]}}
+ elif path.endswith('/update-branch') and method=='PUT':
+  body=json.load(sys.stdin); assert body['expected_head_sha']==s['head']; s['updates']+=1; s['needs_update']=False
+  if mode==4: save(); print('Unprocessable Entity (HTTP 422)',file=sys.stderr); sys.exit(1)
+  if s['head']==head: s['head']=updated
+  elif s['head']==changed: s['head']=updated_again
+  save(); result={{'message':'Successfully queued update'}}
+ elif path.endswith('/merge') and method=='PUT':
+  body=json.load(sys.stdin); assert body['sha']==s['head'] and body['merge_method']=='merge'
+  assert mode in (0,2), 'failed or cancelled CI must not merge'
+  assert not counter.exists(), 'merge was repeated'; counter.write_text('1')
+  s['merged']=True; save(); subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged]); result={{'merged':True,'sha':merged}}
+ else: raise Exception((method,path))
 print(json.dumps(result))
 "##,
             state = state.to_string_lossy(),
             count = count.to_string_lossy(),
+            trace = trace.to_string_lossy(),
             bare = bare.to_string_lossy(),
-            failure = if mode == 1 { "True" } else { "False" },
-            delayed = if mode == 2 { "True" } else { "False" },
-            immediate = if mode == 3 { "True" } else { "False" }
         ),
     );
     executable(
@@ -192,7 +205,7 @@ print(json.dumps(result))
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    let stand = if mode == 1 {
+    let stand = if matches!(mode, 1 | 3 | 4 | 5) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -223,9 +236,6 @@ print(json.dumps(result))
     } else {
         None
     };
-    if mode == 2 {
-        fs::write(root.join("builtin-delayed"), "").unwrap();
-    }
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
@@ -259,75 +269,6 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if mode == 3 {
-        let marker = w.store.join("landing-github-enqueue.json");
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let confirmed = fs::read(&marker)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-                .is_some_and(|item| item["entry"] == "Q");
-            if confirmed {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "enqueue response was not recorded"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        std::thread::sleep(Duration::from_secs(5));
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        assert_eq!(
-            db.query_row(
-                "SELECT count(*) FROM landing_install_fence WHERE task='ws-request-task'",
-                [],
-                |r| r.get::<_, i64>(0)
-            )
-            .unwrap(),
-            1
-        );
-        let view = w.show();
-        let task = view["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["id"] == "ws-request-task")
-            .unwrap();
-        assert_eq!(task["state"]["phase"], "reported");
-        assert_eq!(fs::read_to_string(count).unwrap(), "1");
-        return;
-    }
-    if mode == 2 {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !count.exists() {
-            assert!(Instant::now() < deadline, "enqueue was not attempted");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        std::thread::sleep(Duration::from_secs(3));
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        let fenced = || {
-            db.query_row(
-                "SELECT count(*) FROM landing_install_fence WHERE task='ws-request-task'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .unwrap_or(0)
-        };
-        assert_eq!(
-            fenced(),
-            1,
-            "unrelated removal must not release the uncertain enqueue fence"
-        );
-        assert_eq!(
-            w.show()["journal"]["tasks"][0]["state"]["phase"],
-            "reported"
-        );
-        std::thread::sleep(Duration::from_secs(4));
-        assert_eq!(fenced(), 1, "delayed remote enqueue must remain fenced");
-        assert_eq!(fs::read_to_string(count).unwrap(), "1");
-        return;
-    }
     if let Some(stand) = stand {
         let (_, record) = worker_record(&stand, "ws-request-task");
         assert_eq!(record["resume_commit"], head);
@@ -353,10 +294,10 @@ print(json.dumps(result))
         let view = w.show();
         let task = &view["journal"]["tasks"][0];
         assert_worker_taken(task, &name);
-        assert_eq!(fs::read_to_string(count).unwrap(), "1");
+        assert!(!count.exists(), "failed CI must not merge");
         return;
     }
-    let deadline = Instant::now() + Duration::from_secs(75);
+    let deadline = Instant::now() + Duration::from_secs(180);
     while fs::read_to_string(w.store.join("runtime/current/revision"))
         .ok()
         .as_deref()
@@ -364,12 +305,27 @@ print(json.dumps(result))
     {
         assert!(
             Instant::now() < deadline,
-            "builtin did not install; state {:?}",
-            fs::read_to_string(&state)
+            "builtin did not install; state {:?}; trace {:?}",
+            fs::read_to_string(&state),
+            fs::read_to_string(&trace)
         );
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(fs::read_to_string(count).unwrap(), "1");
+    let observed: serde_json::Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert!(
+        observed["updates"].as_u64().unwrap() >= 1,
+        "PR must be updated before merge"
+    );
+    if mode == 2 {
+        assert!(
+            observed["updates"].as_u64().unwrap() >= 2,
+            "head change must restart update"
+        );
+        assert_eq!(observed["head"], updated_again);
+    } else {
+        assert_eq!(observed["head"], updated);
+    }
     let view = w.show();
     let tasks = view["journal"]["tasks"].as_array().unwrap();
     assert_eq!(
@@ -395,21 +351,31 @@ print(json.dumps(result))
 }
 
 #[test]
-fn builtin_provider_publishes_enqueues_and_installs_the_verified_merge() {
+fn builtin_provider_updates_checks_exact_sha_merges_and_installs() {
     builtin_provider_flow(0);
 }
 
 #[test]
-fn builtin_queue_failure_restarts_and_takes_the_same_reported_work() {
+fn builtin_ci_failure_restarts_and_takes_the_same_reported_work() {
     builtin_provider_flow(1);
 }
 
 #[test]
-fn delayed_enqueue_and_unrelated_removal_keep_the_task_fenced() {
+fn changed_head_restarts_update_before_merge() {
     builtin_provider_flow(2);
 }
 
 #[test]
-fn confirmed_entry_removed_before_observation_stays_unknown() {
+fn builtin_cancelled_ci_restarts_the_same_reported_work() {
     builtin_provider_flow(3);
+}
+
+#[test]
+fn builtin_rejected_update_restarts_the_same_reported_work() {
+    builtin_provider_flow(4);
+}
+
+#[test]
+fn builtin_conflict_restarts_the_same_reported_work() {
+    builtin_provider_flow(5);
 }
