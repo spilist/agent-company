@@ -3,6 +3,14 @@ import Translate
 
 namespace AcDelivery
 
+/-- A debt gate may block only while the advertised escape command is available. -/
+def debtGate (owed escape : Bool) : Bool := owed && escape
+
+theorem a_block_has_an_executable_escape (owed escape : Bool)
+    (blocked : debtGate owed escape = true) : escape = true := by
+  simp [debtGate] at blocked
+  exact blocked.2
+
 /-- A conversation is due when a non-automated author wrote unread input (`direct`) or its
 oldest unread input has waited at least the conversation's hold. -/
 def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
@@ -354,6 +362,7 @@ rust_module rules where
   emit_fn batch
   emit_fn hooked
   emit_fn momentary
+  emit_fn debtGate
   emit_fn granted
   emit_fn reserve
   emit_fn channelNote

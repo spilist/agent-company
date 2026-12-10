@@ -24,12 +24,24 @@ fn hook(w: &Workspace, name: &str, more: Value) -> Child {
     event.as_object_mut().unwrap().extend(more);
     let mut ac = Command::new(env!("CARGO_BIN_EXE_ac"));
     ac.args(["conversations", "context-hook", "claude"]);
+    let bin = w.directory.path().join("hook-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let installed = bin.join("ac");
+    if !installed.exists() {
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &installed).unwrap();
+    }
+    ac.env("PATH", &bin);
     ac.env("XDG_RUNTIME_DIR", w.directory.path().join("run"));
     feed(ac.env("HOME", w.directory.path()), &event.to_string())
 }
 
 fn quiet(w: &Workspace, name: &str, more: Value, why: &str) {
     assert_eq!(said(hook(w, name, more)), "", "{why}");
+}
+
+fn warned(w: &Workspace, name: &str, more: Value, text: &str) {
+    let output: Value = serde_json::from_str(&said(hook(w, name, more))).unwrap();
+    assert!(output["systemMessage"].as_str().unwrap().contains(text));
 }
 
 fn handed(w: &Workspace) -> String {
@@ -240,6 +252,43 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         &w,
         "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='request'",
     );
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read"}),
+        "installation grace applies to old debt",
+    );
+    let installed = std::fs::OpenOptions::new()
+        .write(true)
+        .open(w.store.join("reply-hook-installed"))
+        .unwrap();
+    installed
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(181))
+        .unwrap();
+    // A legacy executable at the exact PATH name must not strand the session.
+    let path_ac = w.directory.path().join("hook-bin/ac");
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink("/bin/false", &path_ac).unwrap();
+    warned(&w, "Stop", json!({}), "ac on PATH");
+    warned(&w, "PreToolUse", json!({"tool_name":"Read"}), "ac on PATH");
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &path_ac).unwrap();
+    let routes = w
+        .directory
+        .path()
+        .join("run/agent-company/replies")
+        .join(&thread);
+    let route = std::fs::read_dir(&routes)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let route_saved = std::fs::read(&route).unwrap();
+    std::fs::remove_file(&route).unwrap();
+    warned(&w, "PreToolUse", json!({"tool_name":"Read"}), "reply route");
+    warned(&w, "Stop", json!({}), "reply route");
+    std::fs::write(route, route_saved).unwrap();
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",
@@ -247,6 +296,12 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     )))
     .unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    for _ in 0..2 {
+        let response: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+        assert_eq!(response["decision"], "block");
+    }
+    warned(&w, "Stop", json!({}), "Stop limit reached");
+    warned(&w, "Stop", json!({}), "Stop limit reached");
     quiet(
         &w,
         "PreToolUse",
@@ -302,10 +357,12 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let credential = w.credential("worker-a");
     let saved = credential.with_extension("saved");
     std::fs::rename(&credential, &saved).unwrap();
-    let unavailable: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
-    assert_eq!(unavailable["decision"], "block");
-    let denied: Value =
-        serde_json::from_str(&said(hook(&w, "PreToolUse", json!({"tool_name":"Read"})))).unwrap();
-    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    warned(&w, "Stop", json!({}), "credential is unavailable");
+    warned(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read"}),
+        "credential is unavailable",
+    );
     std::fs::rename(saved, credential).unwrap();
 }

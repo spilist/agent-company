@@ -278,6 +278,13 @@ pub fn momentary(subagent: bool) -> bool {
     !subagent
 }
 
+/// A debt gate may block only while the advertised escape command is available.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn debt_gate(owed: bool, escape: bool) -> bool {
+    owed && escape
+}
+
 /// A claim, typed or by hook, is granted to the registered session with unread input and no
 /// attempt in flight.
 #[rustfmt::skip]
@@ -383,6 +390,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
         "hooked" => hooked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "momentary" => momentary(Case::read(&args[0])).show(),
+        "debt_gate" => debt_gate(Case::read(&args[0]), Case::read(&args[1])).show(),
         "granted" => granted(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "reserve" => reserve(Case::read(&args[0])).show(),
         "channel_note" => channel_note(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

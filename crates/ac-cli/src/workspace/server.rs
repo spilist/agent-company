@@ -63,6 +63,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }
     let _writer = storage::writer_lock(root)?;
     store::initialize(root)?;
+    let installed = root.join("reply-hook-installed");
+    if !installed.exists() {
+        std::fs::write(installed, b"reply hook installed\n")?;
+    }
     super::credentials::key(root, None)?;
     super::credentials::key(root, Some("administration"))?;
     let state = Arc::new(App {
