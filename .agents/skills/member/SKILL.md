@@ -34,6 +34,7 @@ Write each request as a file in `.worker/` and send it with `AC workspace apply 
 1. `take` the task; `result.key` of its receipt is your sortie.
 2. Before any work, one `comment` on the task's thread: what you will do, why that moves the goal, and what done will look like for each condition.
 3. Before building, have one fresh subagent read the commander's original words that the task quotes or cites (read them from `show`, not from the requirements' paraphrase) beside your plan, and say where the plan departs from what he said; fix the plan or put the departure on the thread.
+   A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
 
 When the task cannot be taken, comment why and stop.
 
