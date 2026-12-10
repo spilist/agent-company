@@ -63,6 +63,16 @@ Issue commands require an authenticated `gh` and an explicit repository; retain 
 
 The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `make workspace-view` to build its SvelteKit assets.
 
+## Looking at the installed build
+
+After `make upgrade` (land), main photographs the installed build before the commander sees it:
+
+```sh
+ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
+```
+
+The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`). The production store and the production service are never written or restarted. Run it from the ac checkout after `make web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/look.mjs`.
+
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
 
 The [structure view](../web/Structure.md) renders the company vocabulary as standalone HTML; `ac company --help` describes its read-only projection.

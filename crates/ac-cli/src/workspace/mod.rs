@@ -31,6 +31,7 @@ mod images;
 mod landing;
 mod lifecycle;
 mod links;
+pub mod look;
 mod operations;
 mod owed;
 mod partition;
@@ -100,6 +101,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace upgrade --help
+       ac workspace look --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
        ac workspace source-inventory STORE [grants|commissions:ROWID]
@@ -173,6 +175,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["watch", tail @ ..] => watch::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
+        ["look", "--help" | "-h"] => println!("{}", look::HELP),
+        ["look", tail @ ..] => look::run(tail)?,
         ["landing-github-provider"] => landing::github_provider::run()?,
         ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
             Path::new(store),

@@ -89,11 +89,11 @@
   sup { font-size: var(--fs-meta); color: var(--need); font-weight: 700; }
   .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { width: 44px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
+    .side { width: 46px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .side:not(.menu) .find, .side:not(.menu) .list { display: none; }
     .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; margin-top: auto; }
     .side:not(.menu) .toolbar { padding: 4px 0; }
-    .toolbar button { min-width: 42px; padding: 0; }
+    .toolbar button { min-width: var(--tap); padding: 0; }
     .wide { display: none; }
     .narrow { display: inline-block; }
     .side.menu { position: fixed; inset: var(--workspace-top, 0px) 0 0; width: auto; z-index: 30; }

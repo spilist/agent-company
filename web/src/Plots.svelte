@@ -59,7 +59,7 @@
   .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; align-items: center; }
   .conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-top: 10px; }
-  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
+  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: var(--tap); padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
   .note b, .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note span { color: var(--dim); }
   .note.attention { border-color: var(--need); color: var(--need); }

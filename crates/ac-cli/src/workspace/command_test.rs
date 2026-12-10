@@ -960,3 +960,6 @@ mod upgrade_test;
 
 #[path = "command_test/terminal.rs"]
 mod terminal;
+
+#[path = "command_test/look.rs"]
+mod look;
