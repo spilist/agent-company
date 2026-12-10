@@ -34,6 +34,172 @@ pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
         )
         .optional()?)
 }
+
+fn comment_body(db: &Connection, id: &str) -> Result<String> {
+    let body: String = db.query_row(
+        "SELECT COALESCE((SELECT a.body FROM workspace_amendments a WHERE a.comment=?1 ORDER BY a.sequence DESC LIMIT 1), body) FROM workspace_comments WHERE id=?1",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(body)
+}
+
+pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::DecisionMade>> {
+    let mut stmt = db.prepare(
+        "SELECT q.id, a.id FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id WHERE q.thread=?1 ORDER BY q.sequence",
+    )?;
+    let rows = stmt
+        .query_map([thread], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = Vec::new();
+    for (question, answer) in rows {
+        out.push(types::DecisionMade {
+            thread: thread.into(),
+            question_body: comment_body(db, &question)?,
+            answer_body: comment_body(db, &answer)?,
+            question,
+            answer,
+        });
+    }
+    Ok(out)
+}
+
+pub fn strip_decisions_section(markdown: &str) -> String {
+    let mut kept = Vec::new();
+    let mut skipping = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim_end();
+        if trimmed == "## Decisions Made" || trimmed == "## Decisions made" {
+            skipping = true;
+            continue;
+        }
+        if skipping && trimmed.starts_with("## ") {
+            skipping = false;
+        }
+        if !skipping {
+            kept.push(line);
+        }
+    }
+    let mut joined = kept.join("\n");
+    while joined.ends_with('\n') {
+        joined.pop();
+    }
+    if joined.is_empty() {
+        "No conclusion stated.".to_owned()
+    } else {
+        joined
+    }
+}
+
+pub fn canonical_appendix(thread: &str, decisions: &[types::DecisionMade]) -> String {
+    if decisions.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n\n## Decisions Made\n");
+    for decision in decisions {
+        out.push_str(&format!("\n### {}\n\n", decision.question));
+        out.push_str(&format!("Question: {}\n\n", decision.question_body.trim()));
+        out.push_str(&format!("Answered: {}\n\n", decision.answer_body.trim()));
+        out.push_str(&format!(
+            "Source: thread {} · question {} · answer {}\n",
+            thread, decision.question, decision.answer
+        ));
+    }
+    out
+}
+
+pub fn with_decisions_appendix(
+    markdown: &str,
+    thread: &str,
+    decisions: &[types::DecisionMade],
+) -> String {
+    let stripped = strip_decisions_section(markdown);
+    stripped + &canonical_appendix(thread, decisions)
+}
+
+pub fn decisions_complete(content: &str, decisions: &[types::DecisionMade]) -> bool {
+    if decisions.is_empty() {
+        return true;
+    }
+    let Some(pos) = content.find("## Decisions Made") else {
+        return false;
+    };
+    let section = &content[pos..];
+    let section_present = generated::decisions_section_required(true);
+    let all_listed = decisions
+        .iter()
+        .all(|decision| section.contains(&decision.question) && section.contains(&decision.answer));
+    generated::decisions_ready(section_present, all_listed)
+}
+
+pub fn dismissed(db: &Connection, thread: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_wiki_dismissals WHERE thread=?1)",
+        [thread],
+        |row| row.get::<_, bool>(0),
+    )?)
+}
+
+pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE thread=?1 AND kind='resolved')",
+        [thread],
+        |row| row.get::<_, bool>(0),
+    )?)
+}
+
+pub fn completed(db: &Connection, thread: &str) -> Result<bool> {
+    match threads::target(db, thread)? {
+        Target::Task { id } => {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            Ok(task.state.phase == Phase::Accepted || resolved(db, thread)?)
+        }
+        _ => resolved(db, thread),
+    }
+}
+
+pub fn owner(db: &Connection, thread: &str) -> Result<String> {
+    match threads::target(db, thread)? {
+        Target::Task { id } => {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+            let consumer = task.requirements().consumer.clone();
+            if consumer.trim().is_empty() {
+                Ok("main".into())
+            } else {
+                Ok(consumer)
+            }
+        }
+        _ => Ok("main".into()),
+    }
+}
+
+pub fn current_proposal_exists(db: &Connection, thread: &str) -> Result<bool> {
+    let proposals: Vec<Proposal> = journal::store::query(
+        db,
+        "SELECT document FROM workspace_proposals WHERE thread=?1 ORDER BY sequence",
+        [thread],
+    )?;
+    for proposal in &proposals {
+        let is_current = current(
+            db,
+            thread,
+            proposal.basis.as_ref(),
+            standing(proposal.progress),
+        )? && covered(db, thread, proposal.basis.as_ref())?
+            && proposal
+                .basis
+                .as_ref()
+                .is_some_and(|b| head(db, thread).is_ok_and(|h| h == b.previous));
+        if is_current {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 pub fn standing(progress: bool) -> Standing {
     if progress {
         Standing::Progress
@@ -138,6 +304,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
                 .as_ref()
                 .is_some_and(|b| head(db, thread).is_ok_and(|h| h == b.previous));
             facts.reviewed = reviews::ready(db, &p)?;
+            facts.decisions = decisions_complete(&p.content, &decisions_for(db, thread)?);
         }
         _ => (),
     }
@@ -177,8 +344,10 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             };
             let progress = proposed_standing(db, thread)? == Standing::Progress;
             let metadata = json!({"thread":thread,"basis":basis,"proposal":request.key,"author":request.actor,"assessment":assessment,"standing":if progress {"progress"} else {"settled"}});
+            let canonical_markdown =
+                with_decisions_appendix(markdown, thread, &decisions_for(db, thread)?);
             let content = format!(
-                "---\n{}\n---\n\n{markdown}",
+                "---\n{}\n---\n\n{canonical_markdown}",
                 serde_json::to_string_pretty(&metadata)?
             );
             let proposal = Proposal {
@@ -236,6 +405,15 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             Ok(
                 json!({"publication":publication.id,"path":publication.path,"digest":publication.digest}),
             )
+        }
+        Command::Dismiss { thread, reason } => {
+            nonblank(reason, "Dismissal reason")?;
+            threads::target(db, thread)?;
+            db.execute(
+                "INSERT INTO workspace_wiki_dismissals(thread,reason,actor,recorded_at) VALUES (?1,?2,?3,?4) ON CONFLICT(thread) DO UPDATE SET reason=excluded.reason,actor=excluded.actor,recorded_at=excluded.recorded_at",
+                params![thread, reason, request.actor, at],
+            )?;
+            Ok(json!({"thread":thread,"dismissed":true}))
         }
         _ => Err("A wiki operation is required".into()),
     }

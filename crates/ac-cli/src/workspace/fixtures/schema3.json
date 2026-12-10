@@ -116,7 +116,9 @@
           "  Original legacy request.\nPreserve every byte.  ",
           "2026-12-05T09:54:58.295Z",
           "{\"id\":\"original\",\"timestamp\":\"2026-12-05T09:54:58.295Z\",\"kind\":\"message\",\"role\":\"user\",\"origin\":\"ac.workspace\",\"content\":[{\"text\":\"  Original legacy request.\\nPreserve every byte.  \",\"type\":\"text\"}],\"record\":{\"actor\":\"commander\",\"body\":\"  Original legacy request.\\nPreserve every byte.  \",\"parent\":\"ws-original-task\",\"provider\":\"ac.workspace\"}}",
-          "6ecb611ce0df8e5494f1e9b05350604ec74d7cc45206e2560c9522996fa266b4"
+          "6ecb611ce0df8e5494f1e9b05350604ec74d7cc45206e2560c9522996fa266b4",
+          null,
+          null
         ]
       ]
     },

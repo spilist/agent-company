@@ -327,6 +327,15 @@ structure Thread where
   /-- Unread input awaits the conversation's receiver. -/
   pending : Bool
 
+/-- Whether a completed conversation owes its conclusion wiki: completed, not published and not dismissed. -/
+def wikiOutstanding (completed published dismissed : Bool) : Bool := completed && !published && !dismissed
+/-- Whether a new proposal is needed: outstanding without a current proposal; this only hides the action. -/
+def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
+theorem an_outstanding_wiki_is_cleared_by_publication (completed dismissed : Bool) : wikiOutstanding completed true dismissed = false := by simp [wikiOutstanding]
+theorem an_outstanding_wiki_is_cleared_by_dismissal (completed published : Bool) : wikiOutstanding completed published true = false := by simp [wikiOutstanding]
+theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
+theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
+
 def assessing (t : Thread) : Bool := t.phase == some .reported && t.consumer
 
 def status (t : Thread) : Status :=
@@ -389,6 +398,8 @@ theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
+/-- The words an owed wiki is listed with. -/
+def wikiOwedLabel (owner : String) (proposed : Bool) : String := "Wiki owed · owner: " ++ owner ++ (if proposed then " · proposal exists" else " · proposal needed")
 
 /-- The words a goal's work is listed with. A question the viewer must answer replaces them, and
 another unsettled question comes before them; reported work awaits its judge. -/
@@ -451,6 +462,51 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
+/-- Whether a comment may name a report: only when it names one, that report exists, and it
+belongs to the same work the comment's conversation is about. An unbound comment is allowed. -/
+def reportBound (hasReport found sameWork : Bool) : Bool :=
+  !hasReport || (found && sameWork)
+
+theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
+    reportBound false found sameWork = true := by simp [reportBound]
+
+theorem a_named_report_binds_exactly_with_an_existing_same_work_report
+    (found sameWork : Bool) :
+    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
+
+/-- How a report card's preview reads: nothing recorded for that commit, the preview service
+cannot answer, or the preview address of that report's own commit. The first two carry no
+address, so they cannot show another commit's screen or an earlier success. The web client
+draws this; Rust has no enforcement point for it, so it is not emitted. -/
+inductive Preview where
+  | none | failed | ready
+  deriving Repr, DecidableEq
+
+/-- The preview of a report follows from that report alone: no commit means no preview, a
+commit that cannot be reached through the file screen fails visibly, and a reachable commit
+opens its own preview. It never borrows another commit's preview. -/
+def previewOf (hasCommit filesBase : Bool) : Preview :=
+  if !hasCommit then .none
+  else if !filesBase then .failed
+  else .ready
+
+/-- The preview address for a report: the file screen with exactly that report's commit. -/
+def previewUrl (base commit : String) : String := base ++ "?commit=" ++ commit
+
+theorem a_report_without_a_commit_has_no_preview (filesBase : Bool) :
+    previewOf false filesBase = .none := by simp [previewOf]
+
+theorem a_commit_without_a_file_screen_fails_rather_than_shows_another_screen (filesBase : Bool)
+    (h : filesBase = false) : previewOf true filesBase = .failed := by simp [previewOf, h]
+
+theorem a_reachable_commit_previews_its_own_address (base commit : String) :
+    previewOf true true = .ready ∧ previewUrl base commit = base ++ "?commit=" ++ commit := by
+  simp [previewOf, previewUrl]
+
+theorem a_failed_or_missing_preview_never_opens_an_address (hasCommit filesBase : Bool)
+    (h : previewOf hasCommit filesBase ≠ .ready) :
+    previewOf hasCommit filesBase = .none ∨ previewOf hasCommit filesBase = .failed := by
+  cases hasCommit <;> cases filesBase <;> simp [previewOf] at h ⊢ <;> simp [h]
 /-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
 def offerable (idle free ready taken held predecessor : Bool) : Bool :=
   idle && free && ready && !taken && !held && !predecessor
@@ -492,17 +548,21 @@ rust_module rules where
   emit_fn untouched
   emit_type Status
   emit_type Thread
+  emit_fn wikiOutstanding
+  emit_fn needsNewProposal
   emit_fn assessing
   emit_fn status
   emit_fn needsMe
   emit_fn alsoNeedsMe
   emit_fn phaseLabel
+  emit_fn wikiOwedLabel
   emit_fn workLabel
   emit_fn Status.name
   emit_fn Status.label
   emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn mark
   emit_fn urgency
+  emit_fn reportBound
   emit_fn offerable
   emit_fn idleSeconds
 
