@@ -9,6 +9,7 @@
   import Sidebar from '../Sidebar.svelte';
   import Decisions from '../Decisions.svelte';
   import Links from '../Links.svelte';
+  import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
@@ -56,6 +57,7 @@
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
   let showCompany = $state(false);
+  let filesRepo = $state('');
   let settings = $state<AppSettings>(loadLocalSettings());
   function updateSettings(next: AppSettings) { settings = next; saveLocalSettings(next); if (data?.overlord) void pushSettingsToHosts([data.overlord], next); }
   let wipLimit = $state<number>();
@@ -280,6 +282,7 @@
     <div hidden={needsLogin} class="frame" class:collapsed>
     <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
+      {#if repo && repository?.checkout && data.actor === 'commander'}<button onclick={() => filesRepo = repo}>Files</button>{/if}
       {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
@@ -295,6 +298,7 @@
         <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>
+    {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} onclose={() => filesRepo = ''} />{/if}
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {close} {open} {visit} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>

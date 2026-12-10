@@ -1,0 +1,67 @@
+<script lang="ts">
+  // Read-only adaptation of the pinned overlord FileDrawer and Preview.
+  import { parentDir, parseFileEntries, type FileEntry } from '../../vendor/overlord/web/src/file-drawer';
+  let { root, repo, token, onclose }: { root: string; repo: string; token: string; onclose: () => void } = $props();
+  let dir = $state(''), search = $state(''), entries = $state<FileEntry[]>([]), error = $state(''), loading = $state(false);
+  let path = $state(''), content = $state('');
+  let seq = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  async function request(name: string, params: Record<string, string>) {
+    const query = new URLSearchParams({ repo, ...params });
+    const response = await fetch(`${root.replace(/\/$/, '')}/api/${name}?${query}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Unable to read files (${response.status}).`);
+    return await response.json() as Record<string, unknown>;
+  }
+  async function loadFiles(next: string, q: string) {
+    const current = ++seq; loading = true; error = '';
+    try {
+      const result = await request('repo-files', { dir: next, q });
+      if (seq === current) { dir = String(result.dir ?? ''); entries = parseFileEntries(result.entries); }
+    } catch (cause) { if (seq === current) error = cause instanceof Error ? cause.message : String(cause); }
+    finally { if (seq === current) loading = false; }
+  }
+  async function openFile(next: string) {
+    clearTimeout(timer); const current = ++seq; path = next; content = ''; error = ''; loading = true;
+    try { const result = await request('repo-file', { path: next }); if (seq === current) content = String(result.text ?? ''); }
+    catch (cause) { if (seq === current) error = cause instanceof Error ? cause.message : String(cause); }
+    finally { if (seq === current) loading = false; }
+  }
+  function browse(next: string) { clearTimeout(timer); search = ''; void loadFiles(next, ''); }
+  function find(value: string) { search = value; clearTimeout(timer); timer = setTimeout(() => void loadFiles(dir, search), 180); }
+  $effect(() => { void loadFiles('', ''); return () => { seq++; clearTimeout(timer); }; });
+</script>
+
+<div class="file-preview drawer" role="dialog" aria-label="Project files" aria-modal="true" tabindex="-1">
+  {#if path}
+    <header><span class="file-name">{path}</span></header>
+    <div class="file-body preview">
+      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else}<pre>{content}</pre>{/if}
+    </div>
+    <footer><button type="button" onclick={() => { path = ''; browse(dir); }}>← Back</button><span class="file-name">{path}</span><button type="button" aria-label="Close files" onclick={onclose}>✕</button></footer>
+  {:else}
+    <div class="file-body drawer-list"><div class="drawer-items">
+      {#if !search && dir}<button type="button" class="drawer-row row-main dir-up" onclick={() => browse(parentDir(dir))}><span class="dir-ic">↩</span><span class="row-path">.. ({dir})</span></button>{/if}
+      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else if entries.length === 0}<p class="drawer-empty">No files found.</p>{:else}
+        {#each entries as entry (entry.path)}
+          {#if entry.is_dir}<button type="button" class="drawer-row row-main" onclick={() => browse(entry.rel)}><span class="dir-ic">▸</span><span class="row-path">{entry.name}/</span></button>
+          {:else}<button type="button" class="drawer-row row-main" class:muted={!entry.previewable} disabled={!entry.previewable} onclick={() => void openFile(entry.path)}><span class="file-ic">·</span><span class="row-path" title={entry.rel}>{search ? entry.rel : entry.name}</span></button>{/if}
+        {/each}
+      {/if}
+    </div></div>
+    <div class="search-bar"><input type="search" aria-label="Filter this folder" placeholder="Filter this folder…" value={search} oninput={e => find(e.currentTarget.value)} /></div>
+    <footer><span class="file-name">Files · {repo}</span><button type="button" aria-label="Refresh files" onclick={() => void loadFiles(dir, search)}>↻</button><button type="button" aria-label="Close files" onclick={onclose}>✕</button></footer>
+  {/if}
+</div>
+
+<style>
+  .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: min(560px, 100vw); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); }
+  header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; }
+  .drawer-list { flex-direction: column; padding: 6px 0; }.drawer-items { margin-top: auto; display: flex; flex-direction: column; width: 100%; }
+  .drawer-empty { margin: 0; padding: 20px 14px; color: var(--dim); }.drawer-row { flex: none; display: flex; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
+  .row-main { width: 100%; gap: 8px; padding: 6px 12px; text-align: left; color: var(--fg); background: none; font: var(--fs-ui) var(--mono); }.row-main:active { background: var(--row); }.row-main.muted { color: var(--dim); opacity: .55; }
+  .row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.dir-ic { flex: none; width: 14px; color: var(--work); }.file-ic { flex: none; width: 14px; color: var(--dim); text-align: center; }.dir-up { color: var(--dim); }
+  .search-bar { flex: none; padding: 8px 10px; border-top: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
+  footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }footer button { min-height: 44px; padding: 0 10px; }
+  pre { flex: 1; margin: 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--fs-ui)/1.5 var(--mono); }
+</style>

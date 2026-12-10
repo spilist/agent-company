@@ -24,6 +24,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod drafts;
 pub(super) mod identity;
+mod repo_files;
 mod sidebar;
 
 struct App {
@@ -115,6 +116,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/sidebar", get(sidebar::snapshot))
+        .route("/repo-files", get(repo_files::list))
+        .route("/repo-file", get(repo_files::read))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
