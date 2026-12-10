@@ -21,7 +21,7 @@ use serde::Serialize;
 pub const PARTIAL_MARKERS: [&str; 3] = ["부분", "미완", "미충족"];
 
 /// An RFC 3339 UTC stamp like `2026-12-10T13:58:34.510Z` as seconds since the epoch.
-fn seconds(at: &str) -> Option<i64> {
+pub(crate) fn seconds(at: &str) -> Option<i64> {
     let (date, time) = at.split_once('T')?;
     let mut days = date.split('-');
     let year: i64 = days.next()?.parse().ok()?;

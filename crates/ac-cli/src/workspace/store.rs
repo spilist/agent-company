@@ -18,6 +18,12 @@ pub fn initialize(root: &Path) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    // The first retro follows the first scheduled KST time after install, so
+    // the install time is fixed here, before the controller starts ticking.
+    tx.execute(
+        "UPDATE workspace_settings SET value=CAST(strftime('%s','now') AS INTEGER) WHERE key='retro_install_unix' AND value=0",
+        [],
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -236,8 +242,25 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;
-    let boards = super::board::boards(&journal, &threads, &goals, &conditions, &repositories);
+    let retro_threads = super::retro::thread_ids(&tx)?;
+    let boards = super::board::boards(
+        &journal,
+        &threads,
+        &goals,
+        &conditions,
+        &repositories,
+        &retro_threads,
+    );
     let stats = super::stats::project(&journal);
+    let mut hold_details = std::collections::HashMap::new();
+    for thread in &threads {
+        if let super::types::Target::Task { id } = &thread.thread.target
+            && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
+        {
+            hold_details.insert(id.clone(), detail);
+        }
+    }
+    let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -254,6 +277,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         links,
         repositories,
         stats,
+        schedules: super::schedule::project(&tx)?,
         journal,
         sessions,
         threads,
@@ -269,6 +293,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
+        idle_offer,
+        retro: super::retro::view(&tx)?,
     })
 }
 
@@ -278,6 +304,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let conditions = serde_json::to_string(&super::readings::all(&tx)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
+    let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -292,7 +319,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{files:?}").as_bytes(),
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{files:?}").as_bytes(),
     ))
 }
 
