@@ -434,7 +434,7 @@ mod hook;
 mod idle;
 
 #[test]
-fn upgrade_delivers_the_missed_main_message_but_not_the_one_the_worker_read() {
+fn upgrade_delivers_the_missed_commander_message_but_not_own_messages() {
     let (mut w, stand, thread) = started(vec![]);
     w.apply("register-b", "commander", json!({"operation":"register","session":"worker-b","engine":"codex","provider_session":"fixture-b","label":"worker-b"}));
     for id in ["worker-a", "worker-b"] {
@@ -482,6 +482,7 @@ fn upgrade_delivers_the_missed_main_message_but_not_the_one_the_worker_read() {
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     let delivered = stand.post(200, 0);
     let text = delivered["text"].as_str().unwrap();
-    assert!(text.contains("Missed by worker"), "{text}");
+    assert!(text.contains("First line"), "{text}");
+    assert!(!text.contains("Missed by worker"), "{text}");
     assert!(!text.contains("Already seen by worker"), "{text}");
 }
