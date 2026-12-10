@@ -17,7 +17,7 @@ pub enum Decision {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decide(current: bool, previous: bool, covered: bool, authorized: bool, reviewed: bool, file: File) -> Decision {
     if (((current && previous) && covered) && authorized) && reviewed {
         match file {
@@ -39,7 +39,7 @@ pub enum Standing {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn standing_of(accepted: bool) -> Standing {
     if accepted {
         Standing::Settled
@@ -51,7 +51,7 @@ pub fn standing_of(accepted: bool) -> Standing {
 /// The task facts a conclusion's basis needs: a settled one an accepted task and its delivered
 /// report, one in progress a task that is neither accepted nor cancelled.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn task_holds(standing: Standing, accepted: bool, cancelled: bool, reported: bool) -> bool {
     match standing {
         Standing::Settled => accepted && reported,
@@ -72,7 +72,7 @@ pub enum Reading {
 /// `file` is `none` when the file could not be observed; `covered` says the adoption recorded
 /// the conversation it covered.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reading(current: bool, file: Option<File>, covered: bool) -> Reading {
     if current {
         Reading::Verified
@@ -86,7 +86,7 @@ pub fn reading(current: bool, file: Option<File>, covered: bool) -> Reading {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn file_word(x: File) -> String {
     match x {
         File::Missing => "missing".to_owned(),
@@ -96,7 +96,7 @@ pub fn file_word(x: File) -> String {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reading_label(x: Reading) -> String {
     match x {
         Reading::Verified => "Current · verified".to_owned(),
@@ -113,7 +113,7 @@ pub fn reading_label(x: Reading) -> String {
 
 /// What a conclusion in progress is read as before the label it would have once settled.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn standing_tag(x: Standing) -> String {
     match x {
         Standing::Settled => "".to_owned(),
@@ -123,14 +123,14 @@ pub fn standing_tag(x: Standing) -> String {
 
 /// The words an adopted conclusion is shown with.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn conclusion_label(standing: Standing, current: bool, file: Option<File>, covered: bool) -> String {
     [standing_tag(standing), reading_label(reading(current, file, covered))].concat()
 }
 
 /// A proposal is offered for adoption only on its current basis and with its required critique.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn proposal_label(standing: Standing, current: bool, ready: bool) -> String {
     [standing_tag(standing), (if !current {
         "Historical proposal".to_owned()
@@ -143,7 +143,7 @@ pub fn proposal_label(standing: Standing, current: bool, ready: bool) -> String 
 
 /// `required` is the number of independent critiques the proposal selected, if it recorded one.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn critique_label(required: Option<u64>, ready: bool) -> String {
     if required == Some(0) {
         "Independent critique not selected".to_owned()
@@ -152,6 +152,24 @@ pub fn critique_label(required: Option<u64>, ready: bool) -> String {
     } else {
         "Required critique incomplete".to_owned()
     }
+}
+
+/// Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
+/// `hasAnswered` from the answered question·answer records on the thread.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decisions_section_required(has_answered: bool) -> bool {
+    has_answered
+}
+
+/// Whether the published page carries a complete Decisions Made section. Rust supplies both bools:
+/// `sectionPresent` says the frozen content holds the heading, `allAnsweredListed` says every answered
+/// question appears after it with its answer and source reference (containment is a heuristic, named as
+/// such, not a proof of sense). The server injects the canonical section, so a stub cannot pass.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn decisions_ready(section_present: bool, all_answered_listed: bool) -> bool {
+    section_present && all_answered_listed
 }
 
 #[cfg(test)]
@@ -251,6 +269,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "conclusion_label" => conclusion_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "proposal_label" => proposal_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "critique_label" => critique_label(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "decisions_section_required" => decisions_section_required(Case::read(&args[0])).show(),
+        "decisions_ready" => decisions_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,
     })
 }

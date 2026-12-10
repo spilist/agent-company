@@ -3,7 +3,7 @@ pub const RULES: &str = "Written text its author has not sent is a draft. A draf
 
 /// The most drafts one identity keeps; a draft holds at most one message's bytes.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn draft_limit() -> u64 {
     200
 }
@@ -20,7 +20,7 @@ pub enum Draft {
 
 /// A draft belongs to the identity that wrote it, and only that identity sees it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn mine(owner: &str, viewer: &str) -> bool {
     *owner == *viewer
 }
@@ -29,7 +29,7 @@ pub fn mine(owner: &str, viewer: &str) -> bool {
 /// requester wrote it, `expected` the revision the requester last read (zero for a new draft), `count`
 /// the drafts the requester keeps and `spent` whether a request was already recorded under the id.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn keep(stored: Option<u64>, own: bool, expected: u64, count: u64, spent: bool) -> Draft {
     match stored {
         Some(revision) => {
@@ -57,7 +57,7 @@ pub fn keep(stored: Option<u64>, own: bool, expected: u64, count: u64, spent: bo
 
 /// Removing a draft; one that is already gone stays gone.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn remove(stored: Option<u64>, own: bool, expected: u64) -> Draft {
     match stored {
         Some(revision) => {
@@ -76,7 +76,7 @@ pub fn remove(stored: Option<u64>, own: bool, expected: u64) -> Draft {
 /// Posting a message under a key. When the key names a draft, the draft leaves exactly as it is
 /// stored, by its own author; any other key posts as before.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn post(drafted: bool, own: bool, same: bool) -> Draft {
     if !drafted {
         Draft::Accepted
@@ -90,7 +90,7 @@ pub fn post(drafted: bool, own: bool, same: bool) -> Draft {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn draft_refusal(x: Draft) -> String {
     match x {
         Draft::Accepted => "".to_owned(),
@@ -113,7 +113,7 @@ pub enum Amending {
 /// A sent message takes a new text unless it answers a question, since work may already rest on
 /// that answer, or the text is blank or the one it has.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn amending(answer: bool, blank: bool, unchanged: bool) -> Amending {
     if answer {
         Amending::Answer
@@ -127,7 +127,7 @@ pub fn amending(answer: bool, blank: bool, unchanged: bool) -> Amending {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn amending_refusal(x: Amending) -> String {
     match x {
         Amending::Accepted => "".to_owned(),

@@ -9,7 +9,7 @@ pub enum Origin {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn classify(human: bool, internal: bool) -> Origin {
     if human {
         if internal {
@@ -25,7 +25,7 @@ pub fn classify(human: bool, internal: bool) -> Origin {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn permits_human_source(human: bool, internal: bool) -> bool {
     classify(human, internal) == Origin::Human
 }
@@ -58,7 +58,7 @@ pub enum Claim {
 
 /// What the delivery table records about an identity a row names.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn standing(table_read: bool, recorded: bool, same_session: bool) -> Standing {
     if !table_read {
         Standing::Uncertain
@@ -72,7 +72,7 @@ pub fn standing(table_read: bool, recorded: bool, same_session: bool) -> Standin
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn mention_claim(state: Standing, seen: bool) -> Claim {
     match state {
         Standing::Unrecorded => Claim::None,
@@ -89,7 +89,7 @@ pub fn mention_claim(state: Standing, seen: bool) -> Claim {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn merge(x: Claim, x_1: Claim) -> Claim {
     match (x, x_1) {
         (Claim::Doubtful, _) => Claim::Doubtful,
@@ -101,13 +101,13 @@ pub fn merge(x: Claim, x_1: Claim) -> Claim {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn marked(automated: bool, meta_row: bool, summary: bool, sidechain: bool, headless: bool) -> bool {
     (((automated || meta_row) || summary) || sidechain) || headless
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sender_of(person: bool, mark: bool, claim: Claim) -> Sender {
     match classify(person, mark || !(claim == Claim::None)) {
         Origin::Human => Sender::Person,
@@ -132,7 +132,7 @@ pub fn sender_of(person: bool, mark: bool, claim: Claim) -> Sender {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn counts(mark: bool, state: Standing) -> bool {
     !mark && (state == Standing::Claimed)
 }
@@ -151,19 +151,19 @@ pub struct Row {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn row_claim(seen: &[String], mentions: &[Mention]) -> Claim {
     mentions.iter().fold(Claim::None, |claim, m| merge(claim, mention_claim(m.standing, seen.iter().any(|candidate| *candidate == *(&m.delivery)))))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn row_sender(seen: &[String], row: &Row) -> Sender {
     sender_of(row.person, row.marked, row_claim(seen, &row.mentions))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn row_counted(row: &Row) -> Vec<String> {
     (&(&row.mentions).iter().filter(|&m| counts(row.marked, m.standing)).cloned().collect::<Vec<_>>()).iter().map(|x| x.delivery.to_owned()).collect::<Vec<_>>()
 }

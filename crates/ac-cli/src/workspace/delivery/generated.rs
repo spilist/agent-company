@@ -1,10 +1,10 @@
 // Generated from journal/spec/Delivery.lean.
-pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
+pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. Typing, work completion and knowledge incorporation are distinct.\n";
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn due(hold: u64, age: u64, direct: bool) -> bool {
     direct || (hold <= age)
 }
@@ -12,7 +12,7 @@ pub fn due(hold: u64, age: u64, direct: bool) -> bool {
 /// An author is automated when its session's engine is one of ac's own reporter kinds; every
 /// other engine is an agent, so a new agent needs no change here.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn automated(engine: &str) -> bool {
     (*engine == *(&"watch".to_owned())) || (*engine == *(&"systemd".to_owned()))
 }
@@ -20,14 +20,14 @@ pub fn automated(engine: &str) -> bool {
 /// A receiver gets its assigned conversation, and main also gets answers to questions it asked
 /// in any conversation. Acknowledgements still belong to the receiver.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn recipient_eligible(assigned: bool, main_answer: bool, returned_unread: bool) -> bool {
     (assigned || main_answer) || returned_unread
 }
 
 /// A receiver never receives its own message, even when a return would otherwise redeliver it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn not_own(actor: &str, recipient: &str) -> bool {
     !(*actor == *recipient)
 }
@@ -35,14 +35,14 @@ pub fn not_own(actor: &str, recipient: &str) -> bool {
 /// Whether a pane overlord lists runs a registered session: its session is the registered
 /// provider session.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn runs(provider: &str, session: &str) -> bool {
     *session == *provider
 }
 
 /// Whether overlord's word for a pane's state says its agent waits for a new message.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn is_idle(state: &str) -> bool {
     *state == *(&"idle".to_owned())
 }
@@ -71,7 +71,7 @@ pub enum Receiver {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) -> Receiver {
     if !configured {
         Receiver::Unconfigured
@@ -99,8 +99,48 @@ pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) 
     }
 }
 
+/// Whether some host did not answer, from the answered flags of every host read.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn down(answered: &[bool]) -> bool {
+    answered.iter().any(|&a| !a)
+}
+
+/// The receiver across hosts, from the facts read: whether some host is down, whether more
+/// than one host holds the session, and the panes on the one holding host when there is one. The
+/// controller gathers those facts; only answering hosts list panes, and with more than one holder
+/// the panes are ignored. Ready only through a single holder's one certain idle free pane, with no
+/// holder it reads uncertain while some host is down and unmatched once every host answered
+/// without the session, and more than one holder reads ambiguous and nothing is sent.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn addressed(configured: bool, downed: bool, more_than_one: bool, panes: &[Pane], flying: bool) -> Receiver {
+    if !configured {
+        Receiver::Unconfigured
+    } else if more_than_one {
+        Receiver::Ambiguous
+    } else {
+        match &panes[..] {
+            [] => {
+                if downed {
+                    Receiver::Unanswered
+                } else {
+                    Receiver::Unmatched
+                }
+            }
+            [pane, rest @ ..] => {
+                if !rest.is_empty() {
+                    Receiver::Ambiguous
+                } else {
+                    receiver(true, true, flying, &vec![pane.to_owned()])
+                }
+            }
+        }
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_label(x: Receiver) -> String {
     match x {
         Receiver::Unconfigured => "Not delivered: AC_OVERLORD is not set".to_owned(),
@@ -118,7 +158,7 @@ pub fn receiver_label(x: Receiver) -> String {
 /// Whether overlord certainly names the one pane that runs the session; a conversation links to
 /// its receiver's pane only then.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_certain(known: Receiver) -> bool {
     (((known == Receiver::Busy) || (known == Receiver::Question)) || (known == Receiver::Occupied)) || (known == Receiver::Ready)
 }
@@ -126,41 +166,41 @@ pub fn receiver_certain(known: Receiver) -> bool {
 /// Panes are observed for a page while its last request is this many seconds old; after that the
 /// last observation is forgotten.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn watched(age: u64) -> bool {
     age < 10
 }
 
 /// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn in_flight(age: u64) -> bool {
     age < 30
 }
 
 /// Whether a session has an attempt in flight, from the ages of its unseen attempts.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn occupied(unseen: &[u64]) -> bool {
     !unseen.iter().all(|&age| !in_flight(age))
 }
 
 /// The seconds overlord has to answer a request to type.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn answer_limit() -> u64 {
     10
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sendable(known: Receiver, owed: bool) -> bool {
     (known == Receiver::Ready) && owed
 }
 
 /// A new or changed reply is due immediately; an unchanged reply waits three minutes.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn nudge_due(owed: bool, changed: bool, age: u64) -> bool {
     owed && (changed || (180 <= age))
 }
@@ -168,7 +208,7 @@ pub fn nudge_due(owed: bool, changed: bool, age: u64) -> bool {
 /// An attempt counts as seen when a pane that certainly runs its session shows a request naming
 /// it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
     (matched && !approximate) && named
 }
@@ -177,7 +217,7 @@ pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
 /// zero for the original text, or nothing. It is owed the message while it holds nothing, and owed a
 /// correction while it holds a text older than the latest.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outstanding(held: Option<u64>, latest: u64) -> bool {
     !held.is_some_and(|x| (latest <= x))
 }
@@ -185,7 +225,7 @@ pub fn outstanding(held: Option<u64>, latest: u64) -> bool {
 /// An outstanding text is a correction when the receiver already holds an earlier text of the message;
 /// a message amended before it was received leaves once, with its latest text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn correction(held: Option<u64>, latest: u64) -> bool {
     held.is_some_and(|x| (x < latest))
 }
@@ -194,7 +234,7 @@ pub fn correction(held: Option<u64>, latest: u64) -> bool {
 /// that text, unless it already holds a later one. An acknowledgement names the text that was read,
 /// so a receiver that read only an earlier text is still owed the correction.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn acknowledged(held: Option<u64>, read: u64) -> u64 {
     match held {
         Some(had) => {
@@ -212,7 +252,7 @@ pub fn acknowledged(held: Option<u64>, read: u64) -> u64 {
 /// it held before that attempt (`corrects`, nothing for a first text), but only while it still holds
 /// the refused text. A text it was given or acknowledged since stays held.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn restored(held: Option<u64>, gave: u64, corrects: Option<u64>) -> Option<u64> {
     match held {
         Some(had) => {
@@ -228,35 +268,35 @@ pub fn restored(held: Option<u64>, gave: u64, corrects: Option<u64>) -> Option<u
 
 /// The bytes of one typed text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn limit() -> u64 {
     12288
 }
 
 /// The most messages one typed text holds.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn most() -> u64 {
     50
 }
 
 /// The bytes left for messages under a heading of that size.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn budget(heading: u64) -> u64 {
     limit().saturating_sub(heading)
 }
 
 /// A message this large cannot be typed even alone and is replaced by a line naming it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn oversize(heading: u64, size: u64) -> bool {
     budget(heading) < size
 }
 
 /// How many of the oldest unread messages leave together, from their sizes as typed.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
     match &x[..] {
         [] => 0,
@@ -273,21 +313,21 @@ pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
 /// Input enters a running turn through its receiver's hook only when the commander wrote it and
 /// the session's adapter reports a character limit; all other input is typed to a ready receiver.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn hooked(commander: bool, limited: bool) -> bool {
     commander && limited
 }
 
 /// A hook moment carries input only when no subagent raised it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn momentary(subagent: bool) -> bool {
     !subagent
 }
 
 /// A debt gate may block only while the advertised escape command is available.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn debt_gate(owed: bool, escape: bool) -> bool {
     owed && escape
 }
@@ -295,14 +335,14 @@ pub fn debt_gate(owed: bool, escape: bool) -> bool {
 /// A claim, typed or by hook, is granted to the registered session with unread input and no
 /// attempt in flight.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn granted(provider: &str, session: &str, unread: bool, flying: bool) -> bool {
     (runs(provider, session) && unread) && !flying
 }
 
 /// The bytes withheld from a text for a hook, whose adapter counts characters.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reserve(characters: u64) -> u64 {
     limit().saturating_sub(characters)
 }
@@ -310,7 +350,7 @@ pub fn reserve(characters: u64) -> u64 {
 /// What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
 /// without a marker, and unproven until the session's hook has claimed once.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn channel_note(owed: bool, marked: bool, proven: bool) -> String {
     if !owed || (marked && proven) {
         "".to_owned()
@@ -339,7 +379,7 @@ pub enum Standing {
 /// earlier instruction is uncertain, not valid. An answered outcome responds without
 /// invalidating.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> Standing {
     if !ordered || !covered {
         Standing::Uncertain
@@ -354,7 +394,7 @@ pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> 
 
 /// Only a valid instruction is delivered as current.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn delivered(s: Standing) -> bool {
     s == Standing::Valid
 }
@@ -434,6 +474,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
+        "down" => down(&<Vec<bool>>::read(&args[0])).show(),
+        "addressed" => addressed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3]), Case::read(&args[4])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
         "watched" => watched(Case::read(&args[0])).show(),

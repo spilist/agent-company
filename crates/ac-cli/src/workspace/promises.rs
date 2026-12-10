@@ -1,9 +1,11 @@
 use super::{
     Result,
+    board::generated::report_bound,
     generated::{self, Facts},
-    operations,
+    operations, threads,
     types::*,
 };
+use crate::journal::{store, types::Task};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -269,6 +271,45 @@ pub fn overdue_tag(db: &Connection) -> Result<String> {
     Ok(serde_json::to_string(&values)?)
 }
 
+/// The report a comment may answer, with that report's commit as recorded on the report
+/// itself. A comment naming a report must name one that exists and belongs to the work
+/// the comment's conversation is about: the conversation's own task, or, for a goal
+/// conversation, one of the goal's tasks. A report of another work never binds.
+fn report_anchor(
+    db: &Connection,
+    thread: &str,
+    report: &Option<String>,
+) -> Result<Option<(String, Option<String>)>> {
+    let Some(report) = report else {
+        return Ok(None);
+    };
+    let candidates: Vec<Task> = match threads::target(db, thread)? {
+        Target::Task { id } => vec![store::load(
+            db,
+            "SELECT document FROM tasks WHERE id=?1",
+            &id,
+        )?],
+        Target::Mission { id } => {
+            store::query(db, "SELECT document FROM tasks WHERE mission=?1", [&id])?
+        }
+        _ => {
+            return Err("A comment may only bind to a report of the same work".into());
+        }
+    };
+    let named_report = candidates
+        .iter()
+        .flat_map(|task| task.reports.iter())
+        .find(|r| r.id == *report);
+    // A report found among the conversation's own work exists and is of the same work;
+    // a report of another work is not found here and never binds.
+    let bound = report_bound(true, named_report.is_some(), named_report.is_some());
+    if !bound {
+        return Err("A comment may only bind to a report of the same work".into());
+    }
+    let named_report = named_report.unwrap();
+    Ok(Some((report.clone(), named_report.commit.clone())))
+}
+
 pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::Comment {
         thread,
@@ -277,6 +318,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         in_reply_to,
         outcome,
         reason,
+        report,
     } = &request.command
     else {
         return Err("A comment is required".into());
@@ -287,12 +329,16 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
         return Err("A reply outcome must be answered or declined".into());
     }
-    operations::append_with_images(
+    let anchor = report_anchor(db, thread, report)?;
+    operations::append_anchored(
         db,
         request,
         thread,
         body,
         images.as_deref().unwrap_or(&[]),
+        anchor
+            .as_ref()
+            .map(|(report, commit)| (report.as_str(), commit.as_deref())),
         at,
     )?;
     if let Some(source) = in_reply_to {

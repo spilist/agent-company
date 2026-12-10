@@ -7,6 +7,7 @@
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import Composer from './Composer.svelte';
+  import MessageImage from './MessageImage.svelte';
   import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, close, open, visit, here, root, token }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   let mode = $state('conversation');
@@ -17,9 +18,11 @@
   const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
   const tasks = $derived(data.journal.tasks.filter(t => (thread.target.kind === 'task' && thread.target.id === t.id) || (thread.target.kind === 'mission' && thread.target.id === t.mission) || links.some(i => i.object === t.id)));
-  const task = $derived(tasks[0]);
-  const work = $derived(task ? data.goals.flatMap(g => g.work).find(w => w.task === task.id) : undefined);
-  const report = $derived(task ? task.reports.find(r => r.id === task.latest_report) ?? task.reports.at(-1) : undefined);
+  const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // A report's preview follows from that report alone: no commit means no preview, a commit
+  // that cannot be reached through the file screen fails visibly, and a reachable commit
+  // opens its own preview. It never borrows another commit's preview.
+  const preview = (commit: string | null) => !commit ? { kind: 'none' as const } : !data.files ? { kind: 'failed' as const } : { kind: 'ready' as const, url: `${data.files}?commit=${encodeURIComponent(commit)}` };
   onMount(() => { mode = localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
     (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
@@ -34,19 +37,49 @@
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="pane-body">
     {#if mode === 'conversation'}
-      {#if task}<details class="work-line"><summary>Work · {work?.label}{#if report} · latest report{/if}</summary>{#if report}<p class="prose">{report.summary}</p>{#if report.resume_when}<p>Resume when: {report.resume_when}</p>{/if}{#each report.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}{:else}<p class="muted">No report yet.</p>{/if}{#each task.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{/each}</details>{/if}
+      {#each tasks as one}
+        <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
+          {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}
+          {#each [...one.reports].reverse() as card (card.id)}
+            {@const state = preview(card.commit)}
+            {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
+            <article class="report-card" aria-label={`Report: ${card.id}`}>
+              <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
+              <p class="prose">{card.summary}</p>
+              {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
+              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
+              {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
+              {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
+              {:else if state.kind === 'failed'}<p class="preview failed" role="alert">Preview failed</p>
+              {:else}<p class="preview">No preview</p>{/if}
+              {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
+                <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br />{reply.body}{#each reply.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}</p>
+              {/each}
+              <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
+            </article>
+          {/each}
+          {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{/each}</section>
+      {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <InputStatus {data} {thread} {connected} {pending} {busy} />
       {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
       <Conversation {data} {thread} {send} {disabled} {upload} {loadImage} {visit} />
-    {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} />
+    {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
   <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
 </aside>
 <style>
   .work-line { margin: 0 0 10px; font-size: var(--fs-ui); }.work-line summary { cursor: pointer; font-weight: 700; }
+  .reports { margin: 0 0 10px; }.work-head { margin: 0 0 8px; font-size: var(--fs-ui); font-weight: 700; }
+  .report-card { border: 1px solid var(--line-strong); background: var(--row); padding: 10px; margin: 0 0 10px; }
+  .report-card .eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); margin: 0 0 6px; }
+  .report-card .prose { font-size: var(--fs-body); margin: 0 0 6px; }.report-card .evidence { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: 4px 0; }
+  .report-card .commit { font-size: var(--fs-ui); color: var(--fg-muted); margin: 4px 0; }
+  .report-card .preview { font-size: var(--fs-ui); margin: 6px 0; }.report-card .preview a { text-decoration: underline; }.report-card .preview.failed { color: var(--need); font-weight: 600; }
+  .report-card .reply { border-top: 1px solid var(--line); padding-top: 6px; margin: 6px 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+  .report-card :global(.composer) { margin-top: 8px; }
   .pane { position: fixed; top: max(var(--workspace-top, 0px), var(--visible-top, 0px)); right: 0; bottom: var(--keyboard, 0px); width: 560px; max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: 8px 12px 0; display: flex; align-items: center; justify-content: space-between; gap: var(--g5); }.parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.close { background: none; font-size: var(--fs-title); padding: 0 6px; }
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: 2px 12px; overflow-wrap: anywhere; }.owner { margin: 0 12px 2px; color: var(--dim); font-size: var(--fs-ui); line-height: 1.3; }

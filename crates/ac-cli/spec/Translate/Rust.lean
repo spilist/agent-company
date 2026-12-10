@@ -216,6 +216,7 @@ partial def tr (e : Expr) : M String := do
     unless rest.isAppOf ``List.nil do throwError "Translate: {e} has no Rust form"
     return s!"vec![{", ".intercalate (← items.toList.mapM tr)}]"
   | ``List.all, #[_, items, f] => iterate items f .ref "all" ""
+  | ``List.any, #[_, items, f] => iterate items f .ref "any" ""
   | ``List.filter, #[_, f, items] => iterate items f .refRef "filter" ".cloned().collect::<Vec<_>>()"
   | ``List.map, #[_, _, f, items] => iterate items f .ref "map" ".collect::<Vec<_>>()"
   | ``List.flatMap, #[_, _, f, items] => iterate items f .ref "flat_map" ".collect::<Vec<_>>()"
