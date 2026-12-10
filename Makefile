@@ -185,6 +185,7 @@ model-journal:
 	$(call TLC,$(JOURNAL_SPEC_DIR),rotation,Rotation)
 	$(call TLC,$(JOURNAL_SPEC_DIR),continuation,Continuation)
 	$(call TLC,$(JOURNAL_SPEC_DIR),terminal-open,TerminalOpen)
+	$(call TLC,$(JOURNAL_SPEC_DIR),tool-receipt,ToolReceipt)
 	$(call TLC,$(SLOT_SPEC_DIR),slots,Slots)
 	$(MAKE) broken-models SPECS="$(JOURNAL_SPEC_DIR) $(SLOT_SPEC_DIR)"
 
@@ -196,6 +197,7 @@ model-duty:
 model-conversations:
 	$(call TLC,$(CONVERSATION_SPEC_DIR),containers,Containers)
 	$(call TLC,$(CONVERSATION_SPEC_DIR),restore,Restore)
+	$(call TLC,$(CONVERSATION_SPEC_DIR),stream-capture,StreamCapture)
 	$(MAKE) broken-models SPECS="$(CONVERSATION_SPEC_DIR)"
 
 model-schedule:

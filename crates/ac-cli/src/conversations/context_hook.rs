@@ -1,5 +1,4 @@
 mod output;
-
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
 use output::format_output;
@@ -154,7 +153,7 @@ fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<Str
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
-        Moment::Boundary | Moment::PreTool | Moment::Stop => {
+        Moment::Boundary | Moment::PreTool | Moment::PostTool | Moment::Stop => {
             Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
         }
         Moment::Prompt => {
@@ -465,7 +464,7 @@ fn tail_records(path: &Path) -> Result<(Vec<Value>, u64)> {
     (&mut file).take(TAIL_BYTES).read_to_end(&mut bytes)?;
     let after = file.metadata()?;
     let named = fs::metadata(path)?;
-    if !same_source(&before, &after) || !same_source(&before, &named) {
+    if !ac_agents::same_file(&before, &after) || !ac_agents::same_file(&before, &named) {
         return Err("Source changed while reading".into());
     }
     let start = if start > 0 {
@@ -482,25 +481,6 @@ fn tail_records(path: &Path) -> Result<(Vec<Value>, u64)> {
         .filter_map(|line| serde_json::from_slice(line).ok())
         .collect();
     Ok((records, len))
-}
-
-pub(crate) fn same_source(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if a.dev() != b.dev()
-            || a.ino() != b.ino()
-            || a.ctime() != b.ctime()
-            || a.ctime_nsec() != b.ctime_nsec()
-        {
-            return false;
-        }
-    }
-    a.len() == b.len()
-        && matches!(
-            a.modified().and_then(|x| b.modified().map(|y| x == y)),
-            Ok(true)
-        )
 }
 
 fn append_excerpt(out: &mut String, label: &str, text: &str, limit: usize) {

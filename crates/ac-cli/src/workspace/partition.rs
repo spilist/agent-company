@@ -63,9 +63,24 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let count: i64 = db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| {
         r.get(0)
     })?;
-    let encoded = serde_json::to_string(spans)?;
-    if count >= MAX_PARTITIONS || spans.len() > MAX_SPANS || encoded.len() > MAX_BYTES {
+    if count >= MAX_PARTITIONS {
         return Err("Partition capacity reached (4096 records, 128 spans and 16384 bytes per record); no record was added".into());
+    }
+    let (encoded, versions) = validate_spans(db, spans, &body, Some(thread), Some(source))?;
+    db.execute("INSERT INTO workspace_partitions(id,thread,source,source_digest,previous,actor,recorded_at,spans,versions) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![request.key,thread,source,digest,previous,request.actor,at,encoded,versions])?;
+    Ok(json!({"thread":thread,"source":source,"partition":request.key}))
+}
+
+pub(super) fn validate_spans(
+    db: &Connection,
+    spans: &[Span],
+    body: &str,
+    thread: Option<&str>,
+    source: Option<&str>,
+) -> Result<(String, String)> {
+    let encoded = serde_json::to_string(spans)?;
+    if spans.len() > MAX_SPANS || encoded.len() > MAX_BYTES {
+        return Err("Partition exceeds 128 spans or 16384 encoded bytes".into());
     }
     let mut versions = Vec::new();
     let mut cursor = 0u64;
@@ -88,17 +103,21 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !generated::partition_complete(cursor, body.len() as u64) {
         return Err("Partition must cover the entire source text".into());
     }
-    db.execute("INSERT INTO workspace_partitions(id,thread,source,source_digest,previous,actor,recorded_at,spans,versions) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![request.key,thread,source,digest,previous,request.actor,at,encoded,serde_json::to_string(&versions)?])?;
-    Ok(json!({"thread":thread,"source":source,"partition":request.key}))
+    Ok((encoded, serde_json::to_string(&versions)?))
 }
 
-fn destination(db: &Connection, thread: &str, source: &str, span: &Span) -> Result<Option<String>> {
+pub(super) fn destination(
+    db: &Connection,
+    thread: Option<&str>,
+    source: Option<&str>,
+    span: &Span,
+) -> Result<Option<String>> {
     let reference = span.reference.as_deref().unwrap_or("");
     let version: Option<String> = match span.kind.as_str() {
         "unknown" => Some(String::new()),
-        "work" => db.query_row("SELECT json_extract(t.document,'$.revisions[#-1]') FROM workspace_interpretations i JOIN tasks t ON t.id=json_extract(i.document,'$.object') WHERE i.thread=?1 AND json_extract(i.document,'$.kind')='work' AND t.id=?2",params![thread,reference],|r|r.get(0)).optional()?,
-        "answered" | "declined" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE c.thread=?1 AND c.id=?2 AND c.actor!='commander' AND length(trim(c.body))>0",params![thread,reference],|r|r.get(0)).optional()?,
-        "promise" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE c.thread=?1 AND p.id=?2 AND p.source=?3 AND p.source_digest=COALESCE((SELECT digest FROM workspace_amendments WHERE comment=p.source ORDER BY sequence DESC LIMIT 1),(SELECT digest FROM workspace_comments WHERE id=p.source))",params![thread,reference,source],|r|r.get(0)).optional()?,
+        "work" => db.query_row("SELECT json_extract(t.document,'$.revisions[#-1]') FROM tasks t WHERE t.id=?2 AND (?1 IS NULL OR EXISTS (SELECT 1 FROM workspace_interpretations i WHERE i.thread=?1 AND json_extract(i.document,'$.kind')='work' AND json_extract(i.document,'$.object')=t.id))",params![thread,reference],|r|r.get(0)).optional()?,
+        "answered" | "declined" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE (?1 IS NULL OR c.thread=?1) AND c.id=?2 AND c.actor!='commander' AND length(trim(c.body))>0",params![thread,reference],|r|r.get(0)).optional()?,
+        "promise" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE (?1 IS NULL OR c.thread=?1) AND p.id=?2 AND (?3 IS NULL OR (p.source=?3 AND p.source_digest=COALESCE((SELECT digest FROM workspace_amendments WHERE comment=p.source ORDER BY sequence DESC LIMIT 1),(SELECT digest FROM workspace_comments WHERE id=p.source))))",params![thread,reference,source],|r|r.get(0)).optional()?,
         _ => None,
     };
     let permitted = generated::partition_destination(
@@ -156,7 +175,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Partition>> {
                 if current {
                     let now = spans
                         .iter()
-                        .map(|span| destination(db, &thread, &source, span))
+                        .map(|span| destination(db, Some(&thread), Some(&source), span))
                         .collect::<Result<Vec<_>>>()?;
                     current = now.len() == versions.len()
                         && now

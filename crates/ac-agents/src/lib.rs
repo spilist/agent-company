@@ -1,6 +1,9 @@
 pub mod account;
+mod ancestry_generated;
 mod claude;
 pub mod claude_lineage;
+pub mod claude_stream;
+pub use claude_stream as source_stream;
 mod codex;
 mod trust;
 
@@ -13,6 +16,26 @@ use std::{
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Compare file identity and metadata before and after reading a provider source.
+pub fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if a.dev() != b.dev()
+            || a.ino() != b.ino()
+            || a.ctime() != b.ctime()
+            || a.ctime_nsec() != b.ctime_nsec()
+        {
+            return false;
+        }
+    }
+    a.len() == b.len()
+        && matches!(
+            a.modified().and_then(|x| b.modified().map(|y| x == y)),
+            Ok(true)
+        )
+}
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Event {
@@ -65,6 +88,7 @@ pub enum Moment {
     Other,
     Boundary,
     PreTool,
+    PostTool,
     Stop,
 }
 
@@ -106,6 +130,10 @@ fn told(prompt: &Path) -> OsString {
 }
 
 pub trait Agent: Sync {
+    /// This adapter supports a paired Bash pre-tool and post-tool invocation hook.
+    fn tool_context(&self) -> bool {
+        false
+    }
     /// Folder roots whose trust may be consulted at startup or when entering the checkout.
     fn trust_paths(&self, tree: &Path) -> Vec<PathBuf> {
         let cwd = self.interactive(tree, Path::new("prompt.txt")).cwd;
@@ -207,6 +235,7 @@ pub fn hook(event: &Value) -> Result<Option<Hook>> {
         (Some("SessionStart"), _) => Moment::Other,
         (Some("PostToolBatch"), _) => Moment::Boundary,
         (Some("PreToolUse"), _) => Moment::PreTool,
+        (Some("PostToolUse"), _) => Moment::PostTool,
         (Some("Stop"), _) => Moment::Stop,
         _ => return Ok(None),
     };

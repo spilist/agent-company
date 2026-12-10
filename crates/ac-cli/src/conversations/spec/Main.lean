@@ -25,8 +25,15 @@ rust_module rules where
   emit_fn holds
   emit_fn rebuildFrom
 
+rust_module ancestry where
+  emit_type AncestorStep
+  emit_fn ancestorStep
+  emit_fn sourceMember
+
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/conversations/generated.rs", "// Generated from conversations/spec/Contract.lean and Containers.lean.\n" ++ rules.rust),
+  ("crates/ac-agents/src/ancestry_generated.rs", "// Generated from conversations/spec/Contract.lean.\n" ++ ancestry.rust.replace "#[cfg(test)]" "#[cfg(any())]"),
+  ("crates/ac-cli/src/conversations/ancestry_generated.rs", "// Generated from conversations/spec/Contract.lean.\n" ++ ancestry.rust),
   ("crates/ac-cli/src/conversations/spec/generated/ContainersRules.tla", containerTla)]
 
 def main (args : List String) : IO UInt32 := do
@@ -41,7 +48,7 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("conversations", rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("conversations", rules), ("ancestry", ancestry)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: conversationspec generate | check-generated | cases"

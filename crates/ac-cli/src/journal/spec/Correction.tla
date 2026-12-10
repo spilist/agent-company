@@ -3,7 +3,7 @@ EXTENDS Naturals, FiniteSets
 \* One correction version, two sessions. Reserve records held before the ordinary send;
 \* seen confirms it, 409 rolls it back, a hook claim confirms atomically, and an explicit
 \* hand acknowledgement after reservation survives a later refusal.
-CONSTANTS Sessions, Fence, Durable, InflightFence
+CONSTANTS Sessions, Fence, Durable, InflightFence, PreserveManual
 VARIABLES latest, route, owed, obligated, held, confirmed, prior, wire, manual,
           reported, reportedOwed, reportedConfirmed
 vars == <<latest, route, owed, obligated, held, confirmed, prior, wire, manual,
@@ -28,7 +28,7 @@ Seen == \E s \in Sessions : /\ wire[s] /\ confirmed' = [confirmed EXCEPT ![s] = 
     /\ wire' = [wire EXCEPT ![s] = FALSE]
     /\ UNCHANGED <<latest, route, owed, obligated, held, prior, manual, reported, reportedOwed, reportedConfirmed>>
 Refuse == \E s \in Sessions : /\ wire[s]
-    /\ held' = [held EXCEPT ![s] = IF manual[s] >= held[s] THEN held[s] ELSE prior[s]]
+    /\ held' = [held EXCEPT ![s] = IF PreserveManual /\ manual[s] >= held[s] THEN held[s] ELSE prior[s]]
     /\ wire' = [wire EXCEPT ![s] = FALSE]
     /\ UNCHANGED <<latest, route, owed, obligated, confirmed, prior, manual, reported, reportedOwed, reportedConfirmed>>
 Hook == \E s \in Sessions : /\ ~wire[s] /\ held[s] < owed[s]

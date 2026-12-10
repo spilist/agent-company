@@ -1,30 +1,12 @@
 //! Dispositions of unverified hook observations, never an attribution or causal link.
-use super::{Result, generated, partition::Span, types::*};
+use super::{
+    Result, generated,
+    partition::{Span, destination, validate_spans},
+    types::*,
+};
 use crate::storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-
-fn destination(db: &Connection, span: &Span) -> Result<Option<String>> {
-    let reference = span.reference.as_deref().unwrap_or("");
-    let version: Option<String> = match span.kind.as_str() {
-        "unknown" => Some(String::new()),
-        "work" => db.query_row("SELECT json_extract(document,'$.revisions[#-1]') FROM tasks WHERE id=?1", [reference], |r| r.get(0)).optional()?,
-        "answered" | "declined" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE c.id=?1 AND c.actor!='commander' AND length(trim(c.body))>0", [reference], |r| r.get(0)).optional()?,
-        "promise" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.id=?1", [reference], |r| r.get(0)).optional()?,
-        _ => None,
-    };
-    let permitted = generated::partition_destination(
-        &span.kind,
-        version.is_some(),
-        span.reference.is_none() && span.reason.is_none(),
-        span.reason.as_ref().is_some_and(|r| !r.trim().is_empty()),
-    );
-    Ok(if permitted {
-        version.map(|v| storage::digest(v.as_bytes()))
-    } else {
-        None
-    })
-}
 
 pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let Command::TerminalPartition {
@@ -78,26 +60,11 @@ fn record(
         [],
         |r| r.get(0),
     )?;
-    let encoded = serde_json::to_string(spans)?;
-    if count >= 4096 || spans.len() > 128 || encoded.len() > 16384 {
+    if count >= 4096 {
         return Err("Terminal interpretation capacity reached".into());
     }
-    let mut cursor = 0u64;
-    let mut versions = Vec::new();
-    for span in spans {
-        if !generated::partition_span(cursor, span.start, span.end, body.len() as u64)
-            || !body.is_char_boundary(usize::try_from(span.start).unwrap_or(usize::MAX))
-            || !body.is_char_boundary(usize::try_from(span.end).unwrap_or(usize::MAX))
-        {
-            return Err("Spans must be ordered, contiguous UTF-8 boundaries".into());
-        }
-        versions.push(destination(db, span)?.ok_or("Invalid interpretation destination")?);
-        cursor = span.end;
-    }
-    if !generated::partition_complete(cursor, body.len() as u64) {
-        return Err("Interpretation must cover the complete captured input".into());
-    }
-    db.execute("INSERT INTO workspace_terminal_partitions(id,session,input,source_digest,source_text,previous,recorded_at,spans,versions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![request.key,session,input,digest,body,previous,at,encoded,serde_json::to_string(&versions)?])?;
+    let (encoded, versions) = validate_spans(db, spans, body, None, None)?;
+    db.execute("INSERT INTO workspace_terminal_partitions(id,session,input,source_digest,source_text,previous,recorded_at,spans,versions) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![request.key,session,input,digest,body,previous,at,encoded,versions])?;
     Ok(json!({"partition":request.key,"state":"unverified","session":session,"input":input}))
 }
 
@@ -116,7 +83,7 @@ pub(super) fn latest(
     let versions: Vec<String> = serde_json::from_str(&versions)?;
     let now = spans
         .iter()
-        .map(|s| destination(db, s))
+        .map(|s| destination(db, None, None, s))
         .collect::<Result<Vec<_>>>()?;
     let current = storage::digest(body.as_bytes()) == digest
         && versions.len() == now.len()
@@ -135,7 +102,7 @@ mod tests {
     #[test]
     fn unverified_input_interpretation_fences_source_prior_and_destination() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE tasks(id TEXT PRIMARY KEY,document TEXT NOT NULL); CREATE TABLE workspace_comments(id TEXT PRIMARY KEY,actor TEXT,body TEXT,digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY,comment TEXT,digest TEXT); CREATE TABLE workspace_promises(id TEXT); INSERT INTO tasks VALUES('task', '{\"revisions\":[{\"title\":\"First\"}]}');").unwrap();
+        db.execute_batch("CREATE TABLE tasks(id TEXT PRIMARY KEY,document TEXT NOT NULL); CREATE TABLE workspace_interpretations(thread TEXT,document TEXT); CREATE TABLE workspace_comments(id TEXT PRIMARY KEY,thread TEXT,actor TEXT,body TEXT,digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY,comment TEXT,digest TEXT); CREATE TABLE workspace_promises(id TEXT,source TEXT,source_digest TEXT); INSERT INTO tasks VALUES('task', '{\"revisions\":[{\"title\":\"First\"}]}');").unwrap();
         db.execute_batch(include_str!("terminal_partition.sql"))
             .unwrap();
         let source = "한 문장과 다른 요청";

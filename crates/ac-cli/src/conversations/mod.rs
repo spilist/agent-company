@@ -262,7 +262,15 @@ fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
 
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    crate::test_lean::compare("conversations", &[("conversations", generated::rule)]);
+    #[path = "ancestry_generated.rs"]
+    mod ancestry_generated;
+    crate::test_lean::compare(
+        "conversations",
+        &[
+            ("conversations", generated::rule),
+            ("ancestry", ancestry_generated::rule),
+        ],
+    );
 }
 
 #[cfg(test)]

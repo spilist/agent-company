@@ -428,6 +428,34 @@ def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) :
 /-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
 def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
 
+/-- A hook observation is bounded and belongs to the current registered provider. -/
+def toolObservationAllowed (currentMain supported boundProvider validFields room : Bool) : Bool :=
+  currentMain && supported && boundProvider && validFields && room
+
+/-- A repeated tool observation must preserve its entire original payload and stay open. -/
+def toolObservationReplayAllowed (samePayload isOpen : Bool) : Bool := samePayload && isOpen
+
+/-- A new task is attached only to the live matching invocation and available bounded queue. -/
+def toolClaimAllowed (live isOpen currentMain boundProvider unbound room : Bool) : Bool :=
+  live && isOpen && currentMain && boundProvider && unbound && room
+
+/-- A capture can become available only after closure and validation of its source and scope. -/
+def toolPromotionAllowed (closed toolMatches headPinned classified scopeAllowed : Bool) : Bool :=
+  closed && toolMatches && headPinned && classified && scopeAllowed
+
+/-- Pinned source pages belong to the commander, main, assignee and named consumer. -/
+def toolSourceAccess (commander main assignee consumer : Bool) : Bool :=
+  commander || main || assignee || consumer
+
+theorem closed_invocation_never_accepts_a_claim (live currentMain boundProvider unbound room : Bool) :
+    toolClaimAllowed live false currentMain boundProvider unbound room = false := by simp [toolClaimAllowed]
+
+theorem unresolved_source_never_promotes (closed toolMatches headPinned scopeAllowed : Bool) :
+    toolPromotionAllowed closed toolMatches headPinned false scopeAllowed = false := by simp [toolPromotionAllowed]
+
+theorem unrelated_participant_has_no_source_access :
+    toolSourceAccess false false false false = false := by decide
+
 theorem historical_source_wrong_digest_unknown (count last : Bool) :
     historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
 
@@ -458,6 +486,11 @@ rust_module rules where
   emit_fn partitionComplete
   emit_fn partitionDestination
   emit_fn historicalSourceKnown
+  emit_fn toolObservationAllowed
+  emit_fn toolObservationReplayAllowed
+  emit_fn toolClaimAllowed
+  emit_fn toolPromotionAllowed
+  emit_fn toolSourceAccess
   emit_type Source
   emit_type Identity
   emit_fn identity

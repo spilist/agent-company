@@ -15,9 +15,7 @@ pub(super) async fn search(
     Query(search): Query<Search>,
 ) -> ApiResult {
     blocking(move || {
-        if actor.0 != "commander" {
-            return Err("Only the commander can inspect terminal archive observations".into());
-        }
+        super::commander_only(&actor)?;
         find(&app.root, &search.q)
     })
     .await

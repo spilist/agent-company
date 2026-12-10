@@ -79,6 +79,12 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         });
     };
     noted(&w, "this session's hook has not claimed yet");
+    quiet(
+        &w,
+        "PostToolUse",
+        json!({"tool_use_id":"unrelated"}),
+        "a non-main post-tool hook does not claim input",
+    );
     for name in ["PostToolBatch", "Stop"] {
         quiet(&w, name, json!({"agent_id":"sub"}), "a subagent's moment");
     }

@@ -2,6 +2,7 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Decisions from './Decisions.svelte';
   import TerminalPartitionEditor from './TerminalPartitionEditor.svelte';
+  import TerminalHistory from './TerminalHistory.svelte';
   import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace, type PartitionSpan } from './workspace.ts';
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void } = $props();
   let mode = $state<'boards' | 'terminals'>('boards');
@@ -11,8 +12,8 @@
   let terminal = $state<{ source: { session: string; event: string; snapshot: string }; time: string; text: string }[]>([]);
   let terminalState = $state(''), terminalReason = $state(''), terminalTruncated = $state(false);
   let inputs = $state<{ id: number; text: string; digest: string; partition: { id: string; digest: string; current: boolean; source_text: string; spans: PartitionSpan[] } | null }[]>([]), inputBefore = $state<number | null>(null), inputSession = $state('');
-  let inputState = $state(''), inputReason = $state(''), inputSkipped = $state(0), inputBusy = $state(false);
-  let openedInputs = $state<number[]>([]);
+  let inputState = $state(''), inputReason = $state(''), inputSkipped = $state(0), inputBusy = $state(false), inputPaged = $state(false);
+  let openedInputs = $state<number[]>([]), historyRevision = $state(0);
   async function loadInputs(query: string, before: number | null, session: string, signal?: AbortSignal) {
     inputBusy = true;
     try {
@@ -24,17 +25,18 @@
       if (search.trim() !== query) return;
       inputs = before === null ? result.matches : [...inputs, ...result.matches];
       inputBefore = result.next_before ?? null; inputSession = result.session ?? ''; inputState = result.state;
-      inputReason = result.reason ?? ''; inputSkipped += result.skipped_large ?? 0;
+      inputReason = result.reason ?? ''; inputSkipped = (before === null ? 0 : inputSkipped) + (result.skipped_large ?? 0);
     } catch { if (!signal?.aborted) { inputState = 'unknown'; inputReason = 'Captured inputs could not be searched.'; } }
     finally { if (!signal?.aborted) inputBusy = false; }
   }
   $effect(() => {
     const query = search.trim();
-    inputs = []; inputBefore = null; inputSession = ''; inputState = ''; inputReason = ''; inputSkipped = 0; inputBusy = false;
-    if (!query || data.actor !== 'commander') return;
+    inputs = []; inputBefore = null; inputSession = ''; inputState = ''; inputReason = ''; inputSkipped = 0; inputBusy = false; inputPaged = false;
+    if (data.actor !== 'commander') return;
     const controller = new AbortController();
     const timer = setTimeout(() => void loadInputs(query, null, '', controller.signal), 200);
-    return () => { clearTimeout(timer); controller.abort(); };
+    const poll = setInterval(() => { if (!query && !inputPaged && !inputBusy && !openedInputs.length) void loadInputs(query, null, '', controller.signal); }, 10000);
+    return () => { clearTimeout(timer); clearInterval(poll); controller.abort(); };
   });
   $effect(() => {
     const query = search.trim();
@@ -98,11 +100,12 @@
         {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
       {:else}
       {#if wide}<div class="priority"><Decisions {data} {root} {send} {disabled} {open} {visit} /></div>{/if}
+      {#if inputState}<section aria-label="Captured terminal inputs"><h2>Captured terminal inputs</h2><p class="muted">Automatically captured submissions. Sender, selected branch, and work association are unknown.</p>{#each inputs as input (input.id)}<details open={openedInputs.includes(input.id)} ontoggle={e => { openedInputs = e.currentTarget.open ? [...new Set([...openedInputs, input.id])] : openedInputs.filter(id => id !== input.id); }}><summary>{excerpt(input.text)}</summary><p class="revision">{input.text}</p><TerminalPartitionEditor {data} {input} session={inputSession} {send} {disabled} saved={() => { historyRevision += 1; void loadInputs(search.trim(), null, ''); }} /></details>{/each}{#if inputSkipped}<p class="muted">{inputSkipped} oversized inputs could not be searched on the pages read.</p>{/if}{#if inputState === 'unknown'}<p class="muted">{inputReason}</p>{/if}{#if inputBefore !== null}<button disabled={inputBusy} onclick={() => { inputPaged = true; void loadInputs(search.trim(), inputBefore, inputSession); }}>Search earlier inputs</button>{/if}</section>{/if}
+      {#if data.actor === 'commander'}<TerminalHistory {root} {token} {data} refresh={historyRevision} />{/if}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         {#if history.length || historyTruncated || historyError}<section aria-label="Matching earlier revisions"><h2>Earlier revisions</h2>{#each history as match (match.id)}{@const thread = data.threads.find(t => t.id === match.thread)}{#if thread}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>Earlier revision · {stamp(match.at)} · {excerpt(match.body)}</span></a><details><summary>Read earlier revision</summary><p class="revision">{match.body}</p></details>{/if}{/each}{#if historyTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if historyError}<p class="muted">Earlier revisions could not be searched.</p>{/if}</section>{/if}
         {#if terminal.length || terminalState === 'unknown' || terminalState === 'partial'}<section aria-label="Terminal archive observations"><h2>Terminal archive</h2><p class="muted">Archived main-session messages; work association and selected branch are unknown.</p>{#each terminal as match (`${match.source.session}:${match.source.event}:${match.source.snapshot}`)}<details><summary>{stamp(match.time)} · {excerpt(match.text)}</summary><p class="revision">{match.text}</p><p class="revision"><code>{match.source.session} / {match.source.event} / {match.source.snapshot}</code></p></details>{/each}{#if terminalTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if terminalState === 'unknown' || terminalState === 'partial'}<p class="muted">{terminalReason || 'Some archive observations could not be verified.'}</p>{/if}</section>{/if}
-        {#if inputState}<section aria-label="Captured terminal inputs"><h2>Captured terminal inputs</h2><p class="muted">Automatically captured submissions. Sender, selected branch, and work association are unknown.</p>{#each inputs as input (input.id)}<details open={openedInputs.includes(input.id)} ontoggle={e => { openedInputs = e.currentTarget.open ? [...new Set([...openedInputs, input.id])] : openedInputs.filter(id => id !== input.id); }}><summary>{excerpt(input.text)}</summary><p class="revision">{input.text}</p><TerminalPartitionEditor {data} {input} session={inputSession} {send} {disabled} saved={() => void loadInputs(search.trim(), null, '')} /></details>{/each}{#if inputSkipped}<p class="muted">{inputSkipped} oversized inputs could not be searched on the pages read.</p>{/if}{#if inputState === 'unknown'}<p class="muted">{inputReason}</p>{/if}{#if inputBefore !== null}<button disabled={inputBusy} onclick={() => void loadInputs(search.trim(), inputBefore, inputSession)}>Search earlier inputs</button>{/if}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>

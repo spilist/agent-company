@@ -28,15 +28,31 @@ pub fn acting_call(
     route: &str,
     request: Option<&Value>,
 ) -> Result<Value> {
+    acting_call_with_tool(endpoint, credential, acting, route, request, None)
+}
+
+pub fn acting_call_with_tool(
+    endpoint: &str,
+    credential: &Path,
+    acting: Option<&Path>,
+    route: &str,
+    request: Option<&Value>,
+    tool: Option<&str>,
+) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, 30)?;
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
     let response = match request {
-        Some(request) => agent
-            .post(&url)
-            .header("authorization", &authorization)
-            .header("acting-authorization", acting)
-            .send_json(request),
+        Some(request) => {
+            let mut call = agent
+                .post(&url)
+                .header("authorization", &authorization)
+                .header("acting-authorization", acting);
+            if let Some(tool) = tool {
+                call = call.header("x-ac-tool-receipt", tool);
+            }
+            call.send_json(request)
+        }
         None => agent
             .get(&url)
             .header("authorization", &authorization)

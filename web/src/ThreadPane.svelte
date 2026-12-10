@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Conversation from './Conversation.svelte';
   import TerminalSources from './TerminalSources.svelte';
+  import CapturedSources from './CapturedSources.svelte';
   import TerminalAction from './TerminalAction.svelte';
   import InputStatus from './InputStatus.svelte';
   import WikiPanel from './WikiPanel.svelte';
@@ -66,6 +67,7 @@
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <InputStatus {data} {thread} {connected} {pending} {busy} />
       <TerminalSources {data} {thread} />
+      <CapturedSources {thread} {root} {token} />
       {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
       <Conversation {data} {thread} {send} {disabled} {upload} {loadImage} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />

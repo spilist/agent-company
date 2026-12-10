@@ -282,6 +282,12 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
+        if hook.moment == ac_agents::Moment::PostTool {
+            if is_main && agent.tool_context() {
+                super::super::tool_hook::close(endpoint, credential.as_ref(), &hook.session, event);
+            }
+            return Some(String::new());
+        }
         if is_main && !generated::debt_gate(true, escape_available()) {
             return Some(warning(
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
@@ -373,7 +379,12 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
                 ));
             }
-            return Some(String::new());
+            return Some(if is_main && agent.tool_context() {
+                super::super::tool_hook::register(endpoint, credential.as_ref(), hook, event)
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            });
         }
         let (http, url, key) =
             client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;

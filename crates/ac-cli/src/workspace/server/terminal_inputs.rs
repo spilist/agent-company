@@ -6,9 +6,61 @@ use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 pub(super) struct Search {
+    #[serde(default)]
     q: String,
     before: Option<i64>,
     session: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct History {
+    before: Option<i64>,
+}
+
+/// The retained snapshots are independent of the current main and local input log.
+pub(super) async fn history(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Query(query): Query<History>,
+) -> ApiResult {
+    blocking(move || {
+        super::commander_only(&actor)?;
+        if query.before.is_some_and(|n| n <= 0) {
+            return Err("Invalid interpretation cursor".into());
+        }
+        let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
+        retained(&db, query.before)
+    })
+    .await
+}
+
+fn retained(db: &Connection, before: Option<i64>) -> super::Result<Value> {
+    let mut stmt = db.prepare("SELECT sequence,json_object('id',id,'session',session,'input',input,'digest',source_digest,'source_text',source_text,'recorded_at',recorded_at,'spans',json(spans)) FROM workspace_terminal_partitions WHERE sequence<?1 ORDER BY sequence DESC LIMIT 21")?;
+    let mut rows = stmt
+        .query_map([before.unwrap_or(i64::MAX)], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let more = rows.len() > 20;
+    rows.truncate(20);
+    let next = if more { rows.last().map(|r| r.0) } else { None };
+    let mut matches = Vec::new();
+    for (sequence, encoded) in rows {
+        let mut row: Value = serde_json::from_str(&encoded)?;
+        let body = row["source_text"]
+            .as_str()
+            .ok_or("Invalid retained source")?;
+        let intact = row["digest"].as_str() == Some(storage::digest(body.as_bytes()).as_str());
+        if !intact {
+            row["source_text"] = Value::Null;
+        }
+        row["sequence"] = json!(sequence);
+        row["state"] = json!(if intact { "historical" } else { "damaged" });
+        matches.push(row);
+    }
+    Ok(
+        json!({"matches":matches,"next_before":next,"scope":"Retained proposals; sender, branch, work association and current source availability are unknown"}),
+    )
 }
 
 pub(super) async fn search(
@@ -17,9 +69,7 @@ pub(super) async fn search(
     Query(query): Query<Search>,
 ) -> ApiResult {
     blocking(move || {
-        if actor.0 != "commander" {
-            return Err("Only the commander can inspect captured terminal inputs".into());
-        }
+        super::commander_only(&actor)?;
         let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
         let Some(main) = workspace::lifecycle::main_session(&db)? else {
             return Ok(json!({"state":"unknown","reason":"No main session is bound","matches":[]}));
@@ -50,8 +100,8 @@ pub(super) async fn search(
 
 fn find(session: &str, query: &Search) -> super::Result<Value> {
     let q = query.q.trim();
-    if q.is_empty() || q.chars().count() > 200 || query.before.is_some_and(|n| n <= 0) {
-        return Err("Search requires 1 to 200 characters and a valid cursor".into());
+    if q.chars().count() > 200 || query.before.is_some_and(|n| n <= 0) {
+        return Err("Search requires at most 200 characters and a valid cursor".into());
     }
     let db = match conversations::input_db() {
         Ok(db) => db,
@@ -162,5 +212,29 @@ mod tests {
                 "{plan}"
             );
         }
+    }
+
+    #[test]
+    fn retained_proposals_are_paged_and_detect_damaged_source_bytes() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../terminal_partition.sql"))
+            .unwrap();
+        for n in 1..=21 {
+            let text = format!("original {n}");
+            db.execute("INSERT INTO workspace_terminal_partitions(id,session,input,source_digest,source_text,recorded_at,spans,versions) VALUES(?1,'former-session',?2,?3,?4,'then',?5,'[]')",params![format!("p{n}"),n,storage::digest(text.as_bytes()),text,r#"[{"start":0,"end":8,"kind":"unknown","reference":null,"reason":null}]"#]).unwrap();
+        }
+        db.execute(
+            "UPDATE workspace_terminal_partitions SET source_text='damaged' WHERE id='p21'",
+            [],
+        )
+        .unwrap();
+        let first = retained(&db, None).unwrap();
+        assert_eq!(first["matches"].as_array().unwrap().len(), 20);
+        assert_eq!(first["matches"][0]["state"], "damaged");
+        assert!(first["matches"][0]["source_text"].is_null());
+        assert_eq!(first["matches"][1]["session"], "former-session");
+        let second = retained(&db, first["next_before"].as_i64()).unwrap();
+        assert_eq!(second["matches"].as_array().unwrap().len(), 1);
+        assert!(second["next_before"].is_null());
     }
 }

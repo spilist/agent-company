@@ -29,6 +29,15 @@ pub fn initialize(root: &Path) -> Result<()> {
 }
 
 pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
+    apply_with_tool(root, request, boundary, None)
+}
+
+pub(super) fn apply_with_tool(
+    root: &Path,
+    request: &Request,
+    boundary: &str,
+    tool: Option<&str>,
+) -> Result<Value> {
     if matches!(request.command, Command::AttestSource { .. })
         && boundary != "authenticated_workspace"
     {
@@ -59,6 +68,13 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
+    if matches!(request.command, Command::Open { .. })
+        && let Some(token) = tool
+    {
+        let task = format!("ws-{}-task", request.key);
+        let digest = storage::digest(encoded.as_bytes());
+        let _ = super::tool_receipts::claim(&tx, &request.actor, token, &digest, &task)?;
+    }
     super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {

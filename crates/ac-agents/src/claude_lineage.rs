@@ -6,7 +6,7 @@ use crate::{Event, Result, agent};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io::{BufRead, BufReader, Read},
     path::Path,
 };
@@ -30,8 +30,8 @@ pub fn snapshot(path: &Path) -> Result<Snapshot> {
     (&file).take(LIMIT + 1).read_to_end(&mut bytes)?;
     let after = file.metadata()?;
     let named = fs::metadata(path)?;
-    if !same_file(&before, &after)
-        || !same_file(&before, &named)
+    if !crate::same_file(&before, &after)
+        || !crate::same_file(&before, &named)
         || bytes.len() as u64 != before.len()
     {
         return Err("Transcript changed while capturing it".into());
@@ -44,26 +44,6 @@ pub fn snapshot(path: &Path) -> Result<Snapshot> {
         .map(|line| -> Result<Value> { Ok(serde_json::from_str(&line?)?) })
         .collect::<Result<Vec<_>>>()?;
     Ok(Snapshot { bytes, records })
-}
-
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if a.dev() != b.dev()
-            || a.ino() != b.ino()
-            || a.ctime() != b.ctime()
-            || a.ctime_nsec() != b.ctime_nsec()
-        {
-            return false;
-        }
-    }
-    a.len() == b.len()
-        && matches!(
-            a.modified()
-                .and_then(|time| b.modified().map(|other| time == other)),
-            Ok(true)
-        )
 }
 
 /// Return the source events on the unique parent chain ending at a tool invocation.
@@ -127,14 +107,21 @@ pub fn sources(records: &[Value], session: &str, tool_id: &str) -> Result<Vec<Ev
         {
             events.push(event);
         }
-        match row.get("parentUuid") {
-            Some(Value::Null) => break,
-            Some(Value::String(parent)) if !parent.is_empty() => next = parent,
-            _ => return Err("Transcript ancestor has no explicit parent boundary".into()),
+        match parent(row)? {
+            Some(parent) => next = parent,
+            None => break,
         }
     }
     events.reverse();
     Ok(events)
+}
+
+pub(crate) fn parent(row: &Value) -> Result<Option<&str>> {
+    match row.get("parentUuid") {
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(parent)) if !parent.is_empty() => Ok(Some(parent)),
+        _ => Err("Transcript ancestor has no explicit parent boundary".into()),
+    }
 }
 
 #[cfg(test)]

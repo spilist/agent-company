@@ -266,6 +266,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let held = super::delivery::held(db, &request.actor, comment)?;
             let holds = i64::try_from(super::delivery::generated::acknowledged(held, read))?;
             db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET recorded_at=CASE WHEN ?5>=amendment THEN excluded.recorded_at ELSE recorded_at END,amendment=excluded.amendment",params![request.actor,comment,at,holds,i64::try_from(read)?])?;
+            super::amendments::mark_hand_ack(db, &request.actor, comment, digest)?;
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {

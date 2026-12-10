@@ -331,7 +331,7 @@ fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
     for message in &refused.messages {
         let gave = amendments::version(&tx, &message.id, &message.digest)?;
         let now = held(&tx, session, &message.id)?;
-        let later_ack: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_deliveries d ON d.id=?1 WHERE a.session=?2 AND a.comment=?3 AND a.amendment=?4 AND a.recorded_at>d.sent_at)", params![id,session,message.id,i64::try_from(gave)?], |r| r.get(0))?;
+        let later_ack: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries d JOIN json_each(d.document,'$.manual_ack') a WHERE d.id=?1 AND d.session=?2 AND json_extract(a.value,'$.id')=?3 AND json_extract(a.value,'$.digest')=?4)", params![id,session,message.id,message.digest], |r| r.get(0))?;
         if generated::preserve_later_acknowledgement(later_ack) {
             continue;
         }

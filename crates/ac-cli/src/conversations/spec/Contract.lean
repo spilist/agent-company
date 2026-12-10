@@ -1,5 +1,31 @@
 namespace AcConversations
 
+/-- A verified main-session ancestor may contribute a user event. Compaction ends the
+known suffix without making a claim about the preceding prefix. -/
+inductive AncestorStep where
+  | reject
+  | boundary
+  | visit
+  deriving Repr, DecidableEq
+
+def ancestorStep (sameSession sidechain compact : Bool) : AncestorStep :=
+  if !sameSession || sidechain then .reject
+  else if compact then .boundary else .visit
+
+def sourceMember (user : Bool) : Bool := user
+
+theorem foreign_or_sidechain_never_enters_the_prefix (sameSession sidechain compact : Bool)
+    (bad : sameSession = false ∨ sidechain = true) :
+    ancestorStep sameSession sidechain compact = .reject := by
+  cases sameSession <;> cases sidechain <;> cases compact <;> simp_all [ancestorStep]
+
+theorem boundary_never_claims_an_earlier_prefix (sameSession sidechain : Bool) :
+    ancestorStep sameSession sidechain true ≠ .visit := by
+  cases sameSession <;> cases sidechain <;> decide
+
+theorem only_user_events_are_members (user : Bool) : sourceMember user = true ↔ user = true := by
+  simp [sourceMember]
+
 inductive Disposition where
   | insert
   | replay

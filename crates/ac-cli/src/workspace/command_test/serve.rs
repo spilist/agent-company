@@ -130,6 +130,10 @@ impl Workspace {
                 );
                 server.env("PATH", path);
             }
+            let provider = self.directory.path().join("provider");
+            if provider.exists() {
+                server.env("CLAUDE_CONFIG_DIR", provider);
+            }
             server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
             let mut child = server
                 .args(["workspace", "serve"])

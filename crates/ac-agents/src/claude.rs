@@ -8,6 +8,9 @@ use std::{
 pub struct Claude;
 
 impl Agent for Claude {
+    fn tool_context(&self) -> bool {
+        true
+    }
     fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
         crate::trust::claude_config(home)
     }

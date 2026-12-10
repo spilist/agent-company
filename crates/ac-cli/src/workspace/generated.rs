@@ -348,6 +348,41 @@ pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
     (count && last) && digest
 }
 
+/// A hook observation is bounded and belongs to the current registered provider.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_observation_allowed(current_main: bool, supported: bool, bound_provider: bool, valid_fields: bool, room: bool) -> bool {
+    (((current_main && supported) && bound_provider) && valid_fields) && room
+}
+
+/// A repeated tool observation must preserve its entire original payload and stay open.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_observation_replay_allowed(same_payload: bool, is_open: bool) -> bool {
+    same_payload && is_open
+}
+
+/// A new task is attached only to the live matching invocation and available bounded queue.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_claim_allowed(live: bool, is_open: bool, current_main: bool, bound_provider: bool, unbound: bool, room: bool) -> bool {
+    ((((live && is_open) && current_main) && bound_provider) && unbound) && room
+}
+
+/// A capture can become available only after closure and validation of its source and scope.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_promotion_allowed(closed: bool, tool_matches: bool, head_pinned: bool, classified: bool, scope_allowed: bool) -> bool {
+    (((closed && tool_matches) && head_pinned) && classified) && scope_allowed
+}
+
+/// Pinned source pages belong to the commander, main, assignee and named consumer.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn tool_source_access(commander: bool, main: bool, assignee: bool, consumer: bool) -> bool {
+    ((commander || main) || assignee) || consumer
+}
+
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
 /// readable address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -643,6 +678,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "tool_observation_allowed" => tool_observation_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "tool_observation_replay_allowed" => tool_observation_replay_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "tool_claim_allowed" => tool_claim_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "tool_promotion_allowed" => tool_promotion_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "tool_source_access" => tool_source_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })

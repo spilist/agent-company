@@ -58,6 +58,18 @@ pub fn version(db: &Connection, comment: &str, digest: &str) -> Result<u64> {
     )?)?)
 }
 
+/// Record the explicit acknowledgement on any already-reserved attempt that carried
+/// this exact version. The transaction order, not millisecond timestamps, is the fence.
+pub(crate) fn mark_hand_ack(
+    db: &Connection,
+    session: &str,
+    comment: &str,
+    digest: &str,
+) -> Result<()> {
+    db.execute("UPDATE workspace_deliveries SET document=json_insert(CASE WHEN json_type(document,'$.manual_ack') IS NULL THEN json_set(document,'$.manual_ack',json('[]')) ELSE document END,'$.manual_ack[#]',json_object('id',?2,'digest',?3)) WHERE session=?1 AND seen_at IS NULL AND EXISTS(SELECT 1 FROM json_each(document,'$.messages') m WHERE json_extract(m.value,'$.id')=?2 AND json_extract(m.value,'$.digest')=?3) AND NOT EXISTS(SELECT 1 FROM json_each(document,'$.manual_ack') a WHERE json_extract(a.value,'$.id')=?2 AND json_extract(a.value,'$.digest')=?3)", params![session,comment,digest])?;
+    Ok(())
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     if let Command::Amend {
         thread, comment, ..

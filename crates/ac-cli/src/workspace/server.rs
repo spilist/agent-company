@@ -30,9 +30,11 @@ mod push;
 use clock::every;
 mod repo_files;
 mod sidebar;
+mod source_delivery;
 mod terminal;
 mod terminal_inputs;
 mod terminal_search;
+mod tool_receipts;
 
 struct App {
     root: PathBuf,
@@ -51,6 +53,13 @@ struct App {
 
 #[derive(Clone)]
 struct Actor(String);
+
+fn commander_only(actor: &Actor) -> Result<()> {
+    if actor.0 != "commander" {
+        return Err("Only the commander can inspect terminal observations".into());
+    }
+    Ok(())
+}
 #[derive(Deserialize)]
 struct Selection {
     session: Option<String>,
@@ -144,7 +153,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
-    push::start(state.clone());
     let worker_endpoint = format!("http://{address}/agent-company");
     every(
         2,
@@ -155,6 +163,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "integrate reported work", |store| {
         super::landing::supervisor::configured(store)
     });
+    every(
+        1,
+        state.root.clone(),
+        "capture work sources",
+        super::source_delivery::tick,
+    );
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
@@ -162,6 +176,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/amendment-search", get(amend_search::search))
         .route("/terminal-search", get(terminal_search::search))
         .route("/terminal-inputs", get(terminal_inputs::search))
+        .route("/terminal-partitions", get(terminal_inputs::history))
         .route("/terminal-open", post(terminal::open))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
@@ -171,10 +186,13 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             "/push/settings/{id}",
             get(push::settings).put(push::save).delete(push::forget),
         )
+        .route("/tool-observations", post(tool_receipts::register))
+        .route("/tool-observations/close", post(tool_receipts::close))
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
+        .route("/task-sources/{task}", get(source_delivery::page))
         .route("/wiki/{id}", get(document))
         .route(
             "/images",
@@ -378,7 +396,8 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        let receipt = store::apply(
+        let tool = headers.get("x-ac-tool-receipt").and_then(|v| v.to_str().ok());
+        let receipt = store::apply_with_tool(
             &app.root,
             &Request {
                 key: input.key,
@@ -387,6 +406,7 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
+            tool,
         )?;
         let local = format!("http://{}/agent-company", app.address);
         refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
