@@ -14,6 +14,8 @@ mod amend;
 mod nudge;
 #[path = "worker.rs"]
 mod worker;
+#[path = "worker_alert.rs"]
+mod worker_alert;
 
 #[derive(Default)]
 struct Stand {
