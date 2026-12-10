@@ -228,6 +228,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment { .. } => super::promises::comment(db, request, at),
+        Command::Partition { .. } => super::partition::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),

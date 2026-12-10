@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip | partition
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip, .partition]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -35,7 +35,7 @@ def required : Action → List Guard
   | .open | .discuss => [.create]
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository => [.manage]
   | .comment | .acknowledge => [.participant]
-  | .promise | .messageOutcome | .resolveReply => [.participant, .session]
+  | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
   | .resolvePromise => [.participant, .session, .author]
   | .observe => [.session]
   | .amend => [.participant, .author]
@@ -209,7 +209,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
-  | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply"
+  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -301,6 +301,7 @@ def Action.fields : Action → List (String × String)
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
+  | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
@@ -421,6 +422,23 @@ theorem the_credential_is_given_exactly_to_the_own_page_forwarded_from_another_m
         origin = true ∧ site = true := by
   cases login <;> simp [identity] <;> split <;> grind
 
+/-- A partition is fenced by the exact source, the preceding proposal and attachment scope. -/
+def partitionBasis (sameSource samePrevious textOnly : Bool) : Bool :=
+  sameSource && samePrevious && textOnly
+
+def partitionSpan (cursor start finish total : Nat) : Bool :=
+  cursor == start && start < finish && finish ≤ total
+
+def partitionComplete (finish total : Nat) : Bool := finish == total
+
+theorem stale_partition_is_denied (previous textOnly : Bool) :
+    partitionBasis false previous textOnly = false := by simp [partitionBasis]
+
+theorem a_partition_span_cannot_have_a_gap (cursor start finish total : Nat)
+    (h : partitionSpan cursor start finish total = true) : cursor = start := by
+  simp [partitionSpan] at h
+  exact h.1.1
+
 /-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
 def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
 
@@ -456,6 +474,9 @@ rust_module rules where
   emit_fn promiseStatus
   emit_fn promiseOverdue
   emit_fn promiseResolution
+  emit_fn partitionBasis
+  emit_fn partitionSpan
+  emit_fn partitionComplete
   emit_fn historicalSourceKnown
   emit_type Source
   emit_type Identity
