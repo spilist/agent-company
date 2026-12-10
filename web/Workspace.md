@@ -191,7 +191,7 @@ A hold is at most 86400 seconds, and `seconds` 0 removes it.
 ## Run behind Tailscale
 
 Run a release binary and its matching built assets outside the development checkout.
-The [user-service template](../deploy/agent-company-workspace.service) reads `AC_STORE`, `AC_ASSETS`, `AC_BIND` and `AC_ORIGIN` from `~/.config/agent-company/workspace.env`.
+The [user-service template](../deploy/agent-company-workspace.service) reads `AC_STORE`, `AC_ASSETS`, `AC_BIND` and `AC_ORIGIN` from `~/.config/agent-company/workspace.env`, which `ac workspace init` writes from the machine's per-machine values (tailnet suffix, commander login, machine names) and checks with `ac workspace init --check`.
 Point its release symlink at a directory containing `ac` and `workspace/`; set `AC_ASSETS` to that release's workspace directory and use a loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin shown by Tailscale, without a slash or repository path.
 Install the template as a user service, reload systemd and enable `agent-company-workspace.service`.

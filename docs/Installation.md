@@ -38,6 +38,7 @@ Keep the clone: the built page is `web/dist/workspace` inside it, called `ASSETS
 ## Start the workspace
 
 Choose a store folder outside every repository, such as `~/.local/share/agent-company`, called `STORE` below, and leave this running in a terminal of its own [step 9].
+`ac workspace init` writes that machine's `~/.config/agent-company/workspace.env` from its per-machine values and `ac workspace init --check` reports each drifted or missing setting with its fix; on a single loopback machine the values are the local defaults.
 
 ```sh
 ac workspace serve STORE ASSETS 127.0.0.1:4817 http://127.0.0.1:4817
