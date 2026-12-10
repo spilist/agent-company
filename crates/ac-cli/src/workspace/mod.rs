@@ -155,6 +155,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["serve", root, assets, address, origin] => {
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
+        ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
         ["rules"] => print!(
             "{}\n{}\n{}\n{}\n{}",
             generated::RULES,

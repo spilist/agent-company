@@ -1,6 +1,7 @@
 use super::Result;
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -24,6 +25,17 @@ const BACKUPS: usize = 3;
 fn systemctl(args: &[&str]) -> Result<std::process::Output> {
     let program = std::env::var("AC_SYSTEMCTL").unwrap_or_else(|_| "systemctl".into());
     Ok(Command::new(program).arg("--user").args(args).output()?)
+}
+
+struct RestartOnDrop(Vec<String>);
+impl Drop for RestartOnDrop {
+    fn drop(&mut self) {
+        if !self.0.is_empty() {
+            let mut args = vec!["start"];
+            args.extend(self.0.iter().map(String::as_str));
+            let _ = systemctl(&args);
+        }
+    }
 }
 
 fn copy(from: &Path, to: &Path) -> Result<()> {
@@ -57,6 +69,32 @@ fn named(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("")
 }
 
+fn path_ac() -> Result<Option<PathBuf>> {
+    for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        let path = directory.join("ac");
+        if fs::metadata(&path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+            let parent = path.parent().ok_or("PATH ac has no parent")?;
+            return Ok(Some(fs::canonicalize(parent)?.join("ac")));
+        }
+    }
+    Ok(None)
+}
+
+fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
+    fs::copy(path, backup.join("path-ac"))?;
+    fs::write(
+        backup.join("path-ac-location"),
+        format!("{}\n", path.display()),
+    )?;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("PATH ac has no parent")?)?;
+    std::io::copy(&mut fs::File::open(source)?, &mut file)?;
+    file.as_file()
+        .set_permissions(fs::metadata(source)?.permissions())?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     let [store, settings, assets, revision] = args else {
         return Err(HELP.into());
@@ -73,6 +111,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     if !assets.join("index.html").is_file() {
         return Err("Build the workspace assets before upgrading".into());
     }
+    let path_ac = path_ac()?;
     let runtime = store.join("runtime");
     let releases = runtime.join("releases");
     let release = releases.join(revision);
@@ -107,8 +146,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         args.extend(units.iter().map(String::as_str));
         Ok(units.is_empty() || systemctl(&args)?.status.success())
     };
+    let mut restart = RestartOnDrop(units.clone());
     if !all("stop")? {
-        return Err("The running units could not be stopped; nothing was changed".into());
+        return Err("The running units could not all be stopped; restarting them".into());
     }
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let backup = store
@@ -126,6 +166,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         format!("{}\n", before.as_deref().unwrap_or("")),
     )?;
     fs::copy(settings, backup.join("workspace.env"))?;
+    if let Some(path) = path_ac {
+        install_path_ac(&path, &release.join("ac"), &backup)?;
+    }
     let mut lines: Vec<String> = fs::read_to_string(settings)?
         .lines()
         .filter(|line| !line.starts_with("AC_ASSETS="))
@@ -139,7 +182,14 @@ pub fn run(args: &[&str]) -> Result<()> {
     let _ = fs::remove_file(&link);
     std::os::unix::fs::symlink(&release, &link)?;
     fs::rename(&link, runtime.join("current"))?;
-    all("start")?;
+    fs::write(
+        store.join("reply-hook-installed"),
+        b"reply hook installed\n",
+    )?;
+    if !all("start")? {
+        return Err("The user units could not be started; a restart will be retried".into());
+    }
+    restart.0.clear();
     // A reporter that starts before the controller listens exits and is restarted by its unit,
     // so each unit gets that one cycle before it is judged.
     let wait = std::env::var("AC_UPGRADE_WAIT_SECONDS")

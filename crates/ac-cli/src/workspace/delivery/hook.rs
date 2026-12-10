@@ -12,7 +12,9 @@ use std::{
     env, fs,
     io::Write,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
@@ -149,6 +151,12 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     if crate::workspace::lifecycle::main_session(&db)?.as_deref() != Some(actor) {
         return Ok(json!({"owed":[]}));
     }
+    let installed = fs::metadata(root.join("reply-hook-installed"))
+        .and_then(|m| m.modified())
+        .ok();
+    let grace = installed
+        .and_then(|at| at.elapsed().ok())
+        .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
     for reply in crate::workspace::owed::all(&db)? {
         if reply.session != actor {
@@ -160,7 +168,7 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
             |row| row.get(0),
         )?;
         entries.push(json!({"thread": reply.thread, "comment": reply.comment, "digest": reply.digest, "body": reply.body,
-            "recorded_at": reply.recorded_at, "old": age.is_none_or(|age| age >= 180)}));
+            "recorded_at": reply.recorded_at, "old": !grace && age.is_none_or(|age| age >= 180)}));
     }
     Ok(json!({"owed":entries}))
 }
@@ -188,6 +196,83 @@ fn safe_command(event: &Value) -> bool {
     )
 }
 
+fn escape_available() -> bool {
+    let Ok(mut child) = Command::new("ac")
+        .args(["workspace", "hook-capabilities"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                use std::io::Read;
+                let mut text = String::new();
+                return status.success()
+                    && child.stdout.take().is_some_and(|mut output| {
+                        output.read_to_string(&mut text).is_ok()
+                            && text.trim() == "workspace-reply-resolve-v1"
+                    });
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+fn stop_limit(session: &str, identity: &str) -> bool {
+    let Some(dir) = folder().and_then(|p| p.parent().map(|p| p.join("reply-stop"))) else {
+        return false;
+    };
+    if storage::create_directory(&dir).is_err() {
+        return false;
+    }
+    let path = dir.join(session);
+    let Ok(mut file) = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+    else {
+        return false;
+    };
+    if file.lock().is_err() {
+        return false;
+    }
+    use std::io::{Read, Seek};
+    let mut old = String::new();
+    if file.read_to_string(&mut old).is_err() {
+        return false;
+    }
+    let (last, count) = old.trim().split_once(' ').unwrap_or(("", "0"));
+    let count = if last == identity {
+        count.parse::<u32>().unwrap_or(0)
+    } else {
+        0
+    };
+    let next = count.saturating_add(1).min(4);
+    if file.set_len(0).is_err()
+        || file.rewind().is_err()
+        || writeln!(file, "{identity} {next}").is_err()
+    {
+        return false;
+    }
+    count < 3
+}
+
+fn warning(reason: &str) -> String {
+    format!("{}\n", json!({"systemMessage":reason}))
+}
+
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let run = || {
         let carried = generated::momentary(hook.subagent);
@@ -197,17 +282,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
+        if is_main && !generated::debt_gate(true, escape_available()) {
+            return Some(warning(
+                "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
+            ));
+        }
         let failure = || {
-            if !is_main {
-                return String::new();
-            }
-            let reason = "Cannot check workspace replies. Restore the workspace controller or use ac workspace show, reply or resolve before continuing.";
-            if hook.moment == ac_agents::Moment::Stop {
-                format!("{}\n", json!({"decision":"block", "reason":reason}))
-            } else if hook.moment == ac_agents::Moment::PreTool && !safe_command(event) {
-                format!(
-                    "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+            if is_main {
+                warning(
+                    "Workspace reply gate disabled: the controller or credential is unavailable.",
                 )
             } else {
                 String::new()
@@ -232,6 +315,23 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let Some(owed) = response["owed"].as_array() else {
             return Some(failure());
         };
+        let routes_work = owed.iter().all(|item| {
+            let Some(thread) = item["thread"].as_str() else {
+                return false;
+            };
+            crate::workspace::reply_config::read(thread).is_ok_and(|(route, key)| {
+                route == endpoint
+                    && fs::canonicalize(key)
+                        .ok()
+                        .zip(fs::canonicalize(credential).ok())
+                        .is_some_and(|(a, b)| a == b)
+            })
+        });
+        if !routes_work {
+            return Some(warning(
+                "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
+            ));
+        }
         let lines = owed
             .iter()
             .map(|item| {
@@ -247,11 +347,24 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        if !owed.is_empty() && hook.moment == ac_agents::Moment::Stop {
-            return Some(format!(
-                "{}\n",
-                json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{lines}")})
-            ));
+        if hook.moment == ac_agents::Moment::Stop {
+            let identities: Vec<_> = owed
+                .iter()
+                .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
+                .collect();
+            let identity = storage::digest(serde_json::to_string(&identities).ok()?.as_bytes());
+            if owed.is_empty() {
+                let _ = stop_limit(&hook.session, &identity);
+            } else if !stop_limit(&hook.session, &identity) {
+                return Some(warning(
+                    "Workspace replies remain on the dashboard; Stop limit reached.",
+                ));
+            } else {
+                return Some(format!(
+                    "{}\n",
+                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{lines}")})
+                ));
+            }
         }
         if hook.moment == ac_agents::Moment::PreTool {
             if owed.iter().any(|item| item["old"] == true) && !safe_command(event) {
@@ -278,12 +391,10 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let marker_exists = generated::momentary(hook.subagent)
             && validate_key(&hook.session).is_ok()
             && folder().is_some_and(|path| path.join(&hook.session).exists());
-        let reason = "The workspace hook marker is unreadable. Restore the controller or marker before continuing.";
-        if marker_exists && hook.moment == ac_agents::Moment::Stop {
-            format!("{}\n", json!({"decision":"block","reason":reason}))
-        } else if marker_exists && hook.moment == ac_agents::Moment::PreTool && !safe_command(event) {
-            format!("{}\n", json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}}))
-        } else { String::new() }
+        if marker_exists {
+            return warning("Workspace reply gate disabled: the hook marker is unreadable.");
+        }
+        String::new()
     })
 }
 

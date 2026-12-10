@@ -251,3 +251,5 @@ Remove the new clones, `ac` binary and slot data only after checking they contai
 If the commander approved Codex trust, remove only the corresponding checkout's trust table from `~/.codex/config.toml` after confirming it is the entry this walk added.
 On `MAIN`, remove only the new peer drop-in, reload systemd and restart overlord; retain existing drop-ins and do not restart the workspace.
 The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
+
+A later `make upgrade` also replaces the executable resolved as `ac` on PATH, using a same-directory atomic rename. The prior executable and its PATH location are saved in the upgrade backup as `path-ac` and `path-ac-location`; the account running the upgrade must be able to write that directory. If PATH has no executable `ac`, install one before relying on the reply hook.
