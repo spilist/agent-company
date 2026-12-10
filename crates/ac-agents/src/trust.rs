@@ -203,6 +203,10 @@ mod tests {
             r#"{"other":42,"projects":{"/existing":{"hasTrustDialogAccepted":false,"extra":1}}}"#,
         )
         .unwrap();
+        let existing = Path::new("/existing");
+        assert!(codex_present(home, existing).unwrap() && claude_present(home, existing).unwrap());
+        assert!(codex_add(home, existing).is_err() && claude_add(home, existing).is_err());
+        assert!(!codex_remove(home, existing).unwrap() && !claude_remove(home, existing).unwrap());
         assert!(!codex_present(home, &slot).unwrap());
         assert!(!claude_present(home, &slot).unwrap());
         codex_add(home, &slot).unwrap();
@@ -224,30 +228,5 @@ mod tests {
             claude["projects"]["/existing"]["hasTrustDialogAccepted"],
             false
         );
-    }
-    #[test]
-    fn changed_or_existing_trust_is_never_overwritten_or_removed() {
-        if std::env::var_os("CODEX_HOME").is_some()
-            || std::env::var_os("CLAUDE_CONFIG_DIR").is_some()
-        {
-            return;
-        }
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        let slot = Path::new("/existing");
-        fs::create_dir(home.join(".codex")).unwrap();
-        fs::write(
-            home.join(".codex/config.toml"),
-            "[projects.\"/existing\"]\ntrust_level = 'untrusted'\n",
-        )
-        .unwrap();
-        fs::write(
-            home.join(".claude.json"),
-            r#"{"projects":{"/existing":{"hasTrustDialogAccepted":false}}}"#,
-        )
-        .unwrap();
-        assert!(codex_present(home, slot).unwrap() && claude_present(home, slot).unwrap());
-        assert!(codex_add(home, slot).is_err() && claude_add(home, slot).is_err());
-        assert!(!codex_remove(home, slot).unwrap() && !claude_remove(home, slot).unwrap());
     }
 }
