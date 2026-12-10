@@ -253,6 +253,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     );
     let stats = super::stats::project(&journal);
     let links = super::links::all(&boards, &wiki, &repositories);
+    let main_brief = super::brief::project(&tx, &journal)?;
     Ok(View {
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
@@ -284,6 +285,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
         retro: super::retro::view(&tx)?,
+        main_brief,
     })
 }
 
