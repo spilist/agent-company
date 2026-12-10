@@ -95,7 +95,7 @@
     .toolbar button { min-width: 42px; padding: 0; }
     .wide { display: none; }
     .narrow { display: inline-block; }
-    .side.menu { position: fixed; inset: var(--workspace-top, 0px) 0 0; width: auto; z-index: 30; }
+    .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: var(--keyboard, 0px); left: 0; right: 0; width: auto; height: auto; z-index: 30; }
     .side.menu .toolbar { flex-direction: row; }
   }
   @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
