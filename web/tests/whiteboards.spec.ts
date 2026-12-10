@@ -14,32 +14,38 @@ async function company(f: Fixture, page: Page) {
   const first = (await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.')).result.object;
   const second = (await work('Repair the cause', 'The repair is verified.')).result.object;
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await page.goto(`${f.origin}/agent-company/`);
   return { thread, goal, first, second };
 }
 
-test('level 0 draws a whiteboard for each goal with its conversations inside, and each condition as one square', async ({ page }) => {
+test('overview summarizes boards and zoom reveals their conversations and conditions', async ({ page }) => {
   const f = new Fixture(); f.commanderLogin = undefined;
   try {
     await f.start();
-    const { goal, first, second, thread } = await company(f, page);
+    const { goal, first, second } = await company(f, page);
     await expect(page.getByRole('heading', { name: 'Conversations', exact: true })).toHaveCount(0);
     for (const name of ['Overview', 'Working']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     // The company draws each repository and the board of everything else; a goal is drawn inside its repository.
     await expect(page.locator('[data-repository]')).toHaveCount(1);
-    await expect(page.locator('[data-board="other"] [data-thread]')).toHaveCount(1);
-    await expect(page.locator('[data-board="other"] [data-thread]')).toHaveAttribute('data-thread', thread);
-    await expect(page.locator('[data-board="other"]')).toContainText('have no area yet');
+    await expect(page.locator('[data-board="other"]')).toContainText('1 conversation');
+    await expect(page.locator('[data-board="other"]')).not.toContainText('Make first use work without my help.');
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac`);
     const plot = page.locator(`[data-board="mission:${goal}"]`);
     await expect(plot.getByRole('link', { name: 'First use works', exact: true })).toBeVisible();
-    await expect(plot.locator('[data-thread]')).toHaveCount(2);
-    for (const task of [first, second]) await expect(plot.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
+    await expect(plot).toContainText('2 conversations');
+    await expect(plot).not.toContainText('Observe the journey');
+    await expect(plot).not.toContainText('Repair the cause');
     await expect(plot.locator('[data-square="unmet"]')).toHaveCount(3);
+    await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
+    await expect(plot.locator('.squares strong')).toHaveText('0/3');
     await expect(plot).not.toContainText(/of \d+ met/);
     for (const area of ['The board', "The company's work"]) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
-    const onBoards = await page.locator('.plot [data-thread]').evaluateAll(all => all.map(el => el.getAttribute('data-thread')));
-    expect(new Set(onBoards).size, 'a conversation is on one board only').toBe(onBoards.length);
+    await plot.getByRole('link', { name: 'First use works', exact: true }).click();
+    const drawn = page.getByRole('region', { name: 'First use works whiteboard', exact: true });
+    for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
+    const onBoard = await drawn.locator('[data-thread]').evaluateAll(all => all.map(el => el.getAttribute('data-thread')));
+    expect(new Set(onBoard).size, 'a conversation is on the board only once').toBe(onBoard.length);
   } finally { await f.close(); }
 });
 
@@ -49,6 +55,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await f.start();
     const { goal, first } = await company(f, page);
     const root = `${f.origin}/agent-company/`;
+    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('heading', { level: 1, name: 'First use works' })).toBeVisible();
@@ -64,7 +71,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
     await page.goBack();
-    await expect(page).toHaveURL(root);
+    await expect(page).toHaveURL(`${root}ac`);
     await expect(page.locator('[data-board]').first()).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
@@ -77,6 +84,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await expect(page).toHaveURL(`${root}ac`);
     await page.getByRole('link', { name: '← Company', exact: true }).click();
     await expect(page).toHaveURL(root);
+    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0);
     expect(await page.locator('.goal').count(), 'a goal no longer unfolds in place').toBe(0);

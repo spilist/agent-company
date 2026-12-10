@@ -86,13 +86,14 @@ export class Fixture {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
   }
   /** The new post-it input of a board, opened if it is closed. */
   async fresh(page: Page, board = 'Everything else') {
     const form = page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();
+    if (!await page.getByRole('region', { name: `${board} zoomed in`, exact: true }).isVisible()) await this.zoom(page, board);
     if (!await form.isVisible()) await page.getByRole('button', { name: `New post-it on ${board}`, exact: true }).click();
     await expect(form).toBeVisible();
     return form;
@@ -109,6 +110,10 @@ export class Fixture {
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();
     const drawn = page.getByRole('region', { name: `${board} whiteboard`, exact: true });
+    if (await page.getByRole('region', { name: `${board} zoomed in`, exact: true }).isVisible()) {
+      if (thread) await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+      return;
+    }
     // A goal or an area is drawn inside its repository; the board of everything else belongs to the company.
     if (!await drawn.isVisible()) {
       const home = page.getByRole('region', { name: 'ac repository', exact: true });

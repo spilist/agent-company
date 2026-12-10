@@ -232,7 +232,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
     if (switchContext) {
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-      await page.getByRole('link', { name: /^Open conversation: Make first use/ }).click();
+      await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
       await expect(leaving).toContainText('The submitted message.');
       await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
@@ -347,7 +347,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     const known = await browser.newContext({ extraHTTPHeaders: { 'Tailscale-User-Login': 'commander@fixture.test', 'X-Forwarded-For': '100.64.0.1' } });
     const page = await known.newPage();
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await f.say(page, 'Signed in by tailnet identity.');
     await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
@@ -370,10 +370,11 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
     await f.start(); await f.connect(page);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     const plot = page.getByRole('region', { name: "The company's work whiteboard", exact: true });
-    await expect(plot).toContainText('No goal names this area yet.');
+    await expect(plot).toContainText('0 goals · 0 checks');
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
     await expect(plot.getByRole('img', { name: 'Needs attention', exact: true })).toBeVisible();
-    await expect(plot).toContainText('▲ 1 of 2 checks: deployment');
+    await expect(plot).toContainText('2 checks');
+    await expect(plot).toContainText('deployment');
     await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
     await plot.getByRole('link', { name: "The company's work", exact: true }).click();
     const strip = page.getByRole('region', { name: 'Standing conditions' });

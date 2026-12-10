@@ -53,6 +53,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
       const second = await other.newPage();
       await f.connect(second);
+      await f.zoom(second);
       await expect(second.locator('[data-thread] .kept')).toHaveText(['1 written; not sent', '1 written; not sent']);
       await expect(second.getByRole('form', { name: 'New post-it composer', exact: true })).toContainText('Gamma plan');
       await shot(second, info, `${name}-second-browser-board`);
@@ -75,7 +76,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(page.locator('[data-thread] .kept'), 'what the other browser sent is no longer written here').toHaveCount(0);
       const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
       expect(f.show().comments.find(c => c.body === 'Alpha note')!.thread).toBe(alpha);
-      await expect(page.getByRole('link', { name: 'Open conversation: Gamma plan', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Open conversation: Gamma plan', exact: true })).toBeVisible();
 
       await open(page, 'Alpha plan');
       await expect(send(page)).toBeDisabled();
@@ -182,7 +183,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       const status = pane(page).getByLabel('Latest input delivery');
       await expect(status, 'the workspace delivers; only the author sends').toContainText('Not delivered: AC_OVERLORD is not set');
       await expect(status).not.toContainText(/not sent/i);
-      await expect(page.getByRole('link', { name: 'Open conversation: Alpha plan, corrected', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Open conversation: Alpha plan, corrected', exact: true })).toBeVisible();
 
       await expect(f.apply('fixture-codex', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Taken over' })).rejects.toThrow();
       expect(f.show().comments.find(c => c.id === original.id)!.body).toBe('Alpha plan, corrected');

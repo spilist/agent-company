@@ -24,9 +24,9 @@
   {#if goal}
     <h2>Completion conditions</h2>
     <p class="all"><Squares squares={goal.work.flatMap(w => w.conditions.map(c => c.square))} /></p>
-    {#each goal.work as work (work.task)}
+    {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
-        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{work.title}</b></button><Squares squares={work.conditions.map(c => c.square)} /><span>{work.standing} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
+        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><Squares squares={work.conditions.map(c => c.square)} /><strong class="progress">{work.conditions.filter(c => c.square === 'met').length}/{work.conditions.length}</strong><span>{work.standing} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
         <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
       </div>
     {/each}
@@ -50,6 +50,7 @@
   .all { margin: 0 0 8px; }
   .work { margin: 12px 0 22px; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
+  .progress { font-size: var(--fs-ui); white-space: nowrap; }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
