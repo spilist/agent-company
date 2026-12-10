@@ -1,4 +1,4 @@
-Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host.
+Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host. It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation. Acknowledgements are per recipient, so reading an answer in one session does not clear it for another.
 The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records the choice and what it replaced; the [Lean definition](../../journal/spec/Delivery.lean) holds the rules, `ac workspace rules` renders them, and the [operations guide](../../../../../web/Workspace.md#deliver-input-through-overlord) owns setup.
 
 ## Readiness and selection

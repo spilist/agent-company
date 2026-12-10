@@ -250,6 +250,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     );
     let source = view["comments"][0]["source"].clone();
     w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":view["comments"][0]["source"],"reason":"Main owns returned conversations"}));
+    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
     let route = |key: &str, to: Value| {
         let thread = w.show()["threads"][0].clone();
         w.apply(key, "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":to,"reason":"Fixture"}));
@@ -357,7 +359,15 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     assert_eq!(typed()[2..], close);
     stands(vec![], "left_work");
     std::fs::remove_file(format!("{home}/tree/left.txt")).unwrap();
+    let before_release = w.show()["journal"]["tasks"][0].clone();
     stands(vec![], "released");
+    let released = w.show();
+    assert_eq!(released["threads"][0]["session"], STARTER);
+    assert_eq!(released["threads"][0]["route_role"], "main");
+    assert_eq!(
+        released["journal"]["tasks"][0], before_release,
+        "returning a conversation preserves its report and revision"
+    );
     assert!(w.show()["grants"][0]["revoked_at"].is_string());
     assert!(!w.credential("w5").exists() && !Path::new(&files).exists());
     refused(begin(&w, "w5", "codex", "%1"), "already registered");

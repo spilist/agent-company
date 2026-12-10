@@ -176,3 +176,141 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
     assert_eq!(list[3]["readings"], json!(["deployment"]));
     assert_eq!(list[1]["readings"], json!([]));
 }
+
+#[test]
+fn an_answer_to_mains_question_is_owed_to_main_and_the_assigned_worker_independently() {
+    let w = Workspace::new();
+    let main_thread = start(&w);
+    let (_, task) = create_work(&w, &main_thread);
+    let before = thread(&w, &task);
+    w.apply("delegate", "worker-a", json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate the work"}));
+    let asked =
+        w.apply("main-asks", "worker-a", question(&w, &task, "commander"))["result"].clone();
+    w.apply("main-answer", "commander", json!({"operation":"answer","thread":task,"question":"main-asks","basis":asked["response_basis"],"body":"Approved"}));
+    let pending = w.show()["delivery"]["pending"].clone();
+    let rows = pending.as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-a" && p["count"] == 1),
+        "main gets the answer: {pending}"
+    );
+    assert!(
+        rows.iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-b"),
+        "the worker keeps its independent route: {pending}"
+    );
+    let digest = w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "main-answer")
+        .unwrap()["source"]["snapshot"]
+        .clone();
+    w.apply(
+        "main-read",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":task,"comment":"main-answer","digest":digest}),
+    );
+    let pending = w.show()["delivery"]["pending"].clone();
+    assert!(
+        !pending
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-a")
+    );
+    assert!(
+        pending
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-b")
+    );
+}
+
+#[test]
+fn an_answer_follows_main_when_its_asking_session_is_replaced() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let current = thread(&w, &task);
+    w.apply("keep-route", "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-a","reason":"Keep the conversation assigned"}));
+    let asked = w.apply(
+        "before-handoff",
+        "worker-a",
+        question(&w, &task, "commander"),
+    )["result"]
+        .clone();
+    w.apply("bind-successor", "worker-b", binding(1, "worker-b"));
+    w.apply("after-handoff", "commander", json!({"operation":"answer","thread":task,"question":"before-handoff","basis":asked["response_basis"],"body":"Proceed"}));
+    let pending = w.show()["delivery"]["pending"].clone();
+    assert!(
+        pending
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-b"),
+        "successor receives the answer: {pending}"
+    );
+}
+
+fn work_with_worker_grant(w: &Workspace) -> String {
+    let main = start(w);
+    let (_, task) = create_work(w, &main);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("worker-b-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
+    task
+}
+
+#[test]
+fn upgrade_returns_an_ended_worker_and_redelivers_its_unread_main_message() {
+    let mut w = Workspace::new();
+    let task = work_with_worker_grant(&w);
+    let current = thread(&w, &task);
+    w.apply("assign-worker", "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}));
+    w.apply(
+        "backlog",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"Please see this when you resume."}),
+    );
+    w.apply(
+        "worker-ended",
+        "commander",
+        json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
+    );
+    let previous = w.show()["journal"]["tasks"].clone();
+    super::super::migration::upgrade_from_15(&mut w);
+    assert_eq!(thread(&w, &task)["session"], "worker-a");
+    assert_eq!(thread(&w, &task)["route_role"], "main");
+    assert_eq!(w.show()["journal"]["tasks"], previous);
+    let pending = w.show()["delivery"]["pending"].clone();
+    assert!(
+        pending
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task && p["session"] == "worker-a"),
+        "the missed main message returns to main: {pending}"
+    );
+}
+
+#[test]
+fn upgrade_does_not_reverse_an_assignment_made_after_the_worker_ended() {
+    let mut w = Workspace::new();
+    let task = work_with_worker_grant(&w);
+    let assign = |key: &str| {
+        let current = thread(&w, &task);
+        w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Explicit routing decision"}));
+    };
+    assign("old-assignment");
+    w.apply(
+        "ended",
+        "commander",
+        json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
+    );
+    assign("new-assignment");
+    let before = thread(&w, &task);
+    super::super::migration::upgrade_from_15(&mut w);
+    assert_eq!(thread(&w, &task)["session"], "worker-b");
+    assert_eq!(thread(&w, &task)["generation"], before["generation"]);
+}

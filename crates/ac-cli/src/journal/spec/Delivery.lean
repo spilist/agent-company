@@ -23,6 +23,13 @@ def automated (engine : String) : Bool := engine == "watch" || engine == "system
 theorem only_the_reporter_kinds_are_automated (engine : String) :
     automated engine = true ↔ engine = "watch" ∨ engine = "systemd" := by simp [automated]
 
+/-- A receiver gets its assigned conversation, and main also gets answers to questions it asked
+in any conversation. Acknowledgements still belong to the receiver. -/
+def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assigned || mainAnswer || returnedUnread
+
+theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
+    recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
+
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -315,6 +322,7 @@ def readable : String :=
 rust_module rules where
   emit_fn due
   emit_fn automated
+  emit_fn recipientEligible
   emit_fn runs
   emit_fn isIdle
   emit_type Pane
