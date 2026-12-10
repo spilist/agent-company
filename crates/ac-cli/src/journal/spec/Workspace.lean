@@ -298,7 +298,7 @@ def Action.fields : Action → List (String × String)
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
-  | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>")]
+  | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
@@ -344,7 +344,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++

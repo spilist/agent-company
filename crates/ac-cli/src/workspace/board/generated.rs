@@ -477,6 +477,14 @@ pub fn urgency(x: Level) -> u64 {
     }
 }
 
+/// Whether a comment may name a report: only when it names one, that report exists, and it
+/// belongs to the same work the comment's conversation is about. An unbound comment is allowed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
+    !has_report || (found && same_work)
+}
+
 /// Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -695,6 +703,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
+        "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,

@@ -209,6 +209,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
                 in_reply_to: None,
                 outcome: None,
                 reason: None,
+                report: None,
             },
         };
         super::operations::append_comment(db, &request, &thread, &body, at)?;
