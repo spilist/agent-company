@@ -36,12 +36,7 @@ fn work_sources_reconstruct_exact_fenced_text_not_later_input() {
 fn amended_commander_image_is_unknown_in_historical_work_sources() {
     let w = Workspace::new();
     let main = start(&w);
-    let token = fs::read_to_string(w.credential("commander")).unwrap();
-    let mut response = ureq::post(format!("{}/api/images", w.endpoint))
-        .header("authorization", format!("Bearer {token}"))
-        .send(&b"\x89PNG\r\n\x1a\nfixture"[..])
-        .unwrap();
-    let image: Value = response.body_mut().read_json().unwrap();
+    let image = upload_image(&w);
     w.apply(
         "picture",
         "commander",
@@ -75,10 +70,7 @@ fn amended_commander_image_is_unknown_in_historical_work_sources() {
 fn assigned_worker_receives_the_fenced_source() {
     let w = Workspace::new();
     let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = create_mission(&w, &main);
     let mut request = work(&w, &main, &mission);
     request["session"] = json!("worker-b");
     let task = w.apply("work", "worker-a", request)["result"]["object"]

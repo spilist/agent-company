@@ -43,6 +43,22 @@ fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
 
+fn upload_image(w: &Workspace) -> Value {
+    let token = fs::read_to_string(w.credential("commander")).unwrap();
+    let mut response = ureq::post(format!("{}/api/images", w.endpoint))
+        .header("authorization", format!("Bearer {token}"))
+        .send(&b"\x89PNG\r\n\x1a\nfixture"[..])
+        .unwrap();
+    response.body_mut().read_json().unwrap()
+}
+
+fn create_mission(w: &Workspace, main: &str) -> String {
+    w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 fn create_work(w: &Workspace, main: &str) -> (String, String) {
     let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
         .as_str()
@@ -435,10 +451,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
 fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     let w = Workspace::new();
     let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = create_mission(&w, &main);
     let routed = |key: &str, session: &str| {
         let mut command = work(&w, &main, &mission);
         command["session"] = json!(session);

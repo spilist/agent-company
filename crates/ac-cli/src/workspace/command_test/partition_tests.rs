@@ -1,17 +1,21 @@
 use super::*;
 
+fn lookup_message<'a>(view: &'a Value, id: &str) -> &'a Value {
+    view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap()
+}
+
 #[test]
 fn partitions_fence_versions_and_prior_claims_and_preserve_history() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
     let initial = w.show();
-    let message = initial["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&initial, "intent");
     let digest = message["source"]["snapshot"].clone();
     let length = message["body"].as_str().unwrap().len();
     let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":digest,"previous":null,"spans":[{"start":0,"end":length,"kind":"unknown","reference":null,"reason":null}]});
@@ -53,35 +57,20 @@ fn partitions_reject_splitting_utf8_and_do_not_claim_image_coverage() {
         json!({"operation":"amend","thread":main,"comment":"intent","body":"가나다"}),
     );
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&view, "intent");
     let mut claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["amended"]["digest"],"previous":null,"spans":[{"start":0,"end":1,"kind":"unknown","reference":null,"reason":null},{"start":1,"end":9,"kind":"unknown","reference":null,"reason":null}]});
     w.reject("split-character", "worker-a", claim.clone());
     claim["spans"] = json!([{"start":0,"end":9,"kind":"unknown","reference":null,"reason":null}]);
     w.apply("whole-unicode", "worker-a", claim);
 
-    let token = fs::read_to_string(w.credential("commander")).unwrap();
-    let mut response = ureq::post(format!("{}/api/images", w.endpoint))
-        .header("authorization", format!("Bearer {token}"))
-        .send(&b"\x89PNG\r\n\x1a\nfixture"[..])
-        .unwrap();
-    let image: Value = response.body_mut().read_json().unwrap();
+    let image = upload_image(&w);
     w.apply(
         "partition-image",
         "commander",
         json!({"operation":"comment","thread":main,"body":"picture", "images":[image["id"]]}),
     );
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "partition-image")
-        .unwrap();
+    let message = lookup_message(&view, "partition-image");
     let image_claim = json!({"operation":"partition","thread":main,"source":"partition-image","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":7,"kind":"unknown","reference":null,"reason":null}]});
     w.reject("partition-image-denied", "worker-a", image_claim);
 }
@@ -96,12 +85,7 @@ fn destination_amendment_stales_a_claim() {
         json!({"operation":"comment","thread":main,"body":"First answer"}),
     );
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&view, "intent");
     let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"answered","reference":"partition-answer","reason":null}]});
     w.apply("answer-claim", "worker-a", claim);
     assert_eq!(w.show()["message_partitions"][0]["current"], true);
@@ -114,12 +98,7 @@ fn partition_capacity_refuses_without_writing() {
     let w = Workspace::new();
     let main = start(&w);
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&view, "intent");
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4096) INSERT INTO workspace_partitions(id,thread,source,source_digest,previous,actor,recorded_at,spans,versions) SELECT 'fixture-'||i,?1,'intent','old',NULL,'worker-a','fixture','[]','[]' FROM n", [&main]).unwrap();
     let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":"fixture-4096","spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"unknown","reference":null,"reason":null}]});
@@ -138,12 +117,7 @@ fn work_claim_survives_take_and_report_but_not_revised_requirements() {
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&view, "intent");
     let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"work","reference":task,"reason":null}]});
     w.apply("work-claim", "worker-a", claim);
     let picked = w.apply("work-pickup", "worker-a", json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
@@ -160,12 +134,7 @@ fn promise_claim_survives_fulfillment_but_not_edited_promise_text() {
     let main = start(&w);
     w.apply("partition-promise", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"2027-01-01T00:00:00Z"}));
     let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap();
+    let message = lookup_message(&view, "intent");
     let claim = json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":message["body"].as_str().unwrap().len(),"kind":"promise","reference":"partition-promise","reason":null}]});
     w.apply("promise-claim", "worker-a", claim);
     w.apply("promise-fulfill", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"partition-promise","evidence":"0123456789abcdef0123456789abcdef01234567","reason":null}));
