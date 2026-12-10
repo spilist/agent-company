@@ -1,0 +1,42 @@
+---
+profile: design
+---
+
+Idle workers and empty slots should offer the next independent work without re-selecting held work.
+
+## Existing practice
+
+The legacy runtime picked a seat's next work in `seats/next-work.mjs` (`freeWork`): a row was eligible when it was open, had holder `-`, had no open sub-issues and did not start with hold; the seat saw up to eight rotated candidates while its held items were not offered again. That file was read and not run.
+In ac, journal phases and thread holds are the equivalents: a task is ready, running, waiting, reported, accepted or cancelled (`../crates/ac-cli/src/journal/Journal\ Contract.md`), and `hold` keeps automated input waiting in a conversation.
+Slots are local worktrees (`ac slot list`); a released slot is empty and a held slot is never taken.
+
+## Comparison
+
+| Option | Capability and tradeoffs | Evidence |
+|---|---|---|
+| Journal projection + `ac workspace look` text line | Candidates, held work with grounds and idle time appear in `show` and in one terminal line; slot count is read locally where the slots exist. | `stats.rs` already projects journal records into `show` for the company index with sourced numbers only. |
+| Web board only | The page can draw candidates, but a terminal worker cannot read them without a browser, and the acceptance names the installed `ac workspace look` screen. | The acceptance criterion in the task requirements. |
+| A new workspace operation that assigns work | Assigning from the projection would need the assign authority a worker lacks and would bypass `manage`; the board only offers, main assigns. | The worker grant is `work` on one task only. |
+
+## Smaller alternative
+
+No new operation: render candidates in `show` and `ac workspace look` only, never assign from them.
+That is the change; a smaller variant that listed candidates in `show` without the `look` line was dropped because condition 3 requires the idle time in one situation-board place that a terminal can see.
+
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| A task is offered exactly when an idle worker and a free slot exist, it is ready, untaken, unheld and has no open predecessor question | Lean | | Process test: idle worker gets the candidate, held diagnosis is not offered |
+| Idle seconds never go negative and are counted from the latest finished or waiting report | Lean | | Process test with fixed timestamps |
+| Journal and thread document parsing (phases, hold records, question answers) into the projection inputs | Handwritten | Lean proves the selection rule from declared facts; SQLite and JSON parsing are outside the model | Markdown boundary test in the workspace domain |
+
+## Recommendation
+
+Project `idle_offer` from the journal, threads and questions like `stats`, expose it in `show`, and print the same facts from `ac workspace look` with the local slot count.
+ac has no task dependency field, so an incomplete predecessor is an open question or a waiting phase on the task; that is recorded here and in the projection, not invented.
+The assumption most likely to change the choice is slot location: slots are per machine, so a slot count is only true for the machine running `look` and is reported with its source.
+
+## Acceptance
+
+The held-PR replay process test (idle worker receives a candidate, the held diagnosis is not re-selected) passes; `ac workspace look` on the installed build shows candidates, held grounds and idle time in one place with sourced numbers only; `make verify` passes.

@@ -306,4 +306,6 @@ pub struct View {
     pub main_conversation: Option<String>,
     /// The open-goal WIP limit and the current open count.
     pub wip: Wip,
+    /// Idle workers offered independent work, held work with grounds, and idle time.
+    pub idle_offer: super::idle_offer::IdleOffer,
 }
