@@ -147,6 +147,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             .collect();
         comments.push(comment);
     }
+    let owed_replies = super::owed::project(&tx, &threads)?;
     let promises = super::promises::project(&tx, &threads)?;
     let message_outcomes = super::promises::outcomes(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
@@ -247,6 +248,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         sessions,
         threads,
         comments,
+        owed_replies,
         promises,
         message_outcomes,
         wiki,

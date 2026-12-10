@@ -5,7 +5,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | wip
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip
   deriving Repr, DecidableEq
 
 inductive Guard where
@@ -20,7 +20,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .wip]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed,
   .lifecycle, .enrolled, .respondent, .author]
@@ -35,7 +35,7 @@ def required : Action → List Guard
   | .open | .discuss => [.create]
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository => [.manage]
   | .comment | .acknowledge => [.participant]
-  | .promise | .messageOutcome => [.participant, .session]
+  | .promise | .messageOutcome | .resolveReply => [.participant, .session]
   | .resolvePromise => [.participant, .session, .author]
   | .observe => [.session]
   | .amend => [.participant, .author]
@@ -209,7 +209,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
-  | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome"
+  | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -218,6 +218,12 @@ def Guard.name : Guard → String
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
   | .author => "author"
+
+/-- A reply is owed until the assigned session responds or records a reasoned resolution. -/
+def replyOwed (human laterReply resolved : Bool) : Bool :=
+  human && !laterReply && !resolved
+
+theorem reply_owed_without_response : replyOwed true false false = true := by decide
 
 /-- A promise refers to an actual human message in the same conversation. Its author is an agent. -/
 def promiseAllowed (sourceIsCommander sameThread isSession : Bool) : Bool :=
@@ -292,6 +298,7 @@ def Action.fields : Action → List (String × String)
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
+  | .resolveReply => [("thread", "String"), ("reason", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
@@ -430,6 +437,7 @@ rust_module rules where
   emit_fn reviewEligible
   emit_fn reviewReady
   emit_fn fresh
+  emit_fn replyOwed
   emit_fn promiseAllowed
   emit_fn outcomeKind
   emit_fn outcomeReason

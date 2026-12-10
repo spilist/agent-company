@@ -82,3 +82,47 @@ fn explicit_replies_and_work_atomically_record_outcomes() {
     assert_eq!(view["message_outcomes"][1]["kind"], "work");
     assert_eq!(view["message_outcomes"][1]["reference"], task);
 }
+
+#[test]
+fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let debt = |view: Value| {
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["thread"] == main)
+    };
+    assert!(debt(w.show()));
+    w.apply(
+        "other-reply",
+        "worker-b",
+        json!({"operation":"comment","thread":main,"body":"Another session spoke."}),
+    );
+    assert!(debt(w.show()));
+    w.reject(
+        "other-resolve",
+        "worker-b",
+        json!({"operation":"resolve_reply","thread":main,"reason":"No reply needed"}),
+    );
+    w.reject(
+        "empty-resolve",
+        "worker-a",
+        json!({"operation":"resolve_reply","thread":main,"reason":" "}),
+    );
+    w.apply("owner-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"reason":"This is an informational notice."}));
+    assert!(!debt(w.show()));
+    w.apply(
+        "another-human",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Please answer this."}),
+    );
+    assert!(debt(w.show()));
+    w.apply(
+        "owner-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Here is the answer."}),
+    );
+    assert!(!debt(w.show()));
+}
