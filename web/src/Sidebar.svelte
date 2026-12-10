@@ -27,8 +27,8 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} /><span class="progress">{goal(board)!.work.flatMap(w => w.conditions).filter(c => c.square === 'met').length}/{goal(board)!.work.flatMap(w => w.conditions).length}</span>{/if}</a>
-  {#if goal(board) && zoomed === board.key}{@const conditions = goal(board)!.work.flatMap(w => w.conditions)}<ul class="goal-conditions">{#each conditions.slice(0, 2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul>{#if conditions.length > 2}<details class="more-conditions"><summary>{conditions.length - 2} more conditions</summary><ul class="goal-conditions">{#each conditions.slice(2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul></details>{/if}{/if}</div>
+  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
+  {#if goal(board)}<ul class="goal-conditions">{#each goal(board)!.work.flatMap(w => w.conditions) as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>{/if}</div>
 {/snippet}
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
@@ -38,7 +38,7 @@
       {#if mode === 'terminals'}
         {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
       {:else}
-      {#if wide}<Decisions {data} {root} {send} {disabled} {open} {visit} />{/if}
+      {#if wide}<div class="priority"><Decisions {data} {root} {send} {disabled} {open} {visit} /></div>{/if}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
@@ -64,22 +64,23 @@
 <style>
   .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line-strong); background: var(--bg); }
   .find { padding: 8px 10px 4px; }
-  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 10px; }
-  h2 { margin: 12px 0 4px; font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
-  .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 6px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; border-left: 3px solid transparent; }
-  .board-entry { margin: 10px 0 18px; }
-  .goal-conditions { font-family: var(--sans); list-style: none; margin: 2px 6px 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 10px; }
+  .priority { padding: 0 10px; }
+  h2 { margin: 8px 0 0; padding: 5px 10px; background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 10px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
+  .board-entry { margin: 0 0 4px; }
+  .goal-conditions { font-family: var(--sans); list-style: none; margin: 0 10px 4px; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
   .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
-  .more-conditions { margin: 3px 6px; font: var(--fs-ui) var(--sans); }
-  .board { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .progress { font-size: var(--fs-ui); white-space: nowrap; }
+  .goal-conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .board { grid-template-columns: minmax(0, 1fr) auto; }
   .board :global(.squares) { max-width: 90px; justify-content: flex-end; }
-  .here { border-left-color: var(--fg); font-weight: 700; background: var(--row); }
+  .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
   .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  details { margin-top: 10px; color: var(--dim); }
+  details { margin-top: 4px; color: var(--dim); }
+  summary { padding: 5px 10px; }
   .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); }
   .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; }
   .toolbar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: auto; }

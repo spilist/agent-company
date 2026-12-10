@@ -39,7 +39,7 @@ test('the board and conversation follow the reported currency of an interpretati
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const card = page.locator(`article[data-thread="${thread.id}"]`);
   await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-  await expect(page.locator('[data-board="mission:goal"] [data-square="unmet"]')).toHaveCount(1);
+  await expect(page.locator('[data-board="mission:goal"] > .squares [data-square="unmet"]')).toHaveCount(1);
   await page.getByRole('link', { name: 'Goal', exact: true }).click(); await expect(page.locator('.doing')).toContainText('Awaiting judgement'); await expect(page.locator('.doing')).toContainText('judge consumer'); await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });

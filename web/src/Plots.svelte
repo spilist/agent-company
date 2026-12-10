@@ -1,13 +1,12 @@
 <script lang="ts">
   import Squares from './Squares.svelte';
-  import { addressOf, repositoryAddress, placeOf, threadTitle, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, repositoryAddress, placeOf, threadTitle, lastWords, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, company, repo }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
   const squares = (board: Whiteboard) => goal(board)?.work.flatMap(w => w.conditions.map(c => c.square)) ?? [];
   const wrong = (board: Whiteboard) => (data.conditions ?? []).filter(c => board.readings.includes(c.subject) && c.level !== 'ok');
-  const attention = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me);
   const shown = $derived(repo ? data.boards.list.filter(b => b.repository === repo) : data.boards.list.filter(b => !b.repository));
   const places = (slug: string) => data.boards.list.filter(b => b.repository === slug);
   const openGoals = (slug: string) => data.goals.filter(g => g.repository === slug && !g.closed);
@@ -15,7 +14,7 @@
   const needing = (slug: string) => carried(slug).filter(t => t.status.needs_me).length + (data.decisions ?? []).filter(d => d.repository === slug).length;
 </script>
 
-{#if repo}<p class="up"><a href={root} onclick={e => inside(e, company)}>← Company</a></p><h1>{repo}</h1>{#if data.repositories.find(r => r.slug === repo)?.checkout === false}<p class="line">This server has no checkout of {repo}: its areas and documents are not read.</p>{/if}{/if}
+{#if repo}<div class="repo-heading"><a href={root} onclick={e => inside(e, company)}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{#if data.repositories.find(r => r.slug === repo)?.checkout === false}<p class="line">This server has no checkout of {repo}: its areas and documents are not read.</p>{/if}{/if}
 <div class="plots" aria-label="Whiteboards">
   {#if !repo}
     {#each data.repositories as repository (repository.slug)}
@@ -29,10 +28,12 @@
   {#each shown as board, index (board.key)}
     <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
       <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">● {wrong(board).length}</span>{/if}</h2>
-      <p class="line">{notes(board).length} {notes(board).length === 1 ? 'conversation' : 'conversations'}{#if board.kind === 'area'} · {board.goals.length} {board.goals.length === 1 ? 'goal' : 'goals'} · {board.readings.length} checks{/if}</p>
-      {#if board.kind !== 'area'}<a class="write" href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>Open board to write ↗</a>{/if}
-      {#if board.kind === 'goal'}<p class="squares"><Squares squares={squares(board)} /> <strong>{squares(board).filter(s => s === 'met').length}/{squares(board).length}</strong></p>{/if}
-      {#if attention(board).length}<ul class="attention" aria-label="Needs you">{#each attention(board) as thread (thread.id)}<li><a data-thread={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>● {threadTitle(data, thread)}</a></li>{/each}</ul>{/if}
+      {#if board.kind === 'goal'}
+        <p class="squares"><Squares squares={squares(board)} /></p>
+        <ul class="conditions">{#each goal(board)?.work.flatMap(w => w.conditions) ?? [] as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>
+      {/if}
+      {#if board.kind === 'area'}<p class="line">{board.goals.length} goals · {board.readings.length} checks</p>{/if}
+      <div class="notes">{#each notes(board) as thread (thread.id)}{@const said = lastWords(data, thread)}<a class="note" class:attention={thread.status.needs_me} data-thread={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{#if thread.status.needs_me}● {/if}{threadTitle(data, thread)}</b>{#if said}<span>{said.line}</span>{/if}</a>{/each}</div>
       {#if wrong(board).length}<p class="alert">{wrong(board).map(c => c.subject).join(', ')}</p>{/if}
     </section>
   {/each}
@@ -47,14 +48,20 @@
   h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
   h2 a:hover { text-decoration: underline; }
   .number { margin-right: .3em; }
-  .flag, .alert, .attention a { color: var(--need); }
+  .flag, .alert { color: var(--need); }
   .flag { margin-left: 6px; }
-  .up { margin: 6px 0; }
+  .repo-heading { display: flex; gap: 8px; align-items: baseline; }
+  .repo-heading a { color: inherit; font-size: var(--fs-ui); }
   h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   .squares { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: var(--fs-ui); }
   .line { margin: 4px 0 0; color: var(--dim); font-size: var(--fs-ui); }
-  .write { display: inline-flex; align-items: center; min-height: var(--tap); font-size: var(--fs-ui); }
-  .attention { list-style: none; margin: 10px 0; padding: 0; font-size: var(--fs-ui); }
-  .attention li { margin: 4px 0; overflow-wrap: anywhere; }
+  .conditions { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 3px; font-size: var(--fs-ui); }
+  .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; align-items: center; }
+  .conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-top: 10px; }
+  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
+  .note b, .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note span { color: var(--dim); }
+  .note.attention { border-color: var(--need); color: var(--need); }
   .alert { margin: 6px 0; font-size: var(--fs-ui); }
 </style>
