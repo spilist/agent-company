@@ -44,6 +44,18 @@ def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
 theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
     wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
 
+/-- Whether a periodic retro is due: the last window end plus the period has been reached, in
+unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
+once the first scheduled KST time is reached. Written without an addition past `now` so the
+translated Rust cannot overflow a `u64`. -/
+def retroDue (lastDue now periodSecs : Nat) : Bool :=
+  periodSecs ≤ now && lastDue ≤ now - periodSecs
+
+theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
+    (lastDue now periodSecs : Nat) :
+    retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
+  simp [retroDue]; omega
+
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
 def earlier (frame : Nat) : Option Nat → Bool
@@ -458,6 +470,7 @@ rust_module rules where
   emit_fn commentPush
   emit_fn goalClosed
   emit_fn wipRoom
+  emit_fn retroDue
   emit_fn earlier
   emit_fn frameCurrent
   emit_type Work

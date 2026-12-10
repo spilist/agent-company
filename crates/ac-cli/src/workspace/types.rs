@@ -255,6 +255,26 @@ pub struct Comment {
     pub mark: super::board::generated::Mark,
 }
 
+/// The boldest daily retro: its thread, window and next-time proposal.
+#[derive(Debug, Serialize)]
+pub struct RetroLatest {
+    pub id: String,
+    pub thread: String,
+    pub window_start: String,
+    pub window_end: String,
+    pub next_proposal: String,
+}
+
+/// The daily retro schedule and the latest retro it produced.
+#[derive(Debug, Serialize)]
+pub struct Retro {
+    /// The KST clock time as `HH:MM`, for example `09:00`.
+    pub time_kst: String,
+    /// The period in hours between retros.
+    pub period_hours: u64,
+    pub latest: Option<RetroLatest>,
+}
+
 /// The open-goal WIP limit and how many goals are now open.
 #[derive(Debug, Serialize)]
 pub struct Wip {
@@ -308,4 +328,6 @@ pub struct View {
     pub wip: Wip,
     /// Idle workers offered independent work, held work with grounds, and idle time.
     pub idle_offer: super::idle_offer::IdleOffer,
+    /// The daily retro schedule and the latest retro on the board.
+    pub retro: Retro,
 }
