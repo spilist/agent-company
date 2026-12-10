@@ -261,6 +261,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         let thread = w.show()["threads"][0].clone();
         w.apply(key, "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":to,"reason":"Fixture"}));
     };
+    super::worker_alert::check(&w, &files, &stand, &agent, &stands);
     route("theirs", json!(STARTER));
     let take = json!({"operation":"take","task":TASK,"expected":w.basis()});
     w.apply("theirs-take", STARTER, take);

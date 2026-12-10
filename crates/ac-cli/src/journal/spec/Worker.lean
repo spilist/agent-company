@@ -3,6 +3,19 @@ import Translate
 
 namespace AcWorker
 
+/-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
+is never owned by ac, and revocation removes only an entry ac previously added. -/
+def trustAdd (consented present : Bool) : Bool := consented && !present
+def trustRemove (consented owned unchanged : Bool) : Bool := !consented && owned && unchanged
+
+theorem trust_never_added_without_consent (present : Bool) :
+    trustAdd false present = false := by simp [trustAdd]
+
+theorem trust_removal_requires_ownership_and_unchanged_entry (consented owned unchanged : Bool) :
+    trustRemove consented owned unchanged = true ↔
+      consented = false ∧ owned = true ∧ unchanged = true := by
+  cases consented <;> cases owned <;> cases unchanged <;> decide
+
 /-- What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
 that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
@@ -20,6 +33,13 @@ structure Facts where
   reported : Bool
   rested : Bool
   dirty : Bool
+
+/-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
+def trustAlert (f : Facts) (child detected : Bool) : Bool :=
+  !f.registered && !f.exited && f.matching && !f.certain && child && detected
+
+theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
+    trustAlert f child false = false := by simp [trustAlert]
 
 /-- Where a session stands. -/
 inductive Standing where
@@ -98,7 +118,10 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
         f.registered = true ∧ f.rested = false) := by facts
 
 rust_module rules where
+  emit_fn trustAdd
+  emit_fn trustRemove
   emit_type Facts
+  emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

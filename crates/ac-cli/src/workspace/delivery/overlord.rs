@@ -52,6 +52,17 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
 }
 
+pub fn screen(base: &str, pane: &str) -> Result<String> {
+    if !pane.starts_with('%') || !pane[1..].bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Invalid pane identity".into());
+    }
+    let frame: Value = read(base, &format!("screen?pane=%25{}&lines=60", &pane[1..]))?;
+    Ok(frame["text"]
+        .as_str()
+        .ok_or("Screen has no text")?
+        .to_owned())
+}
+
 pub fn sidebar(base: &str) -> Result<Value> {
     read(base, "sessions?watcher=1")
 }

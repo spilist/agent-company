@@ -14,6 +14,8 @@ mod amend;
 mod nudge;
 #[path = "worker.rs"]
 mod worker;
+#[path = "worker_alert.rs"]
+mod worker_alert;
 
 #[derive(Default)]
 struct Stand {
@@ -25,6 +27,7 @@ struct Stand {
     waiting: usize,
     observations: usize,
     draft: String,
+    screen: String,
     posts: Vec<(bool, u16, Value)>,
 }
 
@@ -76,6 +79,8 @@ impl Overlord {
                 stand.panes = next;
             }
             (200, listed)
+        } else if head.starts_with("get /api/screen?") {
+            (200, json!({"text":stand.screen}))
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":[]}))
         } else if head.starts_with("get /api/peers ") {
@@ -123,6 +128,9 @@ impl Overlord {
             answer.len()
         )
         .unwrap();
+    }
+    fn screen(&self, value: &str) {
+        self.0.lock().unwrap().screen = value.to_owned();
     }
     fn set(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().panes = panes;

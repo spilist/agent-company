@@ -26,7 +26,7 @@ Never copy a token, key or login from `MAIN` to `NEW`.
 | `NEW` is not on the tailnet | Joining needs an account approval. | Run `sudo tailscale up` on `NEW` and approve it in the Tailscale admin console. |
 | `NEW` cannot read the private repositories | Git needs a credential that belongs to a person. | Run `gh auth login` on `NEW`, then `gh auth setup-git`. |
 | The coding CLI is not logged in | The login is the person's account. | Run the CLI on `NEW` and log in; `codex login` for Codex. |
-| The CLI asks whether to trust the repository | The answer is written into the CLI's own configuration file. | Accept it once by hand, or tell the agent to. |
+| A CLI asks whether to trust a folder without recorded consent | The answer changes the CLI's own configuration. | Decide whether to grant consent using the step below, or answer the CLI by hand. |
 | Tailscale refuses `tailscale serve` | Serving needs root or an operator account. | Run `sudo tailscale serve --bg --https=7377 http://127.0.0.1:7378` on `NEW`, or `sudo tailscale set --operator=$USER` once. |
 
 ## Check the machine
@@ -113,6 +113,14 @@ ac --help
 `ac` lands in `~/.cargo/bin`, which must be on `PATH` in the tmux window that starts the CLI.
 `NEW` needs only the CLI; the page's packages and `make bootstrap` are for changing ac itself.
 The clone is also the repository the first task works in, and it carries the `member` skill a worker's prompt names.
+Before starting workers, stop the coding CLIs and ask the commander to run the following on `NEW` under the same OS account that runs them. Do the same before changing or withdrawing consent: a CLI writing its configuration concurrently can overwrite or be overwritten by setup.
+
+```sh
+ac slot trust setup
+```
+
+It asks separately for Codex and Claude Code, including the slot root, and records the decision maker, time, machine, CLI and decision in `AC_SLOTS/trust.json` (default `~/.cache/agent-company/slots/trust.json`). The current decision and up to 100 previous decisions per CLI are retained. An unanswered prompt makes no decision; a no leaves the CLI configuration alone. Consent covers all supported slot directories and tree paths under that root, including future slots, according to each CLI adapter. Setup can be retried after an interruption; recorded decisions are not asked again. Use `ac slot trust status` to inspect the record. To change a decision, run `ac slot trust grant codex` or `ac slot trust grant claude`; to withdraw, run `ac slot trust revoke codex` or `ac slot trust revoke claude`. Revocation removes only entries ac recorded as its own and whose trust value remains unchanged. Existing entries are left alone. Use the same `HOME`, CLI configuration overrides and `AC_SLOTS` as the worker; a different account or slot root requires its own decision. If interrupted after a CLI configuration write but before its ownership record is saved, an entry can remain unowned and revocation will leave it in place. Inspect the CLI configuration and remove that entry manually only after confirming it was created by ac.
+
 Check that slots work there:
 
 ```sh
