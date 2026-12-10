@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
   import { tick } from 'svelte';
@@ -8,12 +9,15 @@
   const comments = $derived(data.comments.filter(c => c.thread === thread.id));
   let editing = $state('');
   let revision = $state('');
+  let editComposing = $state('');
+  let editInput = $state<AnswerInput>();
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   let list: HTMLElement;
   const answers = (id: string) => data.questions.some(q => q.answer === id);
   const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : data.comments.find(c => c.id === reference)?.body ?? reference;
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
+    editInput?.flush();
     const outcome = amending(answers(editing), !revision.trim(), revision === body);
     if (outcome === 'unchanged' || (outcome === 'accepted' && await send({ operation: 'amend', thread: thread.id, comment: editing, body: revision }))) editing = '';
   }
@@ -30,11 +34,11 @@
   {#each comments as message (message.id)}
     {@const question = data.questions.find(q => q.id === message.id)}
     <article class="message" class:human={message.actor === 'commander'} class:uncovered={message.mark === 'uncovered'} aria-label={`Message from ${actorName(data, message.actor)}`}>
-      <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></div></details></div>
+      <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></div></details></div>
       {#if editing === message.id}
         <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(message.body); }}>
-          <textarea aria-label="Edit message" bind:value={revision} rows="3" maxlength="65536" onkeydown={e => keyed(e, message.body)}></textarea>
-          <div class="acts"><button type="submit" disabled={!revision.trim() || (disabled && revision !== message.body)}>Save edit</button><button type="button" onclick={() => editing = ''}>Cancel</button></div>
+          <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
+          <div class="acts"><button type="submit" disabled={(!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
         </form>
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
@@ -56,7 +60,7 @@
   .promise { border-left: 2px solid var(--line-strong); padding-left: 8px; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .message { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: 8px; }.uncovered { border-left: 3px solid var(--line-strong); padding-left: 8px; }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: 6px 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: 6px; }
   .message-menu { position: relative; margin-left: auto; }.message-menu summary { display: block; list-style: none; cursor: pointer; font-size: var(--fs-read); padding: 0 8px; }.message-menu summary::-webkit-details-marker { display: none; }.message-menu > summary::before { content: none; }.source { position: absolute; right: 0; z-index: 5; width: min(300px, 75vw); padding: 10px; background: var(--bg); border: 1px solid var(--line-strong); box-shadow: var(--shade); overflow-wrap: anywhere; }.source p { margin: 6px 0; }
-  .edited { color: var(--fg-muted); font-weight: 600; }.edit { background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 4px; }.amend textarea { min-height: 72px; font-size: var(--fs-read); margin: 4px 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: 1px 8px; }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: 8px; margin: 2px 0 4px; }
-  @media (max-width: 650px) { .amend textarea { font-size: var(--fs-input); } }
+  .edited { color: var(--fg-muted); font-weight: 600; }.edit { background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 4px; }.amend :global(textarea) { min-height: 72px; font-size: var(--fs-read); margin: 4px 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: 1px 8px; }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: 8px; margin: 2px 0 4px; }
+  @media (max-width: 650px) { .amend :global(textarea) { font-size: var(--fs-input); } }
   @media (max-width: 650px), (pointer: coarse) { .edit, .acts button, .message-menu summary { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); }.original summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); } }
 </style>

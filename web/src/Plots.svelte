@@ -6,7 +6,7 @@
   let { data, root, open, zoom, enter, company, repo, outbox, upload, loadImage }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let composing = $state('');
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
-  function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
+  function note(board: Whiteboard) { if (!holding(board)) composing = composing === board.key ? '' : board.key; if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
   const context = (board: Whiteboard) => `board.${targetKey(targetOf(board)!)}`;
   // The input stays open while the board holds something written, so a written message is never hidden.
   const holding = (board: Whiteboard) => outbox.items.some(item => contextOf(item.command) === context(board));

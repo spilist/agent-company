@@ -12,6 +12,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const touch = await phone.newPage();
+  await touch.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   const ask = async (thread: string, body: string, options: string[], respondent = 'commander') => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options, respondent, affects: [], supersedes: null })).key as string;
   async function shots(name: string, count: number) {
     for (const view of [page, touch]) await expect(cards(view)).toHaveCount(count);
@@ -99,13 +100,19 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(changed).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-    await written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true }).click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await pane.getByLabel('Your answer', { exact: true }).fill('Only what users see.');
-    await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).click();
+    await region(touch).locator(`[data-decision="${two}"]`).getByRole('link', { name: 'Answer in the conversation ↗', exact: true }).tap();
+    const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await touch.setViewportSize({ width: 390, height: 664 });
+    await pane.getByLabel('Your answer', { exact: true }).tap();
+    const keyboard = pane.getByRole('group', { name: 'Virtual keyboard' });
+    await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await expect(pane.getByLabel('Answer composing')).toHaveText('하');
+    await touch.screenshot({ path: info.outputPath('answer-keyboard-390x664.png') });
+    await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).tap();
     await expect(cards(page)).toHaveCount(0);
-    expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, 'Only what users see.']);
-    expect(await page.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
+    expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
+    expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
     await expect(region(page)).toContainText('No decision is waiting for you.');
     await expect(also).toHaveCount(1);
   } finally { await phone.close(); await f.close(); }
