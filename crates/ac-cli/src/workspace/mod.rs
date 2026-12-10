@@ -89,7 +89,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace reply THREAD TEXT
-       ac workspace resolve THREAD REASON
+       ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
@@ -188,7 +188,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
-        [verb @ ("reply" | "resolve"), thread, body] => {
+        ["reply", thread, body] | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
             let key = match std::env::var("AC_REPLY_KEY") {
@@ -204,10 +204,14 @@ pub fn run(args: &[String]) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             crate::journal::store::validate_key(&key)?;
-            let command = if *verb == "reply" {
-                serde_json::json!({"operation":"comment", "thread":thread, "body":body})
-            } else {
-                serde_json::json!({"operation":"resolve_reply", "thread":thread, "reason":body})
+            let command = match args.as_slice() {
+                ["reply", _, _] => {
+                    serde_json::json!({"operation":"comment", "thread":thread, "body":body})
+                }
+                ["resolve", _, source, digest, _] => {
+                    serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
+                }
+                _ => unreachable!(),
             };
             let request = serde_json::json!({"key": key, "command": command});
             let receipt = client::json_call(

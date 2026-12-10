@@ -220,10 +220,13 @@ def Guard.name : Guard → String
   | .author => "author"
 
 /-- A reply is owed until the assigned session responds or records a reasoned resolution. -/
-def replyOwed (human laterReply resolved : Bool) : Bool :=
-  human && !laterReply && !resolved
+def replyOwed (human : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
+  human && replyOrder < messageOrder && resolutionOrder < messageOrder
 
-theorem reply_owed_without_response : replyOwed true false false = true := by decide
+theorem reply_owed_without_response : replyOwed true 1 0 0 = true := by decide
+
+theorem a_later_reply_clears_debt (messageOrder : Nat) :
+    replyOwed true messageOrder messageOrder 0 = false := by simp [replyOwed]
 
 /-- A promise refers to an actual human message in the same conversation. Its author is an agent. -/
 def promiseAllowed (sourceIsCommander sameThread isSession : Bool) : Bool :=
@@ -298,7 +301,7 @@ def Action.fields : Action → List (String × String)
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
-  | .resolveReply => [("thread", "String"), ("reason", "String")]
+  | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]

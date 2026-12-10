@@ -95,6 +95,14 @@ fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
             .any(|o| o["thread"] == main)
     };
     assert!(debt(w.show()));
+    let owed = w.show()["owed_replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["thread"] == main)
+        .unwrap()
+        .clone();
+    let (source, digest) = (owed["comment"].clone(), owed["digest"].clone());
     w.apply(
         "other-reply",
         "worker-b",
@@ -104,14 +112,14 @@ fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
     w.reject(
         "other-resolve",
         "worker-b",
-        json!({"operation":"resolve_reply","thread":main,"reason":"No reply needed"}),
+        json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":"No reply needed"}),
     );
     w.reject(
         "empty-resolve",
         "worker-a",
-        json!({"operation":"resolve_reply","thread":main,"reason":" "}),
+        json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":" "}),
     );
-    w.apply("owner-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"reason":"This is an informational notice."}));
+    w.apply("owner-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":"This is an informational notice."}));
     assert!(!debt(w.show()));
     w.apply(
         "another-human",
@@ -125,4 +133,42 @@ fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
         json!({"operation":"comment","thread":main,"body":"Here is the answer."}),
     );
     assert!(!debt(w.show()));
+}
+
+#[test]
+fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let owed = |view: Value| {
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["thread"] == main)
+            .cloned()
+    };
+    let first = owed(w.show()).unwrap();
+    w.apply(
+        "later-commander",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A later request."}),
+    );
+    w.reject("stale-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":first["comment"],"digest":first["digest"],"reason":"The earlier message needs no reply."}));
+    let second = owed(w.show()).unwrap();
+    assert_eq!(second["comment"], "later-commander");
+    w.apply(
+        "answer-second",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Answer."}),
+    );
+    assert!(owed(w.show()).is_none());
+    w.apply("correct-second", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A revised request."}));
+    let corrected = owed(w.show()).unwrap();
+    assert_eq!(corrected["comment"], "later-commander");
+    assert_ne!(corrected["digest"], second["digest"]);
+    w.reject("stale-version", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":second["comment"],"digest":second["digest"],"reason":"Earlier version needed no response."}));
+    w.apply("resolve-corrected", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":corrected["comment"],"digest":corrected["digest"],"reason":"This correction is informational."}));
+    assert!(owed(w.show()).is_none());
+    w.apply("correct-again", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A further revision."}));
+    assert!(owed(w.show()).is_some());
 }

@@ -1181,3 +1181,33 @@ fn reply_command_uses_the_single_live_thread_route_without_environment() {
     assert!(!ambiguous.status.success());
     assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("Ambiguous reply route"));
 }
+
+#[test]
+fn resolve_command_replays_the_exact_observed_message_version() {
+    let w = Workspace::new();
+    w.open();
+    let state = w.show();
+    let owed = &state["owed_replies"][0];
+    let thread = owed["thread"].as_str().unwrap();
+    let source = owed["comment"].as_str().unwrap();
+    let digest = owed["digest"].as_str().unwrap();
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args([
+                "workspace",
+                "resolve",
+                thread,
+                source,
+                digest,
+                "An informational notice.",
+            ])
+            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+            .env("AC_REPLY_KEY", "resolve-replay")
+            .output()
+            .unwrap()
+    };
+    let first = success(send());
+    assert_eq!(first, success(send()));
+    assert!(w.show()["owed_replies"].as_array().unwrap().is_empty());
+}

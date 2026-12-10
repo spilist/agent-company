@@ -63,7 +63,7 @@ The company panel shows current main ownership and authority; agents administer 
 
 ## Reply from a delegated CLI
 
-For a conversation where main owes a reply, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` to the workspace endpoint and `AC_SESSION_CREDENTIAL` to the delegated session's credential file in that CLI's environment; this is required when no current route exists. Ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment as that session. `ac workspace resolve THREAD "REASON"` records why a reply is unnecessary. Delivery includes the reply command for its conversation. Each invocation creates a request identity; if its outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` value printed in the error to recover the receipt without posting twice. Keep the credential file private.
+For a conversation where main owes a reply, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` in that CLI; this is required when no current route exists. Ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment as that session. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the exact text shown in `owed_replies` needs no reply. If that text changes before the request commits, resolution is refused. Delivery includes the reply command. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. Keep the credential file private.
 
 ## Use a delegated CLI
 

@@ -231,9 +231,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
-        Command::ResolveReply { thread, reason } => {
-            super::owed::resolve(db, request, thread, reason)
-        }
+        Command::ResolveReply {
+            thread,
+            source,
+            digest,
+            reason,
+        } => super::owed::resolve(db, request, thread, source, digest, reason),
         Command::Acknowledge {
             thread,
             comment,
