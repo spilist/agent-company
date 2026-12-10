@@ -69,7 +69,7 @@
   .row-main { width: 100%; gap: 8px; padding: 6px 12px; text-align: left; color: var(--fg); background: none; font: var(--fs-ui) var(--mono); }.row-main:active { background: var(--row); }.row-main.muted { color: var(--dim); opacity: .55; }
   .row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.dir-ic { flex: none; width: 14px; color: var(--work); }.file-ic { flex: none; width: 14px; color: var(--dim); text-align: center; }.dir-up { color: var(--dim); }
   .search-bar { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; min-height: var(--tap); padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
-  footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }footer button { min-height: 44px; min-width: 44px; padding: 0 10px; }
+  footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }
   .changes { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--fg); font: var(--fs-ui) var(--mono); text-decoration: underline; white-space: nowrap; }
   .preview img { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
   .markdown { padding: 12px; overflow-wrap: anywhere; font: var(--fs-read)/1.6 var(--sans); }
