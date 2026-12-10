@@ -434,14 +434,7 @@ fn serve(
         .iter()
         .filter(|pane| runs(&session.provider_session, pane))
         .collect();
-    let facts: Vec<generated::Pane> = matching
-        .iter()
-        .map(|p| generated::Pane {
-            idle: generated::is_idle(&p.state),
-            approximate: p.state_approx,
-            asked: p.pending_questions > 0,
-        })
-        .collect();
+    let facts = super::panes::facts(&matching);
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let known = generated::receiver(base.is_some(), answer.is_some(), flying, &facts);
     let mut detail = match known {

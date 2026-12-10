@@ -61,3 +61,14 @@ pub fn chosen(root: &Path, panes: &Panes) -> Result<BTreeMap<String, String>> {
         .filter_map(|(thread, provider)| Some((thread, shown(panes, &provider)?.to_owned())))
         .collect())
 }
+
+pub(super) fn facts(panes: &[&overlord::Pane]) -> Vec<generated::Pane> {
+    panes
+        .iter()
+        .map(|p| generated::Pane {
+            idle: generated::is_idle(&p.state),
+            approximate: p.state_approx,
+            asked: p.pending_questions > 0,
+        })
+        .collect()
+}

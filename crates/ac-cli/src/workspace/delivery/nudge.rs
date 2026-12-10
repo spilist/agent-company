@@ -23,14 +23,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         .iter()
         .filter(|p| p.session_id.as_deref() == Some(&session.provider_session))
         .collect();
-    let facts: Vec<_> = matching
-        .iter()
-        .map(|p| generated::Pane {
-            idle: generated::is_idle(&p.state),
-            approximate: p.state_approx,
-            asked: p.pending_questions > 0,
-        })
-        .collect();
+    let facts = super::panes::facts(&matching);
     let flying = generated::occupied(&store::unseen(&tx, &main)?);
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
