@@ -1,7 +1,7 @@
 use super::Result;
 use std::{env, fs, path::PathBuf};
 
-/// The controller publishes one route per owing main and conversation. Never guess when
+/// The controller publishes one route per main-owned conversation. Never guess when
 /// more than one controller claims the same thread.
 pub(super) fn read(thread: &str) -> Result<(String, String)> {
     match (

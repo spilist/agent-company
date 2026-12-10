@@ -47,13 +47,10 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
     let mut wanted = BTreeMap::new();
     if let Some(main) = main {
         let credential = credentials::file(root, &main)?;
-        for reply in crate::workspace::owed::all(db)? {
-            if reply.session == main {
-                validate_key(&reply.thread)?;
-                wanted.insert(
-                    reply.thread,
-                    format!("{endpoint}\n{}\n", credential.display()),
-                );
+        for thread in crate::workspace::threads::all(db, None)? {
+            if thread.session.as_deref() == Some(&main) {
+                validate_key(&thread.id)?;
+                wanted.insert(thread.id, format!("{endpoint}\n{}\n", credential.display()));
             }
         }
     }
@@ -273,7 +270,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .send_json(json!({"session":hook.session}))
             .ok()?;
         let answer: Value = answer.body_mut().read_json().ok()?;
-        Some(agent.render(hook.moment, None, Some(answer["text"].as_str()?)))
+        Some(answer["text"].as_str().map_or_else(String::new, |text| {
+            agent.render(hook.moment, None, Some(text))
+        }))
     };
     run().unwrap_or_else(|| {
         let marker_exists = generated::momentary(hook.subagent)

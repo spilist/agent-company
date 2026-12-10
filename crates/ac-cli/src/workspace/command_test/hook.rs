@@ -253,24 +253,38 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
         "a reply command",
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "reply", &thread, "answered"])
-        .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
-        .env_remove("AC_WORKSPACE_ENDPOINT")
-        .env_remove("AC_SESSION_CREDENTIAL")
-        .output()
-        .unwrap();
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "reply", &thread, "answered"])
+            .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
+            .env_remove("AC_WORKSPACE_ENDPOINT")
+            .env_remove("AC_SESSION_CREDENTIAL")
+            .env("AC_REPLY_KEY", "reply-retry-fixture")
+            .output()
+            .unwrap()
+    };
+    let output = send();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        !w.directory
+        w.directory
             .path()
             .join("run/agent-company/replies")
             .join(&thread)
             .exists()
+    );
+    let replay = send();
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    assert_eq!(
+        output.stdout, replay.stdout,
+        "retry recovered the same committed receipt"
     );
     quiet(
         &w,
