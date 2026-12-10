@@ -1,4 +1,18 @@
 // Generated from journal/spec/Worker.lean.
+/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
+/// is never owned by ac, and revocation removes only an entry ac previously added.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn trust_add(consented: bool, present: bool) -> bool {
+    consented && !present
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn trust_remove(consented: bool, owned: bool, unchanged: bool) -> bool {
+    (!consented && owned) && unchanged
+}
+
 /// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 /// whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
 /// that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
@@ -214,6 +228,8 @@ impl crate::test_lean::Case for Act {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
         "standing_says" => standing_says(Case::read(&args[0])).show(),
