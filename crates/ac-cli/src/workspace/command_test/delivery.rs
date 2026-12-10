@@ -493,12 +493,12 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     stand.rounds();
     assert!(stand.posts(200).is_empty());
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
-    stand.answers(Some((409, "input box is not empty")));
+    stand.draft("human is typing");
     let refused = stand.post(409, 0);
     assert_eq!(refused["expect_idle"], true);
     assert_eq!(refused["expect_session_id"], OWN);
     assert!(stand.posts(200).is_empty());
-    stand.answers(None);
+    stand.draft("");
     let sent = stand.post(200, 0);
     assert!(
         sent["text"]
