@@ -8,7 +8,7 @@
   import TargetLinks from './TargetLinks.svelte';
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
-  import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, reviewLine, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, close, open, visit, here, root, token }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
@@ -49,6 +49,7 @@
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
+              <p class="review-status">{reviewLine(data, one.id, card.commit)}</p>
               {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
               {:else if state.kind === 'failed'}<p class="preview failed" role="alert">Preview failed</p>
               {:else}<p class="preview">No preview</p>{/if}
@@ -85,7 +86,7 @@
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: 2px 12px; overflow-wrap: anywhere; }.owner { margin: 0 12px 2px; color: var(--dim); font-size: var(--fs-ui); line-height: 1.3; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 14px; min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .pane-body { padding: 8px 12px; overflow: auto; overscroll-behavior: contain; min-height: 30px; flex: 1; }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; padding-bottom: calc(8px + var(--sb)); }.interpretation { border-left: 3px solid var(--line-strong); padding: 6px 10px; margin-bottom: 14px; font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: 3px 0; }.interpretation.stale { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.stale .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
-  details { font-size: var(--fs-ui); margin: 10px 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: 8px; background: var(--row); font-size: var(--fs-ui); margin-top: 10px; }.evidence { line-height: 1.5; overflow-wrap: anywhere; }
+  details { font-size: var(--fs-ui); margin: 10px 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: 8px; background: var(--row); font-size: var(--fs-ui); margin-top: 10px; }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: 6px 0; color: var(--fg-muted); }
   @media (max-width: 650px) { .pane-body { padding: 10px 12px; }header { padding: 8px 12px 0; }h2 { margin: 4px 12px; }.owner { margin: 0 12px 6px; }nav button { padding: 0 10px; font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close { min-width: var(--tap); min-height: var(--tap); }.owner a { display: inline-block; padding: 27px 0 2px; margin: -27px 0 -2px; } }
   @media (min-width: 1200px) { .pane { position: static; width: 520px; max-width: none; height: 100%; min-height: 0; z-index: auto; } }

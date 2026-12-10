@@ -281,6 +281,15 @@ pub fn review_eligible(subject: bool, independent: bool, complete: bool, availab
     ((((subject && independent) && complete) && available) && disposed) && !blockers
 }
 
+/// A review is bound when its exact head matches the report head it is shown for and its
+/// receipt pointer is present, over a credited source. An uncredited source or a missing receipt
+/// cannot stand as approval.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_bound(credited: bool, commit_matches: bool, receipt_present: bool) -> bool {
+    (credited && commit_matches) && receipt_present
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn review_ready(needed: u64, eligible: u64, blockers: bool) -> bool {
@@ -625,6 +634,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "review_bound" => review_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "fresh" => fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reply_owed" => reply_owed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

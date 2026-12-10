@@ -76,6 +76,10 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
         return Err("Landing supervisor credential must be the current main".into());
     }
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;")?;
+    // Receipts carried through shipping persist here past the pass that observed them.
+    // Older stores already have the table without these columns.
+    let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_commit TEXT;");
+    let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_receipt TEXT;");
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_install_fence(task TEXT PRIMARY KEY, report TEXT NOT NULL, merged_commit TEXT NOT NULL) STRICT;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_update BEFORE UPDATE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_delete BEFORE DELETE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
@@ -286,6 +290,10 @@ fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Re
         attempted,
         rerun_attempted,
         observed.clone(),
+    )?;
+    tx.execute(
+        "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
+        params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
     )?;
     match result["action"].as_str() {
         Some("fence_install") => {

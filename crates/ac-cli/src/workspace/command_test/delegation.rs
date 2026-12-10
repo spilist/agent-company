@@ -435,3 +435,92 @@ fn dispositions_preserve_delivered_verdicts_and_unresolved_findings_cannot_be_ou
     assert_eq!(record["verdict"], "block");
     assert_eq!(record["disposition_history"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn review_bound_to_head_refuses_inherited_approval() {
+    let w = Workspace::new();
+    let document = discuss(&w, "original", "commander", "review-bound-fixture");
+    grant(
+        &w,
+        "delegation",
+        json!(["create", "work", "assess", "publish"]),
+        json!({"kind":"company"}),
+    );
+    let receipt = w.apply("delegated-task","worker-a",json!({"operation":"open","title":"Head bound review","body":"I will review the exact head.","requirements":"Preserve exact head binding.","session":null,"consumer":"worker-a"}));
+    let task = receipt["result"]["object"].as_str().unwrap();
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    let pickup = w.apply(
+        "delegated-pickup",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":expected}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap();
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    let head_a = "1".repeat(40);
+    w.apply("report-a","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"The fixture is at head A.","commit":head_a,"evidence":[{"reference":"fixture","observation":"Inspected head A."}]}));
+    w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
+    let bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
+    let mut bound = bound;
+    bound["review"]["commit"] = json!(head_a);
+    bound["review"]["receipt"] = json!("review-A");
+    let review_receipt = w.apply("intent-review", "worker-a", bound);
+    assert_eq!(review_receipt["result"]["eligible"], true);
+    let bound2 = review(&w, task, "task-proposal", "fresh-state", "state ownership");
+    let mut bound2 = bound2;
+    bound2["review"]["commit"] = json!(head_a);
+    bound2["review"]["receipt"] = json!("review-A2");
+    w.apply("state-review", "worker-a", bound2);
+    w.apply(
+        "task-adoption",
+        "worker-a",
+        publish(&w, task, "task-proposal"),
+    );
+    assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
+    // A new head retires the old review even on a fresh proposal: old commit is refused.
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    let head_b = "2".repeat(40);
+    w.apply("report-b","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Rebuilt at head B.","commit":head_b,"evidence":[{"reference":"fixture","observation":"Inspected head B."}]}));
+    assert_eq!(
+        w.show()["wiki"]["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "task-proposal")
+            .unwrap()["review_ready"],
+        false
+    );
+    w.apply("task-proposal-b", "worker-a", proposal(&w, task, 2));
+    let stale = review(&w, task, "task-proposal-b", "stale-intent", "intent");
+    let mut stale = stale;
+    stale["review"]["commit"] = json!(head_a);
+    stale["review"]["receipt"] = json!("review-A3");
+    w.reject("stale-head-review", "worker-a", stale);
+    // A review at the new head with no receipt is recorded but counts as unknown, not ready.
+    let no_receipt = review(&w, task, "task-proposal-b", "fresh-b1", "intent");
+    let mut no_receipt = no_receipt;
+    no_receipt["review"]["commit"] = json!(head_b);
+    let nr = w.apply("no-receipt-review", "worker-a", no_receipt);
+    assert_eq!(nr["result"]["eligible"], false);
+    w.reject(
+        "no-receipt-adoption",
+        "worker-a",
+        publish(&w, task, "task-proposal-b"),
+    );
+    // The new head with a receipt becomes ready and publishes.
+    let fresh = review(&w, task, "task-proposal-b", "fresh-b2", "state ownership");
+    let mut fresh = fresh;
+    fresh["review"]["commit"] = json!(head_b);
+    fresh["review"]["receipt"] = json!("review-B");
+    w.apply("fresh-b-review", "worker-a", fresh);
+    let fresh2 = review(&w, task, "task-proposal-b", "fresh-b3", "intent");
+    let mut fresh2 = fresh2;
+    fresh2["review"]["commit"] = json!(head_b);
+    fresh2["review"]["receipt"] = json!("review-B2");
+    w.apply("fresh-b-review-2", "worker-a", fresh2);
+    w.apply(
+        "task-adoption-b",
+        "worker-a",
+        publish(&w, task, "task-proposal-b"),
+    );
+    let _ = document;
+}
