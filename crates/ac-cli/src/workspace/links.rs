@@ -57,6 +57,53 @@ fn described(text: &str) -> String {
     plain.chars().take(140).collect()
 }
 
+/// The prompt skills of a checkout: one level below `.agents/skills`, each `SKILL.md`.
+fn prompts(slug: &str, repository: &Path, links: &mut Vec<Link>) {
+    let base = repository.join(".agents/skills");
+    if !Path::new(".agents")
+        .ancestors()
+        .filter(|part| !part.as_os_str().is_empty())
+        .all(|part| folder(&repository.join(part)))
+    {
+        return;
+    }
+    if !folder(&base) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&base) else {
+        return;
+    };
+    let mut folders: Vec<_> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    folders.sort();
+    for skill in folders {
+        if !folder(&skill) {
+            continue;
+        }
+        let path = skill.join("SKILL.md");
+        if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            continue;
+        }
+        let name = skill
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let source = start(&path);
+        links.push(Link {
+            group: "Prompts",
+            repository: Some(slug.to_owned()),
+            title: name,
+            text: described(&source),
+            board: None,
+            page: None,
+            path: Some(path.to_string_lossy().into_owned()),
+        });
+    }
+}
+
 fn documents(slug: &str, repository: &Path, links: &mut Vec<Link>) {
     for (group, inside) in [
         ("Documents", "docs"),
@@ -129,6 +176,7 @@ pub fn all(boards: &Boards, wiki: &Wiki, repositories: &[Shown]) -> Vec<Link> {
     for shown in repositories {
         if let Some(root) = checkout(&shown.record.slug) {
             documents(&shown.record.slug, &root, &mut links);
+            prompts(&shown.record.slug, &root, &mut links);
         }
     }
     links.extend(wiki.publications.iter().filter(|p| p.head).map(|p| Link {
@@ -171,6 +219,36 @@ mod tests {
         assert_eq!(
             listed(&repository),
             [("Documents", "Kept".into(), "What is kept.".into())]
+        );
+    }
+
+    #[test]
+    fn skills_are_listed_from_the_checkout_without_symlinks() {
+        let temp = tempfile::tempdir().unwrap();
+        let repository = temp.path().join("repository");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir_all(repository.join(".agents/skills/member")).unwrap();
+        std::fs::create_dir_all(repository.join(".agents/skills/linked")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(
+            repository.join(".agents/skills/member/SKILL.md"),
+            "---\nname: member\ndescription: Carry out one task.\n---\n\nUse this skill.\n",
+        )
+        .unwrap();
+        std::fs::write(outside.join("SKILL.md"), "Secret skill\n").unwrap();
+        symlink(
+            outside.join("SKILL.md"),
+            repository.join(".agents/skills/linked/SKILL.md"),
+        )
+        .unwrap();
+        let mut links = Vec::new();
+        prompts("test", &repository, &mut links);
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| (link.group, link.title.clone(), link.text.clone()))
+                .collect::<Vec<_>>(),
+            [("Prompts", "member".into(), "Use this skill.".into())]
         );
     }
 

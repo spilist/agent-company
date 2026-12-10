@@ -249,6 +249,13 @@ pub fn return_route(same_session: bool, same_generation: bool) -> bool {
     same_session && same_generation
 }
 
+/// An assignment observed at or below the current generation commits on the current one, so a return in between does not reject it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn assign_wins(observed: u64, current: u64) -> bool {
+    observed <= current
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
 pub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {
@@ -734,6 +741,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "acting_stands" => acting_stands(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "recover_worker_route" => recover_worker_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "return_route" => return_route(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "assign_wins" => assign_wins(Case::read(&args[0]), Case::read(&args[1])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

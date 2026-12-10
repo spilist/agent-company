@@ -2,13 +2,11 @@ use super::{Result, client, credentials, delivery::overlord};
 use crate::slots;
 use generated::{Act, Facts};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::{fs, io::Write, path::Path};
 
 pub mod generated;
+mod reclaim;
+use reclaim::{base, conversation, held, named, repository, source};
 pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
@@ -46,62 +44,6 @@ const KEPT: [&str; 11] = [
     "TMUX",
     "TMUX_PANE",
 ];
-
-fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
-    let slots = slots::list()?;
-    let mut all = slots["slots"].as_array().into_iter().flatten();
-    let slot = all.find(|slot| slot["owner"] == name);
-    let slot = slot.ok_or_else(|| format!("No work slot is held for worker {name}"))?;
-    let tree = PathBuf::from(slot["tree"].as_str().unwrap_or_default());
-    let files = tree.join(".worker");
-    let record = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
-    let token = slot["token"].as_str().unwrap_or_default();
-    Ok((token.into(), tree, files, record))
-}
-
-fn base() -> Result<String> {
-    Ok(std::env::var("AC_OVERLORD")
-        .map_err(|_| "Set AC_OVERLORD to the overlord daemon's address")?)
-}
-
-fn named<'a>(list: &'a Value, key: &str, id: &Value) -> Option<&'a Value> {
-    list.as_array()?.iter().find(|item| item[key] == *id)
-}
-
-fn source(view: &Value, task: &Value) -> Result<Value> {
-    let tasks = &view["journal"]["tasks"];
-    let task = named(tasks, "id", task).ok_or("The workspace has no such task")?;
-    let mission = named(&view["journal"]["missions"], "id", &task["mission"]);
-    let revisions = mission.ok_or("The task has no mission")?["revisions"].as_array();
-    let last = revisions.and_then(|revisions| revisions.last());
-    Ok(last.ok_or("The mission has no revision")?["source"].clone())
-}
-
-/// The repository a task's worker starts in: the task's own, else its goal's, else the home one.
-fn repository(view: &Value, task: &Value) -> Result<String> {
-    let task =
-        named(&view["journal"]["tasks"], "id", task).ok_or("The workspace has no such task")?;
-    let mission = named(&view["journal"]["missions"], "id", &task["mission"]);
-    let slug = |value: Option<&Value>| value.and_then(|v| v.as_str()).map(str::to_owned);
-    Ok(super::repositories::generated::repository_of(
-        &slug(task.get("repository")),
-        &slug(mission.and_then(|m| m.get("repository"))),
-    ))
-}
-
-/// The task's own conversation, refused while another session is working the task.
-fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
-    let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
-    let phase = named(&view["journal"]["tasks"], "id", task).map(|task| &task["state"]["phase"]);
-    let holder = &thread["session"];
-    if phase == Some(&json!("running")) && *holder != json!(name) {
-        return Err(format!(
-            "Refused: session {holder} is working task {task}; nothing was taken from it"
-        )
-        .into());
-    }
-    Ok(thread)
-}
 
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     if agent == "muse" {
@@ -303,6 +245,14 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
     let task = named(&view["journal"]["tasks"], "id", &record["task"]);
     let did =
         |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
+    let assigned = view["threads"].as_array().is_some_and(|threads| {
+        threads.iter().any(|thread| {
+            thread["session"] == json!(name)
+                && thread["target"] == json!({"kind":"task","id":record["task"]})
+        })
+    });
+    let alive = agent.is_some();
+    let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = Facts {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
@@ -313,7 +263,9 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
         taken: did("sorties", "owner"),
         reported: did("reports", "actor"),
         rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
-        dirty: !slots::uncommitted(&tree)?.is_empty(),
+        dirty,
+        assigned,
+        alive,
     };
     let standing = generated::stand(&facts);
     let act = generated::standing_act(standing);
@@ -340,12 +292,19 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
                 .ok_or("Conversation has no generation")?;
             let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
             let digest = crate::storage::digest(thread_id.as_bytes());
-            send(
+            let sent = send(
                 starter,
                 &format!("return-{}-{generation}", &digest[..16]),
                 None,
                 command,
-            )?;
+            );
+            // A later assignment already moved the route; the dead worker's slot still releases.
+            if let Err(error) = sent {
+                if error.to_string().contains("Conversation route changed") {
+                    continue;
+                }
+                return Err(error);
+            }
         }
         Ok(())
     };
@@ -358,6 +317,10 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
         if generated::trust_alert(&facts, child.is_some(), detected) {
             trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
         }
+    }
+    // When the slot is dead with uncommitted work, keep it and show the ownerless change.
+    if standing == generated::Standing::LeftWork {
+        let _ = reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
     }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
@@ -416,6 +379,25 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
                     "revoke",
                     json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
                 )?;
+            }
+            let _ = reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
+            // Return a dead, taken, unreported task to ready, keeping its reports.
+            let phase = task.map(|task| task["state"]["phase"].as_str());
+            if facts.taken
+                && !facts.reported
+                && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
+                && let Some(task) = task
+                && let Some(thread) = named(&view["threads"], "id", &record["task"])
+                && let Some(revision) = task["revisions"]
+                    .as_array()
+                    .and_then(|revisions| revisions.last())
+            {
+                reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
+            }
+            if let Some(pane_id) = record["pane"].as_str()
+                && overlord::sessions(&base)?.iter().any(|p| here(&p))
+            {
+                overlord::close(&base, pane_id)?;
             }
             let _ = fs::remove_file(credentials::path(store, Some(name))?);
             slots::release(&token, false)?;
