@@ -27,18 +27,20 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     for (const name of ['Overview', 'Working']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     // The company draws each repository and the board of everything else; a goal is drawn inside its repository.
     await expect(page.locator('[data-repository]')).toHaveCount(1);
-    await expect(page.locator('[data-board="other"]')).toContainText('1 conversation');
-    await expect(page.locator('[data-board="other"]')).not.toContainText('Make first use work without my help.');
+    await expect(page.locator('[data-board="other"] [data-thread]')).toHaveCount(1);
+    await expect(page.locator('[data-board="other"]')).toContainText('Make first use work without my help.');
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac`);
     const plot = page.locator(`[data-board="mission:${goal}"]`);
     await expect(plot.getByRole('link', { name: 'First use works', exact: true })).toBeVisible();
-    await expect(plot).toContainText('2 conversations');
-    await expect(plot).not.toContainText('Observe the journey');
-    await expect(plot).not.toContainText('Repair the cause');
-    await expect(plot.locator('[data-square="unmet"]')).toHaveCount(3);
+    await expect(plot.locator('[data-thread]')).toHaveCount(2);
+    await expect(plot).toContainText('Observe the journey');
+    await expect(plot).toContainText('Repair the cause');
+    await expect(plot.locator('[data-square="unmet"]')).toHaveCount(6);
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
-    await expect(plot.locator('.squares strong')).toHaveText('0/3');
+    await expect(plot).not.toContainText('0/3');
+    await expect(plot.locator('.conditions li')).toHaveCount(3);
+    await expect(page.locator('.goal-conditions li')).toHaveCount(3);
     await expect(plot).not.toContainText(/of \d+ met/);
     for (const area of ['The board', "The company's work"]) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
@@ -82,7 +84,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('link', { name: '← ac', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac`);
-    await page.getByRole('link', { name: '← Company', exact: true }).click();
+    await page.getByRole('link', { name: 'Company', exact: true }).click();
     await expect(page).toHaveURL(root);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.getByRole('link', { name: 'First use works', exact: true }).click();
