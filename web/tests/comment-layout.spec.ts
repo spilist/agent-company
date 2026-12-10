@@ -132,6 +132,7 @@ test('an empty board shows its open input or none, and the button toggles it', a
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
+    await f.zoom(page);
     const add = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
     await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
     await add.click();

@@ -19,8 +19,9 @@ test('the company gathers every repository, a repository zooms in at its own add
     await f.connect(page);
     await expect(page).toHaveURL(root);
     for (const slug of ['ac', 'overlord']) await expect(page.getByRole('region', { name: `${slug} repository`, exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'ac repository', exact: true })).toContainText('Keep the board');
-    await expect(page.getByRole('region', { name: 'overlord repository', exact: true })).toContainText('Name the panes');
+    for (const slug of ['ac', 'overlord']) await expect(page.getByRole('region', { name: `${slug} repository`, exact: true })).toContainText('1 open goal');
+    await expect(page.getByRole('region', { name: 'ac repository', exact: true })).not.toContainText('Keep the board');
+    await expect(page.getByRole('region', { name: 'overlord repository', exact: true })).not.toContainText('Name the panes');
 
     await page.getByRole('region', { name: 'overlord repository', exact: true }).getByRole('link', { name: 'overlord', exact: true }).click();
     await expect(page).toHaveURL(`${root}overlord`);

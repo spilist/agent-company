@@ -19,8 +19,8 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} />{/if}</a>
-  {#if goal(board)}{@const conditions = goal(board)!.work.flatMap(w => w.conditions)}<ul class="goal-conditions">{#each conditions.slice(0, 2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul>{#if conditions.length > 2}<details class="more-conditions"><summary>{conditions.length - 2} more conditions</summary><ul class="goal-conditions">{#each conditions.slice(2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul></details>{/if}{/if}</div>
+  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span>{#if goal(board)}<Squares squares={goal(board)!.work.flatMap(w => w.conditions.map(c => c.square))} /><span class="progress">{goal(board)!.work.flatMap(w => w.conditions).filter(c => c.square === 'met').length}/{goal(board)!.work.flatMap(w => w.conditions).length}</span>{/if}</a>
+  {#if goal(board) && zoomed === board.key}{@const conditions = goal(board)!.work.flatMap(w => w.conditions)}<ul class="goal-conditions">{#each conditions.slice(0, 2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul>{#if conditions.length > 2}<details class="more-conditions"><summary>{conditions.length - 2} more conditions</summary><ul class="goal-conditions">{#each conditions.slice(2) as condition}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ul></details>{/if}{/if}</div>
 {/snippet}
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards and decisions">
@@ -60,9 +60,11 @@
   .goal-conditions { font-family: var(--sans); list-style: none; margin: 2px 6px 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
   .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
   .more-conditions { margin: 3px 6px; font: var(--fs-ui) var(--sans); }
-  .board { grid-template-columns: minmax(0, 1fr) auto; }
+  .board { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .progress { font-size: var(--fs-ui); white-space: nowrap; }
   .board :global(.squares) { max-width: 90px; justify-content: flex-end; }
   .here { border-left-color: var(--fg); font-weight: 700; background: var(--row); }
+  .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

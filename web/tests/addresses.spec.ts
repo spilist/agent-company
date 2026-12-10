@@ -26,7 +26,7 @@ test('a board and a conversation each have an address that survives reload, anot
 
     const entries = await page.evaluate(() => history.length);
     const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'session', id: 'fixture-codex' }, body: 'A conversation on another board.', session: null })).result.thread;
-    await expect(page.locator(`[data-thread="${other}"]`)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toContainText('2 conversations');
     expect(await page.evaluate(() => history.length)).toBe(entries);
     const phone = await device();
     await phone.goto(root);
