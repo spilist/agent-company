@@ -3,6 +3,7 @@ These accepted decisions define its architecture; the [primitives](<Company Voca
 
 An architecture decision record preserves a significant choice, the conditions behind it, alternatives, and consequences for future readers.
 [Michael Nygard's introduction](https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions) explains this practice; a later decision can build on or supersede an earlier one while preserving its history.
+Smaller operating answers that workers would otherwise stop to ask are kept as [standing decisions](<Standing Decisions.md>).
 
 | Decision | Choice |
 |---|---|
