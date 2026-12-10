@@ -56,6 +56,26 @@ pub fn sidebar(base: &str) -> Result<Value> {
     read_sessions(base)
 }
 
+pub fn muse_available(base: &str) -> Result<bool> {
+    let mut response = agent(2)
+        .get(format!("{base}/api/capabilities"))
+        .header("x-overlord", "ac")
+        .call()?;
+    if !response.status().is_success() {
+        return Err(format!("overlord answered {}", response.status()).into());
+    }
+    let caps: Value = response.body_mut().read_json()?;
+    Ok(caps["extensions"].as_array().is_some_and(|extensions| {
+        extensions.iter().any(|e| {
+            e["id"] == "muse"
+                && e["kind"] == "agent"
+                && e["builtin"] == false
+                && e["enabled"] == true
+                && e["missing_requires"].as_array().is_some_and(Vec::is_empty)
+        })
+    }))
+}
+
 pub fn host(base: &str) -> Result<String> {
     let mut response = agent(2).get(format!("{base}/api/peers")).call()?;
     let body: Value = response.body_mut().read_json()?;

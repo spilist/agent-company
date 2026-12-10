@@ -1,0 +1,11 @@
+{
+  "api_version": 1,
+  "id": "muse",
+  "kind": "agent",
+  "description": "Muse Code: session id from its local registry, state from its title and session log, input row from the screen",
+  "command": "python3 ./observe.py",
+  "timeout_ms": 3000,
+  "poll_ms": 5000,
+  "process_match": { "argv_contains": ["muse"] },
+  "requires": ["python3", "tmux"]
+}

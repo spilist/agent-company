@@ -73,6 +73,8 @@ impl Overlord {
                 stand.panes = next;
             }
             (200, listed)
+        } else if head.starts_with("get /api/capabilities ") {
+            (200, json!({"extensions":[]}))
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
         } else if head.starts_with("post /api/terminal-create ") {

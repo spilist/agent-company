@@ -1,4 +1,5 @@
 A worker session is one agent CLI started by hand for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
+
 The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice and its later steps, [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 
 ## What an operator needs
@@ -61,9 +62,13 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 ## Decided
 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
-So the start passes `claude --dangerously-skip-permissions` or `codex --dangerously-bypass-approvals-and-sandbox`, and the guard that went away is the Codex sandbox: a Codex worker could write only inside its slot directory and the Git directories a commit needs, and now can write wherever the user can; Claude Code no longer denies what settings do not allow.
+So the start passes `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, or `muse --yolo --workspace TREE`, and the guard that went away is the Codex sandbox: a Codex worker could write only inside its slot directory and the Git directories a commit needs, and now can write wherever the user can; Claude Code no longer denies what settings do not allow.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
 ## Open
 
 The timer, the offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
+
+## Muse observation installation
+
+After reviewing the extension and adapter, install the repository's `extensions/muse` with `overlord ext add /path/to/agent-company/extensions/muse`, run `overlord ext check muse`, and enable it with `overlord ext enable muse`. Reload the daemon's extensions through `POST /api/ext/reload` or restart that daemon, then verify that `/api/capabilities` lists the enabled `muse` agent with no missing requirements. `ac worker start` refuses Muse before claiming a slot when that capability is absent. The extension needs Linux `/proc`, Python 3 and tmux, and observes Muse Code 1.4.28's local session registry and log. Recheck these assumptions after a Muse upgrade. Installation affects the selected overlord configuration; test with a separate `OVERLORD_CONFIG_DIR`, `OVERLORD_SOCK` and tmux server first.
