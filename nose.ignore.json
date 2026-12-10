@@ -104,6 +104,46 @@
       "family_id": "849ebb1882a14911",
       "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "095552dc0982208b",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "2fee497e8f86f527",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access, worker eligibility and retrospective scheduling. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "36d73b679916608f",
+      "reason": "The handoff and message outcome decoders read different SQLite schemas and have no shared whole lines. A shared decoder would couple unrelated column layouts.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "c65ecb07dba763d5",
+      "reason": "These SQLite row decoders read different schemas into a partition tuple, a context-hook handoff tuple and the main briefing's open-promise tuple. Their matching tokens are positional row.get calls with zero shared whole lines. A shared decoder would couple independent column layouts without sharing domain behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "e8b94e81e530cc13",
+      "reason": "These positional SQLite decoders read unrelated context-hook handoff and main briefing commander-message layouts. They have no shared whole source lines; sharing them would couple unrelated schemas without removing behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "4b7c438093e98d61",
+      "reason": "These SQLite row decoders read different schemas into a partition tuple, a promise outcome tuple, a context-hook handoff tuple and the main briefing tuple. Their matching tokens are positional row.get calls with zero shared whole lines. A shared decoder would couple independent column layouts without sharing domain behavior.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "2c0f5dcc59f011f4",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "b2ea548f722550f3",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

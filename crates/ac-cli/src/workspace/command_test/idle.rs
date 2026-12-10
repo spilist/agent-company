@@ -39,7 +39,10 @@ fn observe(w: &Workspace, key: &str, level: &str, seconds: [u64; 3]) {
 }
 
 fn occurrences(w: &Workspace, filter: &str) -> i64 {
+    // A busy timeout, as in production opens: the server ticks while this test
+    // polls, so without it the open races the server's writes (disk I/O error).
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
     let count = format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}");
     db.query_row(&count, [], |row| row.get(0)).unwrap()
 }
@@ -100,13 +103,15 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
         "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','gone','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days','+5 seconds'),'2000-01-01T00:00:00.000Z')",
     );
     std::thread::sleep(Duration::from_millis(2500));
-    let (tag, stored) = (state(&w, "none").1, counter(&w));
     assert_eq!(w.show()["occurrences"]["began"], 1);
+    let (tag, stored) = (state(&w, "none").1, counter(&w));
     let tag = until("the occurrence leaves the count", || {
         Some(state(&w, &tag)).filter(|(status, _)| *status == 200)
     })
     .1;
-    assert_eq!(w.show()["occurrences"]["began"], 0);
+    until("the count to agree", || {
+        (w.show()["occurrences"]["began"] == json!(0)).then_some(())
+    });
     assert_eq!(state(&w, &tag).0, 304);
     let path = w.show()["wiki"]["publications"][0]["path"].clone();
     let path = w.store.join(path.as_str().unwrap());
@@ -130,21 +135,43 @@ fn a_store_in_write_ahead_mode_is_never_answered_not_modified_and_never_skipped(
     w.start();
     let tag = state(&w, "none").1;
     assert_eq!(state(&w, &tag).0, 200);
-    std::thread::sleep(Duration::from_millis(2500));
     let before = read(&w);
-    std::thread::sleep(Duration::from_secs(2));
-    assert!(read(&w) - before > 4096);
+    until("the store to be written", || {
+        (read(&w) - before > 4096).then_some(())
+    });
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
     let w = Workspace::new();
-    std::thread::sleep(Duration::from_millis(2500));
+    // A stable change counter alone does not mean the controller is idle:
+    // after a write (here, registering the fixture workers) each background
+    // loop runs one maintenance pass that legitimately reads whole pages,
+    // and those passes can land seconds after the write because their
+    // cadences reach 5s. Wait out a full longest cadence with no counter
+    // change, so every such pass has run and the loops have skipped back to
+    // header checks, then measure a short window.
+    let mut stable = counter(&w);
+    let mut since = std::time::Instant::now();
+    until("the store to stay unchanged for a full pass cycle", || {
+        let now_counter = counter(&w);
+        if now_counter != stable {
+            stable = now_counter;
+            since = std::time::Instant::now();
+            return None;
+        }
+        (since.elapsed() >= Duration::from_secs(7)).then_some(())
+    });
     let before = read(&w);
     std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(counter(&w), stable);
     let idle = read(&w) - before;
-    assert!(idle <= 28 * 6, "{idle} bytes read while idle");
+    // Seven header-checking loops run on 1-5s cadences, each reading 28 bytes
+    // per check; a 2s window holds at most two checks per loop. The bound
+    // below allows scheduler jitter on top, and stays far below any
+    // whole-file read.
+    assert!(idle <= 28 * 12, "{idle} bytes read while idle");
 }
 
 #[test]

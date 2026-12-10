@@ -1,32 +1,32 @@
 // Generated from journal/spec/Promise.lean.
 /// A promise refers to an actual human message in the same conversation. Its author is an agent.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_allowed(source_is_commander: bool, same_thread: bool, is_session: bool) -> bool {
     (source_is_commander && same_thread) && is_session
 }
 
 /// An outcome uses an existing response, task or reasoned refusal.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outcome_kind(kind: &str) -> bool {
     ((*kind == *(&"answered".to_owned())) || (*kind == *(&"work".to_owned()))) || (*kind == *(&"declined".to_owned()))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outcome_reason(declined: bool, has_reason: bool) -> bool {
     !declined || has_reason
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reply_kind(kind: &str) -> bool {
     (*kind == *(&"answered".to_owned())) || (*kind == *(&"declined".to_owned()))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn evidence_reference(found: bool, hash: bool) -> bool {
     found || hash
 }
@@ -40,7 +40,7 @@ pub enum PromiseStatus {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_status(resolved: bool, evidence: bool) -> PromiseStatus {
     if !resolved {
         PromiseStatus::Open_
@@ -52,21 +52,21 @@ pub fn promise_status(resolved: bool, evidence: bool) -> PromiseStatus {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_overdue(is_open: bool, deadline: u64, now: u64) -> bool {
     is_open && (deadline < now)
 }
 
 /// One open promise can end once, either with evidence or with a reason, never both.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_resolution(is_open: bool, owner: bool, evidence: bool, reason: bool) -> bool {
     (is_open && owner) && ((evidence && !reason) || (!evidence && reason))
 }
 
 /// An observable outcome names one existing record: a task, a comment, or a commit.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_outcome_kind(kind: &str) -> bool {
     ((*kind == *(&"task".to_owned())) || (*kind == *(&"comment".to_owned()))) || (*kind == *(&"commit".to_owned()))
 }
@@ -79,7 +79,7 @@ pub fn promise_outcome_kind(kind: &str) -> bool {
 /// commit and its git answers whether the commit is on the named main branch;
 /// without that checkout or answer, the condition is wrong and stays unjudged.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_outcome_checkable(bound: bool, kind_valid: bool, ref_found: bool, phase_valid: bool) -> bool {
     !bound || ((kind_valid && ref_found) && phase_valid)
 }
@@ -88,7 +88,7 @@ pub fn promise_outcome_checkable(bound: bool, kind_valid: bool, ref_found: bool,
 /// the task has reached the phase, the comment exists, or the commit has entered
 /// the named main branch of the promise's repository checkout.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_outcome_holds(checkable: bool, matched: bool) -> bool {
     checkable && matched
 }
@@ -96,21 +96,21 @@ pub fn promise_outcome_holds(checkable: bool, matched: bool) -> bool {
 /// An overdue promise alerts exactly once: while it is open and overdue,
 /// before its notification is recorded.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_overdue_alert(is_open: bool, overdue: bool, already_notified: bool) -> bool {
     (is_open && overdue) && !already_notified
 }
 
 /// An open promise can be rebound once by its owner, while it is still open.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_rebind(is_open: bool, owner: bool) -> bool {
     is_open && owner
 }
 
 /// A bound promise is resolved only with evidence naming its bound outcome.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn evidence_matches_bound(bound: bool, outcome_ref: &str, evidence: &str) -> bool {
     !bound || (*outcome_ref == *evidence)
 }
@@ -120,7 +120,7 @@ pub fn evidence_matches_bound(bound: bool, outcome_ref: &str, evidence: &str) ->
 /// unbound, unchecked or unmatched stays open. The facts are read from the store
 /// in Rust; the rule decides only whether the close is due.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_auto_close(is_open: bool, bound: bool, checkable: bool, holds: bool) -> bool {
     ((is_open && bound) && checkable) && holds
 }

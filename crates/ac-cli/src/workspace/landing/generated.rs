@@ -1,31 +1,31 @@
 // Generated from journal/spec/Landing.lean.
 /// Identity and CI checks are separated so translated sample products remain bounded.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn head_matches(reported: &str, head: &Option<String>) -> bool {
     *head == *(&Some(reported.to_owned()))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn current_test(head: &Option<String>, base: &Option<String>, tested_head: &Option<String>, tested_base: &Option<String>, tested_merge: &Option<String>) -> bool {
     (((head.is_some() && base.is_some()) && tested_merge.is_some()) && (*tested_head == *head)) && (*tested_base == *base)
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn merge_proven(ci: &Option<String>, head: &Option<String>, tested_head: &Option<String>, tested_base: &Option<String>, tested_merge: &Option<String>, merged_commit: &Option<String>) -> bool {
     merged_commit.is_none() || (((((*ci == *(&Some("success".to_owned()))) && head.is_some()) && (*tested_head == *head)) && tested_base.is_some()) && (*tested_merge == *merged_commit))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn ci_failure(conflict: bool, current: bool, ci: &Option<String>) -> bool {
     conflict || (current && (*ci == *(&Some("failure".to_owned()))))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn ci_success(current: bool, ci: &Option<String>) -> bool {
     current && (*ci == *(&Some("success".to_owned())))
 }
@@ -70,7 +70,7 @@ pub struct ShaFacts {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sha_action(f: &ShaFacts) -> Action {
     if !f.present {
         Action::Open
@@ -111,7 +111,7 @@ pub struct QueueFacts {
 
 /// CI facts refer to the observed current base and the exact report head.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn action(f: &Facts) -> Action {
     if !f.present {
         Action::Open
@@ -133,7 +133,7 @@ pub fn action(f: &Facts) -> Action {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn queue_action(f: &QueueFacts, state: &Option<String>) -> Action {
     if !f.present {
         if f.attempted {
@@ -163,13 +163,13 @@ pub fn queue_action(f: &QueueFacts, state: &Option<String>) -> Action {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn queue_unprotected(state: &Option<String>, attempted: bool, fenced: bool, conflict: bool) -> bool {
     ((((*state == *(&Some("queued".to_owned()))) || (*state == *(&Some("merged".to_owned())))) || (*state == *(&Some("failed".to_owned())))) && (!attempted || !fenced)) && !((((*state == *(&Some("failed".to_owned()))) && conflict) && !attempted) && !fenced)
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn release_fence(queue: bool, merged: bool, a: Action) -> bool {
     ((a == Action::Done) || (a == Action::Retry)) || (((a == Action::Wait) && !queue) && !merged)
 }

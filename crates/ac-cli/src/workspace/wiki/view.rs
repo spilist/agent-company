@@ -5,8 +5,32 @@ use super::{
     types::*,
 };
 use crate::{journal, workspace::types::Thread};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::{collections::HashSet, path::Path};
+
+fn raised_for(db: &Connection, proposal: &Proposal, threads: &[Thread]) -> Result<Vec<Raised>> {
+    let mut out = Vec::new();
+    for candidate in threads {
+        if candidate.id == proposal.thread {
+            continue;
+        }
+        let body: Option<i64> = db
+            .query_row(
+                "SELECT 1 FROM workspace_comments WHERE thread=?1 AND body LIKE ?2 LIMIT 1",
+                rusqlite::params![candidate.id, format!("%{}%", proposal.id)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if body.is_some() {
+            out.push(Raised {
+                thread: candidate.id.clone(),
+                kind: "follow-up".into(),
+                reference: candidate.id.clone(),
+            });
+        }
+    }
+    Ok(out)
+}
 
 fn render(content: &str) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
@@ -41,6 +65,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     .as_ref()
                     .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous));
             let review_ready = super::reviews::ready(db, &proposal)?;
+            let decisions = super::decisions_for(db, &proposal.thread)?;
+            let raised = raised_for(db, &proposal, threads)?;
             proposals.push(ProposalView {
                 current,
                 html: render(&proposal.content)?,
@@ -51,6 +77,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     review_ready,
                 ),
                 reviews: super::reviews::recorded(db, &proposal.id)?,
+                decisions,
+                raised,
                 proposal,
             });
         }
@@ -98,6 +126,9 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 )?
                 && super::covered(db, &publication.thread, publication.basis.as_ref())?
                 && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
+            let proposal_row = super::load(db, &publication.proposal)?;
+            let decisions = super::decisions_for(db, &publication.thread)?;
+            let raised = raised_for(db, &proposal_row, threads)?;
             publications.push(PublicationView {
                 current: is_current,
                 status: generated::conclusion_label(
@@ -112,13 +143,47 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 problem,
                 observation: observation.into(),
                 html,
+                decisions,
+                raised,
                 publication,
+            });
+        }
+    }
+    let mut decisions_made: Vec<DecisionMade> = Vec::new();
+    for thread in threads {
+        decisions_made.extend(super::decisions_for(db, &thread.id)?);
+    }
+    let mut owed: Vec<Owed> = Vec::new();
+    for thread in threads {
+        let completed = super::completed(db, &thread.id)?;
+        let published = head(db, &thread.id)?.is_some();
+        let dismiss = super::dismissed(db, &thread.id)?;
+        let proposed = super::current_proposal_exists(db, &thread.id)?;
+        let outstanding =
+            crate::workspace::board::generated::wiki_outstanding(completed, published, dismiss);
+        if outstanding {
+            let owner = super::owner(db, &thread.id)?;
+            let task_id = match &thread.target {
+                crate::workspace::types::Target::Task { id } => Some(id.clone()),
+                _ => None,
+            };
+            owed.push(Owed {
+                thread: thread.id.clone(),
+                task: task_id,
+                owner: owner.clone(),
+                label: crate::workspace::board::generated::wiki_owed_label(&owner, proposed),
+                needs_new_proposal: crate::workspace::board::generated::needs_new_proposal(
+                    outstanding,
+                    proposed,
+                ),
             });
         }
     }
     Ok(Wiki {
         proposals,
         publications,
+        owed,
+        decisions_made,
     })
 }
 

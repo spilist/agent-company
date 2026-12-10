@@ -6,7 +6,9 @@
   import { amending } from './compose.generated.ts';
   import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { data, thread, send, disabled, upload, loadImage, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
-  const comments = $derived(data.comments.filter(c => c.thread === thread.id));
+  // A reply written on a report card shows on that card, not here: the same
+  // words are drawn once.
+  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
   const entries = $derived([
     ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
     ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
@@ -35,7 +37,7 @@
   $effect(() => { if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !comments.length && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#if !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
     {#if entry.kind === 'message'}
     {@const message = entry.value}

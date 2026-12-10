@@ -7,7 +7,7 @@ pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
-"DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_returns; DROP TABLE workspace_promises; PRAGMA user_version=15;",
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_returns; DROP TABLE workspace_promises; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=15;",
     )
     .unwrap();
     drop(db);
@@ -28,13 +28,13 @@ fn migrate_fixture(downgrade: &str) -> Workspace {
 #[test]
 fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     let w = migrate_fixture(
-        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;",
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=16;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        26
     );
     for table in [
         "workspace_returns",
@@ -79,12 +79,19 @@ fn fixture(root: &Path, input: &Value) {
             vec!["?"; columns.len()].join(",")
         );
         for row in content["rows"].as_array().unwrap() {
-            let values = row.as_array().unwrap().iter().map(|v| match v {
-                Value::String(s) => SqlValue::Text(s.clone()),
-                Value::Number(n) => SqlValue::Integer(n.as_i64().unwrap()),
-                Value::Null => SqlValue::Null,
-                _ => panic!("Unexpected fixture cell"),
-            });
+            // The fixture rows are written in the final table shape; columns a
+            // later migration adds are not present when the old table is made.
+            let values = row
+                .as_array()
+                .unwrap()
+                .iter()
+                .take(columns.len())
+                .map(|v| match v {
+                    Value::String(s) => SqlValue::Text(s.clone()),
+                    Value::Number(n) => SqlValue::Integer(n.as_i64().unwrap()),
+                    Value::Null => SqlValue::Null,
+                    _ => panic!("Unexpected fixture cell"),
+                });
             db.execute(&sql, params_from_iter(values)).unwrap();
         }
     }
@@ -138,7 +145,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            23
+            26
         );
         for table in [
             "missions",
@@ -218,13 +225,13 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
 #[test]
 fn schema18_upgrade_creates_nudge_reservations() {
     let w = migrate_fixture(
-        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; PRAGMA user_version=18;",
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=18;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        26
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -237,13 +244,13 @@ fn schema18_upgrade_creates_nudge_reservations() {
 #[test]
 fn schema19_upgrade_creates_partition_history() {
     let w = migrate_fixture(
-        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_partitions; PRAGMA user_version=19;",
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_partitions; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=19;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        26
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -256,13 +263,13 @@ fn schema19_upgrade_creates_partition_history() {
 #[test]
 fn schema20_upgrade_adds_terminal_opening_history() {
     let w = migrate_fixture(
-        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_terminal_openings; PRAGMA user_version=20;",
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_terminal_openings; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=20;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        26
     );
     assert_eq!(
         db.query_row(
@@ -273,4 +280,77 @@ fn schema20_upgrade_adds_terminal_opening_history() {
         .unwrap(),
         0
     );
+}
+
+#[test]
+fn schema21_upgrade_anchors_comments_to_reports() {
+    let w = migrate_fixture(
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=21;",
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        26
+    );
+    for column in ["report", "report_commit"] {
+        let found: i64 = db
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('workspace_comments') WHERE name=?1",
+                [column],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert_eq!(found, 1, "{column}");
+    }
+    assert_eq!(w.show()["comments"], json!([]));
+}
+
+#[test]
+fn schema24_upgrade_adds_wiki_dismissals() {
+    let w = migrate_fixture(
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_wiki_dismissals; PRAGMA user_version=24;",
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        26
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM workspace_wiki_dismissals", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn schema25_upgrade_adds_promise_outcomes() {
+    let w = migrate_fixture(
+        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; PRAGMA user_version=25;",
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        26
+    );
+    for column in [
+        "outcome_kind",
+        "outcome_reference",
+        "outcome_phase",
+        "notified_at",
+    ] {
+        let found: i64 = db
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('workspace_promises') WHERE name=?1",
+                [column],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert_eq!(found, 1, "{column}");
+    }
+    assert_eq!(w.show()["promises"], json!([]));
 }
