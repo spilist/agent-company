@@ -1,6 +1,6 @@
 This page connects one new machine to a running ac workspace, and an agent can follow it from this page alone.
 It ends with a coding CLI session in a tmux window on the new machine that takes a task from the workspace over the tailnet, reports it and exits, while the new machine's overlord and the workspace host's overlord list each other as peers.
-It was walked on 2026-12-10 from the workspace host `ceal-dev-linux` to the machine `vinc` (Ubuntu 22.04, aarch64, two cores), reached as `ssh oc`, and every command below is one that ran there.
+A walk started on 2026-12-10 from `ceal-dev-linux` to `vinc` (Ubuntu 22.04, aarch64, two cores), reached as `ssh oc`; the remote task handoff remains subject to the result recorded on the task thread.
 [Installation](Installation.md) owns the first machine, where the workspace itself starts; the [operations guide](../web/Workspace.md) owns services, Tailscale and upgrades.
 
 ## Names used below
@@ -15,7 +15,8 @@ It was walked on 2026-12-10 from the workspace host `ceal-dev-linux` to the mach
 
 ## What only a person can do
 
-Stop at each of these, write "Commander to do: …" with the exact command on the task's conversation, send `wait`, and resume when the commander says it is done.
+For a person-only step, write "Commander to do: …" with the exact command on the task's conversation, send `wait`, and resume when the commander says it is done.
+For workspace registration, ask main to act under its authority and continue independent work before waiting.
 Never copy a token, key or login from `MAIN` to `NEW`.
 
 | Point | Why an agent stops | What the commander does |
@@ -25,7 +26,6 @@ Never copy a token, key or login from `MAIN` to `NEW`.
 | The coding CLI is not logged in | The login is the person's account. | Run the CLI on `NEW` and log in; `codex login` for Codex. |
 | The CLI asks whether to trust the repository | The answer is written into the CLI's own configuration file. | Accept it once by hand, or tell the agent to. |
 | Tailscale refuses `tailscale serve` | Serving needs root or an operator account. | Run `sudo tailscale serve --bg --https=7377 http://127.0.0.1:7378` on `NEW`, or `sudo tailscale set --operator=$USER` once. |
-| The workspace must learn the new session | Only the commander's credential registers a session or mints its key. | Run the commands of [Register the session](#register-the-session) on `MAIN`. |
 
 ## Check the machine
 
@@ -42,6 +42,8 @@ gh auth status
 - `gh auth status` must show a login that can read `corca-ai/overlord` and `spilist/agent-company`, which are private.
 - Install what is missing with the system's package manager and [rustup](https://rustup.rs); change nothing that is already there.
 - Allow about 6 GB for the two builds.
+- Before installing, inspect the target clone directories, `~/.local/bin/overlord`, `~/.cargo/bin/ac`, user unit and drop-ins, and `tailscale serve status`.
+  Do not overwrite an existing resource or serve mapping; ask its owner how to proceed if it conflicts.
 
 ## Overlord
 
@@ -59,7 +61,7 @@ OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN scripts/install.sh
 The build took 2 minutes 14 seconds on two cores.
 `--no-statusline` leaves the coding CLI's settings alone.
 The script installs `~/.local/bin/overlord` and the user service `dev.overlord.daemon`, which listens on `127.0.0.1:7378`, and then runs `tailscale serve --https=7377`.
-If that last step prints `serve config denied`, take the fourth row of the table above; nothing else is left to run.
+If that last step prints `serve config denied`, take the Tailscale serve row of the table above; nothing else is left to run.
 The first request to `https://NEW.TAILNET:7377/` waits up to a minute while Tailscale issues the certificate.
 
 Check that the service is running and lingers past logout:
@@ -77,19 +79,14 @@ Each overlord needs the other's address, which a service drop-in supplies withou
 A drop-in resets `ExecStart` and repeats the whole line, and files apply in name order, so the name sorts after `name.conf` if one exists.
 Add the peer on both machines and restart each service; a restart keeps tmux servers alive.
 
-On `NEW`:
+On `NEW`, inspect the effective `ExecStart` using `systemctl --user cat dev.overlord.daemon`.
+Write a new, non-existing drop-in which resets `ExecStart`, repeats that effective line with every existing flag and peer intact, and adds `--peer MAIN=https://MAIN.TAILNET:7377`.
+Ensure it sorts after other drop-ins that set `ExecStart`, then run `systemctl --user daemon-reload` and `systemctl --user restart dev.overlord.daemon`.
+On the walk the new service had its own `vinc` peer and the added line also named `ceal-dev-linux`.
 
-```sh
-mkdir -p ~/.config/systemd/user/dev.overlord.daemon.service.d
-cat > ~/.config/systemd/user/dev.overlord.daemon.service.d/peer-MAIN.conf <<EOF
-[Service]
-ExecStart=
-ExecStart="$HOME/.local/bin/overlord" daemon --listen 127.0.0.1:7378 --peer NEW=https://NEW.TAILNET:7377 --peer MAIN=https://MAIN.TAILNET:7377
-EOF
-systemctl --user daemon-reload && systemctl --user restart dev.overlord.daemon
-```
-
-On `MAIN`, copy the `ExecStart` line of the unit and its existing drop-ins as they are, add `--peer NEW=https://NEW.TAILNET:7377`, and write it as `peer-NEW.conf` in the same folder.
+On `MAIN`, inspect the effective `ExecStart` with `systemctl --user cat dev.overlord.daemon`, preserve all existing flags, add `--peer NEW=https://NEW.TAILNET:7377`, and write a new drop-in as `peer-NEW.conf` in the same folder.
+Do not overwrite an existing file; reload systemd and restart only the overlord service.
+Check for later-sorting drop-ins that would override the new line.
 On the walk `MAIN`'s line was `--listen 127.0.0.1:7378 --name ceal-dev-linux --peer ceal-dev-linux=https://ceal-dev-linux.tailb7cd23.ts.net:7377` and gained `--peer vinc=https://vinc.tailb7cd23.ts.net:7377`.
 
 Check on each machine that both names appear:
@@ -155,7 +152,7 @@ tmux new-session -d -s factory -c "$TREE" "codex --no-daemon --no-alt-screen --d
 tmux capture-pane -p -t factory | tail -20
 ```
 
-The first start in a repository asks `Trust this folder?` for the repository root, `~/src/agent-company`, and a `-c projects.…trust_level` override does not skip it.
+The first start in a slot may ask `Trust this folder?` for the checkout root, and a `-c projects.…trust_level` override does not skip it.
 Answering it writes one table into the CLI's own `~/.codex/config.toml`, so it is a commander's decision; `tmux send-keys -t factory Enter` accepts the selected `Trust and continue`.
 Overlord lists the session's id after the first turn:
 
@@ -164,14 +161,32 @@ curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq 
 ```
 
 Read the entry's `session_id`, `PROVIDER` below.
-Tell the commander `SESSION`, `PROVIDER` and the task, and ask for the commands below, which run on `MAIN` because only the commander's credential registers a session:
+Tell main `SESSION`, `PROVIDER` and the task.
+The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key.
+Replace uppercase placeholders in each example with the actual values before running it:
 
 ```sh
 echo '{"key": "register-SESSION", "command": {"operation": "register", "session": "SESSION", "engine": "codex", "provider_session": "PROVIDER", "label": "SESSION on NEW"}}' > register.json
 ac workspace apply http://127.0.0.1:4817/agent-company STORE/commander.key register.json
 ```
 
-Then grant the session `work` on the task and assign the task's conversation to it with the same two operations that `ac worker pass` sends (`ac workspace describe grant assign` lists their fields); the grant's `source` is copied from the task's conversation.
+Then main grants the session `work` on the task and assigns the task conversation to it using `grant` and `assign`.
+Run `ac workspace describe grant assign` for fields, read a fresh authenticated `workspace show` for the task thread generation and expected task revision, and use a preserved user source `{session,event,snapshot}` from the conversation or applicable creation grant or commission; an assistant message is not a source.
+Persist each JSON request with its own stable key and send it with `workspace apply`.
+For example, after setting `TASK`, `SESSION`, `THREAD` and `STORE`, and saving the source object from the task mission to `source.json`, main can construct these requests:
+
+```sh
+jq -n --arg session "$SESSION" --arg task "$TASK" --slurpfile source source.json \
+  '{key:($session + "-grant"),command:{operation:"grant",session:$session,scope:{kind:"target",key:("task:" + $task)},capabilities:["work"],source:$source[0],reason:"Start a worker for this task"}}' > grant.json
+ac workspace apply http://127.0.0.1:4817/agent-company "$STORE/commander.key" grant.json
+ac workspace show http://127.0.0.1:4817/agent-company "$STORE/commander.key" > show.json
+jq --arg thread "$THREAD" --arg session "$SESSION" \
+  '.threads[] | select(.id==$thread) | {key:($session + "-assign"),command:{operation:"assign",thread:.id,generation:.generation,expected:.basis.task.expected,session:$session,reason:"Start a worker for this task"}}' show.json > assign.json
+ac workspace apply http://127.0.0.1:4817/agent-company "$STORE/commander.key" assign.json
+```
+
+Use the actual administration key path in place of `commander.key` and a credential authorized to manage the thread for `assign` if needed.
+The operations are the same ones `ac worker pass` sends.
 Mint its credential and send it straight to `NEW` without storing it anywhere else:
 
 ```sh
@@ -200,7 +215,7 @@ tmux send-keys -t factory -l "Read the file $TREE/.worker/prompt.txt and do what
 tmux send-keys -t factory Enter
 ```
 
-Follow it with `tmux capture-pane -p -t factory` and, on `MAIN`, `ac workspace show`: the task goes from `running` to `reported`.
+Follow it with `tmux capture-pane -p -t factory` and, on `MAIN`, `ac workspace show`: confirm that the session takes the task and that it reaches `reported`.
 When it has reported, close the window and free the slot on `NEW`, and revoke the grant on `MAIN`:
 
 ```sh
@@ -210,7 +225,7 @@ ac slot release TOKEN
 
 ## What does not exist yet
 
-Each gap below was met on the walk and was bridged by the step named; none is built.
+These gaps require the manual steps named below; the remote handoff still needs end-to-end confirmation.
 
 | Missing | Bridge used | Where |
 |---|---|---|
@@ -221,19 +236,13 @@ Each gap below was met on the walk and was bridged by the step named; none is bu
 
 ## Undo
 
-Everything this page adds on `NEW` is new files; undo it in this order, and leave what was there before.
+First record which paths, service, serve mapping and trust entry this installation actually created; do not remove pre-existing files or shared resources.
+After the session finishes, close only its tmux session, release its slot by token, and have main revoke the session's grant.
+Remove the session's newly minted credential on `NEW`.
 
-```sh
-tmux kill-session -t factory
-ac slot release TOKEN
-rm -f ~/.local/share/agent-company/credentials/SESSION.key
-systemctl --user disable --now dev.overlord.daemon
-rm -rf ~/.config/systemd/user/dev.overlord.daemon.service ~/.config/systemd/user/dev.overlord.daemon.service.d
-systemctl --user daemon-reload
-sudo tailscale serve --https=7377 off
-rm -f ~/.local/bin/overlord ~/.cargo/bin/ac
-rm -rf ~/.overlord ~/.cache/agent-company ~/src/overlord ~/src/agent-company
-```
-
-On `MAIN`, delete `peer-NEW.conf`, reload and restart the service, and revoke the session's grant.
-The trust table that Codex added to `~/.codex/config.toml`, rustup's pinned toolchain and the global npm cache stay; remove them only if nothing else uses them.
+If this walk created the overlord service and its executable, disable that service and remove only the unit, peer drop-in and executable it created; reload systemd.
+Remove the `7377` Tailscale serve mapping only if this walk created it and it is not shared.
+Remove the new clones, `ac` binary and slot data only after checking they contain no later work or data in use.
+If the commander approved Codex trust, remove only the corresponding checkout's trust table from `~/.codex/config.toml` after confirming it is the entry this walk added.
+On `MAIN`, remove only the new peer drop-in, reload systemd and restart overlord; retain existing drop-ins and do not restart the workspace.
+The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
