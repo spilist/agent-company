@@ -187,3 +187,71 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     std::fs::write(folder.join("mine"), "").unwrap();
     assert_eq!(run(), format!("agent {event}"));
 }
+
+#[test]
+fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
+    let (w, _stand, thread) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"source-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"Be main"}]}}),
+    ];
+    let snapshot =
+        super::super::import_records(&w, &w.directory.path().join("source.jsonl"), &records);
+    let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
+    w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("worker-a")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
+    let marker = w
+        .directory
+        .path()
+        .join("run/agent-company/pending")
+        .join(OWN);
+    until("a reply marker", || marker.exists().then_some(()));
+    let _ = handed(&w);
+    let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(blocked["decision"], "block");
+    assert!(blocked["reason"].as_str().unwrap().contains(&thread));
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+        "a fresh reply",
+    );
+    sql(
+        &w,
+        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='request'",
+    );
+    let denied: Value = serde_json::from_str(&said(hook(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+    )))
+    .unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
+        "a reply command",
+    );
+    say(&w, "worker-a", &thread, "answered");
+    quiet(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Read","tool_input":{}}),
+        "after the reply",
+    );
+    until("reply marker removed", || (!marker.exists()).then_some(()));
+}

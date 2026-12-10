@@ -112,6 +112,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/sidebar", get(sidebar::snapshot))
         .route("/commands", post(command))
         .route("/hook-claims", post(hook_claim))
+        .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/wiki/{id}", get(document))
@@ -377,6 +378,15 @@ async fn hook_claim(
 ) -> ApiResult {
     let session = claim["session"].as_str().unwrap_or_default().to_owned();
     blocking(move || super::delivery::hand(&app.root, &actor.0, &session)).await
+}
+
+async fn hook_replies(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Json(claim): Json<Value>,
+) -> ApiResult {
+    let provider = claim["session"].as_str().unwrap_or_default().to_owned();
+    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider)).await
 }
 
 async fn source_observation(

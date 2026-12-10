@@ -56,7 +56,7 @@ pub fn run(name: &str) -> Result<()> {
     };
     let hook = ac_agents::hook(&pushed)?;
     let output = match &hook {
-        Some(hook) => handle(hook, name, &env)?,
+        Some(hook) => handle_event(hook, name, &env, &pushed)?,
         None => "{}\n".into(),
     };
     let moment = hook.map_or(Moment::Prompt, |hook| hook.moment);
@@ -152,13 +152,20 @@ fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result
     )
 }
 
+#[cfg(test)]
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
+    handle_event(hook, name, env, &Value::Null)
+}
+
+fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<String> {
     let session = hook.session.as_str();
     let source = hook.transcript.as_deref();
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
-        Moment::Boundary | Moment::Stop => Ok(crate::workspace::ask_hook(agent(name)?, hook)),
+        Moment::Boundary | Moment::PreTool | Moment::Stop => {
+            Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
+        }
         Moment::Prompt => {
             db()?.execute(
                 "INSERT INTO input_event(session, turn, text, provider, checkout, source, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

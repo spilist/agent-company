@@ -51,6 +51,21 @@ pub(super) fn mark(db: &Connection, root: &Path, endpoint: &str) -> Result<(Vec<
             owed.push(session.id);
         }
     }
+    let main = crate::workspace::lifecycle::main_session(db)?;
+    for reply in crate::workspace::owed::all(db)? {
+        if Some(&reply.session) != main.as_ref() {
+            continue;
+        }
+        let session = store::load_session(db, &reply.session)?;
+        if validate_key(&session.provider_session).is_ok()
+            && let Ok(credential) = credentials::file(root, &session.id)
+        {
+            wanted.insert(
+                session.provider_session,
+                format!("{own}{}\n", credential.display()),
+            );
+        }
+    }
     let marked = folder().is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
     Ok((owed, marked))
 }
@@ -65,18 +80,138 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
-pub fn ask(agent: &dyn Agent, hook: &Hook) -> String {
-    let claim = || {
+pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let session = store::load_session(&db, actor)?;
+    if session.provider_session != provider {
+        return Err("The hook session does not match this credential".into());
+    }
+    if crate::workspace::lifecycle::main_session(&db)?.as_deref() != Some(actor) {
+        return Ok(json!({"owed":[]}));
+    }
+    let mut entries = Vec::new();
+    for reply in crate::workspace::owed::all(&db)? {
+        if reply.session != actor {
+            continue;
+        }
+        let age: Option<i64> = db.query_row(
+            "SELECT unixepoch('now') - unixepoch(?1)",
+            [&reply.recorded_at],
+            |row| row.get(0),
+        )?;
+        entries.push(json!({"thread": reply.thread, "body": reply.body,
+            "recorded_at": reply.recorded_at, "old": age.is_none_or(|age| age >= 180)}));
+    }
+    Ok(json!({"owed":entries}))
+}
+
+fn safe_command(event: &Value) -> bool {
+    if event["tool_name"].as_str() != Some("Bash") {
+        return false;
+    }
+    let Some(command) = event["tool_input"]["command"].as_str() else {
+        return false;
+    };
+    if command.contains([
+        ';', '|', '&', '`', '$', '>', '<', '\n', '\r', '\\', '(', ')',
+    ]) {
+        return false;
+    }
+    let mut words = command.split_whitespace();
+    matches!(
+        (words.next(), words.next(), words.next()),
+        (
+            Some("ac"),
+            Some("workspace"),
+            Some("reply" | "resolve" | "show")
+        )
+    )
+}
+
+pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+    let run = || {
         let carried = generated::momentary(hook.subagent);
         validate_key(&hook.session).ok().filter(|()| carried)?;
         let marker = fs::read_to_string(folder()?.join(&hook.session)).ok()?;
         let (endpoint, credential) = marker.trim_end().split_once('\n')?;
-        let call = client::connection(endpoint, credential.as_ref(), "hook-claims", 2);
-        let (http, url, key) = call.ok()?;
-        let claim = http.post(&url).header("authorization", &key);
-        let mut answer = claim.send_json(json!({"session": hook.session})).ok()?;
+        let (http, url, key) =
+            client::connection(endpoint, credential.as_ref(), "hook-replies", 2).ok()?;
+        let mut response = http
+            .post(&url)
+            .header("authorization", &key)
+            .send_json(json!({"session":hook.session}))
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let response: Value = response.body_mut().read_json().ok()?;
+        let owed = response["owed"].as_array()?;
+        let lines = owed
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}: {} — ac workspace reply {} TEXT (or resolve with a reason)",
+                    item["thread"].as_str().unwrap_or("?"),
+                    item["body"].as_str().unwrap_or(""),
+                    item["thread"].as_str().unwrap_or("?")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !owed.is_empty() && hook.moment == ac_agents::Moment::Stop {
+            return Some(format!(
+                "{}\n",
+                json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{lines}")})
+            ));
+        }
+        if hook.moment == ac_agents::Moment::PreTool {
+            if owed.iter().any(|item| item["old"] == true) && !safe_command(event) {
+                return Some(format!(
+                    "{}\n",
+                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
+                ));
+            }
+            return Some(String::new());
+        }
+        let (http, url, key) =
+            client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;
+        let mut answer = http
+            .post(&url)
+            .header("authorization", &key)
+            .send_json(json!({"session":hook.session}))
+            .ok()?;
         let answer: Value = answer.body_mut().read_json().ok()?;
         Some(agent.render(hook.moment, None, Some(answer["text"].as_str()?)))
     };
-    claim().unwrap_or_default()
+    run().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod reply_hook_tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {
+        for command in [
+            "ac workspace reply t 'hello'",
+            "ac workspace resolve t why",
+            "ac workspace show",
+        ] {
+            assert!(safe_command(
+                &json!({"tool_name":"Bash","tool_input":{"command":command}})
+            ));
+        }
+        for command in [
+            "ac workspace reply t x; rm -rf x",
+            "ac workspace show $(whoami)",
+            "ac workspace show\nls",
+            "ac workspace apply x",
+            "echo ac workspace show",
+        ] {
+            assert!(!safe_command(
+                &json!({"tool_name":"Bash","tool_input":{"command":command}})
+            ));
+        }
+        assert!(!safe_command(&json!({"tool_name":"Read", "tool_input":{}})));
+    }
 }
