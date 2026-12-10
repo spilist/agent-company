@@ -49,7 +49,9 @@ whose process is the recorded shell or, while it runs, the agent that `enter` st
 that pane's directory is the recorded one; `marked`: the exit mark exists; `registered`: its grant
 is recorded; `certain`: the pane shows an agent with an exact session id; `exited`: the exit status
 is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
-ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work. -/
+ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work;
+`assigned`: the task's conversation is assigned to this session; `alive`: the pane runs this
+session's agent (not only its shell). -/
 structure Facts where
   gone : Bool
   matching : Bool
@@ -61,6 +63,8 @@ structure Facts where
   reported : Bool
   rested : Bool
   dirty : Bool
+  assigned : Bool
+  alive : Bool
 
 /-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
 def trustAlert (f : Facts) (child detected : Bool) : Bool :=
@@ -76,7 +80,11 @@ inductive Standing where
   deriving Repr, DecidableEq
 
 def stand (f : Facts) : Standing :=
-  if f.gone then (if !f.marked then .vanished else if f.dirty then .leftWork else .released)
+  if f.gone then
+    (if f.dirty then (if f.marked || f.assigned then .leftWork else .vanished)
+     else if f.marked || f.assigned then .released else .vanished)
+  else if f.assigned && !f.alive && f.exited && f.matching then
+    (if f.marked then .ended else if f.dirty then .leftWork else .released)
   else if !f.matching then .foreign
   else if f.marked then (if f.taken && !f.reported then .owing else .ended)
   else if !f.registered then (if f.exited then .died else if f.certain then .seen else .unseen)
@@ -119,9 +127,9 @@ def Standing.says : Standing → String
   | .working => "Waiting: the agent is working"
 
 local macro "facts" : tactic => `(tactic| (
-  intro f; obtain ⟨g, m, k, r, c, e, t, p, s, d⟩ := f
+  intro f; obtain ⟨g, m, k, r, c, e, t, p, s, d, a, l⟩ := f
   cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases t <;> cases p <;>
-    cases s <;> cases d <;> simp [stand, Standing.act]))
+    cases s <;> cases d <;> cases a <;> cases l <;> simp [stand, Standing.act]))
 
 theorem a_session_is_registered_exactly_when_its_matching_pane_shows_a_certain_running_agent :
     ∀ f : Facts, (stand f).act = .register ↔ f.gone = false ∧ f.matching = true ∧
@@ -130,14 +138,15 @@ theorem a_session_is_registered_exactly_when_its_matching_pane_shows_a_certain_r
 theorem the_exit_is_typed_exactly_for_a_registered_session_that_reported_or_rests_untaken :
     ∀ f : Facts, (stand f).act = .exit ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
       f.registered = true ∧ (f.reported = true ∧ (f.exited = true ∨ f.rested = true) ∨
-        f.reported = false ∧ f.rested = true ∧ f.taken = false) := by facts
+        f.reported = false ∧ f.rested = true ∧ f.taken = false) ∧
+      (f.assigned = false ∨ f.alive = true ∨ f.exited = false) := by facts
 
 theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
     ∀ f : Facts, (stand f).act = .close ↔ f.gone = false ∧ f.matching = true ∧ f.marked = true ∧
-      (f.taken = false ∨ f.reported = true) := by facts
+      ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
-theorem a_slot_is_released_exactly_after_its_marked_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.gone = true ∧ f.marked = true ∧ f.dirty = false := by
+theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true)) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :

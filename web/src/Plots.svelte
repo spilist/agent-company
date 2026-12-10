@@ -5,7 +5,6 @@
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
-  const squares = (board: Whiteboard) => goal(board)?.work.flatMap(w => w.conditions.map(c => c.square)) ?? [];
   const wrong = (board: Whiteboard) => (data.conditions ?? []).filter(c => board.readings.includes(c.subject) && c.level !== 'ok');
   const shown = $derived(repo ? data.boards.list.filter(b => b.repository === repo) : data.boards.list.filter(b => !b.repository));
   const places = (slug: string) => data.boards.list.filter(b => b.repository === slug);
@@ -29,7 +28,6 @@
     <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
       <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">● {wrong(board).length}</span>{/if}</h2>
       {#if board.kind === 'goal'}
-        <p class="squares"><Squares squares={squares(board)} /></p>
         <ul class="conditions">{#each goal(board)?.work.flatMap(w => w.conditions) ?? [] as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>
       {/if}
       {#if board.kind === 'area'}<p class="line">{board.goals.length} goals · {board.readings.length} checks</p>{/if}
@@ -53,7 +51,6 @@
   .repo-heading { display: flex; gap: 8px; align-items: baseline; }
   .repo-heading a { color: inherit; font-size: var(--fs-ui); }
   h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
-  .squares { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: var(--fs-ui); }
   .line { margin: 4px 0 0; color: var(--dim); font-size: var(--fs-ui); }
   .conditions { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 3px; font-size: var(--fs-ui); }
   .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; align-items: center; }

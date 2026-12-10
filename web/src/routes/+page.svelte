@@ -291,7 +291,7 @@
     <div hidden={needsLogin} class="frame" class:collapsed>
     <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
     <main class="workspace stage">
-      {#if repo && repository?.checkout && data.actor === 'commander'}<button onclick={() => filesRepo = repo}>Files</button>{/if}
+      {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
@@ -327,6 +327,8 @@
     .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
   .workspace { padding: 12px 16px 36px; }
+  .files-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
+  .files-bar button { min-height: var(--tap); padding: 6px 12px; text-decoration: underline; text-underline-offset: .12em; }
   .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-settings h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }

@@ -33,12 +33,14 @@
 
 <div class="file-preview drawer" role="dialog" aria-label="Project files" aria-modal="true" tabindex="-1">
   {#if path}
-    <header><span class="file-name">{path}</span>{#if html}<button type="button" onclick={() => showSource = !showSource}>{showSource ? 'Preview' : 'Source'}</button>{/if}</header>
+    <header class="panel-top"><button type="button" onclick={() => { path = ''; browse(dir); }}>← Back</button><span class="file-name">{path}</span>{#if html}<button type="button" onclick={() => showSource = !showSource}>{showSource ? 'Preview' : 'Source'}</button>{/if}<button type="button" aria-label="Close files" onclick={onclose}>✕</button></header>
     <div class="file-body preview">
       {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else if image}<img src={image} alt={path} />{:else if html && !showSource}<div class="markdown">{@html html}</div>{:else}<pre>{content}</pre>{/if}
     </div>
-    <footer><button type="button" onclick={() => { path = ''; browse(dir); }}>← Back</button><span class="file-name">{path}</span>{#if changes}<a class="changes" href={changes}>변경사항 보기</a>{/if}<button type="button" aria-label="Close files" onclick={onclose}>✕</button></footer>
+    {#if changes}<footer><span class="file-name">{path}</span><a class="changes" href={changes}>변경사항 보기</a></footer>{/if}
   {:else}
+    <header class="panel-top"><span class="file-name">Files · {repo}</span>{#if changes}<a class="changes" href={changes}>변경사항 보기</a>{/if}<button type="button" aria-label="Refresh files" onclick={() => void loadFiles(dir, search)}>↻</button><button type="button" aria-label="Close files" onclick={onclose}>✕</button></header>
+    <div class="search-bar"><input type="search" aria-label="Search files" placeholder="Search files…" value={search} oninput={e => find(e.currentTarget.value)} /></div>
     <div class="file-body drawer-list"><div class="drawer-items">
       {#if !search && dir}<button type="button" class="drawer-row row-main dir-up" onclick={() => browse(parentDir(dir))}><span class="dir-ic">↩</span><span class="row-path">.. ({dir})</span></button>{/if}
       {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else if entries.length === 0}<p class="drawer-empty">No files found.</p>{:else}
@@ -49,26 +51,30 @@
       {/if}
     {#if truncated}<p class="drawer-empty">Search results are limited. Search within a folder to see more.</p>{/if}
     </div></div>
-    <div class="search-bar"><input type="search" aria-label="Search files" placeholder="Search files…" value={search} oninput={e => find(e.currentTarget.value)} /></div>
-    <footer><span class="file-name">Files · {repo}</span>{#if changes}<a class="changes" href={changes}>변경사항 보기</a>{/if}<button type="button" aria-label="Refresh files" onclick={() => void loadFiles(dir, search)}>↻</button><button type="button" aria-label="Close files" onclick={onclose}>✕</button></footer>
   {/if}
 </div>
 
 <style>
-  .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: min(560px, 100vw); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); }
+  @keyframes files-in { from { transform: translateX(100%); } to { transform: none; } }
+  @keyframes files-in-phone { from { transform: translateY(100%); } to { transform: none; } }
+  .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: min(560px, 100vw); height: calc(100dvh - var(--workspace-top, 0px)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); animation: files-in .18s ease-out; }
   header { display: flex; align-items: center; gap: 8px; }
   header button { min-height: 44px; padding: 0 10px; }
   header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .panel-top { flex: none; }
   .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; }
   .drawer-list { flex-direction: column; padding: 6px 0; }.drawer-items { margin-top: auto; display: flex; flex-direction: column; width: 100%; }
   .drawer-empty { margin: 0; padding: 20px 14px; color: var(--dim); }.drawer-row { flex: none; display: flex; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
   .row-main { width: 100%; gap: 8px; padding: 6px 12px; text-align: left; color: var(--fg); background: none; font: var(--fs-ui) var(--mono); }.row-main:active { background: var(--row); }.row-main.muted { color: var(--dim); opacity: .55; }
   .row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.dir-ic { flex: none; width: 14px; color: var(--work); }.file-ic { flex: none; width: 14px; color: var(--dim); text-align: center; }.dir-up { color: var(--dim); }
-  .search-bar { flex: none; padding: 8px 10px; border-top: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
-  footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }footer button { min-height: 44px; padding: 0 10px; }
+  .search-bar { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--line); }.search-bar input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font: 16px var(--mono); }
+  footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px max(5px, var(--sb)); border-top: 1px solid var(--line); }
   .changes { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--fg); font: var(--fs-ui) var(--mono); text-decoration: underline; white-space: nowrap; }
   .preview img { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
   .markdown { padding: 12px; overflow-wrap: anywhere; font: var(--fs-read)/1.6 var(--sans); }
   pre { flex: 1; margin: 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--fs-ui)/1.5 var(--mono); }
+  @media (max-width: 650px) {
+    .file-preview { inset: 0; width: 100vw; height: 100dvh; border-left: 0; animation: files-in-phone .18s ease-out; }
+  }
 </style>

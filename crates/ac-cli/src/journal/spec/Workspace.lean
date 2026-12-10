@@ -1,13 +1,11 @@
 import Lean
 import Translate
 namespace AcWorkspace
-
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
   | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip | partition | retro
   deriving Repr, DecidableEq
-
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed
@@ -102,6 +100,10 @@ def returnRoute (sameSession sameGeneration : Bool) : Bool := sameSession && sam
 
 theorem return_never_overrides_a_changed_route (sameSession : Bool) :
     returnRoute sameSession false = false := by simp [returnRoute]
+
+/-- An assignment observed at or below the current generation commits on the current one, so a return in between does not reject it. -/
+def assignWins (observed current : Nat) : Bool := decide (observed ≤ current)
+theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat) (h : observed ≤ before) : assignWins observed (before + 1) = true := by simp [assignWins]; omega
 
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
@@ -465,6 +467,7 @@ rust_module rules where
   emit_fn actingStands
   emit_fn recoverWorkerRoute
   emit_fn returnRoute
+  emit_fn assignWins
   emit_fn granted
   emit_fn commissioned
   emit_fn reviewEligible
