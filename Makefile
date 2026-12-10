@@ -135,6 +135,7 @@ structural: doctor
 	cargo deny --locked --all-features check advisories sources
 
 formal:
+	$(MAKE) --no-print-directory shared-spec
 	@set -e; \
 	pids=''; \
 	for spec in $(SPEC_DIR) $(CONVERSATION_SPEC_DIR) $(ISSUE_SPEC_DIR) $(COMPANY_SPEC_DIR) $(JOURNAL_SPEC_DIR) $(SLOT_SPEC_DIR) $(DUTY_SPEC_DIR) $(SCHEDULE_SPEC_DIR); do \
@@ -143,6 +144,9 @@ formal:
 	rc=0; \
 	for pid in $$pids; do wait $$pid || rc=1; done; \
 	exit $$rc
+
+shared-spec:
+	@cd crates/ac-cli/spec && lake build
 
 generate: formal
 	$(DOCSPEC) generate
