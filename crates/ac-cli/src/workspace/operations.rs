@@ -234,21 +234,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Hold { .. } => threads::hold(db, request, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
-        Command::Comment {
-            thread,
-            body,
-            images,
-        } => {
-            append_with_images(
-                db,
-                request,
-                thread,
-                body,
-                images.as_deref().unwrap_or(&[]),
-                at,
-            )?;
-            Ok(json!({"thread":thread,"comment":request.key}))
-        }
+        Command::Comment { .. } => super::promises::comment(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),

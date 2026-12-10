@@ -15,6 +15,7 @@ pub struct Promise {
     actor: String,
     body: String,
     source: String,
+    source_digest: String,
     deadline: String,
     recorded_at: String,
     status: &'static str,
@@ -66,10 +67,11 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             if !valid {
                 return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
             }
+            let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
             operations::append_comment(db, request, thread, body, at)?;
             db.execute(
-                "INSERT INTO workspace_promises(id,source,deadline) VALUES (?1,?2,?3)",
-                params![request.key, source, deadline],
+                "INSERT INTO workspace_promises(id,source,source_digest,deadline) VALUES (?1,?2,?3,?4)",
+                params![request.key, source, source_digest, deadline],
             )?;
             Ok(json!({"thread":thread,"comment":request.key,"promise":request.key}))
         }
@@ -88,6 +90,13 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             let has_reason = reason.as_ref().is_some_and(|s| !s.trim().is_empty());
             if !generated::promise_resolution(is_open, true, has_evidence, has_reason) {
                 return Err("An open promise needs exactly one nonblank evidence reference or withdrawal reason".into());
+            }
+            if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
+                let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1) OR EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)", [e], |r| r.get(0))?;
+                let hash = e.len() == 40 && e.bytes().all(|c| c.is_ascii_hexdigit());
+                if !generated::evidence_reference(exists, hash) {
+                    return Err("Evidence must be an existing task or comment ID or a full 40-character commit ID".into());
+                }
             }
             let body = if let Some(e) = evidence.as_ref().filter(|_| has_evidence) {
                 format!("Promise {promise} fulfilled: {e}")
@@ -110,21 +119,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             kind,
             reference,
         } => {
-            let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
-            if !generated::promise_allowed(source_valid, true, true)
-                || !generated::outcome_kind(kind)
-            {
-                return Err("An outcome needs a commander message in this conversation and a valid outcome kind".into());
-            }
-            let reference_valid: bool = if kind == "work" {
-                db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
-            } else {
-                db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor!='commander' AND length(trim(body))>0)",params![reference,thread],|r|r.get(0))?
-            };
-            if !reference_valid {
-                return Err("Outcome must reference an existing agent response or task created in this conversation".into());
-            }
-            db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,?4,?5)", params![request.key,thread,source,kind,reference])?;
+            link_outcome(db, &request.key, thread, source, kind, reference)?;
             Ok(json!({"thread":thread,"source":source,"kind":kind,"reference":reference}))
         }
         _ => Err("A promise operation is required".into()),
@@ -132,7 +127,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 }
 
 pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
-    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
+    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER),p.source_digest,COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
     let rows = stmt.query_map([], |r| {
         let evidence: Option<String> = r.get(7)?;
         let reason: Option<String> = r.get(8)?;
@@ -149,8 +144,9 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
             id: r.get(0)?,
             thread: r.get(1)?,
             actor: r.get(2)?,
-            body: r.get(3)?,
+            body: r.get(13)?,
             source: r.get(4)?,
+            source_digest: r.get(12)?,
             deadline: r.get(5)?,
             recorded_at: r.get(6)?,
             status,
@@ -196,4 +192,100 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
         .into_iter()
         .filter(|p| threads.iter().any(|t| t.id == p.thread))
         .collect())
+}
+
+/// Link an explicit human source to a response already appended in this transaction.
+pub fn link_outcome(
+    db: &Connection,
+    id: &str,
+    thread: &str,
+    source: &str,
+    kind: &str,
+    reference: &str,
+) -> Result<()> {
+    let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
+    if !generated::promise_allowed(source_valid, true, true) || !generated::outcome_kind(kind) {
+        return Err(
+            "An outcome needs a commander message in this conversation and a valid outcome kind"
+                .into(),
+        );
+    }
+    let reference_valid: bool = if kind == "work" {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
+    } else {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor!='commander' AND length(trim(body))>0)",params![reference,thread],|r|r.get(0))?
+    };
+    if !reference_valid {
+        return Err("Outcome must reference an existing agent response or task created in this conversation".into());
+    }
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,?4,?5)",params![id,thread,source,kind,reference])?;
+    Ok(())
+}
+
+pub fn overdue_tag(db: &Connection) -> Result<String> {
+    let mut stmt = db.prepare("SELECT resolution IS NULL, CAST(strftime('%s',deadline) AS INTEGER), CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises ORDER BY id")?;
+    let values = stmt
+        .query_map([], |r| {
+            Ok(generated::promise_overdue(
+                r.get(0)?,
+                u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
+                u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(serde_json::to_string(&values)?)
+}
+
+pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+    let Command::Comment {
+        thread,
+        body,
+        images,
+        in_reply_to,
+        outcome,
+    } = &request.command
+    else {
+        return Err("A comment is required".into());
+    };
+    if outcome.is_some() && in_reply_to.is_none() {
+        return Err("A response outcome needs its commander message".into());
+    }
+    if !generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
+        return Err("A reply outcome must be answered or declined".into());
+    }
+    operations::append_with_images(
+        db,
+        request,
+        thread,
+        body,
+        images.as_deref().unwrap_or(&[]),
+        at,
+    )?;
+    if let Some(source) = in_reply_to {
+        link_outcome(
+            db,
+            &request.key,
+            thread,
+            source,
+            outcome.as_deref().unwrap_or("answered"),
+            &request.key,
+        )?;
+    }
+    Ok(json!({"thread":thread,"comment":request.key}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overdue_changes_etag_input_without_a_write() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE workspace_promises(id TEXT, resolution TEXT, deadline TEXT); INSERT INTO workspace_promises VALUES('a', NULL, strftime('%Y-%m-%dT%H:%M:%SZ','now','+1 seconds'));").unwrap();
+        let before = overdue_tag(&db).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let after = overdue_tag(&db).unwrap();
+        assert_eq!(before, "[false]");
+        assert_eq!(after, "[true]");
+    }
 }

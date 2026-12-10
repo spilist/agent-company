@@ -11,6 +11,7 @@
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   let list: HTMLElement;
   const answers = (id: string) => data.questions.some(q => q.answer === id);
+  const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : data.comments.find(c => c.id === reference)?.body ?? reference;
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
     const outcome = amending(answers(editing), !revision.trim(), revision === body);
@@ -40,9 +41,9 @@
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
-        <p class="outcome">{#if outcomes.length}{#each outcomes as outcome}{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : 'Not doing'} · {outcome.reference} {/each}{:else}No outcome recorded yet{/if}</p>
+        {#if outcomes.length}{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
-          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}<br />{promise.body}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
+          <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
       {/if}
       {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} />{/if}

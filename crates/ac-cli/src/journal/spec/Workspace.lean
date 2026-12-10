@@ -223,6 +223,11 @@ def promiseStatus (resolved evidence : Bool) : PromiseStatus :=
 def promiseOverdue (isOpen : Bool) (deadline now : Nat) : Bool :=
   isOpen && deadline < now
 
+def evidenceReference (found hash : Bool) : Bool := found || hash
+
+def replyKind (kind : String) : Bool :=
+  kind == "answered" || kind == "declined"
+
 /-- One open promise can end once, either with evidence or with a reason, never both. -/
 def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=
   isOpen && owner && ((evidence && !reason) || (!evidence && reason))
@@ -266,7 +271,7 @@ def Action.fields : Action → List (String × String)
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
-  | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>")]
+  | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>")]
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String")]
@@ -289,7 +294,7 @@ def Action.fields : Action → List (String × String)
   | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>")]
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>")]
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String")]
-  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>")]
+  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("in_reply_to", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
   | .attestSource => [("source", "crate::journal::Source"), ("content_digest", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
@@ -306,7 +311,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "in_reply_to" || name == "outcome" then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -405,6 +410,8 @@ rust_module rules where
   emit_fn fresh
   emit_fn promiseAllowed
   emit_fn outcomeKind
+  emit_fn replyKind
+  emit_fn evidenceReference
   emit_type PromiseStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn promiseStatus
   emit_fn promiseOverdue

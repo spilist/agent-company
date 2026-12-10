@@ -38,3 +38,5 @@ Add the explicit links to the existing [workspace](<../../crates/ac-cli/src/work
 ## Acceptance
 
 An agent sends a promise referencing a commander's message; the commander sees its owner, words, deadline and overdue status on the first page and in the conversation. A resolution records evidence or a reason, and an explicit outcome points to the existing reply or work. Invalid source, second resolution and unauthorized resolution fail without leaving a partial comment.
+
+The [shipment reviews](<reviews/Promises.md>) record findings, scope and dispositions.
