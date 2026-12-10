@@ -11,26 +11,34 @@
 #   CI_HEAD_SHA   head commit for the diff (pull_request.head.sha | github.sha)
 #   GITHUB_OUTPUT output file, when running under GitHub Actions
 #   GITHUB_REPOSITORY owner/repo slug, for the push PR-proof lookup
-#   GH_TOKEN      actions:read token, for that lookup
+#   GH_TOKEN      actions+statuses read token, for that lookup
+#   CI_CURRENT_TREE override of the checked-out tree hash (tests only)
 #
 # Outputs (appended to $GITHUB_OUTPUT when set, printed as JSON on stdout):
 #   profile=full|docs-only
 #   run=true|false      false skips every heavy job (draft PR, duplicate push)
-#   skip=true|false     true when a green pull_request run already covers the SHA
+#   skip=true|false     true when a green pull_request run already verified
+#                       the exact merged tree (pull_request_tree_verified)
+#   tree=<hash>         tree hash of the checked-out commit under test
 set -eu
 
 emit() {
     profile="$1"; run="$2"; skip="$3"; reason="$4"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
-        printf 'profile=%s\nrun=%s\nskip=%s\nreason=%s\n' "$profile" "$run" "$skip" "$reason" >> "$GITHUB_OUTPUT"
+        printf 'profile=%s\nrun=%s\nskip=%s\nreason=%s\ntree=%s\n' "$profile" "$run" "$skip" "$reason" "$current_tree" >> "$GITHUB_OUTPUT"
     fi
-    printf '{"profile": "%s", "run": %s, "skip": %s, "reason": "%s"}\n' "$profile" "$run" "$skip" "$reason"
+    printf '{"profile": "%s", "run": %s, "skip": %s, "reason": "%s", "tree": "%s"}\n' "$profile" "$run" "$skip" "$reason" "$current_tree"
 }
 
 CI_EVENT="${CI_EVENT:-}"
 CI_DRAFT="${CI_DRAFT:-false}"
 CI_BASE_SHA="${CI_BASE_SHA:-}"
 CI_HEAD_SHA="${CI_HEAD_SHA:-}"
+if [ -n "${CI_CURRENT_TREE:-}" ]; then
+    current_tree="$CI_CURRENT_TREE"
+else
+    current_tree=$(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null || echo '')
+fi
 
 # Draft pull requests run nothing: nothing merges from a draft.
 if [ "$CI_EVENT" = "pull_request" ] && [ "$CI_DRAFT" = "true" ]; then
@@ -38,21 +46,30 @@ if [ "$CI_EVENT" = "pull_request" ] && [ "$CI_DRAFT" = "true" ]; then
     exit 0
 fi
 
-# A main push whose tree a green pull_request run already verified is not
-# run twice. The push SHA is the merge commit on main, which differs from
-# the PR head SHA, so the lookup joins through merge_commit_sha first.
-# Any unknown state here is fail-closed (run).
+# A main push is skipped only when the merged tree on main is the exact
+# tree a green pull_request run verified. The push SHA is the merge commit
+# on main, which differs from the PR head SHA, so the lookup joins through
+# merge_commit_sha first. The verified tree is the ci-verified-tree commit
+# status the successful pull_request Verify run recorded on the PR head
+# (see verify.yml); the latest Verify run must be that successful run.
+# Any unknown state, a differing tree, or a missing proof is fail-closed
+# (run). This replaces the old head-SHA-only skip, which let consecutive
+# merges slip through unverified when a later merge changed the tree.
 if [ "$CI_EVENT" = "push" ]; then
     if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
         prs=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=closed&sort=updated&direction=desc&per_page=30" 2>/dev/null || echo '')
         pr_head=$(printf '%s' "$prs" | jq -r --arg sha "$CI_HEAD_SHA" '.[] | select(.merge_commit_sha == $sha) | .head.sha' 2>/dev/null | head -1 || echo '')
         if [ -n "$pr_head" ]; then
             runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${pr_head}&event=pull_request&status=completed&per_page=20" 2>/dev/null || echo '')
-            if [ -n "$runs" ]; then
-                if printf '%s' "$runs" | jq -e '.workflow_runs[] | select(.conclusion == "success")' >/dev/null 2>&1; then
-                    emit full false true pull_request_already_verified
+            latest_conclusion=$(printf '%s' "$runs" | jq -r '(.workflow_runs // []) | map(select(.name == "Verify")) | sort_by(.created_at) | reverse | .[0].conclusion // empty' 2>/dev/null | head -1 || echo '')
+            if [ "$latest_conclusion" = "success" ]; then
+                statuses=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${pr_head}/statuses?per_page=100" 2>/dev/null || echo '')
+                verified_tree=$(printf '%s' "$statuses" | jq -r 'sort_by(.created_at) | reverse | .[] | select(.context == "ci-verified-tree") | .description' 2>/dev/null | head -1 || echo '')
+                if [ -n "$current_tree" ] && [ -n "$verified_tree" ] && [ "$current_tree" = "$verified_tree" ]; then
+                    emit full false true pull_request_tree_verified
                     exit 0
                 fi
+                echo 'ci-scope: merged tree differs from the verified tree (or proof is missing); running full CI' >&2
             fi
         fi
     else

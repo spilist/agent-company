@@ -33,13 +33,23 @@ Wall clock fell by 43% while runner minutes rose by 63% because four jobs each p
 
 The first two hosted runs of the split (48597215796, 48597496355) failed and fixed three breaks before the green run: the `elan` case pattern quoting, Rust tests needing `make formal` first (the Lean comparison tests fail without specs), and `make structural` needing the Lean toolchain for `doctor`.
 
+## Merged trees are verified, not just heads
+
+Main commit efaaf3f (merges #149, #150, #156 in a row) was green while `crates/ac-cli/src/workspace/board/generated.rs` and `crates/ac-cli/src/workspace/wiki/generated.rs` disagreed with their specs. Each pull-request run verified the merge it saw against the main of its day, and the push run then skipped on any green run with the same PR head (`pull_request_already_verified`), so the tree actually merged to main was never verified and a red main never showed.
+
+Ceal avoids the hole by verifying the merge itself and running nothing on merge: its scope action resolves the checked-out merge pair and verification subject (ceal `.github/actions/ci-scope/action.yml:23-45`, status description must match the verified tree), and its CI has no push-to-main trigger at all (ceal `.github/workflows/ci.yml:4-6`, merging to main runs nothing). The legacy orchestration landed only when the merge tree equaled the verified candidate tree (legacy `seats/wake-key.mjs:101,110`, `git merge-tree --write-tree` compared with `main^{tree}`). Agent Company cannot drop the push trigger the same way, because merges arrive through GitHub without a landing gate, so it compares trees instead.
+
+A successful pull-request `Verify` run now records its checked-out tree hash as the `ci-verified-tree` commit status on the PR head. The plan job skips a main push only when its merged-tree hash equals that recorded tree and its latest `Verify` run is that successful run; any differing or missing proof runs full CI. The replay lives in `.github/scripts/ci-scope-test.sh`: same tree skips, differing tree runs, missing proof runs, and a later failure overrides an earlier success.
+
+Local scope overhead is under 0.1s (tree hash plus classification), against hosted plan 10s and a 225s parallel wall clock, so a pull request pays no extra heavy-job time; the extra cost is one status write per pull request and one status read per main push. Hosted plan and verify durations for the tree-aware run are recorded with the pull-request run id in the report.
+
 ## Rule placement
 
 This design introduces or changes no decision, transition or selection.
 
 ## Recommendation
 
-Classify the change in a plan job; run formal proofs with model checks, Rust, documentation with the Python observers, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push whose commit a green pull-request run already verified; cache Playwright browsers by the package lock, installing only system libraries on a hit.
+Classify the change in a plan job; run formal proofs with model checks, Rust, documentation with the Python observers, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
 
 ## Acceptance
 

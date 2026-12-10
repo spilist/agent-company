@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
-# Prerequirement: the pull_request run already verified the exact merge
-# commit, so a main push for that same commit is skipped by the plan job.
+# Prerequirement: the pull_request run already verified the exact merged
+# tree, so a main push for that same tree is skipped by the plan job. A push
+# whose merged tree differs from the verified tree runs full CI instead.
 # merge_group and branch dispatches are intentionally not triggers: the
 # former repeats the pull_request proof, the latter has no branch to protect.
 concurrency:
@@ -27,10 +28,12 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
+      statuses: read
     outputs:
       profile: ${{ steps.scope.outputs.profile }}
       run: ${{ steps.scope.outputs.run }}
       skip: ${{ steps.scope.outputs.skip }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -44,6 +47,8 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: sh .github/scripts/ci-scope.sh
+      - name: Scope self-test
+        run: sh .github/scripts/ci-scope-test.sh
 
   formal:
     needs: [plan]
@@ -199,6 +204,9 @@ jobs:
     if: always() && !cancelled()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - name: Require a successful plan
         if: needs.plan.result != 'success' && needs.plan.result != 'skipped'
@@ -225,3 +233,13 @@ jobs:
         run: |
           echo "::error::The verify aggregate requires a successful web job; web: ${{ needs.web.result }}."
           exit 1
+      - name: Record the verified tree
+        if: github.event_name == 'pull_request' && needs.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TREE: ${{ needs.plan.outputs.tree }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$TREE" ] || [ -z "$HEAD_SHA" ]; then exit 0; fi
+          gh api -X POST "repos/${GH_REPO}/statuses/${HEAD_SHA}" -f state=success -f context=ci-verified-tree -f description="$TREE" -f target_url="https://github.com/${GH_REPO}/actions/runs/${{ github.run_id }}" >/dev/null || echo "::warning::verified-tree status post failed; a later push will run full CI"
