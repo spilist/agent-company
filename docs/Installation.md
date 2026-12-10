@@ -46,6 +46,7 @@ ac workspace serve STORE ASSETS 127.0.0.1:4817 http://127.0.0.1:4817
 The first run creates the store and `STORE/commander.key`, the commander's credential file.
 `ENDPOINT` below is `http://127.0.0.1:4817/agent-company`.
 The page at `ENDPOINT/` asks for the key that `ac workspace key STORE` prints; the walk used only the command line.
+To land report PRs without main's temporary land2.sh, start the workspace with `AC_LANDING_PROVIDER=builtin:github` plus `AC_LANDING_KEY`, `AC_LANDING_GITHUB_REPO`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, and `AC_LANDING_MANAGED_INSTALL=1` as documented in the landing provider.
 
 ## Prepare your repository
 

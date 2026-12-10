@@ -17,16 +17,6 @@ struct Config {
     git: PathBuf,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Round {
-    report: String,
-    original: String,
-    head: String,
-    base: String,
-    state: String,
-    updated_head: Option<String>,
-}
-
 impl Config {
     fn from_env() -> Result<Self> {
         let required = |name: &str| {
@@ -75,6 +65,45 @@ impl Config {
             return Err("Report or repository binding is no longer current".into());
         }
         Ok(())
+    }
+
+    fn review_of(&self, work: &Work) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
+        let doc: Option<String> = db
+            .query_row(
+                "SELECT document FROM tasks WHERE id=?1",
+                [&work.task],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(doc) = doc else {
+            return Ok(None);
+        };
+        let task: Value = serde_json::from_str(&doc)?;
+        let Some(item) = task["reports"]
+            .as_array()
+            .and_then(|rs| rs.iter().find(|r| r["id"] == work.report))
+        else {
+            return Ok(None);
+        };
+        let Some(evidence) = item["evidence"].as_array() else {
+            return Ok(None);
+        };
+        if evidence.is_empty() {
+            return Ok(None);
+        }
+        let blocked = evidence.iter().any(|entry| {
+            entry["observation"].as_str().is_some_and(|text| {
+                let low = text.to_ascii_lowercase();
+                low.contains("will ")
+                    || low.contains("plan to")
+                    || low.contains("intended")
+                    || text.contains("의도")
+                    || text.contains("할 예정")
+            })
+        });
+        Ok(Some(if blocked { "blocker" } else { "pass" }.into()))
     }
 
     fn owner(work: &Work) -> String {
@@ -168,37 +197,20 @@ impl Config {
             .map(str::to_owned))
     }
 
-    fn round(&self, work: &Work) -> Result<Option<Round>> {
-        let path = self.store.join("landing-github-round.json");
+    fn rejected(&self, work: &Work) -> Result<bool> {
+        let path = self.store.join("landing-github-rejected.json");
         if !path.exists() {
-            return Ok(None);
+            return Ok(false);
         }
-        let round: Round = serde_json::from_slice(&fs::read(path)?)?;
-        if round.report != work.report {
-            return Ok(None);
-        }
-        if round.original != work.commit
-            || !super::oid(&round.head)
-            || !super::oid(&round.base)
-            || round
-                .updated_head
-                .as_deref()
-                .is_some_and(|v| !super::oid(v))
-            || !matches!(
-                round.state.as_str(),
-                "pending" | "updated" | "rejected" | "merging"
-            )
-        {
-            return Err("Invalid GitHub landing round".into());
-        }
-        Ok(Some(round))
+        let item: Value = serde_json::from_slice(&fs::read(path)?)?;
+        Ok(item["report"] == work.report && item["head"] == work.commit)
     }
 
-    fn save_round(&self, round: &Round) -> Result<()> {
+    fn remember_rejected(&self, work: &Work) -> Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.store)?;
-        write!(tmp, "{}", serde_json::to_string(round)?)?;
+        write!(tmp, "{}", json!({"report":work.report,"head":work.commit}))?;
         tmp.as_file().sync_all()?;
-        tmp.persist(self.store.join("landing-github-round.json"))?;
+        tmp.persist(self.store.join("landing-github-rejected.json"))?;
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
     }
@@ -291,9 +303,11 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
     };
     match request["operation"].as_str() {
         Some("observe") => {
+            let (main_ci, main_head, main_run) = gh.main_state()?;
+            let review = config.review_of(&work)?;
             let Some(pull) = lookup()? else {
                 return Ok(
-                    json!({"mode":"sha","exists":false,"head":null,"base":null,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":null,"installed_commit":null}),
+                    json!({"mode":"sha","exists":false,"head":null,"base":null,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":main_ci,"main_head":main_head,"run_id":null,"failed_jobs":[],"already_failing":false,"review":review}),
                 );
             };
             github_publish::confirm_observed(
@@ -318,68 +332,36 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             } else {
                 None
             };
-            let mut round = config.round(&work)?;
-            if let Some(r) = round.as_mut() {
-                if r.state == "pending" && (r.base != base || r.head != head) {
-                    if r.base == base
-                        && gh.is_update_commit(&r.head, base, head)?
-                        && gh.contains(base, head)?
-                    {
-                        r.updated_head = Some(head.into());
-                    } else {
-                        // A different head or base starts another update round.
-                        r.updated_head = Some(r.head.clone());
-                    }
-                    r.state = "updated".into();
-                    config.save_round(r)?;
-                } else if r.state == "pending" && gh.contains(base, head)? {
-                    r.state = "updated".into();
-                    r.updated_head = Some(head.into());
-                    config.save_round(r)?;
-                }
-            }
             if let Some(merged) = merged {
-                let authorized = round.as_ref().is_some_and(|r| {
-                    r.state == "merging" && r.updated_head.as_deref() == Some(head)
-                });
-                if !authorized || !gh.contains(head, merged)? {
+                if !gh.contains(head, merged)? {
                     return Err(
                         "Merged pull is not the fenced, submitted head; reconcile externally"
                             .into(),
                     );
                 }
                 if config.fenced(&work, head).is_err() && config.fenced(&work, merged).is_err() {
+                    // The bare observation of a removed report has no durable effect;
+                    // refuse so the caller can reconcile instead of installing it.
                     return Err(
                         "Merged pull has no matching durable fence; reconcile externally".into(),
                     );
                 }
             }
-            let current = round
-                .as_ref()
-                .is_some_and(|r| r.base == base && r.updated_head.as_deref() == Some(head));
-            let updated = round
-                .as_ref()
-                .is_some_and(|r| matches!(r.state.as_str(), "updated" | "merging"));
-            let updating = round
-                .as_ref()
-                .is_some_and(|r| r.state == "pending" && r.base == base && r.head == head);
-            let rejected = round
-                .as_ref()
-                .is_some_and(|r| r.state == "rejected" && r.base == base && r.head == head);
-            let merging = round.as_ref().is_some_and(|r| r.state == "merging") && merged.is_none();
-            let ci = if current && updated {
-                gh.workflow_ci(head)?
-            } else {
-                None
-            };
+            let (ci, run_id, failed_jobs) = gh.detail(head)?;
+            let main_jobs = main_run
+                .as_deref()
+                .map(|id| gh.jobs(id))
+                .unwrap_or_default();
+            let already = ci.as_deref() == Some("failure")
+                && !failed_jobs.is_empty()
+                && failed_jobs.iter().all(|job| main_jobs.contains(job));
             let installed = config.installed(&work)?;
-            let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,
-                "tested_head":round.as_ref().and_then(|r| r.updated_head.as_deref()),
-                "tested_base":round.as_ref().filter(|r| r.updated_head.is_some()).map(|r| r.base.as_str()),
-                "tested_merge":round.as_ref().and_then(|r| r.updated_head.as_deref()),
-                "ci":ci,"conflict":remote["mergeable"] == false || remote["mergeable_state"] == "dirty",
-                "updated":updated,"updating":updating,"update_rejected":rejected,"merging":merging,
-                "merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged)});
+            let tested_merge = merged.unwrap_or(head);
+            let conflict = remote["mergeable"] == false
+                || remote["mergeable_state"] == "dirty"
+                || config.rejected(&work)?;
+            let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,"tested_head":head,"tested_base":base,"tested_merge":tested_merge,"ci":ci,"conflict":conflict,"merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged),"main_ci":main_ci,"main_head":main_head,"run_id":run_id,"failed_jobs":failed_jobs,"already_failing":already,"review":review});
+            // After a successful install, release the retained checkout promptly.
             if let Some(merged) = merged {
                 if let Some(tree) = config.verified_tree(&work, merged)? {
                     observation["checkout"] = json!(tree);
@@ -404,35 +386,16 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             )?;
             Ok(json!({"ok":true}))
         }
-        Some("update") => {
+        Some("rerun") => {
             let pull = lookup()?.ok_or("Pull request missing")?;
-            let (number, remote) = gh.refresh_pull(&pull)?;
-            let (head, base) = pull_revisions(&remote)?;
-            if request["expected_head"] != head
-                || request["expected_base"] != base
-                || remote["merged"] == true
-            {
-                return Err("Pull changed before update; re-observe".into());
+            let (_, remote) = gh.refresh_pull(&pull)?;
+            let (head, _) = pull_revisions(&remote)?;
+            if head != work.commit || remote["merged"] == true {
+                return Err("Pull changed before rerun; re-observe".into());
             }
-            let mut round = Round {
-                report: work.report.clone(),
-                original: work.commit.clone(),
-                head: head.into(),
-                base: base.into(),
-                state: "pending".into(),
-                updated_head: None,
-            };
-            if gh.contains(base, head)? {
-                round.state = "updated".into();
-                round.updated_head = Some(head.into());
-                config.save_round(&round)?;
-            } else {
-                config.save_round(&round)?;
-                if !gh.update_branch(number, head)? {
-                    round.state = "rejected".into();
-                    config.save_round(&round)?;
-                }
-            }
+            let (_, run_id, _) = gh.detail(head)?;
+            let run_id = run_id.ok_or("Rerun target missing")?;
+            gh.rerun(&run_id)?;
             Ok(json!({"ok":true}))
         }
         Some("merge") => {
@@ -440,26 +403,17 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             let (number, remote) = gh.refresh_pull(&pull)?;
             let (head, base) = pull_revisions(&remote)?;
             config.fenced(&work, head)?;
-            let mut round = config.round(&work)?.ok_or("Missing update round")?;
-            if round.state != "updated"
-                || round.updated_head.as_deref() != Some(head)
-                || round.base != base
+            if head != work.commit
                 || request["expected_head"] != head
                 || request["expected_base"] != base
                 || remote["merged"] == true
-                || !gh.contains(base, head)?
-                || gh.workflow_ci(head)?.as_deref() != Some("success")
+                || gh.detail(head)?.0.as_deref() != Some("success")
             {
                 return Err("Pull or CI changed before merge; re-observe".into());
             }
-            round.state = "merging".into();
-            config.save_round(&round)?;
             if gh.merge_head(number, head)?.is_none() {
-                // A definitive rejection had no merge effect. Changed heads or bases start
-                // another update round; an unchanged rejected round requests repair.
-                round.state = "rejected".into();
-                round.head = head.into();
-                config.save_round(&round)?;
+                config.remember_rejected(&work)?;
+                return Err("Merge rejected; re-observe".into());
             }
             Ok(json!({"ok":true}))
         }

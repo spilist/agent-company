@@ -18,6 +18,15 @@ def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
 
+def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
+def infraFailure (ci : Option String) : Bool :=
+  ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
+def testFailure (ci : Option String) : Bool := ci == some "failure"
+def reviewBlocked (review : Option String) : Bool := review == some "blocker"
+def rerunAllowed (attempts : Nat) : Bool := attempts < 1
+def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
+def reviewAllowed (rounds : Nat) : Bool := rounds < 2
+
 structure Facts where
   present : Bool
   matching : Bool
@@ -28,7 +37,7 @@ structure Facts where
   deriving Repr, DecidableEq
 
 inductive Action where
-  | open | wait | retry | merge | enqueue | update | install | done
+  | open | wait | retry | merge | enqueue | install | done | rerun
   deriving Repr, DecidableEq
 
 /-- CI facts refer to the observed current base and the exact report head. -/
@@ -40,48 +49,75 @@ def action (f : Facts) : Action :=
   else if f.tested then .merge
   else .wait
 
-/-- SHA rounds are eligible only when a successful update recorded the same head and base
-as the current observation. CI is attributed to that recorded head by the adapter. -/
+/-- The built-in GitHub adapter merges the exact head without an update round.
+CI on the pull request already covers the merged result, so a changed head
+retires the attempt and a red main freezes merges. Runner, install, cancel
+and timeout are infra and rerun once on the same head; a test failure never
+reruns and is reported with its run identity. -/
 structure ShaFacts where
   present : Bool
   merged : Bool
   installed : Bool
   merging : Bool
-  updateRejected : Bool
   conflict : Bool
-  updated : Bool
-  updating : Bool
   current : Bool
+  mainRed : Bool
+  rerunAttempted : Bool
+  reviewBlocked : Bool
+  alreadyFailing : Bool
   ci : Option String
 
 def shaAction (f : ShaFacts) : Action :=
   if !f.present then .open
   else if f.merged then (if f.installed then .done else .install)
   else if f.merging then .wait
-  else if f.updateRejected || f.conflict then .retry
-  else if f.updating then .wait
-  else if !f.updated || !f.current then .update
-  else if f.ci == some "failure" || f.ci == some "cancelled" then .retry
+  else if f.conflict || f.reviewBlocked then .retry
+  else if !f.current then .wait
+  else if infraFailure f.ci && !f.rerunAttempted then .rerun
+  else if infraFailure f.ci then .retry
+  else if testFailure f.ci && f.alreadyFailing then .wait
+  else if testFailure f.ci then .retry
+  else if f.mainRed then .wait
   else if f.ci == some "success" then .merge
   else .wait
 
 theorem sha_merge_requires_current_success (f : ShaFacts) (h : shaAction f = .merge) :
-    f.present = true ∧ f.merged = false ∧ f.merging = false ∧ f.updateRejected = false ∧
-      f.conflict = false ∧ f.updating = false ∧ f.updated = true ∧ f.current = true ∧ f.ci = some "success" := by
-  simp only [shaAction] at h
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
-  split at h <;> simp_all
+    f.present = true ∧ f.merged = false ∧ f.merging = false ∧ f.conflict = false ∧
+      f.mainRed = false ∧ f.reviewBlocked = false ∧ f.current = true ∧ f.ci = some "success" := by
+  simp only [shaAction, infraFailure, testFailure] at h
+  repeat' (first | split at h | simp_all)
 
-theorem sha_changed_round_updates (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (accepted : f.updateRejected = false)
-    (clean : f.conflict = false) (idle : f.updating = false) (stale : f.current = false) : shaAction f = .update := by
-  simp [shaAction, present, unmerged, notMerging, accepted, clean, idle, stale]
+theorem sha_red_main_waits (f : ShaFacts) (present : f.present = true)
+    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
+    (review : f.reviewBlocked = false) (current : f.current = true)
+    (red : f.mainRed = true) (ok : f.ci = some "success") : shaAction f = .wait := by
+  simp [shaAction, present, unmerged, notMerging, clean, review, current, red, ok, infraFailure, testFailure]
+
+theorem sha_already_failing_waits (f : ShaFacts) (present : f.present = true)
+    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
+    (review : f.reviewBlocked = false) (current : f.current = true)
+    (failed : testFailure f.ci = true) (ninja : infraFailure f.ci = false)
+    (already : f.alreadyFailing = true) : shaAction f = .wait := by
+  simp [shaAction, present, unmerged, notMerging, clean, review, current, failed, ninja, already]
+
+theorem sha_infra_reruns_once (f : ShaFacts) (present : f.present = true)
+    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
+    (review : f.reviewBlocked = false) (current : f.current = true)
+    (infra : infraFailure f.ci = true) (attempted : f.rerunAttempted = false) : shaAction f = .rerun := by
+  simp [shaAction, present, unmerged, notMerging, clean, review, current, infra, attempted]
+
+theorem sha_exhausted_infra_retries (f : ShaFacts) (present : f.present = true)
+    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
+    (review : f.reviewBlocked = false) (current : f.current = true)
+    (infra : infraFailure f.ci = true) (attempted : f.rerunAttempted = true) : shaAction f = .retry := by
+  simp [shaAction, present, unmerged, notMerging, clean, review, current, infra, attempted]
+
+theorem sha_test_failure_retries_without_rerun (f : ShaFacts) (present : f.present = true)
+    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
+    (review : f.reviewBlocked = false) (current : f.current = true)
+    (failed : testFailure f.ci = true) (ninja : infraFailure f.ci = false)
+    (fresh : f.alreadyFailing = false) : shaAction f = .retry := by
+  simp [shaAction, present, unmerged, notMerging, clean, review, current, failed, ninja, fresh]
 
 /-- Queue policy qualification is an observation of the protected remote configuration. -/
 structure QueueFacts where
@@ -137,6 +173,13 @@ rust_module rules where
   emit_fn mergeProven
   emit_fn ciFailure
   emit_fn ciSuccess
+  emit_fn mainRed
+  emit_fn infraFailure
+  emit_fn testFailure
+  emit_fn reviewBlocked
+  emit_fn rerunAllowed
+  emit_fn conflictResumeAllowed
+  emit_fn reviewAllowed
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type ShaFacts

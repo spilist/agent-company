@@ -1,4 +1,4 @@
-//! GitHub transport for exact-head branch updates, CI observations and conditional merges.
+//! GitHub transport for exact-head merges, CI observations and reruns.
 use super::Result;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
@@ -53,6 +53,135 @@ impl GitHub<'_> {
         Ok((number, self.pull(number)?))
     }
 
+    fn runs(&self, args: &[&str]) -> Result<Vec<Value>> {
+        let mut command = Command::new(self.executable);
+        command.args(args);
+        let value: Value = serde_json::from_slice(&super::bounded_nested(
+            command,
+            &[],
+            std::time::Duration::from_secs(15),
+        )?)?;
+        value
+            .as_array()
+            .cloned()
+            .ok_or("GitHub run list is invalid".into())
+    }
+
+    pub fn jobs(&self, run_id: &str) -> Vec<String> {
+        if run_id.is_empty() {
+            return Vec::new();
+        }
+        let mut command = Command::new(self.executable);
+        command.args([
+            "run",
+            "view",
+            run_id,
+            "--repo",
+            self.repository,
+            "--json",
+            "jobs",
+        ]);
+        let Ok(bytes) = super::bounded_nested(command, &[], std::time::Duration::from_secs(15))
+        else {
+            return Vec::new();
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            return Vec::new();
+        };
+        value["jobs"]
+            .as_array()
+            .map(|jobs| {
+                jobs.iter()
+                    .filter(|job| job["conclusion"] == "failure")
+                    .filter_map(|job| job["name"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// CI for the exact head with failing run identity and job names.
+    pub fn detail(&self, head: &str) -> Result<(Option<String>, Option<String>, Vec<String>)> {
+        if !super::oid(head) {
+            return Err("Invalid CI head".into());
+        }
+        let runs = self.runs(&[
+            "run",
+            "list",
+            "--repo",
+            self.repo()?,
+            "--limit",
+            "100",
+            "--commit",
+            head,
+            "--json",
+            "headSha,status,conclusion,databaseId,workflowDatabaseId",
+        ])?;
+        if runs.len() >= 100 {
+            return Ok((None, None, Vec::new()));
+        }
+        let mut latest: std::collections::HashMap<u64, (u64, &Value)> =
+            std::collections::HashMap::new();
+        for run in &runs {
+            if run["headSha"] != head {
+                continue;
+            }
+            let workflow = run["workflowDatabaseId"]
+                .as_u64()
+                .ok_or("Workflow ID missing")?;
+            let id = run["databaseId"].as_u64().ok_or("Run ID missing")?;
+            if latest.get(&workflow).is_none_or(|(prior, _)| id > *prior) {
+                latest.insert(workflow, (id, run));
+            }
+        }
+        let found = !latest.is_empty();
+        let mut pending = false;
+        let mut infra: Option<(u64, &str)> = None;
+        let mut test: Option<u64> = None;
+        for (_, run) in latest.values() {
+            if run["status"] != "completed" {
+                pending = true;
+                continue;
+            }
+            let id = run["databaseId"].as_u64().unwrap_or(0);
+            match run["conclusion"].as_str() {
+                Some("success") => (),
+                Some(c @ ("cancelled" | "startup_failure" | "timed_out")) => {
+                    if infra.as_ref().is_none_or(|(prior, _)| id > *prior) {
+                        infra = Some((id, c));
+                    }
+                }
+                Some("failure" | "action_required" | "stale") => {
+                    if test.as_ref().is_none_or(|prior| id > *prior) {
+                        test = Some(id);
+                    }
+                }
+                _ => pending = true,
+            }
+        }
+        if let Some((id, conclusion)) = infra {
+            let id_s = id.to_string();
+            return Ok((
+                Some(conclusion.into()),
+                Some(id_s.clone()),
+                self.jobs(&id_s),
+            ));
+        }
+        if let Some(id) = test {
+            let id_s = id.to_string();
+            return Ok((Some("failure".into()), Some(id_s.clone()), self.jobs(&id_s)));
+        }
+        Ok(if !found || pending {
+            (Some("pending".into()), None, Vec::new())
+        } else {
+            (Some("success".into()), None, Vec::new())
+        })
+    }
+
+    #[allow(dead_code)]
+    pub fn workflow_ci(&self, head: &str) -> Result<Option<String>> {
+        Ok(self.detail(head)?.0)
+    }
+
     /// GitHub compare reports ahead or identical only when base is an ancestor of head.
     pub fn contains(&self, base: &str, head: &str) -> Result<bool> {
         if !super::oid(base) || !super::oid(head) {
@@ -73,86 +202,48 @@ impl GitHub<'_> {
         }
     }
 
-    /// Recognize the merge commit produced by update-branch for this exact round.
-    pub fn is_update_commit(&self, old: &str, base: &str, head: &str) -> Result<bool> {
-        if !super::oid(old) || !super::oid(base) || !super::oid(head) {
-            return Err("Invalid update commit".into());
-        }
-        let value = self.request(
-            "GET",
-            &format!("repos/{}/commits/{head}", self.repo()?),
-            None,
-        )?;
-        let parents = value["parents"]
-            .as_array()
-            .ok_or("Commit parents missing")?;
-        Ok(parents.len() == 2 && parents[0]["sha"] == old && parents[1]["sha"] == base)
-    }
-
-    /// Inspect only workflow runs for this exact head. Missing or incomplete runs wait.
-    pub fn workflow_ci(&self, head: &str) -> Result<Option<String>> {
-        if !super::oid(head) {
-            return Err("Invalid CI head".into());
-        }
-        let mut command = Command::new(self.executable);
-        command.args([
+    /// Last on-main push conclusion, its head and run for the red freeze.
+    pub fn main_state(&self) -> Result<(Option<String>, Option<String>, Option<String>)> {
+        let runs = self.runs(&[
             "run",
             "list",
             "--repo",
             self.repo()?,
+            "--branch",
+            "main",
             "--limit",
-            "100",
-            "--commit",
-            head,
+            "20",
             "--json",
-            "headSha,status,conclusion,databaseId,workflowDatabaseId",
-        ]);
-        let value: Value = serde_json::from_slice(&super::bounded_nested(
-            command,
-            &[],
-            std::time::Duration::from_secs(15),
-        )?)?;
-        let runs = value.as_array().ok_or("GitHub run list is invalid")?;
-        if runs.len() >= 100 {
-            return Ok(None);
+            "headSha,status,conclusion,databaseId",
+        ])?;
+        let Some(run) = runs.first() else {
+            return Ok((None, None, None));
+        };
+        let head = run["headSha"]
+            .as_str()
+            .filter(|s| super::oid(s))
+            .map(str::to_owned);
+        let run_id = run["databaseId"].as_u64().map(|v| v.to_string());
+        if run["status"] != "completed" {
+            return Ok((Some("pending".into()), head, run_id));
         }
-        let mut latest = std::collections::HashMap::new();
-        for run in runs {
-            if run["headSha"] != head {
-                continue;
-            }
-            let workflow = run["workflowDatabaseId"]
-                .as_u64()
-                .ok_or("Workflow ID missing")?;
-            let id = run["databaseId"].as_u64().ok_or("Run ID missing")?;
-            if latest.get(&workflow).is_none_or(|(prior, _)| id > *prior) {
-                latest.insert(workflow, (id, run));
-            }
+        let ci = match run["conclusion"].as_str() {
+            Some("success") => "success",
+            Some("failure") => "failure",
+            Some("cancelled") => "cancelled",
+            _ => "pending",
+        };
+        Ok((Some(ci.into()), head, run_id))
+    }
+
+    pub fn rerun(&self, run_id: &str) -> Result<()> {
+        if run_id.is_empty() || !run_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Invalid rerun ID".into());
         }
-        let found = !latest.is_empty();
-        let mut pending = false;
-        let mut failed = false;
-        for (_, run) in latest.values() {
-            if run["status"] != "completed" {
-                pending = true;
-                continue;
-            }
-            match run["conclusion"].as_str() {
-                Some("success") => (),
-                Some(
-                    "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure"
-                    | "stale",
-                ) => failed = true,
-                _ => pending = true,
-            }
-        }
-        Ok(if failed {
-            Some("failure".into())
-        } else if !found || pending {
-            Some("pending".into())
-        } else {
-            Some("success".into())
-        })
+        let mut command = Command::new(self.executable);
+        command.args(["run", "rerun", run_id, "--failed"]);
+        super::bounded_nested(command, &[], std::time::Duration::from_secs(15))?;
+        Ok(())
     }
 
     /// Mutation failures are only definitive when GitHub returned a known rejection status.
@@ -193,17 +284,6 @@ impl GitHub<'_> {
             return Ok(None);
         }
         Err("GitHub mutation outcome unknown; retain pending marker".into())
-    }
-
-    /// Explicit 409/422 responses establish that the branch update was rejected.
-    pub fn update_branch(&self, number: u64, head: &str) -> Result<bool> {
-        if number == 0 || !super::oid(head) {
-            return Err("Invalid update request".into());
-        }
-        let path = format!("repos/{}/pulls/{number}/update-branch", self.repo()?);
-        Ok(self
-            .mutation(&path, json!({"expected_head_sha":head}), false)?
-            .is_some())
     }
 
     /// None is a confirmed rejection; Err is an uncertain outcome and must keep the fence.

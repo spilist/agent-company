@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn start_provider(w: &mut Workspace, script: &str, pickup: &str) {
+pub(super) fn start_provider(w: &mut Workspace, script: &str, pickup: &str) {
     let path = w.directory.path().join("landing-provider");
     fs::write(&path, script).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -18,6 +18,11 @@ fn start_provider(w: &mut Workspace, script: &str, pickup: &str) {
         "worker-a",
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
+}
+
+pub(super) fn take_next(w: &Workspace, pickup: &str) {
+    w.apply("next", "commander", json!({ "operation": "open", "title": "Next", "body": "Next task", "requirements": "Land next", "session": "worker-a", "consumer": "commander" }));
+    w.apply(pickup, "worker-a", json!({ "operation": "take", "task": "ws-next-task", "expected": w.basis_for("ws-next-task") }));
 }
 
 fn wait_for_active(w: &Workspace, query: &str, expected: i64) {
@@ -297,12 +302,7 @@ pathlib.Path({seen:?}).write_text(task); print('{{"ok":true}}')
         "SELECT count(*) FROM landing_progress WHERE status='active'",
         0,
     );
-    w.apply("next", "commander", json!({"operation":"open","title":"Next","body":"Next task","requirements":"Land next","session":"worker-a","consumer":"commander"}));
-    w.apply(
-        "next-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-next-task","expected":w.basis_for("ws-next-task")}),
-    );
+    take_next(&w, "next-pickup");
     w.apply("next-report", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":w.basis_for("ws-next-task"),"sortie":"ws-next-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

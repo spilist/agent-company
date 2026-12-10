@@ -154,6 +154,74 @@ fn positively_observed_conflict_before_enqueue_requests_repair() {
     );
 }
 
+fn sha_action(state: Value, rerun_attempted: bool) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let payload = serde_json::to_string(&state).unwrap();
+    fs::write(&script, format!("#!/usr/bin/env python3\nimport json,sys\nstate=json.loads({payload:?})\nrequest=json.load(sys.stdin)\nif request['operation']=='observe': print(json.dumps(state))\nelse: print(json.dumps({{'ok':True}}))\n")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: HEAD.into(),
+    };
+    let response = observe(dir.path(), &script, &work).unwrap();
+    pass_observed(
+        dir.path(),
+        &script,
+        &work,
+        None,
+        false,
+        rerun_attempted,
+        response,
+    )
+    .unwrap()["action"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn sha_state(ci: Option<&str>) -> Value {
+    json!({"mode":"sha","exists":true,"head":HEAD,"base":BASE,"tested_head":HEAD,"tested_base":BASE,"tested_merge":HEAD,"ci":ci,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":"success","main_head":BASE,"run_id":"20","failed_jobs":[],"already_failing":false,"review":"pass"})
+}
+
+#[test]
+fn sha_infra_reruns_once_then_retries() {
+    let mut state = sha_state(Some("cancelled"));
+    assert_eq!(sha_action(state.clone(), false), "rerun");
+    assert_eq!(sha_action(state.clone(), true), "retry");
+    state["ci"] = json!("startup_failure");
+    assert_eq!(sha_action(state.clone(), false), "rerun");
+    state["ci"] = json!("timed_out");
+    assert_eq!(sha_action(state, false), "rerun");
+}
+
+#[test]
+fn sha_test_failure_retries_without_rerun_and_red_waits() {
+    let state = sha_state(Some("failure"));
+    assert_eq!(sha_action(state.clone(), false), "retry");
+    let mut red = sha_state(Some("success"));
+    red["main_ci"] = json!("failure");
+    assert_eq!(sha_action(red, false), "wait");
+    let mut review = sha_state(Some("success"));
+    review["review"] = json!("blocker");
+    assert_eq!(sha_action(review, false), "retry");
+    let mut already = sha_state(Some("failure"));
+    already["already_failing"] = json!(true);
+    assert_eq!(sha_action(already.clone(), false), "wait");
+    already["already_failing"] = json!(false);
+    assert_eq!(sha_action(already, false), "retry");
+    let mut conflict = sha_state(Some("success"));
+    conflict["conflict"] = json!(true);
+    assert_eq!(sha_action(conflict, false), "retry");
+    assert!(super::generated::rerun_allowed(0));
+    assert!(!super::generated::rerun_allowed(1));
+    assert!(super::generated::conflict_resume_allowed(2));
+    assert!(!super::generated::conflict_resume_allowed(3));
+    assert!(super::generated::review_allowed(1));
+    assert!(!super::generated::review_allowed(2));
+}
+
 #[test]
 fn timed_out_provider_kills_descendant_before_delayed_effect() {
     let dir = tempfile::tempdir().unwrap();

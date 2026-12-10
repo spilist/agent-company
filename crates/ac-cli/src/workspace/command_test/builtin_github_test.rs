@@ -29,6 +29,16 @@ fn run(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
+fn assert_request_phase(w: &Workspace) -> serde_json::Value {
+    let view = w.show();
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    assert_eq!(
+        tasks.iter().find(|t| t["id"] == "ws-request-task").unwrap()["state"]["phase"],
+        "reported"
+    );
+    view
+}
+
 fn executable(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -139,47 +149,54 @@ os.execv(real,[real]+a)
 import json,pathlib,subprocess,sys
 p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
 head={head:?}; updated={updated:?}; changed={changed:?}; updated_again={updated_again:?}; base={base:?}; merged={merged:?}; mode={mode}
-s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'updates':0,'runs':0,'changed':False,'needs_update':True,'merge_rejected':False}}
+s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'runs':0,'changed':False,'rerun':False,'reruns':0,'merge_rejected':False}}
 args=sys.argv[1:]
 with trace.open('a') as f: f.write(json.dumps(args)+'\n')
 def save(): p.write_text(json.dumps(s))
 def pull():
- return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'behind' if s['needs_update'] else 'clean','head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
+ return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'clean','head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
- assert '--commit' in args and args[args.index('--commit')+1]==s['head']
- s['runs']+=1
- tested=s['head']
- # Simulate another push while the first successful result is being fetched.
- if mode==2 and not s['changed']:
-  s.update(head=changed,changed=True,needs_update=True); save()
- else: save()
- conclusion='failure' if mode==1 else ('cancelled' if mode==3 else 'success')
- # Old and unrelated success must never authorize a current failing run.
- result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}},{{'headSha':tested,'status':'completed','conclusion':conclusion,'databaseId':20,'workflowDatabaseId':1}}]
+ if '--branch' in args:
+  assert args[args.index('--branch')+1]=='main'
+  conclusion_main='failure' if mode==4 else 'success'
+  result=[{{'headSha':base,'status':'completed','conclusion':conclusion_main,'databaseId':999}}]
+ else:
+  assert '--commit' in args and args[args.index('--commit')+1]==s['head']
+  s['runs']+=1
+  tested=s['head']
+  if mode==2 and not s['changed']:
+   s.update(head=changed,changed=True); save()
+  else: save()
+  if mode==3 and s.get('rerun'): conclusion='success'
+  elif mode==1: conclusion='failure'
+  elif mode==3: conclusion='cancelled'
+  else: conclusion='success'
+  result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}},{{'headSha':tested,'status':'completed','conclusion':conclusion,'databaseId':20,'workflowDatabaseId':1}}]
+elif args[:2]==['run','view']:
+ run_id=args[2]
+ if run_id=='999': result={{'jobs':[]}}
+ elif mode==1: result={{'jobs':[{{'name':'run tests','conclusion':'failure'}}]}}
+ elif mode==3: result={{'jobs':[{{'name':'runner','conclusion':'failure'}}]}}
+ else: result={{'jobs':[]}}
+elif args[:2]==['run','rerun']:
+ assert '--failed' in args
+ s['reruns']+=1; s['rerun']=True; save(); result={{}}
 else:
  method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
  if '/pulls?' in path: result=[pull()] if s['pr'] else []
  elif path=='repos/owner/repo/pulls' and method=='POST':
   body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); save(); result={{'number':1}}
  elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull()
- elif '/compare/' in path and method=='GET': result={{'status':'behind' if path.split('/compare/')[1].startswith(base+'...') and s['needs_update'] else 'ahead'}}
- elif '/commits/' in path and method=='GET':
-  rev=path.split('/commits/')[1]; parents={{updated:[head,base],changed:[updated],updated_again:[changed,base]}}.get(rev,[])
-  result={{'parents':[{{'sha':v}} for v in parents]}}
- elif path.endswith('/update-branch') and method=='PUT':
-  body=json.load(sys.stdin); assert body['expected_head_sha']==s['head']; s['updates']+=1; s['needs_update']=False
-  if mode==4: save(); print('Unprocessable Entity (HTTP 422)',file=sys.stderr); sys.exit(1)
-  if s['head']==head: s['head']=updated
-  elif s['head']==changed: s['head']=updated_again
-  save(); result={{'message':'Successfully queued update'}}
+ elif '/compare/' in path and method=='GET': result={{'status':'ahead'}}
+ elif path.endswith('/update-branch') and method=='PUT': raise Exception('update-branch must not be called')
  elif path.endswith('/merge') and method=='PUT':
   body=json.load(sys.stdin); assert body['sha']==s['head'] and body['merge_method']=='merge'
   if mode==6:
    s['merge_rejected']=True; save(); print('Method Not Allowed (HTTP 405)',file=sys.stderr); sys.exit(1)
   if mode==7 and not s['changed']:
-   s.update(head=changed,changed=True,needs_update=True); save(); print('Conflict (HTTP 409)',file=sys.stderr); sys.exit(1)
-  assert mode in (0,2,7), 'failed or cancelled CI must not merge'
+   s.update(head=changed,changed=True); save(); print('Conflict (HTTP 409)',file=sys.stderr); sys.exit(1)
+  assert mode in (0,3), 'failed, red, conflict or changed CI must not merge'
   assert not counter.exists(), 'merge was repeated'; counter.write_text('1')
   s['merged']=True; save(); subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged]); result={{'merged':True,'sha':merged}}
  else: raise Exception((method,path))
@@ -210,7 +227,7 @@ print(json.dumps(result))
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    let stand = if matches!(mode, 1 | 3 | 4 | 5 | 6) {
+    let stand = if matches!(mode, 1 | 5 | 6) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -274,6 +291,32 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    if matches!(mode, 2 | 4 | 7) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        if mode == 4 {
+            loop {
+                let view = w.show();
+                let seen = view["conditions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c["subject"] == "red main");
+                if seen || Instant::now() >= deadline {
+                    assert!(seen, "red main must be visible on the board");
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        } else {
+            std::thread::sleep(Duration::from_secs(6));
+        }
+        assert!(!count.exists(), "changed or red main must not merge");
+        assert_request_phase(&w);
+        if mode == 4 {
+            assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
+        }
+        return;
+    }
     if let Some(stand) = stand {
         let (_, record) = worker_record(&stand, "ws-request-task");
         assert_eq!(record["resume_commit"], head);
@@ -300,6 +343,26 @@ print(json.dumps(result))
         let task = &view["journal"]["tasks"][0];
         assert_worker_taken(task, &name);
         assert!(!count.exists(), "failed CI must not merge");
+        let repair = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|c| c["thread"] == "ws-request-task" && c["actor"] != "commander")
+            .map(|c| c["body"].as_str().unwrap_or("").to_owned())
+            .unwrap_or_default();
+        if mode == 1 {
+            assert!(
+                repair.contains("20") && repair.contains("run tests"),
+                "test failure must name jobs and run"
+            );
+        }
+        if mode == 5 || mode == 6 {
+            assert!(
+                repair.contains("\u{C8FC}\u{C778}"),
+                "conflict must name owner copy"
+            );
+        }
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(180);
@@ -319,27 +382,24 @@ print(json.dumps(result))
     assert_eq!(fs::read_to_string(count).unwrap(), "1");
     let observed: serde_json::Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
     assert!(
-        observed["updates"].as_u64().unwrap() >= 1,
-        "PR must be updated before merge"
+        !fs::read_to_string(&trace)
+            .unwrap()
+            .contains("update-branch"),
+        "exact head must merge without update-branch"
     );
-    if mode == 2 || mode == 7 {
-        assert!(
-            observed["updates"].as_u64().unwrap() >= 2,
-            "head change must restart update"
-        );
-        assert_eq!(observed["head"], updated_again);
-    } else {
-        assert_eq!(observed["head"], updated);
+    assert_eq!(observed["head"], head);
+    if mode == 3 {
+        assert_eq!(observed["reruns"], 1, "infra failure reruns once");
     }
-    let view = w.show();
-    let tasks = view["journal"]["tasks"].as_array().unwrap();
-    assert_eq!(
-        tasks.iter().find(|t| t["id"] == "ws-request-task").unwrap()["state"]["phase"],
-        "reported"
-    );
+    let view = assert_request_phase(&w);
     if mode == 0 {
         assert_eq!(
-            tasks.iter().find(|t| t["id"] == "ws-foreign-task").unwrap()["state"]["phase"],
+            view["journal"]["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == "ws-foreign-task")
+                .unwrap()["state"]["phase"],
             "reported"
         );
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -356,7 +416,7 @@ print(json.dumps(result))
 }
 
 #[test]
-fn builtin_provider_updates_checks_exact_sha_merges_and_installs() {
+fn builtin_provider_merges_exact_sha_and_installs() {
     builtin_provider_flow(0);
 }
 
@@ -366,17 +426,17 @@ fn builtin_ci_failure_restarts_and_takes_the_same_reported_work() {
 }
 
 #[test]
-fn changed_head_restarts_update_before_merge() {
+fn changed_head_waits_without_merge() {
     builtin_provider_flow(2);
 }
 
 #[test]
-fn builtin_cancelled_ci_restarts_the_same_reported_work() {
+fn builtin_cancelled_ci_reruns_once_and_installs() {
     builtin_provider_flow(3);
 }
 
 #[test]
-fn builtin_rejected_update_restarts_the_same_reported_work() {
+fn builtin_red_main_freezes_merge_and_shows_on_board() {
     builtin_provider_flow(4);
 }
 
@@ -391,6 +451,6 @@ fn builtin_rejected_merge_restarts_the_same_reported_work() {
 }
 
 #[test]
-fn changed_head_during_merge_restarts_update_before_merge() {
+fn changed_head_during_merge_waits_without_merge() {
     builtin_provider_flow(7);
 }
