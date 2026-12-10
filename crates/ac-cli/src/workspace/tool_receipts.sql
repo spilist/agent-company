@@ -28,4 +28,4 @@ CREATE TABLE IF NOT EXISTS workspace_tool_closed (
     tool_id TEXT NOT NULL,
     PRIMARY KEY(actor,provider_session,tool_id)
 ) STRICT;
-PRAGMA user_version = 25;
+PRAGMA user_version = 30;

@@ -7,4 +7,4 @@ END;
 CREATE TRIGGER IF NOT EXISTS workspace_amendment_search_delete AFTER DELETE ON workspace_amendments BEGIN
     DELETE FROM workspace_amendment_search WHERE rowid = old.sequence;
 END;
-PRAGMA user_version = 22;
+PRAGMA user_version = 27;

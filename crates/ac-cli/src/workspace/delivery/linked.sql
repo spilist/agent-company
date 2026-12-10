@@ -6,4 +6,4 @@ CREATE TABLE IF NOT EXISTS workspace_linked_corrections (
   amendment INTEGER NOT NULL,
   PRIMARY KEY(task,comment,session)
 ) STRICT;
-PRAGMA user_version = 23;
+PRAGMA user_version = 28;

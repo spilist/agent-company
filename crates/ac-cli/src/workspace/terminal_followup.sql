@@ -44,4 +44,4 @@ CREATE TABLE workspace_terminal_followup_overflow_ack (
     generation INTEGER NOT NULL,
     PRIMARY KEY(task, session, provider_session)
 ) STRICT;
-PRAGMA user_version = 26;
+PRAGMA user_version = 31;

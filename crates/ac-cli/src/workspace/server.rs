@@ -156,6 +156,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.root.clone(), "deliver input", move |store| {
         super::delivery::tick(store, overlord.as_deref(), &local)
     });
+    push::start(state.clone());
     if let Err(error) = super::source_delivery::prepare(&state.root) {
         eprintln!("Agent Company could not prepare retained work sources: {error}");
     }

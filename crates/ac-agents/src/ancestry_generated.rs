@@ -9,7 +9,7 @@ pub enum AncestorStep {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn ancestor_step(same_session: bool, sidechain: bool, compact: bool) -> AncestorStep {
     if !same_session || sidechain {
         AncestorStep::Reject
@@ -21,7 +21,7 @@ pub fn ancestor_step(same_session: bool, sidechain: bool, compact: bool) -> Ance
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn source_member(user: bool) -> bool {
     user
 }

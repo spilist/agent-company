@@ -17,4 +17,4 @@ DELETE FROM workspace_terminal_followup_heads WHERE task IN (
 );
 UPDATE workspace_terminal_followups SET state='pending',head_digest=NULL,source_digest=NULL,source=NULL,reason=NULL
 WHERE state='ready' AND prior_tool!=later_tool;
-PRAGMA user_version = 27;
+PRAGMA user_version = 32;

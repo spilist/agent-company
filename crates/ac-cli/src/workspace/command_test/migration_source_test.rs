@@ -1,12 +1,12 @@
 #[test]
-fn schema26_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
+fn schema31_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
     let mut w = Workspace::new();
     w.open();
     let source = w.show()["comments"][0]["source"].clone();
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(DROP_RETIREMENT).unwrap();
-    db.execute_batch("DROP TABLE workspace_terminal_followup_compacted_ack; DROP TABLE workspace_terminal_followup_compacted; PRAGMA user_version=26;").unwrap();
+    db.execute_batch("DROP TABLE workspace_terminal_followup_compacted_ack; DROP TABLE workspace_terminal_followup_compacted; PRAGMA user_version=31;").unwrap();
     for (id, prior, later) in [("initial", "one", "one"), ("later", "one", "two")] {
         db.execute("INSERT INTO workspace_terminal_followups(id,task,invocation_token,source_actor,provider_session,prior_tool,later_tool,transcript,command_digest,state,head_digest,source_digest,source,reason) VALUES (?1,?1,?1,'actor','session',?2,?3,'transcript','command','ready','head','digest','source','reason')", [id, prior, later]).unwrap();
         db.execute(
@@ -32,7 +32,7 @@ fn schema26_upgrade_rechecks_later_sources_and_preserves_initial_sources() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     let observed = |id| {
         db.query_row("SELECT state,head_digest,source_digest,source,reason FROM workspace_terminal_followups WHERE id=?1", [id], |r| Ok((r.get::<_, String>(0)?,r.get::<_, Option<String>>(1)?,r.get::<_, Option<String>>(2)?,r.get::<_, Option<String>>(3)?,r.get::<_, Option<String>>(4)?))).unwrap()

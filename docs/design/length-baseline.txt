@@ -5,10 +5,12 @@
 526 crates/ac-cli/src/conversations/tests.rs
 598 crates/ac-cli/src/journal/spec/Board.lean
 766 crates/ac-cli/src/workspace/command_test/builtin_github_test.rs
+502 crates/ac-cli/src/workspace/command_test/conversation.rs
 526 crates/ac-cli/src/workspace/command_test/delegation.rs
 599 crates/ac-cli/src/workspace/command_test/delivery.rs
-1003 crates/ac-cli/src/workspace/command_test.rs
-585 crates/ac-cli/src/workspace/delivery/store.rs
+523 crates/ac-cli/src/workspace/command_test/migration.rs
+974 crates/ac-cli/src/workspace/command_test.rs
+609 crates/ac-cli/src/workspace/delivery/store.rs
 624 crates/ac-cli/src/workspace/landing/github_provider.rs
 503 crates/ac-cli/src/workspace/worker/mod.rs
 503 vendor/overlord/src/files.rs

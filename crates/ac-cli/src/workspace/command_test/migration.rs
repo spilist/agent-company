@@ -24,7 +24,7 @@ fn downgrade(w: &mut Workspace, sql: &str) {
 pub(super) fn upgrade_from_15(w: &mut Workspace) {
     downgrade(
         w,
-        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_returns; DROP TABLE workspace_promises; DROP TABLE workspace_wiki_dismissals; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=15;",
     );
 }
 
@@ -41,7 +41,7 @@ fn open_upgraded(w: &mut Workspace) -> Connection {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     db
 }
@@ -63,7 +63,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     for table in [
         "workspace_returns",
@@ -254,7 +254,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -273,7 +273,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -292,7 +292,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row(
@@ -314,7 +314,7 @@ fn schema21_upgrade_anchors_comments_to_reports() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        33
     );
     for column in ["report", "report_commit"] {
         let found: i64 = db
@@ -338,7 +338,7 @@ fn schema24_upgrade_adds_wiki_dismissals() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        33
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_wiki_dismissals", [], |r| {
@@ -358,7 +358,7 @@ fn schema25_upgrade_adds_promise_outcomes() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        33
     );
     for column in [
         "outcome_kind",
@@ -379,13 +379,13 @@ fn schema25_upgrade_adds_promise_outcomes() {
 }
 
 #[test]
-fn schema22_upgrade_adds_linked_correction_queue() {
-    let w = migrate_fixture("DROP TABLE workspace_linked_corrections; PRAGMA user_version=22;");
+fn schema27_upgrade_adds_linked_correction_queue() {
+    let w = migrate_fixture("DROP TABLE workspace_linked_corrections; PRAGMA user_version=27;");
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row(
@@ -399,13 +399,13 @@ fn schema22_upgrade_adds_linked_correction_queue() {
 }
 
 #[test]
-fn schema23_upgrade_adds_terminal_interpretations() {
-    let w = migrate_fixture("DROP TABLE workspace_terminal_partitions; PRAGMA user_version=23;");
+fn schema28_upgrade_adds_terminal_interpretations() {
+    let w = migrate_fixture("DROP TABLE workspace_terminal_partitions; PRAGMA user_version=28;");
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row(
@@ -419,15 +419,15 @@ fn schema23_upgrade_adds_terminal_interpretations() {
 }
 
 #[test]
-fn schema24_upgrade_adds_tool_receipts() {
+fn schema29_upgrade_adds_tool_receipts() {
     let w = migrate_fixture(
-        "DROP TABLE workspace_tool_claims; DROP TABLE workspace_tool_receipts; PRAGMA user_version=24;",
+        "DROP TABLE workspace_tool_claims; DROP TABLE workspace_tool_receipts; PRAGMA user_version=29;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        33
     );
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM workspace_tool_receipts", [], |r| r
@@ -438,11 +438,11 @@ fn schema24_upgrade_adds_tool_receipts() {
 }
 
 #[test]
-fn schema25_upgrade_adds_followup_storage_and_preserves_receipts() {
+fn schema30_upgrade_adds_followup_storage_and_preserves_receipts() {
     let mut w = Workspace::empty();
     w.start();
     let db = prepare_downgrade(&mut w);
-    db.execute_batch("PRAGMA user_version=25;").unwrap();
+    db.execute_batch("PRAGMA user_version=30;").unwrap();
     db.execute("INSERT INTO workspace_tool_receipts VALUES ('token','actor','session','tool','transcript','digest',42,1)", []).unwrap();
     let before = rows(&db, "workspace_tool_receipts");
     drop(db);
@@ -483,9 +483,9 @@ mod source_test {
 }
 
 #[test]
-fn schema27_upgrade_preserves_receipts_and_retirement_history() {
+fn schema32_upgrade_preserves_receipts_and_retirement_history() {
     let (mut w, db) = stopped_fixture();
-    db.execute_batch("DROP TABLE workspace_retired_tool_sessions; PRAGMA user_version=27;")
+    db.execute_batch("DROP TABLE workspace_retired_tool_sessions; PRAGMA user_version=32;")
         .unwrap();
     db.execute("INSERT INTO workspace_tool_receipts VALUES ('token','actor','session','tool','transcript','digest',42,1)", []).unwrap();
     db.execute("INSERT INTO workspace_tool_claims VALUES ('task','token','actor','session','tool','transcript','digest','request','ready','head',NULL)", []).unwrap();

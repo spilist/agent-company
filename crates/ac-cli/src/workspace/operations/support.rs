@@ -22,28 +22,8 @@ pub(crate) fn nonblank(value: &str, field: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn append_comment(
-    db: &Connection,
-    request: &Request,
-    thread: &str,
-    body: &str,
-    at: &str,
-) -> Result<Source> {
-    append_with_images(db, request, thread, body, &[], at)
-}
-pub(crate) fn append_with_images(
-    db: &Connection,
-    request: &Request,
-    thread: &str,
-    body: &str,
-    images: &[String],
-    at: &str,
-) -> Result<Source> {
-    append_anchored(db, request, thread, body, images, None, at)
-}
-
 /// A comment that answers a work report, anchored to that report and to the
-/// report's commit as recorded at write time.
+/// report's commit as recorded at write time. Unanchored appends live in `messages`.
 pub(crate) fn append_anchored(
     db: &Connection,
     request: &Request,

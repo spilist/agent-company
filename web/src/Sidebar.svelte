@@ -164,9 +164,6 @@
   .board-entry { margin: 0 0 4px; }
   .board { grid-template-columns: minmax(0, 1fr); }
   .revision { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 10px 10px; }
-  .goal-conditions { font-family: var(--sans); list-style: none; margin: 0 10px 4px; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
-  .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
-  .goal-conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
   .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }

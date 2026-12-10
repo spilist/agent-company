@@ -11,4 +11,4 @@ CREATE TABLE IF NOT EXISTS workspace_terminal_partitions (
     versions TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS workspace_terminal_partition_source ON workspace_terminal_partitions(session, input, sequence);
-PRAGMA user_version = 24;
+PRAGMA user_version = 29;

@@ -7,4 +7,4 @@ CREATE TABLE IF NOT EXISTS workspace_retired_tool_sessions (
     compacted_tombstones INTEGER NOT NULL CHECK(compacted_tombstones >= 0),
     abandoned_unconfirmed INTEGER NOT NULL CHECK(abandoned_unconfirmed IN (0,1))
 ) STRICT;
-PRAGMA user_version = 28;
+PRAGMA user_version = 33;
