@@ -47,6 +47,12 @@ impl GitHub<'_> {
         )
     }
 
+    /// Refresh a discovered pull by number before evaluating its current revisions.
+    pub fn refresh_pull(&self, pull: &Value) -> Result<(u64, Value)> {
+        let number = pull["number"].as_u64().ok_or("Pull number missing")?;
+        Ok((number, self.pull(number)?))
+    }
+
     /// GitHub compare reports ahead or identical only when base is an ancestor of head.
     pub fn contains(&self, base: &str, head: &str) -> Result<bool> {
         if !super::oid(base) || !super::oid(head) {

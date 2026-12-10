@@ -303,8 +303,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 &work.commit,
                 &pull,
             )?;
-            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
-            let remote = gh.pull(number)?;
+            let (_, remote) = gh.refresh_pull(&pull)?;
             let (head, base) = pull_revisions(&remote)?;
             if pull["head"]["sha"] != head {
                 return Err("Pull changed during observation".into());
@@ -407,8 +406,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         }
         Some("update") => {
             let pull = lookup()?.ok_or("Pull request missing")?;
-            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
-            let remote = gh.pull(number)?;
+            let (number, remote) = gh.refresh_pull(&pull)?;
             let (head, base) = pull_revisions(&remote)?;
             if request["expected_head"] != head
                 || request["expected_base"] != base
@@ -439,8 +437,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         }
         Some("merge") => {
             let pull = lookup()?.ok_or("Pull request missing")?;
-            let number = pull["number"].as_u64().ok_or("Pull number missing")?;
-            let remote = gh.pull(number)?;
+            let (number, remote) = gh.refresh_pull(&pull)?;
             let (head, base) = pull_revisions(&remote)?;
             config.fenced(&work, head)?;
             let mut round = config.round(&work)?.ok_or("Missing update round")?;
