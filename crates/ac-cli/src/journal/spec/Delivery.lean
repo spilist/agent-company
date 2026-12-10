@@ -124,6 +124,12 @@ theorem a_refusal_is_read_while_its_attempt_is_in_flight (age : Nat) (answered :
 
 def sendable (known : Receiver) (owed : Bool) : Bool := known == .ready && owed
 
+/-- A new or changed reply is due immediately; an unchanged reply waits three minutes. -/
+def nudgeDue (owed changed : Bool) (age : Nat) : Bool := owed && (changed || 180 ≤ age)
+
+theorem nudge_requires_owed (changed : Bool) (age : Nat) : nudgeDue false changed age = false := by
+  simp [nudgeDue]
+
 theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
     (known : Receiver) (owed : Bool) :
     sendable known owed = true ↔ known = .ready ∧ owed = true := by simp [sendable]
@@ -343,6 +349,7 @@ rust_module rules where
   emit_fn occupied
   emit_fn answerLimit
   emit_fn sendable
+  emit_fn nudgeDue
   emit_fn seen
   emit_fn outstanding
   emit_fn correction
