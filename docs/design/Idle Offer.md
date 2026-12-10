@@ -7,7 +7,7 @@ Idle workers and empty slots should offer the next independent work without re-s
 ## Existing practice
 
 The legacy runtime picked a seat's next work in `seats/next-work.mjs` (`freeWork`): a row was eligible when it was open, had holder `-`, had no open sub-issues and did not start with hold; the seat saw up to eight rotated candidates while its held items were not offered again. That file was read and not run.
-In ac, journal phases and thread holds are the equivalents: a task is ready, running, waiting, reported, accepted or cancelled (`../crates/ac-cli/src/journal/Journal\ Contract.md`), and `hold` keeps automated input waiting in a conversation.
+In ac, [journal phases and thread holds](<../../crates/ac-cli/src/journal/Journal Contract.md>) are the equivalents: a task is ready, running, waiting, reported, accepted or cancelled, and `hold` keeps automated input waiting in a conversation.
 Slots are local worktrees (`ac slot list`); a released slot is empty and a held slot is never taken.
 
 ## Comparison
