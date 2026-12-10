@@ -1,0 +1,92 @@
+// Generated from workspace/schedule/spec/Schedule.lean.
+pub const RULES: &str = "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. A schedule run writes to the store and the index only and posts no per-run message to main.\n";
+
+/// A due time has arrived once the clock reaches it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn due(now: u64, next_due: u64) -> bool {
+    next_due <= now
+}
+
+/// A run starts only when its due time arrived and no run for the device is dangling.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn should_start(is_due: bool, dangling: bool) -> bool {
+    is_due && !dangling
+}
+
+/// A started-but-unfinished run is uncertain.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn uncertain(dangling: bool) -> bool {
+    dangling
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn maximum_time() -> u64 {
+    18446744073709551615
+}
+
+/// The next due after a finished run is the finish time plus the stored interval,
+/// stopped at the largest time.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn next_due(finished: u64, interval: u64) -> u64 {
+    if finished <= maximum_time().saturating_sub(interval) {
+        finished.checked_add(interval).expect("a number past a u64")
+    } else {
+        maximum_time()
+    }
+}
+
+/// The run a tick performs for a due device: start it and leave it dangling, or start
+/// nothing when its due time is future or a run is already dangling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Start,
+    Wait,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn act(is_due: bool, dangling: bool) -> Action {
+    if should_start(is_due, dangling) {
+        Action::Start
+    } else {
+        Action::Wait
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Action {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Start" => Self::Start,
+            "Wait" => Self::Wait,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Start => serde_json::json!(["Start"]),
+            Self::Wait => serde_json::json!(["Wait"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
+    use crate::test_lean::Case;
+    Some(match name {
+        "due" => due(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "should_start" => should_start(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "uncertain" => uncertain(Case::read(&args[0])).show(),
+        "maximum_time" => maximum_time().show(),
+        "next_due" => next_due(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "act" => act(Case::read(&args[0]), Case::read(&args[1])).show(),
+        _ => return None,
+    })
+}

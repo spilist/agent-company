@@ -7,7 +7,7 @@ pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
-        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
     )
     .unwrap();
     drop(db);
@@ -28,13 +28,13 @@ fn migrate_fixture(downgrade: &str) -> Workspace {
 #[test]
 fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     let w = migrate_fixture(
-        "DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;",
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     for table in [
         "workspace_returns",
@@ -138,7 +138,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            21
+            22
         );
         for table in [
             "missions",
@@ -217,12 +217,14 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
 
 #[test]
 fn schema18_upgrade_creates_nudge_reservations() {
-    let w = migrate_fixture("DROP TABLE workspace_nudges; PRAGMA user_version=18;");
+    let w = migrate_fixture(
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_nudges; PRAGMA user_version=18;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -234,12 +236,14 @@ fn schema18_upgrade_creates_nudge_reservations() {
 
 #[test]
 fn schema19_upgrade_creates_partition_history() {
-    let w = migrate_fixture("DROP TABLE workspace_partitions; PRAGMA user_version=19;");
+    let w = migrate_fixture(
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_partitions; PRAGMA user_version=19;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -251,12 +255,14 @@ fn schema19_upgrade_creates_partition_history() {
 
 #[test]
 fn schema20_upgrade_adds_terminal_opening_history() {
-    let w = migrate_fixture("DROP TABLE workspace_terminal_openings; PRAGMA user_version=20;");
+    let w = migrate_fixture(
+        "DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_terminal_openings; PRAGMA user_version=20;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     assert_eq!(
         db.query_row(

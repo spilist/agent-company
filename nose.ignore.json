@@ -39,6 +39,11 @@
       "family_id": "6b72bca88ef03722",
       "reason": "These decode different SQLite query layouts for partition projections and context-hook handoff. The matching tokens have no shared whole lines; a common decoder would couple unrelated schemas.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "849ebb1882a14911",
+      "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

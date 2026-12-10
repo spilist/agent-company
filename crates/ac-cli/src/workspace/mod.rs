@@ -40,6 +40,7 @@ mod push;
 mod readings;
 mod reply_config;
 mod repositories;
+mod schedule;
 mod server;
 mod source_inventory;
 mod stats;
@@ -163,12 +164,13 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
         ["rules"] => print!(
-            "{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}",
             generated::RULES,
             wiki::RULES,
             delivery::RULES,
             drafts::generated::RULES,
-            duty::generated::RULES
+            duty::generated::RULES,
+            schedule::generated::RULES
         ),
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["watch", tail @ ..] => watch::run(tail)?,
