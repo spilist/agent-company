@@ -96,9 +96,9 @@ fn destination(db: &Connection, thread: &str, source: &str, span: &Span) -> Resu
     let reference = span.reference.as_deref().unwrap_or("");
     let version: Option<String> = match span.kind.as_str() {
         "unknown" => Some(String::new()),
-        "work" => db.query_row("SELECT t.document FROM workspace_interpretations i JOIN tasks t ON t.id=json_extract(i.document,'$.object') WHERE i.thread=?1 AND json_extract(i.document,'$.kind')='work' AND t.id=?2",params![thread,reference],|r|r.get(0)).optional()?,
+        "work" => db.query_row("SELECT json_extract(t.document,'$.revisions[#-1]') FROM workspace_interpretations i JOIN tasks t ON t.id=json_extract(i.document,'$.object') WHERE i.thread=?1 AND json_extract(i.document,'$.kind')='work' AND t.id=?2",params![thread,reference],|r|r.get(0)).optional()?,
         "answered" | "declined" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE c.thread=?1 AND c.id=?2 AND c.actor!='commander' AND length(trim(c.body))>0",params![thread,reference],|r|r.get(0)).optional()?,
-        "promise" => db.query_row("SELECT json_array(COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest),p.resolution,p.evidence,p.reason) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE c.thread=?1 AND p.id=?2 AND p.source=?3 AND p.source_digest=COALESCE((SELECT digest FROM workspace_amendments WHERE comment=p.source ORDER BY sequence DESC LIMIT 1),(SELECT digest FROM workspace_comments WHERE id=p.source))",params![thread,reference,source],|r|r.get(0)).optional()?,
+        "promise" => db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE c.thread=?1 AND p.id=?2 AND p.source=?3 AND p.source_digest=COALESCE((SELECT digest FROM workspace_amendments WHERE comment=p.source ORDER BY sequence DESC LIMIT 1),(SELECT digest FROM workspace_comments WHERE id=p.source))",params![thread,reference,source],|r|r.get(0)).optional()?,
         _ => None,
     };
     let permitted = generated::partition_destination(
