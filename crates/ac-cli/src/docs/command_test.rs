@@ -188,10 +188,66 @@ fn design_profile_requires_a_marked_admitted_note_or_a_live_baseline_entry() {
 }
 
 #[test]
-fn length_baseline_rejects_growth_and_accepts_recorded_shrink() {
+fn length_base_rejects_growth_and_accepts_shrink() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("docs/design")).unwrap();
-    let baseline = dir.path().join("docs/design/length-baseline.txt");
+    fs::write(dir.path().join("docs/design/placeholder.txt"), "x\n").unwrap();
+    let source = dir.path().join("example.rs");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    };
+    git(&["init"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    fs::write(&source, "x\n".repeat(600)).unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-m", "base"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .current_dir(dir.path())
+            .args(["docs", "check", "--profile", "files", "--lengths", "docs"])
+            .output()
+            .unwrap()
+    };
+    fs::write(&source, "x\n".repeat(601)).unwrap();
+    let output = run();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("grows from 600 to 601"));
+    git(&["add", "-A"]);
+    git(&["commit", "-m", "grow"]);
+    assert_eq!(run().status.code(), Some(1));
+    fs::write(&source, "x\n".repeat(599)).unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-m", "shrink"]);
+    assert!(run().status.success());
+    fs::write(&source, format!("y\n{}", "x\n".repeat(598))).unwrap();
+    assert!(run().status.success());
+    fs::write(&source, "x\n".repeat(599)).unwrap();
+    let output = run();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("600 -> 599"));
+    git(&["mv", "example.rs", "renamed.rs"]);
+    let output = run();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("600 -> 599"));
+    git(&["mv", "renamed.rs", "example.rs"]);
+    fs::write(dir.path().join("new.rs"), "x\n".repeat(501)).unwrap();
+    assert_eq!(run().status.code(), Some(1));
+    fs::remove_file(dir.path().join("new.rs")).unwrap();
+    assert!(run().status.success());
+}
+
+#[test]
+fn length_without_git_falls_back_to_500() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("docs/design")).unwrap();
+    fs::write(dir.path().join("docs/design/placeholder.txt"), "x\n").unwrap();
     let source = dir.path().join("example.rs");
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -200,11 +256,10 @@ fn length_baseline_rejects_growth_and_accepts_recorded_shrink() {
             .output()
             .unwrap()
     };
-    fs::write(&baseline, "501 example.rs\n").unwrap();
-    fs::write(&source, "x\n".repeat(502)).unwrap();
-    assert_eq!(run().status.code(), Some(1));
+    fs::write(&source, "x\n".repeat(600)).unwrap();
+    let output = run();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("size facts unavailable"));
     fs::write(&source, "x\n".repeat(500)).unwrap();
-    assert_eq!(run().status.code(), Some(1));
-    fs::write(&baseline, "").unwrap();
     assert!(run().status.success());
 }
