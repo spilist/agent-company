@@ -21,5 +21,5 @@
     } catch { /* The preserved source remains available, but it is not a supported image. */ }
   });
 </script>
-{#if url}<a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Attached to captured input" loading="lazy" /></a>{:else}<p>Attached image cannot be inspected here.</p>{/if}
-<style>img { display: block; max-width: 100%; max-height: 400px; object-fit: contain; margin: 10px 0; }</style>
+{#if url}<a href={url} target="_blank" rel="noreferrer" aria-label="Open attached image"><img src={url} alt="Attached to captured input" loading="lazy" /></a>{:else}<p>Attached image cannot be inspected here.</p>{/if}
+<style>a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; max-width: 100%; margin: 10px 0; } img { display: block; max-width: 100%; max-height: 400px; object-fit: contain; }</style>

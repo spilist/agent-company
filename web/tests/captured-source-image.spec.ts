@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
+test.use({ hasTouch: true });
+
 test('captured image is inspectable on a phone, and unsupported content stays unknown', async ({ page }) => {
   const f = new Fixture();
   try {
@@ -22,7 +24,17 @@ test('captured image is inspectable on a phone, and unsupported content stays un
     const captured = page.getByRole('region', { name: 'Captured source context' });
     await expect(captured).toContainText('Captured source context · partial');
     await captured.getByText('Read captured messages (1)').click();
-    await expect(captured.getByRole('img', { name: 'Attached to captured input' })).toBeVisible();
+    const image = captured.getByRole('img', { name: 'Attached to captured input' });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+    const link = captured.getByRole('link', { name: 'Open attached image' });
+    const target = await link.boundingBox();
+    const picture = await image.boundingBox();
+    expect(target && target.width >= 44 && target.height >= 44).toBeTruthy();
+    expect(picture && picture.width <= 1 && picture.height <= 1).toBeTruthy();
+    const popup = page.waitForEvent('popup');
+    await link.tap();
+    await (await popup).close();
     await expect(captured).toContainText('Attached image cannot be inspected here.');
   } finally { await f.close(); }
 });
