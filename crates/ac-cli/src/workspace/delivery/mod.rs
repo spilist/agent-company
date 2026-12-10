@@ -1,6 +1,7 @@
 pub(super) mod generated;
 mod hook;
 mod mention;
+mod nudge;
 pub(super) mod overlord;
 mod panes;
 mod render;

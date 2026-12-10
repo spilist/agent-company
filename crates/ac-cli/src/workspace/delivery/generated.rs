@@ -151,6 +151,13 @@ pub fn sendable(known: Receiver, owed: bool) -> bool {
     (known == Receiver::Ready) && owed
 }
 
+/// A new or changed reply is due immediately; an unchanged reply waits three minutes.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+pub fn nudge_due(owed: bool, changed: bool, age: u64) -> bool {
+    owed && (changed || (180 <= age))
+}
+
 /// An attempt counts as seen when a pane that certainly runs its session shows a request naming
 /// it.
 #[rustfmt::skip]
@@ -363,6 +370,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
         "answer_limit" => answer_limit().show(),
         "sendable" => sendable(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "nudge_due" => nudge_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "seen" => seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "outstanding" => outstanding(Case::read(&args[0]), Case::read(&args[1])).show(),
         "correction" => correction(Case::read(&args[0]), Case::read(&args[1])).show(),

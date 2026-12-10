@@ -6,8 +6,10 @@ use std::{fs, path::Path};
 pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("DROP TABLE workspace_returns; PRAGMA user_version=15;")
-        .unwrap();
+    db.execute_batch(
+        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
+    )
+    .unwrap();
     drop(db);
     w.start();
 }
@@ -18,14 +20,14 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     w.start();
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;").unwrap();
+    db.execute_batch("DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;").unwrap();
     drop(db);
     w.start();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        18
+        19
     );
     for table in [
         "workspace_returns",
@@ -129,7 +131,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            18
+            19
         );
         for table in [
             "missions",
@@ -204,4 +206,28 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
             );
         }
     }
+}
+
+#[test]
+fn schema18_upgrade_creates_nudge_reservations() {
+    let mut w = Workspace::empty();
+    w.start();
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("DROP TABLE workspace_nudges; PRAGMA user_version=18;")
+        .unwrap();
+    drop(db);
+    w.start();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        19
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }
