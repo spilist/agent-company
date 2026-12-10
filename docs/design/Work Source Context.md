@@ -53,6 +53,8 @@ An isolated Claude Code 2.1.341 print session used one approved real-provider tu
 
 A later isolated Claude Code 2.1.341 print probe used the corrected environment assignment with a $0.01 client budget. The hook's `prompt_id` and `tool_use_id` matched the values printed by the Bash child; reported cost was $0.00138434. A second probe asked for two parallel Bash calls: both hook records had the same prompt ID and different tool IDs, and each child independently appended the matching pair to a file. The provider reported $0.00156468 for that probe. These observations establish the carrier in these invocations, not queued-input behavior, transcript lineage, or that the calls actually overlapped in time. With the earlier $0.001814 call, reported spend totals $0.00476302.
 
+A stream-json probe sent a second user input after the first Bash child started and while its `sleep 8` was running. Both Bash invocations reported the same hook `prompt_id` and distinct `tool_use_id` values; each child recorded the pair independently. The provider reported $0.00219361, bringing the observed total for the four probes to $0.00695663. With session persistence disabled, the probe did not establish transcript ancestry or the second input's transcript identity. The hook prompt ID alone must not be used to identify which queued input caused a tool call.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
