@@ -39,6 +39,16 @@
       "family_id": "6b72bca88ef03722",
       "reason": "These decode different SQLite query layouts for partition projections and context-hook handoff. The matching tokens have no shared whole lines; a common decoder would couple unrelated schemas.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "2c036c4b8da6632f",
+      "reason": "Generated rules independently decide promise permission, partition fencing, historical source reconstruction, repository file access and worker eligibility. Each conjoins three facts; sharing them would couple unrelated formal contracts without removing substantive source lines.",
+      "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "af89510169456301",
+      "reason": "Independent workspace tests share only the opening workspace, main session, work creation and thread lookup lines. Each test then covers a different route and delivery scenario; extracting the setup would hide which fixture each scenario starts from without sharing behavior.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }
