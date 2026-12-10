@@ -34,7 +34,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
     for table in [
         "workspace_returns",
@@ -145,7 +145,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            23
+            24
         );
         for table in [
             "missions",
@@ -231,7 +231,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -250,7 +250,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -269,7 +269,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
     assert_eq!(
         db.query_row(
@@ -291,7 +291,7 @@ fn schema21_upgrade_anchors_comments_to_reports() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
     for column in ["report", "report_commit"] {
         let found: i64 = db

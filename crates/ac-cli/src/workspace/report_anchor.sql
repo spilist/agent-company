@@ -4,4 +4,4 @@
 ALTER TABLE workspace_comments ADD COLUMN report TEXT;
 ALTER TABLE workspace_comments ADD COLUMN report_commit TEXT;
 CREATE INDEX workspace_comment_reports ON workspace_comments(report) WHERE report IS NOT NULL;
-PRAGMA user_version = 22;
+PRAGMA user_version = 24;
