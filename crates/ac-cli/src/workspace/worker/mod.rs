@@ -97,8 +97,6 @@ fn start(
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
-    // Ledger for the wasted count, before any external request.
-    seat::record_start(store, name, task)?;
     let (base, store) = (base()?, fs::canonicalize(store)?);
     let starter = fs::read_to_string(by)?;
     let starter = starter.split_once(':').map(|(session, _)| session);
@@ -144,6 +142,10 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
+    // Ledger for the wasted count, just before the work is claimed and
+    // before any window creation: a crash after this still counts a start,
+    // while a refusal before it does not.
+    seat::record_start(&store, name, task)?;
     let claim = slots::claim(&checkout, name, commit)?;
     let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
     let files = tree.join(".worker");

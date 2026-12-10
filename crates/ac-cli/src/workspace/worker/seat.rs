@@ -142,8 +142,19 @@ pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
 }
 
 /// Starts with no matching sortie on their task: the never-took count, joined
-/// with task id for the stats page. Read-only; an absent store reads as empty.
+/// with task id for the stats page. A start still holding its slot is not
+/// counted: it has not ended. Read-only; an absent store reads as empty.
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
+    let held_now = slots::list()
+        .ok()
+        .and_then(|v| {
+            v["slots"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|s| s["owner"].as_str().map(str::to_owned))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .unwrap_or_default();
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {
         return Vec::new();
@@ -170,11 +181,16 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
                 .collect::<rusqlite::Result<Vec<_>>>()
         })
         .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, name)| !held_now.contains(name))
+        .collect()
 }
 
 /// Mirror the commander skip list into this machine's worker-agents file, the
 /// only place rotation reads. Only changed entries are written: entries the
-/// loop never mentioned keep the operator's value either way.
+/// loop never mentioned keep the operator's value either way. A skip set
+/// while the loop is off persists in settings and is mirrored on the next
+/// enabled tick; off never rewrites the file.
 fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     let path = agents_path()?;
     let bytes = fs::read(&path)
@@ -240,7 +256,7 @@ pub(crate) fn candidates(view: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for task in tasks {
         let id = task["id"].as_str().unwrap_or("");
-        if id.is_empty() || task["state"]["phase"] != "ready" || !task["current_sortie"].is_null() {
+        if id.is_empty() || task["state"]["phase"] != "ready" {
             continue;
         }
         let Some(thread) = thread_of(id) else {
@@ -269,7 +285,8 @@ pub(crate) fn candidates(view: &Value) -> Vec<String> {
                     .is_some_and(|w| w.iter().any(|x| x["task"] == id && x["undecided"] == false))
         });
         let ready = task["state"]["phase"] == "ready";
-        if generated::seat_candidate(ready, false, held, predecessor) && goal_ok {
+        let taken = !task["current_sortie"].is_null();
+        if generated::seat_candidate(ready, taken, held, predecessor) && goal_ok {
             out.push(id.to_owned());
         }
     }
@@ -364,7 +381,8 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             &view["sessions"],
         )?
         else {
-            problems.push(format!("{task_id}: two starts exhausted for this basis"));
+            // Exhausted is quiet: the cap already bound this basis, and the
+            // ledger shows the attempts as wasted.
             continue;
         };
         // start() records the ledger row itself before any external request.
@@ -382,13 +400,18 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         ) {
             Ok(_) => break,
             Err(error) => {
-                if slots::list()?["slots"]
+                // No failed_before_window refund here on purpose: refunding
+                // would uncap pre-window failures into an unbounded retry
+                // loop with a growing ledger. The reserve count stands, so
+                // two failed starts sunset this basis like two unreported
+                // ones. A held slot still enforces one start per tick.
+                let slot_held = slots::list()?["slots"]
                     .as_array()
-                    .is_some_and(|a| a.iter().all(|s| s["owner"] != name))
-                {
-                    resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
-                }
+                    .is_some_and(|a| a.iter().any(|s| s["owner"] == name));
                 problems.push(format!("{task_id}: {error}"));
+                if slot_held {
+                    break;
+                }
             }
         }
     }

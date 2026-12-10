@@ -15,7 +15,9 @@
 //! sortie has no report (`without_report`) or it never took the task at all
 //! (a start in the worker ledger whose owner has no sortie on the task). A
 //! session that took and reported is not wasted, even without a commit.
-//! There is no per-sortie token record in the journal, so tokens are always
+//! A still-running sortie is not counted until it ends; neither is a start
+//! that still holds its slot. There is no per-sortie token record in the
+//! journal, so tokens are always
 //! `null` and the page shows `기록 없음`.
 
 use crate::journal::types::{Journal, Outcome};
@@ -81,7 +83,8 @@ pub struct TaskStats {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
-    /// Wasted sessions: `without_report` plus starts that never took the task.
+    /// Wasted sessions: ended sorties with no report plus starts that ended
+    /// without taking the task.
     pub wasted: u64,
     /// Delivered reports whose summary marks itself partial, by report id.
     pub partial_reports: Vec<String>,
@@ -103,7 +106,8 @@ pub struct Totals {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
-    /// Wasted sessions: `without_report` plus starts that never took the task.
+    /// Wasted sessions: ended sorties with no report plus starts that ended
+    /// without taking the task.
     pub wasted: u64,
     pub partial_reports: u64,
     pub wait_gaps: u64,
@@ -196,7 +200,14 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
                 waiting,
                 uncertain,
                 without_report,
-                wasted: without_report
+                // Wasted counts only ended sorties: a still-running sortie has
+                // no report yet by definition, not by waste.
+                wasted: task
+                    .sorties
+                    .iter()
+                    .filter(|s| task.reports.iter().all(|r| r.sortie != s.id))
+                    .filter(|s| Some(&s.id) != task.current_sortie.as_ref())
+                    .count() as u64
                     + starts
                         .iter()
                         .filter(|(task_id, name)| {
@@ -419,5 +430,26 @@ mod tests {
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.tasks[0].wasted, 2);
         assert_eq!(stats.totals.wasted, 2);
+    }
+
+    #[test]
+    fn a_still_running_sortie_is_not_wasted() {
+        let mut ended = task(
+            vec![("take-1", 0), ("take-2", 10)],
+            vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
+        );
+        // take-1 is the live sortie: no report yet, but not wasted.
+        ended.current_sortie = Some("take-1".to_owned());
+        let journal = Journal {
+            schema: "ac.journal.v1",
+            store: "test".into(),
+            observed_at: stamp(59),
+            missions: vec![],
+            tasks: vec![ended],
+            entries: vec![],
+        };
+        let stats = project(&journal, &[]);
+        assert_eq!(stats.tasks[0].without_report, 1);
+        assert_eq!(stats.tasks[0].wasted, 0);
     }
 }
