@@ -68,7 +68,7 @@
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0; }
   strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .count { color: var(--need); font-weight: 600; }.none { color: var(--dim); }
-  .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--need); background: var(--row); display: grid; gap: var(--g3); min-width: 0; }
+  .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
   .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }

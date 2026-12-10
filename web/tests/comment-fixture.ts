@@ -16,6 +16,7 @@ export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) 
   await f.start();
   for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
   await f.connect(page);
+  await f.zoom(page);
   return f;
 }
 /** A screenshot kept with the test's results and, when AC_SHOTS names a folder, there for the report. */
