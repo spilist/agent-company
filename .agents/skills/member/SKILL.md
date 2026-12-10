@@ -30,6 +30,7 @@ Write each request as a file in `.worker/` and send it with `AC workspace apply 
 
 1. `take` the task; `result.key` of its receipt is your sortie.
 2. Before any work, one `comment` on the task's thread: what you will do, why that moves the goal, and what done will look like for each condition.
+3. Before building, have one fresh subagent read the commander's original words that the task quotes or cites (read them from `show`, not from the requirements' paraphrase) beside your plan, and say where the plan departs from what he said; fix the plan or put the departure on the thread.
 
 When the task cannot be taken, comment why and stop.
 
@@ -43,6 +44,7 @@ When the task cannot be taken, comment why and stop.
 - Read what a subagent returns before it enters your report; it is your result.
 - A "needs X" is your work when you can produce X.
 - Two attempts at one obstacle with no new observation is a block, not a reason for a third.
+- A large task is not a block: split it across subagents or run longer, and report only when the conditions are met or a real block stands.
 
 ## Communicate
 
@@ -55,7 +57,8 @@ When the task cannot be taken, comment why and stop.
 ## Finish
 
 1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
-2. `report` with one `evidence` entry for each completion condition, the commit, command or file and what you observed there, and a `summary` that names any condition left unmet.
-3. End the turn and take no other work; the pass that follows closes the session and releases the slot.
+2. Before reporting, have one fresh subagent compare what you built, seen as the commander will see it (on a phone where the task concerns the page), with his original words, and fix what departs.
+3. `report` with one `evidence` entry for each completion condition, the commit, command or file and what you observed there, and a `summary` that names any condition left unmet.
+4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
 With nothing produced, do not report: after a take send `wait`, before one a `comment`, stating plainly that nothing was produced, why, and what was tried.
