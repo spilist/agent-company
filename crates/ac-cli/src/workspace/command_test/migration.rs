@@ -85,7 +85,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            14
+            15
         );
         for table in [
             "missions",
@@ -112,6 +112,8 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(migrated[1][5], old[1][5]); // immutable prepared document
         assert_eq!(migrated[1][4], "superseded");
         let view = w.show();
+        assert_eq!(view["promises"], json!([]));
+        assert_eq!(view["message_outcomes"], json!([]));
         assert_eq!(view["grants"], json!([]));
         assert_eq!(view["journal"]["tasks"].as_array().unwrap().len(), 2);
         let unrouted = view["threads"]
