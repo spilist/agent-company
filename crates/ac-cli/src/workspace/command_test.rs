@@ -711,12 +711,12 @@ mod landing;
 
 #[path = "command_test/conversation.rs"]
 mod conversation;
-
 #[path = "command_test/duty.rs"]
 mod duty;
-
 #[path = "command_test/identity.rs"]
 mod identity;
+#[path = "command_test/schedule.rs"]
+mod schedule;
 
 #[path = "command_test/serve.rs"]
 mod serve;
@@ -724,12 +724,14 @@ mod serve;
 #[path = "command_test/drafts.rs"]
 mod drafts;
 
-#[path = "command_test/wip.rs"]
-mod wip;
-
+#[path = "command_test/brief.rs"]
+mod brief;
+#[path = "command_test/idle_offer_test.rs"]
+mod idle_offer_test;
 #[path = "command_test/retro.rs"]
 mod retro;
-
+#[path = "command_test/wip.rs"]
+mod wip;
 #[cfg(unix)]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
@@ -963,3 +965,6 @@ mod upgrade_test;
 
 #[path = "command_test/terminal.rs"]
 mod terminal;
+
+#[path = "command_test/look.rs"]
+mod look;

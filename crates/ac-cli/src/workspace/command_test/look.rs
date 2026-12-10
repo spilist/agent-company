@@ -1,0 +1,119 @@
+use super::*;
+
+fn digest(root: &Path) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.is_file() {
+                found.push((
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    Sha256::digest(std::fs::read(&path).unwrap())
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect(),
+                ));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn look(store: &Path, out: Option<&Path>) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command.args(["workspace", "look"]).arg(store);
+    if let Some(out) = out {
+        command.arg(out);
+    }
+    command.output().unwrap()
+}
+
+#[test]
+fn look_refuses_a_store_without_an_installed_build_and_writes_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let before = digest(&store);
+    let done = look(&store, None);
+    assert!(
+        !done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&done.stderr).contains("runtime/current"),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(digest(&store), before);
+}
+
+#[test]
+fn look_refuses_a_capture_folder_inside_the_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    let current = store.join("runtime/current");
+    std::fs::create_dir_all(current.join("workspace")).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
+    std::fs::write(current.join("workspace/index.html"), "page").unwrap();
+    let before = digest(&store);
+    let done = look(&store, Some(&store.join("captured-here")));
+    assert!(
+        !done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&done.stderr).contains("inside the store"),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(digest(&store), before);
+    assert!(!store.join("captured-here").exists());
+}
+
+#[test]
+fn look_copies_the_store_without_the_runtime_backups_or_captures() {
+    let directory = tempfile::tempdir().unwrap();
+    let from = directory.path().join("store");
+    for dir in [
+        "credentials",
+        "runtime/releases/x",
+        "backups",
+        "evidence",
+        "sources",
+        "journal-requests",
+    ] {
+        std::fs::create_dir_all(from.join(dir)).unwrap();
+    }
+    std::fs::write(from.join("journal.sqlite3"), "journal").unwrap();
+    std::fs::write(from.join("credentials/commander.key"), "secret").unwrap();
+    std::fs::write(from.join("runtime/releases/x/ac"), "ac").unwrap();
+    let to = directory.path().join("copy");
+    ac_cli::workspace::look::copy_store(&from, &to).unwrap();
+    assert_eq!(
+        std::fs::read(to.join("journal.sqlite3")).unwrap(),
+        b"journal"
+    );
+    assert_eq!(
+        std::fs::read(to.join("credentials/commander.key")).unwrap(),
+        b"secret"
+    );
+    for skipped in [
+        "runtime",
+        "backups",
+        "evidence",
+        "sources",
+        "journal-requests",
+    ] {
+        assert!(!to.join(skipped).exists(), "{skipped}");
+    }
+}

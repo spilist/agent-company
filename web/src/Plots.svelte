@@ -26,27 +26,28 @@
   {/if}
   {#each shown as board, index (board.key)}
     <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
-      <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention">● {wrong(board).length}</span>{/if}</h2>
+      <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention" title={wrong(board).map(c => c.subject).join(', ')}>● {wrong(board).slice(0, 2).map(c => c.subject).join(', ')}{wrong(board).length > 2 ? ` +${wrong(board).length - 2}` : ''}</span>{/if}</h2>
       {#if board.kind === 'goal'}
         <ul class="conditions">{#each goal(board)?.work.flatMap(w => w.conditions) ?? [] as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>
       {/if}
       {#if board.kind === 'area'}<p class="line">{board.goals.length} goals · {board.readings.length} checks</p>{/if}
-      <div class="notes">{#each notes(board) as thread (thread.id)}{@const said = lastWords(data, thread)}<a class="note" class:attention={thread.status.needs_me} data-thread={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{#if thread.status.needs_me}● {/if}{threadTitle(data, thread)}</b>{#if said}<span>{said.line}</span>{/if}</a>{/each}</div>
-      {#if wrong(board).length}<p class="alert">{wrong(board).map(c => c.subject).join(', ')}</p>{/if}
+      <div class="notes">{#each notes(board) as thread (thread.id)}{@const said = lastWords(data, thread)}<a class="note" class:attention={thread.status.needs_me} data-thread={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if said}<span>{said.line}</span>{/if}</a>{/each}</div>
     </section>
   {/each}
 </div>
 
 <style>
   .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 22px 14px; align-items: start; padding: 20px 0 12px; }
-  .plot { position: relative; border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 12px; min-width: 0; min-height: 320px; }
-  @media (min-width: 900px) and (max-width: 1600px) { .plots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); } }
+  .plot { position: relative; border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 12px; min-width: 0; }
+  @media (max-width: 650px) { .plots { grid-template-columns: minmax(0, 1fr); gap: 12px 0; padding: 12px 0 8px; } .plot { min-height: 0; } }
+  @media (min-width: 900px) and (max-width: 1600px) { .plots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); } .plot { min-height: 320px; } }
+  @media (min-width: 1601px) { .plot { min-height: 320px; } }
   .plot.closed { border-width: 1px; }
-  h2 { display: table; max-width: calc(100% - 20px); margin: -24px 0 8px; padding: 0 6px; background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  h2 { display: table; position: relative; z-index: 1; max-width: calc(100% - 20px); margin: -12px 0 8px; padding: 0 6px; background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
   h2 a:hover { text-decoration: underline; }
   .number { margin-right: .3em; }
-  .flag, .alert { color: var(--need); }
+  .flag { color: var(--need); }
   .flag { margin-left: 6px; }
   .repo-heading { display: flex; gap: 8px; align-items: baseline; }
   .repo-heading a { color: inherit; font-size: var(--fs-ui); }
@@ -56,9 +57,8 @@
   .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; align-items: center; }
   .conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-top: 10px; }
-  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
+  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: var(--tap); padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
   .note b, .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note span { color: var(--dim); }
   .note.attention { border-color: var(--need); color: var(--need); }
-  .alert { margin: 6px 0; font-size: var(--fs-ui); }
 </style>

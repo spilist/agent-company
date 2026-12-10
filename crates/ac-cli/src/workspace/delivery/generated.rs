@@ -363,6 +363,42 @@ pub fn channel_note(owed: bool, marked: bool, proven: bool) -> String {
     }
 }
 
+/// How a commander instruction stands for a returning main: valid, superseded by an
+/// explicit link, or uncertain when ordering or coverage is unknown or a later commander
+/// message exists without such a link. Nothing is guessed from text similarity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    Valid,
+    Superseded,
+    Uncertain,
+}
+
+/// `superseded` is an explicit invalidation (a declined or resolved outcome).
+/// `later` is another commander message in the same conversation. Without the link the
+/// earlier instruction is uncertain, not valid. An answered outcome responds without
+/// invalidating.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> Standing {
+    if !ordered || !covered {
+        Standing::Uncertain
+    } else if superseded {
+        Standing::Superseded
+    } else if later {
+        Standing::Uncertain
+    } else {
+        Standing::Valid
+    }
+}
+
+/// Only a valid instruction is delivered as current.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn delivered(s: Standing) -> bool {
+    s == Standing::Valid
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Pane {
@@ -408,6 +444,26 @@ impl crate::test_lean::Case for Receiver {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Standing {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Valid" => Self::Valid,
+            "Superseded" => Self::Superseded,
+            "Uncertain" => Self::Uncertain,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Valid => serde_json::json!(["Valid"]),
+            Self::Superseded => serde_json::json!(["Superseded"]),
+            Self::Uncertain => serde_json::json!(["Uncertain"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -444,6 +500,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "granted" => granted(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "reserve" => reserve(Case::read(&args[0])).show(),
         "channel_note" => channel_note(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "delivered" => delivered(Case::read(&args[0])).show(),
         _ => return None,
     })
 }

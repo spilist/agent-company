@@ -318,7 +318,8 @@
 
 <style>
   .top { position: sticky; top: 0; z-index: 35; }
-  .frame { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
+  .frame { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; }
+  .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
   .stage { min-width: 0; }
   @media (min-width: 900px) {

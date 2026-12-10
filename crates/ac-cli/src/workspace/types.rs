@@ -311,6 +311,7 @@ pub struct View {
     pub repositories: Vec<super::repositories::Shown>,
     /// Worker statistics from the journal records, for the company index.
     pub stats: super::stats::Stats,
+    pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
@@ -326,6 +327,11 @@ pub struct View {
     pub main_conversation: Option<String>,
     /// The open-goal WIP limit and the current open count.
     pub wip: Wip,
+    /// Idle workers offered independent work, held work with grounds, and idle time.
+    pub idle_offer: super::idle_offer::IdleOffer,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
+    /// The returning main's one-place briefing: valid, superseded and uncertain
+    /// commander instructions, with open work, promises and waiting reports.
+    pub main_brief: super::brief::Brief,
 }

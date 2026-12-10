@@ -25,7 +25,7 @@ The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binari
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) runs the same bootstrap and verification commands.
+The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation with the Python observers, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose commit a green pull-request run already verified runs nothing again. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Versions
@@ -62,6 +62,16 @@ Conversation selection requires the provider's actual head and all referenced an
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
 The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `make workspace-view` to build its SvelteKit assets.
+
+## Looking at the installed build
+
+After `make upgrade` (land), main photographs the installed build before the commander sees it:
+
+```sh
+ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
+```
+
+The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`). The production store and the production service are never written or restarted. Run it from the ac checkout after `make web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/look.mjs`.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
 
