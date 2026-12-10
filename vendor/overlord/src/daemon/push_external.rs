@@ -1,11 +1,14 @@
 //! Local adapter for targeted external notifications.
 
 use serde::Deserialize;
+use std::sync::Mutex;
 use serde_json::json;
 use tiny_http::Request;
 
 use super::Http;
 use super::http_util::{Resp, err, header, json_resp, with_mutation};
+
+static EXTERNAL_SEND: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,6 +119,11 @@ impl Http {
             if !valid_external_push(&body, origin.as_deref(), prefix.as_deref()) {
                 return err(400, "invalid push");
             }
+            let Ok(_permit) = EXTERNAL_SEND.try_lock() else {
+                let count = body.endpoints.iter().collect::<std::collections::HashSet<_>>().len();
+                return json_resp(200, &json!({ "ok": true, "sent": 0, "rejected": 0,
+                    "unknown": 0, "not_attempted": count }));
+            };
             let result = crate::push::send_to(&body.title, &body.body, &body.url, &body.tag, &body.endpoints);
             json_resp(
                 200,
