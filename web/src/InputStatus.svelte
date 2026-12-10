@@ -7,10 +7,9 @@
 </script>
   <div class="input-status" class:compact aria-label="Latest input delivery">
     <p class:empty={!local}>{#if local}{pending?.committed ? 'Message saved; waiting for workspace update' : busy ? 'Sending saved message' : 'Message receipt unknown'}.{/if}</p>
-    {#if status}<p>{local ? 'Last saved message: ' : 'Latest message: '}{status.label}{connected ? '' : ' · last observation'}</p>
-    {/if}
+    <p class:empty={!status}>{#if status}{local ? 'Last saved message: ' : 'Latest message: '}{status.label}{connected ? '' : ' · last observation'}{/if}</p>
   </div>
 <style>
   .input-status { flex-shrink: 0; min-height: 2.8em; color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; }
-  p { margin: 2px 0; min-height: 1.4em; } p:last-child { min-height: 2.8em; }.compact p:last-child { min-height: 1.4em; }.empty { visibility: hidden; }
+  p { margin: 2px 0; min-height: 1.4em; } .compact p:first-child { height: 1.4em; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } p:last-child { min-height: 2.8em; }.compact p:last-child { min-height: 1.4em; }.empty { visibility: hidden; }
 </style>
