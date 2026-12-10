@@ -1,10 +1,12 @@
 pub(super) mod generated;
 mod hook;
+pub(crate) mod linked;
 mod mention;
 mod nudge;
 pub(super) mod overlord;
 mod panes;
 mod render;
+mod source_hook;
 mod store;
 mod types;
 mod unread;

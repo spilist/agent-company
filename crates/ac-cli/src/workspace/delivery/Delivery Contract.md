@@ -28,6 +28,8 @@ Several amendments made before that text leaves are one correction, and an autho
 A session that acknowledges a message by hand names the digest of the text it read and then holds that text, unless it already holds a later one; a session that was typed the original and acknowledges it after an amendment is therefore still owed the correction, once.
 A latest amendment that cannot be read fails the claim; the original is not typed in its place.
 
+For conversation-first work, the current task assignee is also owed later amendments to commander messages included in the work's verified historical coverage. New messages outside that coverage are not inferred to concern the work; an unknown or damaged historical basis routes nothing. Assignment is checked again when a delivery is claimed. The worker's `work_sources` retains the historical messages separately from current corrected source events, including the original event that owns any attachments. Delivery and acknowledgement use the same per-session receipt and refusal rules as an assigned conversation, so a later edit arriving during a report remains pending while the task remains routed, even if it is reported or accepted. An unlinked correction has no automatic recipient.
+
 ## Record, send and seen
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.

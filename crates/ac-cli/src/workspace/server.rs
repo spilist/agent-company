@@ -22,6 +22,7 @@ use std::{
 };
 use tower_http::{compression::CompressionLayer, services::ServeDir};
 
+mod amend_search;
 mod clock;
 mod drafts;
 pub(super) mod identity;
@@ -30,6 +31,7 @@ use clock::every;
 mod repo_files;
 mod sidebar;
 mod terminal;
+mod terminal_search;
 
 struct App {
     root: PathBuf,
@@ -156,6 +158,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/sidebar", get(sidebar::snapshot))
+        .route("/amendment-search", get(amend_search::search))
+        .route("/terminal-search", get(terminal_search::search))
         .route("/terminal-open", post(terminal::open))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
@@ -372,7 +376,7 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        let receipt = store::apply(
+        let receipt = store::apply_with_capture(
             &app.root,
             &Request {
                 key: input.key,
@@ -381,6 +385,7 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
+            input.capture.as_ref(),
         )?;
         let local = format!("http://{}/agent-company", app.address);
         refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(

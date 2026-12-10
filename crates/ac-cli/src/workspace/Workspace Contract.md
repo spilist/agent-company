@@ -211,6 +211,10 @@ Historical heads remain visible but cannot be represented as current evidenced k
 
 Stop writers, retain a consistent backup of the complete store and matching release, and qualify migration and restoration on an isolated copy before updating a live controller.
 Schema 12 reduces a delivery attempt to when it was sent and seen, as the [delivery contract](<delivery/Delivery Contract.md>) states.
+Schema 22 builds a trigram index over stored amendments and maintains it with the records; its size grows with amendment text and it is rebuilt on migration. The authenticated `api/amendment-search` searches earlier versions on demand, with at most 100 results and an explicit truncation flag; one- and two-character searches scan the amendment table. Results identify the message and exact historical version.
+
+The commander-only `api/terminal-search` searches already archived statements of the currently bound main provider session on demand. It uses the archive's person and delivery attribution and verifies each returned event against its preserved snapshot; branch selection and work association remain unknown. The count, encoded byte size and occurrence count are checked in the same archive read transaction as the attribution read, bounded to 8,192 events, 8 MiB and 16,384 occurrences; exceeding a bound or missing delivery provenance returns unknown. Each response contains at most 50 matching records and indicates truncation. This does not import sessions automatically, establish the caller's identity from provider origin, or associate a statement with a task.
+
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.

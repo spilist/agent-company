@@ -40,12 +40,15 @@ export interface Stats {
   totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: number; wait_gaps: number };
   tokens: string | null;
 }
+/** Recorded source coverage for work. Unknown is not an empty input. */
+export interface WorkSource { task?: string; thread?: string; state: 'verified' | 'partial' | 'unknown'; session?: string; snapshot?: string; reason?: string | null }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
   schedules?: Schedule[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[] };
   terminal_openings?: TerminalOpening[];
+  work_sources?: WorkSource[];
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];

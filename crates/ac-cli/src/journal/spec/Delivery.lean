@@ -33,10 +33,10 @@ theorem only_the_reporter_kinds_are_automated (engine : String) :
 
 /-- A receiver gets its assigned conversation, and main also gets answers to questions it asked
 in any conversation. Acknowledgements still belong to the receiver. -/
-def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assigned || mainAnswer || returnedUnread
+def recipientEligible (assigned mainAnswer returnedUnread linkedCorrection : Bool) : Bool := assigned || mainAnswer || returnedUnread || linkedCorrection
 
-theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
-    recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
+theorem selected_exactly_for_assignment_main_answer_return_or_correction (assigned mainAnswer returnedUnread linkedCorrection : Bool) :
+    recipientEligible assigned mainAnswer returnedUnread linkedCorrection = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true ∨ linkedCorrection = true := by simp [recipientEligible, or_assoc]
 
 /-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
 def notOwn (actor recipient : String) : Bool := !(actor == recipient)

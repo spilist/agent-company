@@ -5,6 +5,40 @@
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void } = $props();
   let mode = $state<'boards' | 'terminals'>('boards');
   let search = $state('');
+  let history = $state<{ thread: string; message: string; id: string; body: string; at: string }[]>([]);
+  let historyTruncated = $state(false), historyError = $state(false);
+  let terminal = $state<{ source: { session: string; event: string; snapshot: string }; time: string; text: string }[]>([]);
+  let terminalState = $state(''), terminalReason = $state(''), terminalTruncated = $state(false);
+  $effect(() => {
+    const query = search.trim();
+    history = []; historyTruncated = false; historyError = false;
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`${root.replace(/\/$/, '')}/api/amendment-search?${new URLSearchParams({ q: query })}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+        if (!response.ok) throw new Error('search failed');
+        const result = await response.json();
+        history = result.matches; historyTruncated = result.truncated;
+      } catch { if (!controller.signal.aborted) historyError = true; }
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+  $effect(() => {
+    const query = search.trim();
+    terminal = []; terminalState = ''; terminalReason = ''; terminalTruncated = false;
+    if (!query || data.actor !== 'commander') return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`${root.replace(/\/$/, '')}/api/terminal-search?${new URLSearchParams({ q: query })}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+        if (!response.ok) throw new Error('search failed');
+        const result = await response.json();
+        terminal = result.matches; terminalState = result.state; terminalReason = result.reason ?? ''; terminalTruncated = result.truncated ?? false;
+      } catch { if (!controller.signal.aborted) { terminalState = 'unknown'; terminalReason = 'Terminal archive could not be searched.'; } }
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
@@ -39,6 +73,8 @@
       {#if wide}<div class="priority"><Decisions {data} {root} {send} {disabled} {open} {visit} /></div>{/if}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
+        {#if history.length || historyTruncated || historyError}<section aria-label="Matching earlier revisions"><h2>Earlier revisions</h2>{#each history as match (match.id)}{@const thread = data.threads.find(t => t.id === match.thread)}{#if thread}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>Earlier revision · {stamp(match.at)} · {excerpt(match.body)}</span></a><details><summary>Read earlier revision</summary><p class="revision">{match.body}</p></details>{/if}{/each}{#if historyTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if historyError}<p class="muted">Earlier revisions could not be searched.</p>{/if}</section>{/if}
+        {#if terminal.length || terminalState === 'unknown' || terminalState === 'partial'}<section aria-label="Terminal archive observations"><h2>Terminal archive</h2><p class="muted">Archived main-session messages; work association and selected branch are unknown.</p>{#each terminal as match (`${match.source.session}:${match.source.event}:${match.source.snapshot}`)}<details><summary>{stamp(match.time)} · {excerpt(match.text)}</summary><p class="revision">{match.text}</p><p class="revision"><code>{match.source.session} / {match.source.event} / {match.source.snapshot}</code></p></details>{/each}{#if terminalTruncated}<p class="muted">More matches exist; refine the search.</p>{/if}{#if terminalState === 'unknown' || terminalState === 'partial'}<p class="muted">{terminalReason || 'Some archive observations could not be verified.'}</p>{/if}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
@@ -69,6 +105,10 @@
   .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 10px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
   .board-entry { margin: 0 0 4px; }
   .board { grid-template-columns: minmax(0, 1fr); }
+  .revision { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 10px 10px; }
+  .goal-conditions { font-family: var(--sans); list-style: none; margin: 0 10px 4px; padding: 0; display: grid; gap: 3px; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .goal-conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
+  .goal-conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
   .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }

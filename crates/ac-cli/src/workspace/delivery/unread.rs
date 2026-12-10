@@ -14,6 +14,7 @@ pub(super) struct Unread {
     pub version: u64,
     pub corrects: Option<u64>,
     pub corrected: Option<String>,
+    pub linked_correction: bool,
 }
 
 impl Unread {
@@ -47,6 +48,7 @@ impl Unread {
             version,
             corrects: held.filter(|_| correction),
             corrected: amended.filter(|_| correction),
+            linked_correction: r.get(10)?,
         })
     }
 }

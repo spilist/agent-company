@@ -51,6 +51,20 @@ fn read_view(
         OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
     let transaction = connection.transaction()?;
+    read_view_in(&transaction, session, around, archive)
+}
+
+/// Caller may hold a read transaction across an admission check and this projection.
+pub(crate) fn history_in(db: &Connection, session: &str) -> Result<Conversation> {
+    read_view_in(db, session, None, true)
+}
+
+fn read_view_in(
+    transaction: &Connection,
+    session: &str,
+    around: Option<&str>,
+    archive: bool,
+) -> Result<Conversation> {
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !matches!(version, 1 | 2) {
         return Err(format!("unsupported conversation schema version {version}").into());
@@ -84,7 +98,7 @@ fn read_view(
     let rows = query.query_map([session], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
-    let named = names_agents(&transaction)?;
+    let named = names_agents(transaction)?;
     let mut entries = Vec::new();
     for row in rows {
         let (sequence, encoded) = row?;
@@ -135,4 +149,41 @@ fn read_view(
         first_event,
         entries,
     })
+}
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+    use rusqlite::params;
+    use serde_json::json;
+
+    #[test]
+    fn admission_and_history_share_one_snapshot_during_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.db");
+        let mut read = Connection::open(&path).unwrap();
+        read.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE events(sequence INTEGER PRIMARY KEY, session_id TEXT, event_id TEXT, timestamp TEXT, event_json TEXT); CREATE TABLE occurrences(snapshot TEXT,line INTEGER,event_sequence INTEGER); CREATE TABLE snapshots(digest TEXT); PRAGMA user_version=1;").unwrap();
+        let event = |id: &str| {
+            json!({"id":id,"timestamp":"2026-01-01","kind":"message","role":"user","origin":"user","content":[],"record":{}}).to_string()
+        };
+        read.execute(
+            "INSERT INTO events(session_id,event_id,timestamp,event_json) VALUES('s','one','1',?1)",
+            params![event("one")],
+        )
+        .unwrap();
+        let tx = read.transaction().unwrap();
+        let count: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM events WHERE session_id='s'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        let writer = Connection::open(&path).unwrap();
+        writer.execute("INSERT INTO events(session_id,event_id,timestamp,event_json) VALUES('s','two','2',?1)", params![event("two")]).unwrap();
+        assert_eq!(history_in(&tx, "s").unwrap().entries.len(), 1);
+        drop(tx);
+        assert_eq!(history_in(&read, "s").unwrap().entries.len(), 2);
+    }
 }

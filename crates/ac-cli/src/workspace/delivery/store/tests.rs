@@ -61,7 +61,7 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
 fn an_unread_row_whose_latest_amendment_cannot_be_read_fails_instead_of_typing_the_original() {
     let db = Connection::open_in_memory().unwrap();
     let read = |latest: &str| {
-        let row = format!("SELECT 'm','digest','a','at','codex','{{}}','Original',1,0,{latest}");
+        let row = format!("SELECT 'm','digest','a','at','codex','{{}}','Original',1,0,{latest},0");
         db.query_row(&row, [], Unread::read)
             .map(|unread| unread.body)
     };

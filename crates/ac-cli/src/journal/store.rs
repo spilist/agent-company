@@ -55,6 +55,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/report_anchor.sql"),
             include_str!("../workspace/wiki_dismiss.sql"),
             include_str!("../workspace/promise_outcome.sql"),
+            include_str!("../workspace/amend_search.sql"),
         ],
     )
 }

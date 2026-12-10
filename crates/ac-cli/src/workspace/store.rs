@@ -29,6 +29,15 @@ pub fn initialize(root: &Path) -> Result<()> {
 }
 
 pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
+    apply_with_capture(root, request, boundary, None)
+}
+
+pub(super) fn apply_with_capture(
+    root: &Path,
+    request: &Request,
+    boundary: &str,
+    capture: Option<&Capture>,
+) -> Result<Value> {
     if matches!(request.command, Command::AttestSource { .. })
         && boundary != "authenticated_workspace"
     {
@@ -36,7 +45,29 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
-    let mut db = storage::database(&root.join("journal.sqlite3"))?;
+    // Archive before taking the journal writer lock. Retries of an already-recorded key skip
+    // capture; two concurrent first attempts can leave an unused archive but only one receipt.
+    let database_path = root.join("journal.sqlite3");
+    let already_recorded = storage::read_database(&database_path)
+        .ok()
+        .and_then(|db| {
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+                [&request.key],
+                |r| r.get::<_, bool>(0),
+            )
+            .ok()
+        })
+        .unwrap_or(false);
+    let prepared = if !already_recorded
+        && boundary == "authenticated_workspace"
+        && matches!(request.command, Command::Open { .. })
+    {
+        capture.and_then(|c| super::source_capture::prepare(root, &request.actor, c).ok())
+    } else {
+        None
+    };
+    let mut db = storage::database(&database_path)?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     let encoded = serde_json::to_string(request)?;
@@ -58,9 +89,25 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
+    // A rebind during archival invalidates the observation before it can be associated.
+    let context = prepared.filter(|c| {
+        super::lifecycle::main_session(&tx)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some(&request.actor)
+            && super::store::load_session(&tx, &request.actor)
+                .is_ok_and(|s| s.engine == "claude" && s.provider_session == c.session)
+    });
     let result = operations::execute(&tx, root, request, &at)?;
     super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
+    if matches!(request.command, Command::Open { .. }) {
+        receipt["work_source"] = context.map_or_else(
+            || json!({"state":"unknown", "reason":"No verified terminal source context"}),
+            |c| c.projection,
+        );
+    }
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);
     }
@@ -205,7 +252,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
-    let work_sources = super::work_sources::project(&tx, &interpretations)?;
+    let mut work_sources = super::work_sources::project(&tx, &interpretations)?;
+    work_sources.extend(super::source_capture::project(&tx, &threads)?);
     let delivery = super::delivery::project(&tx, session)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(

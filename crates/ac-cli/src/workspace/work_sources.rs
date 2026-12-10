@@ -14,7 +14,7 @@ pub fn project(db: &Connection, interpretations: &[Value]) -> Result<Vec<Value>>
         .collect()
 }
 
-fn one(db: &Connection, work: &Value) -> Result<Value> {
+pub(crate) fn one(db: &Connection, work: &Value) -> Result<Value> {
     let (Some(task), Some(thread), Some(at), Some(count), Some(digest)) = (
         work["object"].as_str(),
         work["thread"].as_str(),
@@ -74,7 +74,10 @@ fn one(db: &Connection, work: &Value) -> Result<Value> {
     if !super::generated::historical_source_known(count_matches, last_matches, digest_matches) {
         return Ok(unknown());
     }
-    Ok(json!({"task":task,"thread":thread,"state":"verified","messages":messages}))
+    let corrections = super::delivery::linked::current(db, work)?;
+    Ok(
+        json!({"task":task,"thread":thread,"state":"verified","messages":messages,"corrections":corrections}),
+    )
 }
 
 #[cfg(test)]

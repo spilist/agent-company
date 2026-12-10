@@ -11,6 +11,8 @@ pub struct Statement {
     pub time: String,
     pub event: String,
     pub text: String,
+    #[serde(skip)]
+    pub snapshot: Option<String>,
 }
 
 fn text(event: &Event) -> String {
@@ -33,10 +35,29 @@ pub struct Found {
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
 pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
     let conversation = history(root, session, None)?;
+    attribute(conversation, deliveries, session, sender)
+}
+
+/// Attribute the same archive snapshot the caller admitted under its read transaction.
+pub(crate) fn statements_in(
+    db: &rusqlite::Connection,
+    deliveries: &Path,
+    session: &str,
+    sender: Sender,
+) -> Result<Found> {
+    let conversation = super::reader::history_in(db, session)?;
+    attribute(conversation, deliveries, session, sender)
+}
+
+fn attribute(
+    conversation: super::Conversation,
+    deliveries: &Path,
+    session: &str,
+    sender: Sender,
+) -> Result<Found> {
     let user = |entry: &&super::Entry| entry.event.role == "user" && entry.event.kind == "message";
     let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
-    let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
-    let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
+    let texts: Vec<String> = entries.iter().map(|entry| text(&entry.event)).collect();
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = entries
         .iter()
@@ -66,13 +87,18 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
         .collect();
     let statements = attribute_all(&rows)
         .into_iter()
-        .zip(events)
+        .zip(entries)
         .zip(texts)
         .filter(|((attributed, _), _)| *attributed == sender)
-        .map(|((_, event), text)| Statement {
-            time: event.timestamp.clone(),
-            event: event.id.clone(),
+        .map(|((_, entry), text)| Statement {
+            time: entry.event.timestamp.clone(),
+            event: entry.event.id.clone(),
             text,
+            snapshot: entry
+                .sources
+                .iter()
+                .find(|s| s.agent.is_some())
+                .map(|s| s.snapshot.clone()),
         })
         .collect();
     Ok(Found {

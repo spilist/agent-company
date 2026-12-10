@@ -961,11 +961,9 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert!(!refused.status.success());
     assert_eq!(w.show()["comments"], json!([]));
 }
-
 mod reply_command;
-#[path = "command_test/upgrade_test.rs"]
-mod upgrade_test;
-
+#[path = "command_test/source_capture_test.rs"]
+mod source_capture_test;
 #[path = "command_test/terminal.rs"]
 mod terminal;
 #[path = "command_test/wiki_completion.rs"]
@@ -973,3 +971,6 @@ mod wiki_completion;
 
 #[path = "command_test/look.rs"]
 mod look;
+
+#[path = "command_test/upgrade_test.rs"]
+mod upgrade_test;

@@ -21,6 +21,7 @@ pub(crate) use ac_agents::{citable, record as decode_record};
 pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
+pub(crate) use statements::statements_in;
 pub use statements::{Statement, statements};
 pub use store::{import, select};
 pub use view::markdown;
