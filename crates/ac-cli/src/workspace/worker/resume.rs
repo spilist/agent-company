@@ -103,6 +103,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     let view = client::json_call(endpoint, key, "state", None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
     let active = held()?;
+    let mut problems = Vec::new();
     // Follow resumed workers at every phase, and finish the waiting worker before replacement.
     for (owner, task) in &active {
         let Some(task) = task else { continue };
@@ -120,12 +121,22 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             })
             .is_some_and(|s| s["owner"] == *owner);
         if is_auto || waiting_owner {
-            pass(
+            let outcome = pass(
                 store,
                 endpoint,
                 key.to_str().ok_or("Invalid credential path")?,
                 owner,
-            )?;
+            );
+            match outcome {
+                Ok(standing) if standing["act"] == "look" => problems.push(format!(
+                    "{owner}: {}",
+                    standing["says"]
+                        .as_str()
+                        .unwrap_or("worker needs attention")
+                )),
+                Ok(_) => (),
+                Err(error) => problems.push(format!("{owner}: {error}")),
+            }
         }
     }
     let active = held()?;
@@ -148,14 +159,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             .is_some_and(|s| s.iter().any(|s| s["id"] == name));
         let waiting = task["state"]["phase"] == "waiting";
         let repair = task["state"]["phase"] == "reported";
-        let commit = if repair {
-            task["reports"]
-                .as_array()
-                .and_then(|reports| reports.iter().find(|r| r["id"] == report))
-                .and_then(|r| r["commit"].as_str())
-        } else {
-            None
-        };
+        let commit = task["reports"]
+            .as_array()
+            .and_then(|reports| reports.iter().find(|r| r["id"] == report))
+            .and_then(|r| r["commit"].as_str());
         let eligible = waiting || (repair && commit.is_some());
         let message = if eligible {
             newer(&db, id, report, &main, repair)?
@@ -172,7 +179,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 || old_owner == Some(owner)
         });
         if generated::resume(eligible, message.is_some(), any_held, registered) {
-            start(
+            match start(
                 store,
                 endpoint,
                 [
@@ -183,9 +190,14 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                     target,
                 ],
                 message.as_deref().map(|trigger| (report, trigger, commit)),
-            )?;
-            break;
+            ) {
+                Ok(_) => break,
+                Err(error) => problems.push(format!("{id}: {error}")),
+            }
         }
+    }
+    if !problems.is_empty() {
+        return Err(format!("Worker supervisor needs attention: {}", problems.join("; ")).into());
     }
     Ok(Some(Duration::from_secs(2)))
 }

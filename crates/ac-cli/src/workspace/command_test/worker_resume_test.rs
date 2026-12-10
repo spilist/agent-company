@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn waiting_answer_starts_a_numbered_worker_automatically() {
+fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, vec![]);
     w.start();
@@ -12,6 +12,26 @@ fn waiting_answer_starts_a_numbered_worker_automatically() {
     git(
         &project,
         &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
+    let original = Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let checkpoint = String::from_utf8(original.stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    git(
+        &project,
+        &[
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "--message",
+            "Advanced main",
+        ],
     );
     std::fs::write(
         root.join("repositories.json"),
@@ -61,10 +81,33 @@ fn waiting_answer_starts_a_numbered_worker_automatically() {
         "old-worker",
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":checkpoint}));
     w.stop();
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(b"unrelated")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let broken = format!("ar-{}-1", &hash[..16]);
+    let claim = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "claim"])
+        .arg(&project)
+        .arg(&broken)
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "5")
+        .output()
+        .unwrap();
+    assert!(claim.status.success());
+    let files = root.join("slots/1/tree/.worker");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join(".gitignore"), "*\n").unwrap();
+    std::fs::write(
+        files.join("worker.json"),
+        json!({"task":"unrelated","agent":"codex","request":"broken"}).to_string(),
+    )
+    .unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let cwd = root.join("slots/1");
+    let cwd = root.join("slots/2");
     stand.set(vec![pane(
         "%5",
         "shell",
@@ -91,8 +134,16 @@ fn waiting_answer_starts_a_numbered_worker_automatically() {
         created["sent"]["cwd"]
             .as_str()
             .unwrap()
-            .ends_with("/slots/1")
+            .ends_with("/slots/2")
     );
+    assert_eq!(record["resume_commit"], checkpoint);
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(root.join("slots/2/tree"))
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), checkpoint);
     let entered = until("automatic worker entry", || {
         stand.posts(200).into_iter().find(|p| {
             p["text"]
@@ -101,11 +152,65 @@ fn waiting_answer_starts_a_numbered_worker_automatically() {
         })
     });
     assert!(entered["text"].as_str().unwrap().ends_with("-2"));
+    let name = entered["text"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_owned();
+    let worker_files = root.join("slots/2/tree/.worker");
+    std::fs::write(worker_files.join("agent"), "123").unwrap();
+    stand.set(vec![pane(
+        "%5",
+        "codex",
+        "native-resumed",
+        "running",
+        json!({"pid":123,"started":6,"cwd":root.join("slots/2"),"task":{"finished_at":null}}),
+    )]);
+    until("resumed worker registration", || {
+        w.credential(&name).exists().then_some(())
+    });
+    let assigned = w.show();
+    let task = assigned["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == TASK)
+        .unwrap();
+    assert_eq!(task["state"]["phase"], "ready");
+    w.apply(
+        "resumed-take",
+        &name,
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    let resumed = w.show();
+    let task = resumed["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == TASK)
+        .unwrap();
+    assert_eq!(task["state"]["phase"], "running");
+    assert_eq!(task["state"]["generation"], 2);
+    assert_eq!(
+        task["sorties"].as_array().unwrap().last().unwrap()["owner"],
+        name
+    );
     assert_eq!(stand.posts(201).len(), 1);
 }
 
 #[test]
 fn reported_conflict_restarts_the_exact_reported_commit() {
+    reported_failure_restarts(true);
+}
+
+#[test]
+fn reported_ci_failure_restarts_the_exact_reported_commit() {
+    reported_failure_restarts(false);
+}
+
+fn reported_failure_restarts(conflict: bool) {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, vec![]);
     w.start();
@@ -192,7 +297,11 @@ fn reported_conflict_restarts_the_exact_reported_commit() {
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let provider = root.join("repair-provider");
-    std::fs::write(&provider, "#!/usr/bin/env python3\nimport sys,json\nr=json.load(sys.stdin)\nprint(json.dumps({'exists':True,'head':r['work']['commit'],'base':'b'*40,'tested_head':None,'tested_base':None,'tested_merge':None,'ci':None,'conflict':True,'merged_commit':None,'installed_commit':None}))\n").unwrap();
+    let mode = if conflict { "True" } else { "False" };
+    let script = format!(
+        "#!/usr/bin/env python3\nimport sys,json\nr=json.load(sys.stdin)\nc={mode}\nh=r['work']['commit']\nprint(json.dumps({{'exists':True,'head':h,'base':'b'*40,'tested_head':None if c else h,'tested_base':None if c else 'b'*40,'tested_merge':None if c else 'c'*40,'ci':None if c else 'failure','conflict':c,'merged_commit':None,'installed_commit':None}}))\n"
+    );
+    std::fs::write(&provider, script).unwrap();
     std::fs::set_permissions(&provider, PermissionsExt::from_mode(0o755)).unwrap();
     let cwd = root.join("slots/1");
     stand.set(vec![pane(

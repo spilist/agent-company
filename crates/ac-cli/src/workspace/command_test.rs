@@ -771,6 +771,8 @@ mod migration;
 #[path = "command_test/delivery.rs"]
 mod delivery;
 
+#[path = "command_test/builtin_github_test.rs"]
+mod builtin_github_test;
 #[path = "command_test/landing.rs"]
 mod landing;
 

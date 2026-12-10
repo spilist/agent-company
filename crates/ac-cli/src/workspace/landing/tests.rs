@@ -48,7 +48,7 @@ fn opens_tests_exact_integration_then_merges_and_installs() {
     let provider = provider(dir.path());
     for expected in ["open", "merge", "install", "done"] {
         assert_eq!(
-            pass(dir.path(), &provider, &work()).unwrap()["action"],
+            pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
             expected
         );
     }
@@ -61,27 +61,127 @@ fn opens_tests_exact_integration_then_merges_and_installs() {
 fn stale_ci_waits_and_current_failure_requests_rework() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work()).unwrap();
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
     let path = dir.path().join("state");
     let mut state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     state["tested_base"] = json!(HEAD);
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
     assert_eq!(
-        pass(dir.path(), &provider, &work()).unwrap()["action"],
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
         "wait"
     );
     state["tested_base"] = json!(BASE);
     state["ci"] = json!("failure");
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
     assert_eq!(
-        pass(dir.path(), &provider, &work()).unwrap()["action"],
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
         "retry"
     );
     state["ci"] = json!("pending");
     state["conflict"] = json!(true);
     fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
     assert_eq!(
-        pass(dir.path(), &provider, &work()).unwrap()["action"],
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
         "retry"
+    );
+}
+
+#[test]
+fn lost_merge_response_recovers_by_observing_the_committed_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = provider(dir.path());
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
+    let script = fs::read_to_string(&provider).unwrap().replace(
+        " s[\"merged_commit\"]=s[\"tested_merge\"]\n",
+        " s[\"merged_commit\"]=s[\"tested_merge\"]\n p.write_text(json.dumps(s)); sys.exit(1)\n",
+    );
+    fs::write(&provider, script).unwrap();
+    assert!(pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).is_err());
+    assert_eq!(
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+        "install"
+    );
+    assert_eq!(
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+        "done"
+    );
+}
+
+#[test]
+fn base_movement_at_merge_is_refused_and_ci_becomes_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = provider(dir.path());
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
+    let script = fs::read_to_string(&provider).unwrap().replace(
+        "elif op==\"merge\":\n",
+        "elif op==\"merge\":\n s[\"base\"]=\"4\"*40\n p.write_text(json.dumps(s))\n",
+    );
+    fs::write(&provider, script).unwrap();
+    assert!(pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).is_err());
+    assert_eq!(
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+        "wait"
+    );
+}
+
+#[test]
+fn unprotected_external_queue_activity_is_not_adopted() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    for state in ["queued", "merged", "failed"] {
+        let observation = json!({"mode":"queue","exists":true,"head":HEAD,"base":BASE,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":if state=="merged" {Some(CANDIDATE)} else {None},"installed_commit":null,"queue_policy_verified":true,"queue_state":state,"merged_commit_checks_verified":true});
+        fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf '%s' '{}'\n", observation),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(pass(dir.path(), &script, &work(), None, false).is_err());
+    }
+}
+
+#[test]
+fn positively_observed_conflict_before_enqueue_requests_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let observation = json!({"mode":"queue","exists":true,"head":HEAD,"base":BASE,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":true,"merged_commit":null,"installed_commit":null,"queue_policy_verified":true,"queue_state":"failed","merged_commit_checks_verified":false});
+    fs::write(
+        &script,
+        format!("#!/bin/sh\nprintf '%s' '{}'\n", observation),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        pass(dir.path(), &script, &work(), None, false).unwrap()["action"],
+        "retry"
+    );
+}
+
+#[test]
+fn timed_out_provider_kills_descendant_before_delayed_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let effect = dir.path().join("effect");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n(sleep 1; printf x > '{}') &\nwait\n",
+            effect.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        bounded_for(
+            Command::new(script),
+            b"",
+            std::time::Duration::from_millis(200)
+        )
+        .is_err()
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert!(
+        !effect.exists(),
+        "nested child performed an effect after timeout"
     );
 }

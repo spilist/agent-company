@@ -41,6 +41,17 @@ pub fn job(checkout: &Path, commit: &str, make: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Recheck the durable report fence at the actual job boundary. Database triggers keep the
+/// task and its mission unchanged until the supervisor confirms installation.
+pub fn fenced_job(store: &Path, checkout: &Path, commit: &str, make: &Path) -> Result<()> {
+    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+    let count: i64 = db.query_row("SELECT COUNT(*) FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0))?;
+    if count != 1 {
+        return Err("Installer has no current fenced report".into());
+    }
+    job(checkout, commit, make)
+}
+
 /// Reserve once before invoking systemd-run. A lost response or manager restart is uncertain and
 /// is never retried automatically. The service name deliberately avoids agent-company-*.
 pub fn launch(
@@ -68,7 +79,8 @@ pub fn launch(
     reservation.write_all(serde_json::to_string(&record)?.as_bytes())?;
     reservation.sync_all()?;
     std::fs::File::open(store)?.sync_all()?;
-    let status = Command::new(systemd_run)
+    let mut command = Command::new(systemd_run);
+    command
         .args(["--user", "--property=RemainAfterExit=yes"])
         .arg(format!("--unit={unit}"))
         .arg(format!(
@@ -77,15 +89,13 @@ pub fn launch(
         ))
         .arg(ac)
         .args(["workspace", "landing-install-job"])
+        .arg(store)
         .arg(&checkout)
-        .arg(commit)
-        .status()?;
-    if !status.success() {
-        return Err(
-            "Installer launch outcome is unknown; inspect its reservation and unit before retrying"
-                .into(),
-        );
-    }
+        .arg(commit);
+    super::bounded(command, b"").map_err(
+        |_| "Installer launch outcome is unknown; inspect its reservation and unit before retrying",
+    )?;
+
     Ok(unit)
 }
 
@@ -103,24 +113,25 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     if !unit.starts_with("ac-landing-") || !unit[11..].bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid installer unit".into());
     }
-    let output = Command::new(systemctl)
-        .args([
-            "--user",
-            "show",
-            "--property=LoadState",
-            "--property=ActiveState",
-            "--property=Result",
-            "--property=ExecMainStatus",
-            unit,
-        ])
-        .output()?;
-    if !output.status.success() {
+    let mut command = Command::new(systemctl);
+    command.args([
+        "--user",
+        "show",
+        "--property=LoadState",
+        "--property=ActiveState",
+        "--property=SubState",
+        "--property=Result",
+        "--property=ExecMainStatus",
+        unit,
+    ]);
+    let Ok(bytes) = super::bounded(command, b"") else {
         return Ok(serde_json::json!({"status":"unknown", "unit":unit}));
-    }
-    let text = String::from_utf8(output.stdout)?;
+    };
+    let text = String::from_utf8(bytes)?;
     let field = |name: &str| text.lines().find_map(|line| line.strip_prefix(name));
     let done = field("LoadState=") == Some("loaded")
         && field("ActiveState=") == Some("active")
+        && field("SubState=") == Some("exited")
         && field("Result=") == Some("success")
         && field("ExecMainStatus=") == Some("0");
     let installed = std::fs::read_to_string(store.join("runtime/current/revision"))
@@ -140,6 +151,31 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn timed_out_unit_command_keeps_the_reservation_and_returns() {
+        let temp = tempfile::tempdir().unwrap();
+        let runner = temp.path().join("slow-systemd");
+        fs::write(&runner, "#!/bin/sh\nsleep 10 &\nwait\n").unwrap();
+        fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+        let start = std::time::Instant::now();
+        assert!(
+            launch(
+                temp.path(),
+                "slow",
+                temp.path(),
+                &"1".repeat(40),
+                Path::new("/fake/ac"),
+                &runner
+            )
+            .is_err()
+        );
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert!(temp.path().join("landing-install.json").exists());
+        let start = std::time::Instant::now();
+        assert_eq!(status(temp.path(), &runner).unwrap()["status"], "unknown");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     #[test]
     fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {

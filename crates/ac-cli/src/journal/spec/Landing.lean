@@ -3,8 +3,21 @@ import Translate
 
 namespace AcLanding
 
-/-- One observation of a report's pull request. A matching observation ties its head to the
-reported commit. A tested observation ties successful CI to that head and the current base. -/
+/-- Identity and CI checks are separated so translated sample products remain bounded. -/
+def headMatches (reported : String) (head : Option String) : Bool := head == some reported
+
+def currentTest (head base testedHead testedBase testedMerge : Option String) : Bool :=
+  !(head == none) && !(base == none) && !(testedMerge == none) &&
+    testedHead == head && testedBase == base
+
+def mergeProven (ci head testedHead testedBase testedMerge mergedCommit : Option String) : Bool :=
+  mergedCommit == none || (ci == some "success" && !(head == none) &&
+    testedHead == head && !(testedBase == none) && testedMerge == mergedCommit)
+
+def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
+  conflict || (current && ci == some "failure")
+def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
+
 structure Facts where
   present : Bool
   matching : Bool
@@ -15,10 +28,10 @@ structure Facts where
   deriving Repr, DecidableEq
 
 inductive Action where
-  | open | wait | retry | merge | install | done
+  | open | wait | retry | merge | enqueue | install | done
   deriving Repr, DecidableEq
 
-/-- Never merge unknown, stale, or failed CI; installation follows a confirmed merge. -/
+/-- CI facts refer to the observed current base and the exact report head. -/
 def action (f : Facts) : Action :=
   if !f.present then .open
   else if !f.matching then .wait
@@ -27,20 +40,104 @@ def action (f : Facts) : Action :=
   else if f.tested then .merge
   else .wait
 
+/-- Queue policy qualification is an observation of the protected remote configuration. -/
+def queueAction (present policy matching attempted : Bool) (state : Option String)
+    (merged verified installed : Bool) : Action :=
+  if !present then (if attempted then .wait else .open)
+  else if !policy || !matching then .wait
+  else if state == some "unqueued" then (if attempted then .wait else .enqueue)
+  else if state == some "failed" then .retry
+  else if state == some "merged" && merged && verified then
+    if installed then .done else .install
+  else .wait
+
+def queueUnprotected (state : Option String) (attempted fenced conflict : Bool) : Bool :=
+  (state == some "queued" || state == some "merged" || state == some "failed") &&
+    (!attempted || !fenced) && !(state == some "failed" && conflict && !attempted && !fenced)
+
+def releaseFence (queue merged : Bool) (a : Action) : Bool :=
+  a == .done || a == .retry || (a == .wait && !queue && !merged)
+
+/-- The transport supplies raw policy values; missing or malformed fields never qualify. -/
+def queueSettings (grouping method : Option String) (minEntries maxEntries : Option Nat) : Bool :=
+  grouping == some "ALLGREEN" && method == some "MERGE" &&
+    minEntries == some 1 && maxEntries == some 1
+
+def qualifiedPolicy (valid : Bool) (queueCount : Nat) (active noBypass settings required : Bool) : Bool :=
+  valid && queueCount == 1 && active && noBypass && settings && required
+
+def contextValid (context : String) : Bool := !(context == "")
+
+def matchesCheck (requiredContext : String) (requiredApp : Option Nat)
+    (context : String) (app : Option Nat) : Bool :=
+  requiredContext == context && (requiredApp == none || requiredApp == app)
+
+def successfulCheck (legacy : Bool) (state conclusion : Option String) : Bool :=
+  if legacy then state == some "success"
+  else state == some "completed" && conclusion == some "success"
+
+inductive RowResult where
+  | unrelated | passed | failed
+  deriving Repr, DecidableEq
+
+def rowResult (matched success : Bool) : RowResult :=
+  if !matched then .unrelated else if success then .passed else .failed
+
+def requiredCheckPasses (rows : List RowResult) : Bool :=
+  !(rows.all (fun row => !(row == .passed))) && rows.all (fun row => !(row == .failed))
+
+def allChecksPass (checks : List Bool) : Bool := !checks.isEmpty && checks.all (fun ok => ok)
+
+theorem no_checks_cannot_authorize : allChecksPass [] = false := by rfl
+
+theorem no_rows_cannot_satisfy_check : requiredCheckPasses [] = false := by rfl
+
+theorem attempted_queue_never_reopens_or_reenqueues (present policy matching : Bool)
+    (state : Option String) (merged verified installed : Bool) :
+    queueAction present policy matching true state merged verified installed ≠ .open ∧
+    queueAction present policy matching true state merged verified installed ≠ .enqueue := by
+  simp [queueAction]
+  repeat' (first | split | simp_all)
+
+theorem uncertain_queue_wait_keeps_fence (merged : Bool) :
+    releaseFence true merged .wait = false := by cases merged <;> rfl
+
+theorem queued_without_fence_is_unprotected (attempted conflict : Bool) :
+    queueUnprotected (some "queued") attempted false conflict = true := by
+  cases attempted <;> cases conflict <;> rfl
+
+theorem missing_base_cannot_prove_current_test (head testedHead testedBase testedMerge : Option String) :
+    currentTest head none testedHead testedBase testedMerge = false := by simp [currentTest]
+
+theorem unqualified_policy_cannot_authorize (count : Nat) (active noBypass settings required : Bool) :
+    qualifiedPolicy false count active noBypass settings required = false := by simp [qualifiedPolicy]
+
 theorem merge_requires_matching_success (f : Facts) (h : action f = .merge) :
     f.present = true ∧ f.matching = true ∧ f.failed = false ∧ f.tested = true ∧ f.merged = false := by
   obtain ⟨e, m, f, t, g, i⟩ := f
   cases e <;> cases m <;> cases f <;> cases t <;> cases g <;> cases i <;> simp_all [action]
 
-theorem install_requires_confirmed_merge (f : Facts) (h : action f = .install) :
-    f.present = true ∧ f.matching = true ∧ f.merged = true ∧ f.installed = false := by
-  obtain ⟨e, m, f, t, g, i⟩ := f
-  cases e <;> cases m <;> cases f <;> cases t <;> cases g <;> cases i <;> simp_all [action]
-
 rust_module rules where
+  emit_fn headMatches
+  emit_fn currentTest
+  emit_fn mergeProven
+  emit_fn ciFailure
+  emit_fn ciSuccess
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn action
+  emit_fn queueAction
+  emit_fn queueUnprotected
+  emit_fn releaseFence
+  emit_fn queueSettings
+  emit_fn qualifiedPolicy
+  emit_fn contextValid
+  emit_fn matchesCheck
+  emit_fn successfulCheck
+  emit_type RowResult
+  emit_fn rowResult
+  emit_fn requiredCheckPasses
+  emit_fn allChecksPass
 
 def rustSource : String := "// Generated from journal/spec/Landing.lean.\n" ++ rules.rust
 end AcLanding

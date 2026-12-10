@@ -1,0 +1,390 @@
+//! Exact-report GitHub branch and pull-request publication. The caller serializes each report's
+//! publication and retains its reservation across uncertain outcomes.
+use super::{Result, bounded_nested, oid};
+use serde_json::{Value, json};
+use std::{fs, io::Write, path::Path, process::Command};
+
+fn repository(repo: &str) -> Result<(&str, &str)> {
+    let mut parts = repo.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let name = parts.next().unwrap_or_default();
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    if !valid(owner) || !valid(name) || parts.next().is_some() {
+        return Err("GitHub repository must be OWNER/REPOSITORY".into());
+    }
+    Ok((owner, name))
+}
+
+fn run(executable: &Path, checkout: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
+    let mut cmd = Command::new(executable);
+    cmd.current_dir(checkout)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(args);
+    bounded_nested(cmd, input, std::time::Duration::from_secs(15))
+}
+
+pub fn branch(report: &str) -> Result<String> {
+    crate::journal::store::validate_key(report)?;
+    Ok(format!(
+        "ac-report-{}",
+        &crate::storage::digest(report.as_bytes())[..32]
+    ))
+}
+
+fn remote_matches(url: &str, repo: &str) -> bool {
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    url == format!("https://github.com/{repo}")
+        || url == format!("git@github.com:{repo}")
+        || url == format!("ssh://git@github.com/{repo}")
+}
+
+pub(super) fn verify_remote(git: &Path, checkout: &Path, repo: &str) -> Result<()> {
+    for args in [
+        &["remote", "get-url", "--all", "origin"][..],
+        &["remote", "get-url", "--push", "--all", "origin"][..],
+    ] {
+        let output = String::from_utf8(run(git, checkout, args, &[])?)?;
+        let urls: Vec<_> = output.lines().collect();
+        if urls.len() != 1 || !remote_matches(urls[0], repo) {
+            return Err(
+                "Checkout origin must have exactly one matching GitHub fetch and push URL".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
+    (pr["state"] == "open"
+        || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
+        && pr["head"]["ref"] == branch
+        && pr["head"]["sha"] == commit
+        && pr["head"]["repo"]["full_name"] == repo
+        && pr["base"]["ref"] == "main"
+        && pr["base"]["repo"]["full_name"] == repo
+        && pr["number"].as_u64().is_some_and(|n| n > 0)
+        && pr["node_id"].as_str().is_some_and(|id| !id.is_empty())
+}
+
+/// Clear a creation reservation only after observing the exact open or merged PR.
+pub fn confirm_observed(
+    store: &Path,
+    repo: &str,
+    report: &str,
+    commit: &str,
+    pr: &Value,
+) -> Result<()> {
+    if !pull_valid(pr, repo, &branch(report)?, commit) {
+        return Err("Cannot reconcile a PR creation with a different pull request".into());
+    }
+    let marker_path = store.join("landing-github-pr-create.json");
+    if !marker_path.exists() {
+        return Ok(());
+    }
+    let recorded: Value = serde_json::from_slice(&fs::read(&marker_path)?)?;
+    if recorded != json!({"repo": repo, "report": report, "commit": commit}) {
+        return Err("Another PR creation attempt requires reconciliation".into());
+    }
+    fs::remove_file(marker_path)?;
+    fs::File::open(store)?.sync_all()?;
+    Ok(())
+}
+
+/// Read an existing open or merged PR, refusing an ambiguous or closed-unmerged result.
+pub fn lookup(
+    repo: &str,
+    report: &str,
+    commit: &str,
+    checkout: &Path,
+    gh: &Path,
+) -> Result<Option<Value>> {
+    let (owner, _) = repository(repo)?;
+    if !oid(commit) {
+        return Err("Publication requires a full lowercase commit ID".into());
+    }
+    let branch = branch(report)?;
+    let path =
+        format!("repos/{repo}/pulls?state=all&head={owner}%3A{branch}&base=main&per_page=100");
+    let pulls: Value = serde_json::from_slice(&run(
+        gh,
+        checkout,
+        &["api", "--hostname", "github.com", "--method", "GET", &path],
+        &[],
+    )?)?;
+    let pulls = pulls
+        .as_array()
+        .ok_or("Invalid GitHub pull request listing")?;
+    if pulls.len() >= 100 {
+        return Err("Pull request listing is incomplete".into());
+    }
+    if pulls.len() > 1 {
+        return Err(
+            "Multiple pull requests use this report branch; reconcile before continuing".into(),
+        );
+    }
+    if let Some(pr) = pulls.first() {
+        if !pull_valid(pr, repo, &branch, commit) {
+            return Err("Existing pull request does not match report, head and base, or was closed without merging".into());
+        }
+        return Ok(Some(pr.clone()));
+    }
+    Ok(None)
+}
+
+/// Returns a validated PR after observing it. None means an effect was attempted and a later
+/// observation must confirm it. A failed or timed-out remote operation has unknown outcome.
+pub fn publish(
+    repo: &str,
+    report: &str,
+    commit: &str,
+    checkout: &Path,
+    gh: &Path,
+    git: &Path,
+    store: &Path,
+) -> Result<Option<Value>> {
+    repository(repo)?;
+    if !oid(commit) {
+        return Err("Publication requires a full lowercase commit ID".into());
+    }
+    let checkout = checkout.canonicalize()?;
+    let branch = branch(report)?;
+    let reference = format!("refs/heads/{branch}");
+    let root = String::from_utf8(run(git, &checkout, &["rev-parse", "--show-toplevel"], &[])?)?;
+    if Path::new(root.trim()) != checkout {
+        return Err("Publication checkout must be a Git root".into());
+    }
+    verify_remote(git, &checkout, repo)?;
+    let marker_path = store.join("landing-github-pr-create.json");
+    let marker = json!({"repo": repo, "report": report, "commit": commit});
+    let pending = if marker_path.exists() {
+        let recorded: Value = serde_json::from_slice(&fs::read(&marker_path)?)?;
+        if recorded != marker {
+            return Err("Another PR creation attempt requires reconciliation".into());
+        }
+        true
+    } else {
+        false
+    };
+    if let Some(pr) = lookup(repo, report, commit, &checkout, gh)? {
+        confirm_observed(store, repo, report, commit, &pr)?;
+        return Ok(Some(pr));
+    }
+    if pending {
+        return Err(
+            "PR creation outcome remains unknown; wait for observation or reconcile it".into(),
+        );
+    }
+    let object = format!("{commit}^{{commit}}");
+    let resolved = String::from_utf8(run(
+        git,
+        &checkout,
+        &["rev-parse", "--verify", &object],
+        &[],
+    )?)?;
+    if resolved.trim() != commit {
+        return Err("Report commit is absent or does not resolve to itself".into());
+    }
+    let listed = String::from_utf8(run(
+        git,
+        &checkout,
+        &["ls-remote", "--heads", "origin", &reference],
+        &[],
+    )?)?;
+    if listed.is_empty() {
+        let lease = format!("--force-with-lease={reference}:");
+        let refspec = format!("{commit}:{reference}");
+        run(
+            git,
+            &checkout,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "push",
+                "--porcelain",
+                &lease,
+                "origin",
+                &refspec,
+            ],
+            &[],
+        )?;
+        return Ok(None);
+    }
+    if listed.trim() != format!("{commit}\t{reference}") {
+        return Err("Report branch exists at a different commit or listing is ambiguous".into());
+    }
+    let path = format!("repos/{repo}/pulls");
+    let body = serde_json::to_vec(
+        &json!({"title":format!("Integrate report {report}"),"head":branch,"base":"main","body":format!("Automated integration of report {report} at {commit}.")}),
+    )?;
+    // Reserve before the external effect. Even an empty/partial marker after a crash fails closed.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&marker_path)?;
+    file.write_all(serde_json::to_string(&marker)?.as_bytes())?;
+    file.sync_all()?;
+    fs::File::open(store)?.sync_all()?;
+    run(
+        gh,
+        &checkout,
+        &[
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "POST",
+            &path,
+            "--input",
+            "-",
+        ],
+        &body,
+    )?;
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    const COMMIT: &str = "1111111111111111111111111111111111111111";
+    fn script(path: &Path, body: &str) {
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn unknown_push_and_pr_creation_reobserve_without_duplicate_effects() {
+        let dir = tempfile::tempdir().unwrap();
+        let checkout = dir.path().canonicalize().unwrap();
+        let git = checkout.join("git");
+        let gh = checkout.join("gh");
+        let pushed = checkout.join("pushed");
+        let created = checkout.join("created");
+        let visible = checkout.join("visible");
+        let b = branch("report-1").unwrap();
+        script(
+            &git,
+            &format!(
+                r##"#!/usr/bin/env python3
+import pathlib,sys
+p=pathlib.Path({pushed:?}); args=sys.argv[1:]
+if args==['rev-parse','--show-toplevel']: print({root:?})
+elif args[:2]==['remote','get-url']: print('https://github.com/owner/repo.git')
+elif args[:2]==['rev-parse','--verify']: print('{commit}')
+elif args[:2]==['ls-remote','--heads']:
+ if p.exists(): print('{commit}\trefs/heads/{branch}')
+elif 'push' in args:
+ assert not p.exists(), 'duplicate push'
+ assert '--force-with-lease=refs/heads/{branch}:' in args
+ p.write_text('pushed'); sys.exit(1)
+else: raise Exception(args)
+"##,
+                pushed = pushed.to_string_lossy(),
+                root = checkout.to_string_lossy(),
+                commit = COMMIT,
+                branch = b
+            ),
+        );
+        script(
+            &gh,
+            &format!(
+                r##"#!/usr/bin/env python3
+import json,pathlib,sys
+p=pathlib.Path({created:?}); visible=pathlib.Path({visible:?}); args=sys.argv[1:]
+if 'GET' in args:
+ pr={{'number':1,'node_id':'PR_1','state':'open','head':{{'ref':'{branch}','sha':'{commit}','repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','repo':{{'full_name':'owner/repo'}}}}}}
+ print(json.dumps([pr] if p.exists() and visible.exists() else []))
+elif 'POST' in args:
+ assert not p.exists(), 'duplicate pull request'
+ req=json.load(sys.stdin); assert req['head']=='{branch}' and req['base']=='main'
+ p.write_text('created'); sys.exit(1)
+else: raise Exception(args)
+"##,
+                created = created.to_string_lossy(),
+                visible = visible.to_string_lossy(),
+                branch = b,
+                commit = COMMIT
+            ),
+        );
+        assert!(
+            publish(
+                "owner/repo",
+                "report-1",
+                COMMIT,
+                &checkout,
+                &gh,
+                &git,
+                &checkout
+            )
+            .is_err()
+        );
+        assert!(pushed.exists());
+        assert!(
+            publish(
+                "owner/repo",
+                "report-1",
+                COMMIT,
+                &checkout,
+                &gh,
+                &git,
+                &checkout
+            )
+            .is_err()
+        );
+        assert!(created.exists());
+        // GitHub may not yet list the PR despite having accepted the request: no second POST.
+        assert!(
+            publish(
+                "owner/repo",
+                "report-1",
+                COMMIT,
+                &checkout,
+                &gh,
+                &git,
+                &checkout
+            )
+            .is_err()
+        );
+        assert!(checkout.join("landing-github-pr-create.json").exists());
+        fs::write(visible, "visible").unwrap();
+        let pr = publish(
+            "owner/repo",
+            "report-1",
+            COMMIT,
+            &checkout,
+            &gh,
+            &git,
+            &checkout,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(pr["head"]["sha"], COMMIT);
+        assert!(!checkout.join("landing-github-pr-create.json").exists());
+    }
+
+    #[test]
+    fn matching_pr_requires_exact_head_base_and_repository() {
+        let branch = branch("report-1").unwrap();
+        let mut pr = json!({"number":1,"node_id":"PR_1","state":"open","head":{"ref":branch,"sha":COMMIT,"repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}});
+        assert!(pull_valid(&pr, "owner/repo", &branch, COMMIT));
+        pr["head"]["sha"] = json!("2".repeat(40));
+        assert!(!pull_valid(&pr, "owner/repo", &branch, COMMIT));
+        pr["head"]["sha"] = json!(COMMIT);
+        pr["base"]["repo"]["full_name"] = json!("other/repo");
+        assert!(!pull_valid(&pr, "owner/repo", &branch, COMMIT));
+        pr["base"]["repo"]["full_name"] = json!("owner/repo");
+        pr["state"] = json!("closed");
+        assert!(!pull_valid(&pr, "owner/repo", &branch, COMMIT));
+        pr["merged_at"] = json!("2026-12-10T00:00:00Z");
+        assert!(pull_valid(&pr, "owner/repo", &branch, COMMIT));
+        assert!(!remote_matches(
+            "https://evil.example/owner/repo.git",
+            "owner/repo"
+        ));
+    }
+}

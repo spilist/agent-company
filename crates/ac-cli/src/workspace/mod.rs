@@ -172,9 +172,13 @@ pub fn run(args: &[String]) -> Result<()> {
         ["watch", tail @ ..] => watch::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
-        ["landing-install-job", checkout, commit] => {
-            landing::installer::job(Path::new(checkout), commit, Path::new("make"))?
-        }
+        ["landing-github-provider"] => landing::github_provider::run()?,
+        ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
+            Path::new(store),
+            Path::new(checkout),
+            commit,
+            Path::new("make"),
+        )?,
         ["landing-install-start", store, report, checkout, commit] => {
             let unit = landing::installer::launch(
                 Path::new(store),

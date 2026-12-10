@@ -61,6 +61,37 @@ impl Workspace {
                 );
                 server.env("AC_LANDING_KEY", self.credential("worker-b"));
             }
+            if self.directory.path().join("builtin-landing").exists() {
+                let root = self.directory.path();
+                server.env("AC_LANDING_PROVIDER", "builtin:github");
+                server.env("AC_LANDING_KEY", self.credential("worker-b"));
+                server.env("AC_LANDING_GITHUB_REPO", "owner/repo");
+                server.env("AC_LANDING_GITHUB_CHECKOUT", root.join("builtin-checkout"));
+                server.env("AC_LANDING_GITHUB_GH", root.join("builtin-bin/gh"));
+                server.env("AC_LANDING_GITHUB_GIT", root.join("builtin-bin/git"));
+                server.env("AC_LANDING_MANAGED_INSTALL", "1");
+                server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
+                server.env("AC_LANDING_SYSTEMCTL", root.join("fake-systemctl"));
+                server.env("AC_STORE", &self.store);
+                server.env("AC_SLOTS", root.join("builtin-slots"));
+                server.env("AC_SLOT_COUNT", "5");
+                server.env("GIT_CONFIG_GLOBAL", "/dev/null");
+                server.env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        root.join("builtin-bin").display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                );
+                if root.join("builtin-resume").exists() {
+                    server.env("AC_WORKER_RESUME_KEY", self.credential("worker-b"));
+                    server.env("AC_WORKER_RESUME_TARGET", "%1");
+                    server.env("HOME", root);
+                    server.env("CODEX_HOME", root.join("codex-home"));
+                    server.env("AC_WORKER_AGENTS", root.join("agents.json"));
+                }
+            }
             if self.directory.path().join("managed-landing").exists() {
                 server.env("AC_LANDING_MANAGED_INSTALL", "1");
                 server.env(

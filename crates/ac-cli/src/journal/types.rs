@@ -68,6 +68,7 @@ pub enum Command {
         reason: String,
         resume_when: String,
         uncertain: bool,
+        commit: Option<String>,
     },
     Assess {
         task: String,

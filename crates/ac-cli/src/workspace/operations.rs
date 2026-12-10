@@ -298,6 +298,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             resume_when,
             uncertain,
+            commit,
         } => run(
             "",
             JournalCommand::Wait {
@@ -307,6 +308,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 reason: reason.clone(),
                 resume_when: resume_when.clone(),
                 uncertain: *uncertain,
+                commit: commit.clone(),
             },
         ),
         Command::Assess {

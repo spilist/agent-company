@@ -194,7 +194,7 @@ fn start(
         "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
     if let Some((report, _, Some(commit))) = resume {
-        prompt.push_str(&format!("This checkout starts at reported commit {commit} from {report}; read the task's repair instruction and retain that work.\n"));
+        prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
     }
     fs::write(files.join("prompt.txt"), prompt)?;
     let begun = begin(&json!(agent), &tree, &files)?;
