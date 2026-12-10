@@ -1,7 +1,7 @@
 {
   "ignores": [
     {
-      "family_id": "d561a798dc08507e",
+      "family_id": "835ad2cac8dc3efa",
       "reason": "The generated rules independently decide whether a commander promise is permitted and whether a worker CLI has quota and a matching login. Both happen to conjoin three Boolean facts; sharing their implementation would couple unrelated formal contracts and save no substantive source lines.",
       "owner": "Workspace contract maintainers"
     },
