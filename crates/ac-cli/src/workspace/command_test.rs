@@ -15,7 +15,6 @@ struct Workspace {
     endpoint: String,
     server: Option<Child>,
 }
-
 fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
     std::fs::write(
         log,
@@ -32,7 +31,6 @@ fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
     );
     result[0]["snapshot"].as_str().unwrap().to_owned()
 }
-
 #[test]
 fn authenticated_source_attestation_is_exact_idempotent_and_preserves_authority() {
     let mut w = Workspace::new();
@@ -133,7 +131,6 @@ fn authenticated_source_attestation_is_exact_idempotent_and_preserves_authority(
     );
     assert_eq!(w.show()["grants"], before["grants"]);
 }
-
 #[test]
 fn codex_source_attestation_checks_archive_identity_and_size_limit() {
     let w = Workspace::new();
@@ -1003,3 +1000,6 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
 mod reply_command;
 #[path = "command_test/upgrade_test.rs"]
 mod upgrade_test;
+
+#[path = "command_test/terminal.rs"]
+mod terminal;

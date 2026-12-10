@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Conversation from './Conversation.svelte';
+  import TerminalAction from './TerminalAction.svelte';
   import InputStatus from './InputStatus.svelte';
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import Composer from './Composer.svelte';
   import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, close, open, visit, here }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string } = $props();
+  let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, close, open, visit, here, root, token }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
@@ -29,6 +30,7 @@
   <header><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p><button class="close" aria-label="Close conversation" onclick={close}>×</button></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   <p class="owner">{thread.route_role === 'main' ? 'With main' : 'With'} · {actorName(data, thread.session)}{#if terminalLink(data, thread, here)}{' · '}<a href={terminalLink(data, thread, here)}>Open the terminal</a>{/if}</p>
+  <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="pane-body">
     {#if mode === 'conversation'}
