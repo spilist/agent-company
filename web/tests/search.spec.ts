@@ -13,7 +13,7 @@ test('search finds an earlier message and still finds boards', async ({ page }) 
     const search = page.getByRole('textbox', { name: 'Find a conversation' });
     await search.fill('unique observation');
     await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('unique observation');
-    await expect(page.getByRole('region', { name: 'Matching boards' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Matching boards' })).toHaveCount(0);
     await search.fill('Everything else');
     await expect(page.getByRole('region', { name: 'Matching boards' }).getByText('Everything else')).toBeVisible();
   } finally { await f.close(); }

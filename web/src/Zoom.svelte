@@ -28,15 +28,15 @@
       </div>
     {/each}
     {#if products.length}
-      <h2>Recent</h2>
+      <h2 class="secondary">Recent</h2>
       <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span>{product.text}</span></li>{/each}</ul>
     {/if}
   {/if}
   {#if board.kind === 'area'}
     <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
-    {#if board.readings.length}<h2>Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
+    {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  {#if drawn}<h2>Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
+  {#if drawn}<h2 class="primary">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
 </section>
 
 <style>
@@ -47,6 +47,8 @@
   .crumbs .sep { font-size: var(--fs-title); line-height: 1.3; color: var(--dim); }
   h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+  h2.secondary { margin-top: 12px; font-size: var(--fs-ui); color: var(--dim); border-bottom: none; padding-bottom: 0; }
+  h2.primary { font-size: var(--fs-read); font-weight: 700; }
   .work { margin: 12px 0 22px; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }
@@ -56,6 +58,6 @@
   .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .products li { overflow-wrap: anywhere; }
-  .products span { display: block; color: var(--dim); font-size: var(--fs-ui); max-height: 3em; overflow: hidden; }
+  .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .canvas { padding: 6px 0; }
 </style>
