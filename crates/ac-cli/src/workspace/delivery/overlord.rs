@@ -56,6 +56,17 @@ pub fn sidebar(base: &str) -> Result<Value> {
     read_sessions(base)
 }
 
+pub fn quotas(base: &str) -> Result<Value> {
+    let mut response = agent(2)
+        .get(format!("{base}/api/quotas"))
+        .header("x-overlord", "ac")
+        .call()?;
+    if !response.status().is_success() {
+        return Err(format!("overlord answered {}", response.status()).into());
+    }
+    Ok(response.body_mut().read_json()?)
+}
+
 pub fn muse_available(base: &str) -> Result<bool> {
     let mut response = agent(2)
         .get(format!("{base}/api/capabilities"))

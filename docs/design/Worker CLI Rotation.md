@@ -1,0 +1,38 @@
+---
+profile: design
+---
+
+Workers need a machine-local choice of CLI without asking main to pick one. The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) describes the launcher. This is an incremental implementation: it binds Codex and Claude to their quota accounts, but cannot yet select Muse or start OpenCode automatically. The completion condition remains unmet until those paths and real scheduled launches are qualified.
+
+## Existing practice
+
+The legacy `~/.cache/ceal-orchestration` carrier policy rotates configured carriers and keeps confirmed exhaustion separate from unknown observations. Overlord's `/api/quotas` already collects account observations; it returns its cached value immediately and refreshes asynchronously on demand. The worker launcher uses the local Overlord and a local work slot.
+
+## Comparison
+
+| Option | Capability and tradeoffs | Evidence |
+|---|---|---|
+| Machine configuration and Overlord quota | One account per supported CLI; a SQLite transaction serializes selection for starters sharing a store. Unknown quota cannot prove credit is available. | Worker rotation adapter and Overlord quota collector. |
+| Explicit agent on every start | Smallest change but shifts rotation and disabling to every caller. | Existing `ac worker start` interface. |
+| Legacy carrier policy | Established exhaustion handling, but operates its own carrier commands and state instead of the worker launcher and its account observations. | `design/carrier-policy.md` in the legacy runtime. |
+
+## Smaller alternative
+
+Round robin without quota or identity checks was considered; it would send work to exhausted accounts or attribute one account's observation to another login.
+
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Select the next enabled available entry, wrapping after the cursor | Lean | `Rotation.lean` holds the rule. | Generated rule comparison; singleton and two-entry proofs; worker adapter tests. |
+| Serialize cursor updates | TLA+ | `Rotation.tla` models cursor locking; SQLite supplies the implementation boundary. | Concurrent starters against a temporary database. |
+| Interpret quota data, freshness and account identity | Handwritten | JSON and provider files are external, and the upstream feed does not promise availability or freshness. The twenty-minute cutoff is a conservative operational assumption, not an upstream guarantee. | Adapter tests for unknown, exhausted, stale and mismatched data; login change before launch. |
+| Preserve selected login at entry | Handwritten | Operating-system process environment and provider login files are outside the model. A login can still change between the final check and the CLI opening its credentials. | Account binding and environment tests. |
+
+## Recommendation
+
+Use the local account IDs reported by Overlord for Codex and Claude, verify them against their login files, and fail closed on unknown quota. Configuration is read after the cursor lock is acquired; an operator edit during a start can race that start's already-read snapshot, while a later start reads the new configuration. A quota read after the collector has been idle can initially be stale; retry after Overlord refreshes. A separate Muse quota extension provides a local profile observation but does not establish account identity. OpenCode backed by a Codex account needs its own observer, launcher and account binding, and qualification on mc.
+
+## Acceptance
+
+On each machine, use its own configuration and launch workers without AGENT from both manual and scheduled callers. Observe alternating usable accounts, a skipped exhausted account, and a disabled CLI remaining unselected. Verify the CLI's actual login and exercise a restart and concurrent starts. The present unit and model checks do not establish those real-machine observations.
