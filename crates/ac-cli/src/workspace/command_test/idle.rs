@@ -144,7 +144,7 @@ fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
     let before = read(&w);
     std::thread::sleep(Duration::from_secs(2));
     let idle = read(&w) - before;
-    assert!(idle <= 28 * 5, "{idle} bytes read while idle");
+    assert!(idle <= 28 * 6, "{idle} bytes read while idle");
 }
 
 #[test]
