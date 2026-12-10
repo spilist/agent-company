@@ -51,7 +51,7 @@
       {#if board.kind !== 'area'}
         <ul class="notes" aria-label="Conversations">
           {#each notes(board) as thread (thread.id)}
-            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}<span class="t">{threadTitle(data, thread)}</span>{#if lastWords(data, thread)}{@const said = lastWords(data, thread)!}<span class="last">{said.who} · {stamp(said.at)}: {said.line}</span>{/if}{#if kept(thread.id)}<span aria-hidden="true"> · </span><span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</a></li>
+            <li><a class="note" class:needs={thread.status.needs_me} data-thread={thread.id} aria-label={`Open conversation: ${threadTitle(data, thread)}`} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{#if thread.status.needs_me}<span aria-hidden="true">● </span>{/if}<span class="t">{threadTitle(data, thread)}</span>{#if lastWords(data, thread)}{@const said = lastWords(data, thread)!}<span class="last">{said.who} · {stamp(said.at)}: {said.line}</span>{/if}<span class="kept-slot">{#if kept(thread.id)}<span class="kept">{kept(thread.id)} {written.toLowerCase()}</span>{/if}</span></a></li>
           {:else}<li class="line">No conversation yet.</li>{/each}
         </ul>
       {/if}
@@ -78,6 +78,7 @@
   .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
   .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
+  .kept-slot { display: block; height: 1.35em; }
   .note:hover { text-decoration: underline; }
   .t { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .last { display: block; margin-top: 2px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
