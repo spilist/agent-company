@@ -162,7 +162,7 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
             [&reply.recorded_at],
             |row| row.get(0),
         )?;
-        entries.push(json!({"thread": reply.thread, "body": reply.body,
+        entries.push(json!({"thread": reply.thread, "comment": reply.comment, "digest": reply.digest, "body": reply.body,
             "recorded_at": reply.recorded_at, "old": age.is_none_or(|age| age >= 180)}));
     }
     Ok(json!({"owed":entries}))
@@ -239,10 +239,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .iter()
             .map(|item| {
                 format!(
-                    "{}: {} — ac workspace reply {} TEXT (or use ac workspace show for the comment and digest required by resolve)",
+                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON)",
                     item["thread"].as_str().unwrap_or("?"),
                     item["body"].as_str().unwrap_or(""),
-                    item["thread"].as_str().unwrap_or("?")
+                    item["thread"].as_str().unwrap_or("?"),
+                    item["thread"].as_str().unwrap_or("?"),
+                    item["comment"].as_str().unwrap_or("?"),
+                    item["digest"].as_str().unwrap_or("?")
                 )
             })
             .collect::<Vec<_>>()

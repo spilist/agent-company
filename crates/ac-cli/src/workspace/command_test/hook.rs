@@ -225,7 +225,11 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");
-    assert!(blocked["reason"].as_str().unwrap().contains(&thread));
+    let message = blocked["reason"].as_str().unwrap();
+    assert!(message.contains(&thread));
+    let owed = &w.show()["owed_replies"][0];
+    assert!(message.contains(owed["comment"].as_str().unwrap()));
+    assert!(message.contains(owed["digest"].as_str().unwrap()));
     quiet(
         &w,
         "PreToolUse",
