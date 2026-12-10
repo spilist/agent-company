@@ -102,8 +102,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(
         1,
         state.root.clone(),
-        "settle occurrences",
-        super::duty::tick,
+        "settle occurrences and run due schedules",
+        move |store| {
+            let settled = super::duty::tick(store)?;
+            let due = super::schedule::tick(store)?;
+            match (settled, due) {
+                (None, _) | (_, None) => Ok(None),
+                (Some(settle), Some(run)) => Ok(Some(settle.min(run))),
+            }
+        },
     );
     every(
         5,

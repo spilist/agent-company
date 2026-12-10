@@ -18,11 +18,13 @@ SLOT_SPEC_DIR := crates/ac-cli/src/slots/spec
 SLOTSPEC := $(SLOT_SPEC_DIR)/.lake/build/bin/slotspec
 DUTY_SPEC_DIR := crates/ac-cli/src/workspace/duty/spec
 DUTYSPEC := $(DUTY_SPEC_DIR)/.lake/build/bin/dutyspec
+SCHEDULE_SPEC_DIR := crates/ac-cli/src/workspace/schedule/spec
+SCHEDULESPEC := $(SCHEDULE_SPEC_DIR)/.lake/build/bin/schedulespec
 # TLC reads the generated rule modules from the library folder only when the model path is absolute.
 TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser company-view web-verify model-check test journal-view workspace-view
+.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser web-browser-deps company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -101,6 +103,10 @@ tools-own:
 web-browser:
 	cd web && $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
 
+# System libraries only, for a run whose browsers come from the cache.
+web-browser-deps:
+	cd web && $(NPM) exec -- playwright install-deps chromium
+
 company-view: web-own
 	@mkdir -p web/build
 	cargo run --locked --quiet -- company describe --json "$(COMPANY_SOURCE)" > web/build/company.json.new
@@ -136,6 +142,7 @@ formal:
 	cd $(JOURNAL_SPEC_DIR) && lake build
 	cd $(SLOT_SPEC_DIR) && lake build
 	cd $(DUTY_SPEC_DIR) && lake build
+	cd $(SCHEDULE_SPEC_DIR) && lake build
 
 generate: formal
 	$(DOCSPEC) generate
@@ -145,6 +152,7 @@ generate: formal
 	$(JOURNALSPEC) generate
 	$(SLOTSPEC) generate
 	$(DUTYSPEC) generate
+	$(SCHEDULESPEC) generate
 
 rules: formal
 	$(DOCSPEC) rules
@@ -161,9 +169,9 @@ docs-verify:
 	awiki lint -root . -recursive
 
 model-check: .tools/lib/tla2tools.jar
-	$(MAKE) -j4 model-journal model-duty model-conversations model-push
+	$(MAKE) -j4 model-journal model-duty model-conversations model-push model-schedule
 
-.PHONY: model-journal model-duty model-conversations model-push
+.PHONY: model-journal model-duty model-conversations model-push model-schedule
 model-push:
 	$(call TLC,crates/ac-cli/src/workspace/push/spec,push-route,PushRoute)
 	$(MAKE) broken-models SPECS="crates/ac-cli/src/workspace/push/spec"
@@ -187,6 +195,10 @@ model-conversations:
 	$(call TLC,$(CONVERSATION_SPEC_DIR),containers,Containers)
 	$(call TLC,$(CONVERSATION_SPEC_DIR),restore,Restore)
 	$(MAKE) broken-models SPECS="$(CONVERSATION_SPEC_DIR)"
+
+model-schedule:
+	$(call TLC,$(SCHEDULE_SPEC_DIR),schedule,Schedule)
+	$(MAKE) broken-models SPECS="$(SCHEDULE_SPEC_DIR)"
 
 # A broken variant is a config named MODEL-VARIANT.cfg whose first line is `\* violates INVARIANT`;
 # the gate fails unless TLC reports exactly that invariant violated for it.
@@ -227,6 +239,7 @@ verify:
 	$(JOURNALSPEC) check-generated
 	$(SLOTSPEC) check-generated
 	$(DUTYSPEC) check-generated
+	$(SCHEDULESPEC) check-generated
 	@echo "== TLC models and broken variants =="; time $(MAKE) model-check
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings

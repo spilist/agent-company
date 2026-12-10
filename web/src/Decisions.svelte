@@ -34,7 +34,7 @@
 {/snippet}
 
 <section class="decisions" aria-label="Decisions waiting for you">
-  <p class="head"><strong>Decisions</strong>{#if cards.length}<span class="count">{cards.length} waiting for you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
+  <p class="head"><strong>Decisions</strong>{#if !cards.length}<span class="none">No decision is waiting for you.</span>{/if}</p>
   {#each cards as { question, thread, goal, repository: home }, place (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const post = addressOf(data, root, placeOf(data, thread), thread.id)}
@@ -67,13 +67,14 @@
   .decisions { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0; }
   strong { font-size: var(--fs-read); letter-spacing: .03em; }
-  .count { color: var(--need); font-weight: 600; }.none { color: var(--dim); }
+  .none { color: var(--dim); }
   .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
-  .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
+  .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }
-  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
+  .facts { display: block; margin: 0; font-size: var(--fs-ui); color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+  .facts > * { display: inline; white-space: nowrap; }
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
   .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }

@@ -64,6 +64,11 @@
       "family_id": "cc8405719116f348",
       "reason": "Generated rules conjoin three boolean facts each from an independent Lean contract. Sharing their emitted bodies would couple unrelated formal contracts without removing substantive source lines.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "849ebb1882a14911",
+      "reason": "These are the Lean-versus-Rust differential cases for the duty and schedule contracts. The matching tokens are the compare-with-evaluator scaffolding; the enumerated cases and evaluated functions are each contract's own. Sharing a constructor would couple two distinct formal boundaries.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

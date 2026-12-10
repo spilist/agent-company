@@ -7,7 +7,10 @@
   let control = $state(false), problem = $state('');
   let start = 0, end = 0;
   $effect(() => { draft = value.slice(0, start) + composing + value.slice(composing ? end : start); });
-  function remember() { start = editor.selectionStart; end = editor.selectionEnd; }
+  // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
+  const shown = $derived(value.slice(0, start) + composing + value.slice(composing ? end : start));
+  $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(start + composing.length, start + composing.length)); });
+  function remember() { if (composing) return; start = editor.selectionStart; end = editor.selectionEnd; }
   function insert(text: string) {
     if (text.includes('\x1b')) return;
     text = text.slice(0, Math.max(0, 65536 - value.length + end - start));
@@ -51,15 +54,14 @@
   export function flush() { keyboard?.flush(); }
   onDestroy(flush);
 </script>
-<label>{label}<textarea bind:this={editor!} bind:value {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; reveal(); } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
-{#if !open}<button type="button" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) flush(); else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
+<label>{label}<textarea bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; reveal(); } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
+{#if !open}<button type="button" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) { flush(); editor.blur(); } else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
 {@render children?.()}
+{#if problem}<p role="alert">{problem}</p>{/if}
 {#if open}
   <div class="keyboard">
-  {#if composing}<p aria-label="Answer composing">{composing}</p>{/if}
-  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); open = false; }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
+  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); open = false; editor.blur(); }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
   </div>
 {/if}
-{#if problem}<p role="alert">{problem}</p>{/if}
 
 <style>@media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>
