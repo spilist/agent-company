@@ -1,25 +1,22 @@
 //! Landing decisions use observations from an explicitly configured provider. No production
 //! provider is supplied: the provider must atomically compare base and head during merge.
+mod bounded;
 pub mod generated;
 mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;
+pub mod repair;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
+pub(crate) use bounded::{bounded, bounded_for, bounded_nested};
 
 use super::Result;
 use generated::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    fs::OpenOptions,
-    io::{Read, Write},
-    os::unix::process::CommandExt,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs::OpenOptions, path::Path, process::Command};
 
 /// The controller must obtain these from the currently delivered report, never from HEAD or prose.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +29,7 @@ pub struct Work {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)]
 struct Observation {
     exists: bool,
     head: Option<String>,
@@ -54,123 +52,35 @@ struct Observation {
     #[serde(default)]
     merged_commit_checks_verified: bool,
     #[serde(default)]
-    updated: bool,
-    #[serde(default)]
-    updating: bool,
-    #[serde(default)]
-    update_rejected: bool,
-    #[serde(default)]
     merging: bool,
     #[serde(default, rename = "pull_id")]
     _pull_id: Option<String>,
+    #[serde(default)]
+    main_ci: Option<String>,
+    #[serde(default)]
+    run_id: Option<String>,
+    #[serde(default)]
+    failed_jobs: Vec<String>,
+    #[serde(default)]
+    review: Option<String>,
+    #[serde(default)]
+    review_detail: Option<String>,
+    #[serde(default)]
+    already_failing: bool,
+    #[serde(default)]
+    main_head: Option<String>,
+    /// The exact head the independent review names. Carried through shipping, never a merge gate.
+    #[serde(default)]
+    review_commit: Option<String>,
+    /// The review's receipt pointer, when the provider observed one. Missing is unknown downstream.
+    #[serde(default)]
+    review_receipt: Option<String>,
 }
 
-fn oid(s: &str) -> bool {
+pub(crate) fn oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64)
         && s.bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-}
-
-fn bounded(command: Command, input: &[u8]) -> Result<Vec<u8>> {
-    bounded_for(command, input, std::time::Duration::from_secs(2))
-}
-fn bounded_for(command: Command, input: &[u8], duration: std::time::Duration) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true)
-}
-fn bounded_nested(
-    command: Command,
-    input: &[u8],
-    duration: std::time::Duration,
-) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false)
-}
-fn bounded_mode(
-    mut command: Command,
-    input: &[u8],
-    duration: std::time::Duration,
-    group: bool,
-) -> Result<Vec<u8>> {
-    if group {
-        command.process_group(0);
-    }
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = match command.spawn() {
-        Err(error) if error.raw_os_error() == Some(26) => {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            command.spawn()?
-        }
-        result => result?,
-    };
-    let pid = rustix::process::Pid::from_raw(child.id() as i32).ok_or("invalid provider pid")?;
-    let kill = || {
-        if group {
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-        } else {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-        }
-    };
-    if let Err(error) = child
-        .stdin
-        .take()
-        .ok_or("provider stdin unavailable")?
-        .write_all(input)
-        && error.kind() != std::io::ErrorKind::BrokenPipe
-    {
-        kill();
-        let _ = child.wait();
-        return Err(error.into());
-    }
-    let mut stdout = child.stdout.take().ok_or("provider stdout unavailable")?;
-    let flags = rustix::fs::fcntl_getfl(&stdout)?;
-    rustix::fs::fcntl_setfl(&stdout, flags | rustix::fs::OFlags::NONBLOCK)?;
-    let mut bytes = Vec::new();
-    let until = std::time::Instant::now() + duration;
-    loop {
-        let mut buf = [0u8; 4096];
-        match stdout.read(&mut buf) {
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
-            Err(error) => {
-                kill();
-                let _ = child.wait();
-                return Err(error.into());
-            }
-        }
-        if bytes.len() > 65536 {
-            kill();
-            let _ = child.wait();
-            return Err("landing provider output exceeds limit".into());
-        }
-        if let Some(status) = child.try_wait()? {
-            kill();
-            loop {
-                match stdout.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        bytes.extend_from_slice(&buf[..n]);
-                        if bytes.len() > 65536 {
-                            return Err("landing provider output exceeds limit".into());
-                        }
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            if !status.success() {
-                return Err("landing provider failed; re-observe before retry".into());
-            }
-            return Ok(bytes);
-        }
-        if std::time::Instant::now() >= until {
-            kill();
-            let _ = child.wait();
-            return Err("landing provider timed out; outcome unknown, re-observe".into());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
 }
 
 fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {
@@ -240,6 +150,7 @@ pub fn pass(
         work,
         fence_commit,
         queue_attempted,
+        false,
         response,
     )
 }
@@ -250,12 +161,18 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
         &json!({"operation":"observe", "work":work}),
     )
 }
+/// Main-only state for the red-main board reading. Only the built-in GitHub
+/// provider implements it; other providers leave the board to their own observe.
+pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
+    invoke(store, provider, &json!({"operation":"main_state"}))
+}
 pub fn pass_observed(
     store: &Path,
     provider: &Path,
     work: &Work,
     fence_commit: Option<&str>,
     queue_attempted: bool,
+    rerun_attempted: bool,
     response: Value,
 ) -> Result<Value> {
     if crate::journal::store::validate_key(&work.task).is_err()
@@ -302,25 +219,44 @@ pub fn pass_observed(
     {
         return Err("observed object ID is invalid".into());
     }
-    if o.ci
+    if o.ci.as_deref().is_some_and(|c| {
+        !matches!(
+            c,
+            "pending" | "success" | "failure" | "cancelled" | "startup_failure" | "timed_out"
+        )
+    }) {
+        return Err("unknown CI state".into());
+    }
+    if o.main_ci
         .as_deref()
         .is_some_and(|c| !matches!(c, "pending" | "success" | "failure" | "cancelled"))
     {
-        return Err("unknown CI state".into());
+        return Err("unknown main CI state".into());
+    }
+    if o.review
+        .as_deref()
+        .is_some_and(|c| !matches!(c, "pass" | "blocker" | "unknown"))
+    {
+        return Err("unknown review state".into());
     }
     if o.installed_commit.is_some()
         && (o.merged_commit.is_none() || o.installed_commit != o.merged_commit)
     {
         return Err("installed revision does not match the recorded merge".into());
     }
+    if o.review_commit.as_deref().is_some_and(|v| !oid(v)) {
+        return Err("observed review commit is invalid".into());
+    }
     let matching = generated::head_matches(&work.commit, &o.head);
-    let current = generated::current_test(
+    let tested_current = generated::current_test(
         &o.head,
         &o.base,
         &o.tested_head,
         &o.tested_base,
         &o.tested_merge,
     );
+    let sha_current = matching && tested_current;
+    let current = tested_current;
     let facts = generated::Facts {
         present: o.exists,
         matching: matching
@@ -350,12 +286,14 @@ pub fn pass_observed(
             present: o.exists,
             merged: o.merged_commit.is_some(),
             installed: o.installed_commit.is_some(),
-            update_rejected: o.update_rejected,
-            conflict: o.conflict,
-            updated: o.updated,
-            updating: o.updating,
             merging: o.merging,
-            current,
+            conflict: o.conflict,
+            current: sha_current,
+            main_red: generated::main_red(&o.main_ci),
+            rerun_attempted,
+            review_blocked: generated::review_blocked(&o.review),
+            review_passed: generated::review_passed(&o.review),
+            already_failing: o.already_failing,
             ci: o.ci.clone(),
         })
     } else if queue {
@@ -390,7 +328,7 @@ pub fn pass_observed(
         Action::Install => Some("install"),
         Action::Wait | Action::Retry | Action::Done => None,
         Action::Enqueue => Some("enqueue"),
-        Action::Update => Some("update"),
+        Action::Rerun => Some("rerun"),
     };
     if matches!(operation, Some("merge" | "install" | "enqueue")) {
         let candidate = if operation == Some("merge") {
@@ -439,7 +377,9 @@ pub fn pass_observed(
         } else {
             let record: Value = serde_json::from_slice(&std::fs::read(&reservation)?)?;
             if record["report"] != work.report || record["commit"] != merged {
-                return Err("An earlier install reservation requires reconciliation".into());
+                return Ok(
+                    json!({"action":"wait", "task":work.task, "report":work.report, "merged":true, "queue":queue}),
+                );
             }
             let state = installer::status(store, Path::new(&systemctl))?;
             if state["status"] == "installed" {
@@ -481,6 +421,6 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging)}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt}),
     )
 }

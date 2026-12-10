@@ -27,7 +27,7 @@ export interface OwedReply { thread: string; comment: string; session: string; b
 export interface Repository { slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
-export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null }
+export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
 export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
@@ -112,7 +112,7 @@ export type Submit = (command: Record<string, unknown>, key?: string) => Promise
 export interface Critique { required: number; reason: string; exception: string | null }
 export interface Disposition { finding: string; decision: string; reason: string; resolution: { reference: string; observation: string }[] }
 export interface DispositionRecord { id: string; actor: string; recorded_at: string; dispositions: Disposition[] }
-export interface RecordedReview { id: string; proposal: string; recorder: string; provenance: string; context: string; lens: string; verdict: 'pass' | 'block' | 'defer'; complete: boolean; available: boolean; unread: string; evidence: { reference: string; observation: string }[]; findings: { id: string; description: string; evidence: { reference: string; observation: string }[] }[]; dispositions: Disposition[]; disposition_history: DispositionRecord[] }
+export interface RecordedReview { id: string; proposal: string; recorder: string; provenance: string; context: string; lens: string; verdict: 'pass' | 'block' | 'defer'; complete: boolean; available: boolean; unread: string; evidence: { reference: string; observation: string }[]; findings: { id: string; description: string; evidence: { reference: string; observation: string }[] }[]; dispositions: Disposition[]; disposition_history: DispositionRecord[]; commit: string | null; receipt: string | null }
 export interface DecisionMade { thread: string; question: string; question_body: string; answer: string; answer_body: string }
 export interface Raised { thread: string; kind: string; reference: string }
 export interface OwedWiki { thread: string; task: string | null; owner: string; label: string; needs_new_proposal: boolean }
@@ -126,6 +126,24 @@ export function lastWords(data: Workspace, thread: Thread): { who: string; at: s
 }
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+/** The one-line review status for a report's own commit, mirroring Board.lean reviewStatus.
+A commit-bearing report with no credited receipt, or whose head changed, is unknown, never a pass. */
+export function reviewLine(data: Workspace, taskId: string, commit: string | null): string {
+  if (!commit) return 'Review: unknown · no commit';
+  const short = commit.slice(0, 7);
+  const threads = new Set([taskId, ...data.threads.filter(t => t.target.kind === 'task' && t.target.id === taskId).map(t => t.id)]);
+  const candidates = data.wiki.proposals
+    .filter(p => threads.has(p.thread))
+    .flatMap(p => p.reviews.filter(r => r.commit === commit));
+  if (candidates.length === 0) return `Review: unknown · no receipt for ${short}`;
+  const receipt = candidates.find(r => r.receipt && r.receipt.trim())?.receipt ?? null;
+  if (!receipt) return `Review: unknown · no receipt for ${short}`;
+  const credited = candidates.some(r => r.complete && r.available && r.evidence.length > 0);
+  if (!credited) return `Review: unknown · uncredited for ${short}`;
+  const blocked = candidates.some(r => r.verdict === 'block' || r.findings.some(f => !r.dispositions.some(d => d.finding === f.id)));
+  if (blocked) return `Review: blocked · ${receipt}`;
+  return `Review: pass · ${receipt}`;
+}
 export function frameOf(data: Workspace, thread: Thread): Frame | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
 export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Workspace, target: Target): string {

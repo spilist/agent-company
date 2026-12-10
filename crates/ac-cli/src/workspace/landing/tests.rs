@@ -154,6 +154,115 @@ fn positively_observed_conflict_before_enqueue_requests_repair() {
     );
 }
 
+fn sha_action(state: Value, rerun_attempted: bool) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let payload = serde_json::to_string(&state).unwrap();
+    fs::write(&script, format!("#!/usr/bin/env python3\nimport json,sys\nstate=json.loads({payload:?})\nrequest=json.load(sys.stdin)\nif request['operation']=='observe': print(json.dumps(state))\nelse: print(json.dumps({{'ok':True}}))\n")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: HEAD.into(),
+    };
+    let response = observe(dir.path(), &script, &work).unwrap();
+    pass_observed(
+        dir.path(),
+        &script,
+        &work,
+        None,
+        false,
+        rerun_attempted,
+        response,
+    )
+    .unwrap()["action"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn sha_state(ci: Option<&str>) -> Value {
+    json!({"mode":"sha","exists":true,"head":HEAD,"base":BASE,"tested_head":HEAD,"tested_base":BASE,"tested_merge":HEAD,"ci":ci,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":"success","main_head":BASE,"run_id":"20","failed_jobs":[],"already_failing":false,"review":"pass"})
+}
+
+#[test]
+fn sha_infra_reruns_once_then_retries() {
+    let mut state = sha_state(Some("cancelled"));
+    assert_eq!(sha_action(state.clone(), false), "rerun");
+    assert_eq!(sha_action(state.clone(), true), "retry");
+    state["ci"] = json!("startup_failure");
+    assert_eq!(sha_action(state.clone(), false), "rerun");
+    state["ci"] = json!("timed_out");
+    assert_eq!(sha_action(state, false), "rerun");
+}
+
+#[test]
+fn sha_test_failure_retries_without_rerun_and_red_waits() {
+    let state = sha_state(Some("failure"));
+    assert_eq!(sha_action(state.clone(), false), "retry");
+    let mut red = sha_state(Some("success"));
+    red["main_ci"] = json!("failure");
+    assert_eq!(sha_action(red, false), "wait");
+    let mut review = sha_state(Some("success"));
+    review["review"] = json!("blocker");
+    assert_eq!(sha_action(review, false), "retry");
+    let mut already = sha_state(Some("failure"));
+    already["already_failing"] = json!(true);
+    assert_eq!(sha_action(already.clone(), false), "wait");
+    already["already_failing"] = json!(false);
+    assert_eq!(sha_action(already, false), "retry");
+    let mut conflict = sha_state(Some("success"));
+    conflict["conflict"] = json!(true);
+    assert_eq!(sha_action(conflict, false), "retry");
+    // 검토 없음(unknown or missing) is never a pass: it waits even with green CI.
+    let mut unknown = sha_state(Some("success"));
+    unknown["review"] = json!("unknown");
+    assert_eq!(sha_action(unknown, false), "wait");
+    let mut missing = sha_state(Some("success"));
+    missing["review"] = json!(null);
+    assert_eq!(sha_action(missing, false), "wait");
+    assert!(super::generated::rerun_allowed(0));
+    assert!(!super::generated::rerun_allowed(1));
+    assert!(super::generated::conflict_resume_allowed(2));
+    assert!(!super::generated::conflict_resume_allowed(3));
+    assert!(super::generated::review_allowed(1));
+    assert!(!super::generated::review_allowed(2));
+}
+
+#[test]
+fn review_receipt_is_carried_without_a_new_merge_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("provider");
+    let write = |review_commit: &str, review_receipt: &str| {
+        fs::write(
+            &script,
+            format!(
+                r##"#!/usr/bin/env python3
+import json, sys
+r=json.load(sys.stdin)
+if r["operation"]=="observe":
+    print(json.dumps({{"exists":True,"head":"{HEAD}","base":"{BASE}","tested_head":"{HEAD}","tested_base":"{BASE}","tested_merge":"{CANDIDATE}","ci":"success","conflict":False,"merged_commit":None,"installed_commit":None,"review_commit":"{review_commit}","review_receipt":"{review_receipt}"}}))
+    sys.exit(0)
+print('{{"ok":true}}')
+"##,
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    write(HEAD, "review-head-1");
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    // The receipt follows the shipping record; the merge decision still follows CI and the exact head.
+    assert_eq!(result["review_commit"], HEAD);
+    assert_eq!(result["review_receipt"], "review-head-1");
+    assert_eq!(result["action"], "merge");
+    // A stale review head is carried, not gated: landing still follows its existing head rule.
+    write(&"4".repeat(40), "review-stale");
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    assert_eq!(result["review_commit"], "4".repeat(40));
+    assert_eq!(result["action"], "merge");
+}
+
 #[test]
 fn timed_out_provider_kills_descendant_before_delayed_effect() {
     let dir = tempfile::tempdir().unwrap();

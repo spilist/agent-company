@@ -32,7 +32,7 @@ The repair derives membership from the current respondent and consumer and tests
 **S1 — Act Before Ship:** full verification stopped at five new Nose findings.
 Shared mission/work fixture setup and stored-proposal lookup are consolidated.
 Three exact zero-shared-line exceptions retain the distinct formal fact enumerations, enum arms serving different authority/execution responsibilities, and decoders for unrelated SQLite column layouts.
-Their reasons remain beside the exact family IDs in [nose.ignore.json](../../../nose.ignore.json); the baseline remains empty.
+Their reasons stood beside the exact family IDs in nose.ignore.json, removed 2026-12-11 with the baseline when the duplicate gate became advisory (see [Development.md](../../Development.md)); the baseline had remained empty.
 Required verification must complete on the repaired revision before promotion.
 
 **S2 — Act Before Ship:** the initial actual-store migration probe omitted runtime, evidence, backups and sessions, so its preservation of SQL records and 61 included files did not establish complete-store restore.

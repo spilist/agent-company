@@ -76,6 +76,7 @@ An iframe can retain origins, but it needs explicit framing policy and leaves di
 ## Rule placement
 
 This design introduces or changes no decision, transition or selection.
+
 ## Recommendation
 
 Any implementation must separately specify authorization, pane selection and lifecycle rules in their owning contracts and place modelable decisions in Lean, concurrent behavior in TLA+, and browser or network boundaries under integration tests.

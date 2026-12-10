@@ -33,6 +33,7 @@ test('commander browses and safely previews repository text on a phone', async (
 });
 
 test('repository drawer reads a real file through the workspace server', async ({ page }) => {
+  test.skip(process.platform !== 'linux', 'Descriptor-relative repository access is available only on Linux.');
   const f = new Fixture();
   try {
     await f.start();
@@ -54,6 +55,10 @@ test('explorer links to overlord for changes in the same tab, and only when over
   const f = new Fixture();
   try {
     await f.start();
+    if (process.platform !== 'linux') {
+      await page.route('**/api/repo-files?*', route => route.fulfill({ json: { dir: '', entries: [{ name: 'README.md', rel: 'README.md', path: 'README.md', is_dir: false, previewable: true }] } }));
+      await page.route('**/api/repo-file?*', route => route.fulfill({ json: { text: 'fixture' } }));
+    }
     await page.setViewportSize({ width: 390, height: 664 });
     await f.connect(page);
     await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();

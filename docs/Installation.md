@@ -38,6 +38,7 @@ Keep the clone: the built page is `web/dist/workspace` inside it, called `ASSETS
 ## Start the workspace
 
 Choose a store folder outside every repository, such as `~/.local/share/agent-company`, called `STORE` below, and leave this running in a terminal of its own [step 9].
+`ac workspace init` writes that machine's `~/.config/agent-company/workspace.env` from its per-machine values and `ac workspace init --check` reports each drifted or missing setting with its fix; on a single loopback machine the values are the local defaults.
 
 ```sh
 ac workspace serve STORE ASSETS 127.0.0.1:4817 http://127.0.0.1:4817
@@ -46,6 +47,7 @@ ac workspace serve STORE ASSETS 127.0.0.1:4817 http://127.0.0.1:4817
 The first run creates the store and `STORE/commander.key`, the commander's credential file.
 `ENDPOINT` below is `http://127.0.0.1:4817/agent-company`.
 The page at `ENDPOINT/` asks for the key that `ac workspace key STORE` prints; the walk used only the command line.
+To land report PRs without main's temporary land2.sh, start the workspace with `AC_LANDING_PROVIDER=builtin:github` plus `AC_LANDING_KEY`, `AC_LANDING_GITHUB_REPO`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, `AC_LANDING_MANAGED_INSTALL=1`, and `AC_LANDING_REVIEW_CMD` as documented in the landing provider.
 
 ## Prepare your repository
 

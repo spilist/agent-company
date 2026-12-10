@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
+  import { viewportLayout, summonsSystemKeyboard } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Promises from '../Promises.svelte';
@@ -266,11 +267,67 @@
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workspace-top'); };
   });
   // An on-screen keyboard that overlays the page shrinks only the visual viewport.
+  // Standalone WebKit underreports that viewport by the status-bar inset at rest, so a short
+  // viewport is a keyboard only when a system-keyboard field is focused (overlord's own rule).
   $effect(() => {
     const view = window.visualViewport; if (!view) return;
-    const update = () => { const style = document.documentElement.style; style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`); };
-    view.addEventListener('resize', update); view.addEventListener('scroll', update); update();
-    return () => { view.removeEventListener('resize', update); view.removeEventListener('scroll', update); };
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const update = () => {
+      const style = document.documentElement.style;
+      const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+      const active = document.activeElement;
+      const editing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && summonsSystemKeyboard(active);
+      // Safari pans the document when focusing an editor; a relative shell must not inherit that scroll.
+      if (view.scale === 1 && (standalone || editing) && (window.scrollY || window.scrollX)) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      const fullHeight = standalone ? (matchMedia('(orientation: landscape)').matches ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : innerHeight;
+      const layout = viewportLayout({ standalone, editing, fullHeight, height: view.height, top: view.offsetTop });
+      if (standalone && !layout.keyboard) { style.setProperty('--visible-top', '0px'); style.setProperty('--visible-height', `${innerHeight}px`); style.setProperty('--keyboard', '0px'); return; }
+      style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`);
+    };
+    // iOS focus scrolling can finish after its initial resize events; refit like overlord does.
+    const refit = () => { timers.forEach(clearTimeout); update(); timers = [50, 150, 300, 500].map(d => setTimeout(update, d)); };
+    update();
+    view.addEventListener('resize', update); view.addEventListener('scroll', update);
+    window.addEventListener('resize', update); window.addEventListener('scroll', update);
+    document.addEventListener('focusin', refit); document.addEventListener('focusout', update);
+    return () => { timers.forEach(clearTimeout); view.removeEventListener('resize', update); view.removeEventListener('scroll', update); window.removeEventListener('resize', update); window.removeEventListener('scroll', update); document.removeEventListener('focusin', refit); document.removeEventListener('focusout', update); };
+  });
+
+  // While writing, the board menu must not hand focus to Find and raise the system keyboard.
+  // A composer counts as editing when its textarea is focused, holds text or composing,
+  // has an image attached, or its virtual keyboard is open (even when empty).
+  function editingComposer(): HTMLTextAreaElement | null {
+    const forms = Array.from(document.querySelectorAll('.composer'));
+    for (const form of forms) {
+      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
+      if (!ta) continue;
+      if (document.activeElement === ta) return ta;
+      if (ta.value.trim() !== '') return ta;
+      if (form.querySelector('.thumb')) return ta;
+      if (form.querySelector('[role="group"][aria-label="Virtual keyboard"]')) return ta;
+    }
+    return null;
+  }
+  let prevMenu = false;
+  $effect(() => {
+    const cur = menu;
+    const wasOpen = prevMenu;
+    prevMenu = cur;
+    void tick().then(() => {
+      const search = document.querySelector<HTMLInputElement>('input[aria-label="Find a conversation"]');
+      const editing = editingComposer();
+      if (cur) {
+        if (!wasOpen && editing) {
+          if (document.activeElement === search) search?.blur();
+          editing.focus({ preventScroll: true });
+        }
+      } else if (wasOpen && editing) {
+        const active = document.activeElement;
+        // Only return to the composer when focus is still with the menu, search, body,
+        // or the composer itself, so a tap on stage content is never yanked back.
+        if (active === document.body || active === search || active instanceof HTMLButtonElement || !!active?.closest?.('.composer')) editing.focus({ preventScroll: true });
+      }
+    });
   });
 
 </script>

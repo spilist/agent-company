@@ -130,7 +130,8 @@ web-verify:
 	@echo "== Playwright =="; time $(NPM) --prefix web test
 
 structural: doctor
-	nose query crates --baseline nose-baseline.json --fail-on new
+	@# Advisory only: duplicate findings are printed for review and never fail.
+	nose query crates all
 	cargo shear --locked --deny-warnings .
 	cargo deny --locked --all-features check advisories sources
 

@@ -706,6 +706,8 @@ mod delivery;
 mod builtin_github_test;
 #[path = "command_test/landing.rs"]
 mod landing;
+#[path = "command_test/landing_parallel.rs"]
+mod landing_parallel;
 
 #[path = "command_test/conversation.rs"]
 mod conversation;
@@ -721,6 +723,9 @@ mod serve;
 
 #[path = "command_test/drafts.rs"]
 mod drafts;
+
+#[path = "command_test/settings.rs"]
+mod settings;
 
 #[path = "command_test/brief.rs"]
 mod brief;

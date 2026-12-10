@@ -76,7 +76,7 @@
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details { margin-top: 4px; color: var(--dim); }
   summary { padding: 5px 10px; }
-  .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); }
+  .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); background: var(--bg); }
   .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; }
   .toolbar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: auto; }
   .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
@@ -95,4 +95,6 @@
     .side.menu .toolbar { flex-direction: row; }
   }
   @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
+  /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
+  @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
 </style>
