@@ -48,6 +48,36 @@ impl Config {
         })
     }
 
+    /// Recheck the report and repository binding at the adapter boundary. The supervisor keeps
+    /// its transaction or durable effect fence while invoking side effects.
+    fn validate_work(&self, work: &Work) -> Result<()> {
+        use rusqlite::OptionalExtension;
+        let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
+        let slug = super::supervisor::builtin_scope(&db, Path::new("builtin:github"))?
+            .ok_or("GitHub provider repository scope missing")?;
+        let doc: Option<String> = db
+            .query_row(
+                "SELECT document FROM tasks WHERE id=?1",
+                [&work.task],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let task: Value = serde_json::from_str(&doc.ok_or("Report task missing")?)?;
+        let current = task["state"]["phase"] == "reported"
+            && task["latest_report"] == work.report
+            && task["reports"].as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["id"] == work.report
+                        && item["outcome"] == "delivered"
+                        && item["commit"] == work.commit
+                })
+            });
+        if !current || super::supervisor::task_repository(&db, &task)? != slug {
+            return Err("Report or repository binding is no longer current".into());
+        }
+        Ok(())
+    }
+
     fn owner(work: &Work) -> String {
         format!(
             "landing-{}",
@@ -253,6 +283,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
     if !super::oid(&work.commit) {
         return Err("Report commit is invalid".into());
     }
+    config.validate_work(&work)?;
     let gh = GitHub {
         repository: &config.repo,
         executable: &config.gh,

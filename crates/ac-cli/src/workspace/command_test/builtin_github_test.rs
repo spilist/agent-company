@@ -171,7 +171,7 @@ elif path=='graphql':
    code="import json,pathlib,time;time.sleep(5);p=pathlib.Path("+repr(str(p))+");s=json.loads(p.read_text());s['queued']=True;p.write_text(json.dumps(s))"
    subprocess.Popen([sys.executable,'-c',code],start_new_session=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
    time.sleep(8)
-  s['queued']={failure}; s['merged']=not s['queued']; p.write_text(json.dumps(s));
+  s['queued']={failure}; s['removed']={immediate}; s['merged']=not (s['queued'] or s['removed']); p.write_text(json.dumps(s));
   if s['merged']: subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged])
   result={{'data':{{'enqueuePullRequest':{{'mergeQueueEntry':{{'id':'Q'}}}}}}}}
  else:
@@ -186,7 +186,8 @@ print(json.dumps(result))
             count = count.to_string_lossy(),
             bare = bare.to_string_lossy(),
             failure = if mode == 1 { "True" } else { "False" },
-            delayed = if mode == 2 { "True" } else { "False" }
+            delayed = if mode == 2 { "True" } else { "False" },
+            immediate = if mode == 3 { "True" } else { "False" }
         ),
     );
     executable(
@@ -251,6 +252,45 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":task_basis(&w, "ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":task_basis(&w, "ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    if mode == 3 {
+        let marker = w.store.join("landing-github-enqueue.json");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let confirmed = fs::read(&marker)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .is_some_and(|item| item["entry"] == "Q");
+            if confirmed {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "enqueue response was not recorded"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(5));
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM landing_install_fence WHERE task='ws-request-task'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+        let view = w.show();
+        let task = view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "ws-request-task")
+            .unwrap();
+        assert_eq!(task["state"]["phase"], "reported");
+        assert_eq!(fs::read_to_string(count).unwrap(), "1");
+        return;
+    }
     if mode == 2 {
         let deadline = Instant::now() + Duration::from_secs(30);
         while !count.exists() {
@@ -376,4 +416,9 @@ fn builtin_queue_failure_restarts_and_takes_the_same_reported_work() {
 #[test]
 fn delayed_enqueue_and_unrelated_removal_keep_the_task_fenced() {
     builtin_provider_flow(2);
+}
+
+#[test]
+fn confirmed_entry_removed_before_observation_stays_unknown() {
+    builtin_provider_flow(3);
 }

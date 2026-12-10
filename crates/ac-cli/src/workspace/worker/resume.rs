@@ -49,6 +49,55 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
     )
 }
 
+fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS retry_after(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,failures INTEGER NOT NULL) STRICT;")?;
+    Ok(db)
+}
+
+fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
+    let db = attempts_db(store)?;
+    let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+    row.map_or(Ok(true), |(deadline, now)| {
+        Ok(generated::retry_due(
+            u64::try_from(now)?,
+            u64::try_from(deadline)?,
+        ))
+    })
+}
+
+/// Only a definite failure with no held slot can refund the reservation. Record a bounded
+/// backoff atomically with that refund; the monotonically increasing name is never reused.
+fn failed_before_window(
+    store: &Path,
+    task: &str,
+    report: &str,
+    trigger: &str,
+    name: &str,
+) -> Result<()> {
+    let mut db = attempts_db(store)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let suffix = name
+        .strip_prefix(&prefix(task))
+        .ok_or("Invalid attempt name")?;
+    if tx.execute("UPDATE attempts SET count=count-1 WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0", params![task,report,trigger,suffix])? != 1 {
+        return Err("Restart reservation changed before failure was recorded".into());
+    }
+    let old: Option<i64> = tx
+        .query_row(
+            "SELECT failures FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3",
+            params![task, report, trigger],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let failures = u64::try_from(old.unwrap_or(0))?.saturating_add(1).min(2);
+    let delay = i64::try_from(generated::retry_delay(failures))?;
+    tx.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,?2,?3,unixepoch('now')+?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,deadline=excluded.deadline,failures=excluded.failures", params![task,report,trigger,delay,i64::try_from(failures)?])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Reserve a monotonically numbered name before making any external request. The store keeps one
 /// row per task: an interrupted launch consumes an attempt, and a changed basis resets the cap.
 fn reserve(
@@ -59,9 +108,7 @@ fn reserve(
     generation: u64,
     sessions: &Value,
 ) -> Result<Option<String>> {
-    let mut db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;")?;
+    let mut db = attempts_db(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let previous: Option<(String, String, String, i64)> = tx
         .query_row(
@@ -229,6 +276,9 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         });
         if generated::resume(eligible, message.is_some(), any_held, false) {
             let trigger = message.as_deref().ok_or("Missing restart trigger")?;
+            if !due(store, id, report, trigger)? {
+                continue;
+            }
             let Some(name) = reserve(store, id, report, trigger, generation, &view["sessions"])?
             else {
                 problems.push(format!(
@@ -249,7 +299,12 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 Some((report, trigger, commit)),
             ) {
                 Ok(_) => break,
-                Err(error) => problems.push(format!("{id}: {error}")),
+                Err(error) => {
+                    if held()?.iter().all(|(owner, _)| owner != &name) {
+                        failed_before_window(store, id, report, trigger, &name)?;
+                    }
+                    problems.push(format!("{id}: {error}"));
+                }
             }
         }
     }

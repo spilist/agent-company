@@ -28,6 +28,7 @@ struct Stand {
     observations: usize,
     draft: String,
     screen: String,
+    quota_exhausted: bool,
     posts: Vec<(bool, u16, Value)>,
 }
 
@@ -90,7 +91,7 @@ impl Overlord {
                 .as_millis() as u64;
             (
                 200,
-                json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]}]}),
+                json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":if stand.quota_exhausted { 0 } else { 75 }}]}]}),
             )
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":[]}))
@@ -143,6 +144,9 @@ impl Overlord {
     }
     pub(super) fn set(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().panes = panes;
+    }
+    pub(super) fn quota_exhausted(&self, exhausted: bool) {
+        self.0.lock().unwrap().quota_exhausted = exhausted;
     }
     fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);

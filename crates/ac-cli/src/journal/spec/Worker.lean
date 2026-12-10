@@ -17,6 +17,16 @@ def resume (eligible newer held registered : Bool) : Bool :=
 def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
   !sameBasis || attempts < 2
 
+/-- Definite no-window failures are retried with a bounded delay. -/
+def retryDelay (failures : Nat) : Nat :=
+  if failures < 2 then 2 else 8
+
+def retryDue (now deadline : Nat) : Bool := deadline ≤ now
+
+theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
+  unfold retryDelay
+  split <;> simp_all
+
 theorem retry_is_bounded (attempts : Nat) (h : attempts ≥ 2) :
     retryAllowed true attempts = false := by simp [retryAllowed, Nat.not_lt.mpr h]
 
@@ -140,6 +150,8 @@ rust_module rules where
   emit_fn trustRemove
   emit_fn resume
   emit_fn retryAllowed
+  emit_fn retryDelay
+  emit_fn retryDue
   emit_type Facts
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

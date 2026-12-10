@@ -18,3 +18,10 @@ Two further independent shipment reviews examined commit `f0b3284` (`Fence autom
 - `/root/final_intent`: **BLOCK**. The provider's repository scope, repeated use of an untaken worker name, and the installer's execution environment needed correction.
 
 Implementers report subsequent candidate fixes and tests covering enqueue/removal recovery, modeled event selection, authority and repository scoping, durable bounded worker-name reservations, and installer environment. Those changes are later than the reviewed commit; the reviewers have not independently approved them here, and the reported tests do not establish production qualification. The actual GitHub merge queue and systemd installation remain unverified, and a managed-install process test timeout remains unexplained. A fresh review and successful checks of the exact final candidate are still needed.
+
+Two independent final reviews examined commit `466b92b`:
+
+- `/root/last_safety`: **BLOCK**. An accepted queue entry removed before its first observation leaves the enqueue outcome unknown and fenced, so automatic repair does not proceed.
+- `/root/last_intent`: **BLOCK**. The same immediate-removal scenario was reproduced in a test and leaves the requested automatic repair unmet. The review also found that transient launch failures consumed retry attempts.
+
+The GitHub adapter's observed `RemovedFromMergeQueueEvent` does not identify the queue entry, so it cannot safely resolve the ambiguous enqueue using that event alone. The resume implementer reports a subsequent fix for transient launch failures and a passing quota-recovery process test; that change is later than the reviewed commit and is not independent approval. The immediate-removal issue remains unresolved, and the task is not complete.

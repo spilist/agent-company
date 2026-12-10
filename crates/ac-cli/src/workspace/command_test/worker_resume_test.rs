@@ -121,6 +121,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         "running",
         json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}),
     )]);
+    stand.quota_exhausted(true);
     w.start();
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(stand.posts(201).is_empty(), "no restart before an answer");
@@ -129,6 +130,24 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         "z-main",
         json!({"operation":"comment","thread":TASK,"body":"Please continue"}),
     );
+    until("two unavailable quota observations", || {
+        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
+        let failures: i64 = db
+            .query_row(
+                "SELECT failures FROM retry_after WHERE task=?1",
+                [TASK],
+                |r| r.get(0),
+            )
+            .ok()?;
+        (failures >= 2).then_some(())
+    });
+    assert!(
+        stand.posts(201).is_empty(),
+        "unavailable quota cannot create a window"
+    );
+    w.stop();
+    stand.quota_exhausted(false);
+    w.start();
     let created = until("automatic worker window", || {
         stand.posts(201).first().cloned()
     });
@@ -157,7 +176,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
                 .is_some_and(|s| s.contains(" worker enter ar-"))
         })
     });
-    assert!(entered["text"].as_str().unwrap().ends_with("-3"));
+    assert!(entered["text"].as_str().unwrap().ends_with("-5"));
     let name = entered["text"]
         .as_str()
         .unwrap()
