@@ -4,7 +4,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | messageOutcome | resolveReply | wip | partition | retro
+  | commission | revokeCommission | bind | frame | question | answer | interpret | work | reconcile | attestSource | hold | observe | amend | repository | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
@@ -18,7 +18,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .messageOutcome, .resolveReply, .wip, .partition, .retro]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .amend, .repository, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
   .lifecycle, .enrolled, .respondent, .author]
@@ -34,7 +34,7 @@ def required : Action → List Guard
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .dismiss => [.manage]
   | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
-  | .resolvePromise => [.participant, .session, .author]
+  | .resolvePromise | .rebindPromise => [.participant, .session, .author]
   | .observe => [.session]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
@@ -210,7 +210,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe"
-  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro"
+  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -228,43 +228,6 @@ theorem reply_owed_without_response : replyOwed true 1 0 0 = true := by decide
 
 theorem a_later_reply_clears_debt (messageOrder : Nat) :
     replyOwed true messageOrder messageOrder 0 = false := by simp [replyOwed]
-
-/-- A promise refers to an actual human message in the same conversation. Its author is an agent. -/
-def promiseAllowed (sourceIsCommander sameThread isSession : Bool) : Bool :=
-  sourceIsCommander && sameThread && isSession
-
-/-- An outcome uses an existing response, task or reasoned refusal. -/
-def outcomeKind (kind : String) : Bool :=
-  kind == "answered" || kind == "work" || kind == "declined"
-
-inductive PromiseStatus where
-  | open_ | fulfilled | withdrawn
-  deriving Repr, DecidableEq
-
-def promiseStatus (resolved evidence : Bool) : PromiseStatus :=
-  if !resolved then .open_ else if evidence then .fulfilled else .withdrawn
-
-def promiseOverdue (isOpen : Bool) (deadline now : Nat) : Bool :=
-  isOpen && deadline < now
-
-def evidenceReference (found hash : Bool) : Bool := found || hash
-
-def outcomeReason (declined hasReason : Bool) : Bool :=
-  !declined || hasReason
-
-def replyKind (kind : String) : Bool :=
-  kind == "answered" || kind == "declined"
-
-/-- One open promise can end once, either with evidence or with a reason, never both. -/
-def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=
-  isOpen && owner && ((evidence && !reason) || (!evidence && reason))
-
-theorem promise_cannot_resolve_twice (owner evidence reason : Bool) :
-    promiseResolution false owner evidence reason = false := by simp [promiseResolution]
-
-theorem promise_requires_one_outcome (isOpen owner : Bool) :
-    promiseResolution isOpen owner false false = false ∧ promiseResolution isOpen owner true true = false := by
-  simp [promiseResolution]
 
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
@@ -299,8 +262,9 @@ def Action.fields : Action → List (String × String)
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("body", "String"), ("images", "Option<Vec<String>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
-  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String")]
+  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
+  | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
   | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
@@ -345,7 +309,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "images" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -474,15 +438,6 @@ rust_module rules where
   emit_fn reviewReady
   emit_fn fresh
   emit_fn replyOwed
-  emit_fn promiseAllowed
-  emit_fn outcomeKind
-  emit_fn outcomeReason
-  emit_fn replyKind
-  emit_fn evidenceReference
-  emit_type PromiseStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn promiseStatus
-  emit_fn promiseOverdue
-  emit_fn promiseResolution
   emit_fn partitionBasis
   emit_fn partitionSpan
   emit_fn partitionComplete
