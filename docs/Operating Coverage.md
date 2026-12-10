@@ -9,7 +9,14 @@ The [initial discussion](<design/Initial Design Discussion.md>) and [decisions](
 The commander requested the gap audit on December 5 (`msg_01a2455c-24b2-7271-8cbd-162ab29ec918`) and authorized remediation (`msg_01a24568-aceb-7980-b7c5-42170686e1fc`).
 The originals and their conversational context remain in the operational conversation archive; repository summaries do not replace them.
 
+For this audit, the task assessment attributes the words “레거시를 새로 만들고 있지만 한달간 열심히 깎은 시스템이기 때문에 가져올게 굉장히 많다. 네가 예전에 분명 이 대조도 했었어.” to the commander on December 10 in the terminal, transcribed by main from Claude session `036fee75`.
+The task's linked creation conversation contains UI requests rather than that terminal statement. The direct original is user event `8a5d851d-17a6-45ff-8226-3fbb833fc853` at 2026-12-10T00:40:14.984Z in Claude session `036fee75-d4c8-4406-a018-c8bf51aee459`, line 16164 of the local session transcript; it is not linked as a preserved source event in the task snapshot.
+The mission's preserved original (`a02c11a4`) separately mentions the legacy start-main skill and the company metaphor.
+The source tree examined is `~/.cache/ceal-orchestration` at Git commit `27e6d9a74e116eaa00d40ffab652941b4b1b6c67`; runtime records cited below are mutable observations, not files fixed by that commit.
+
 The earlier source inventory identified 67 declared owner rows in legacy `design/tool-drift.md` at commit `747509a32e05575207f4e12e459d3a516b8b8c87`.
+An earlier ac comparison appears in `docs/Operating Coverage.md` at Git commit `6a86132` (December 5), with follow-up corrections at `74c6a63` and `cf638f1`.
+It compared responsibilities rather than establishing per-device use and value; main identified this document as the earlier comparison in the same Claude transcript (line 16178).
 That count is not 67 verified runtime mechanisms: some table rows were split incorrectly, and implementation, callers and installed state need separate inspection.
 This map groups responsibilities without marking any legacy installation retired.
 Each actual migration must add its exact source revision, caller, state, installation, new owner, replay/recovery evidence and old-writer shutdown condition before cutover.
@@ -43,7 +50,7 @@ Each actual migration must add its exact source revision, caller, state, install
 
 ## Legacy mechanism audit (in progress, December 10)
 
-This investigation reads `~/.cache/ceal-orchestration` without running it. Its Git HEAD was `27e6d9a74e116eaa00d40ffab652941b4b1b6c67`; live state files are unversioned observations and their line numbers can shift when logs rotate; use the dated event text as the anchor. Paths prefixed `legacy:` are relative to that checkout. The task quotes a December 10 terminal request for a complete comparison, but the preserved creation conversation contains unrelated UI messages; the quoted terminal event was not independently available in the workspace snapshot. The preserved mission original separately mentions the legacy start-main skill and company naming.
+This investigation reads `~/.cache/ceal-orchestration` without running it. Its Git HEAD was `27e6d9a74e116eaa00d40ffab652941b4b1b6c67`; live state files are unversioned observations and their line numbers can shift when logs rotate; use the dated event text as the anchor. Paths prefixed `legacy:` are relative to that checkout. The task quotes a December 10 terminal request for a complete comparison, but the preserved creation conversation contains unrelated UI messages; the original terminal event is available in the Claude transcript identified above, but is not linked as a source event in the workspace snapshot. The preserved mission original separately mentions the legacy start-main skill and company naming.
 
 **This is not yet the requested exhaustive inventory.** The `bin` tree alone contains 247 non-test scripts and 269 test scripts by the inspected source extensions; the groups below name inspected mechanisms, not every script. The [bin source inventory](<Legacy Bin Inventory.md>) lists those 247 names, candidate references and group comparisons, but purpose summaries do not establish complete behavior. Callers, equivalents and use evidence remain to be checked for individual sources, along with installed trigger state. A recorded invocation or state file is evidence of activity, not proof of value to the commander. Partial means a related ac capability exists, not that it is a qualified replacement; unknown is not absence.
 
@@ -92,20 +99,15 @@ The seat read-only feed is another distinct boundary: `legacy:seats/ceal-ro/snap
 
 Within the orchestration mod, `register.tsx` owns provider lifecycle, tool and command hooks; `orch-tool.ts` executes orchestration actions; `ask-rules.ts` checks open asks, duplicates, prior answers and premise review; `decision-answer.ts` parses answer and drop commands; and `list-rules.ts` assembles outstanding items. `mcp-action.ts` and `mcp-bundle.ts` adapt these actions for the legacy Codex MCP path, called through `bin/main_mcp.py`. The ac workspace provides related comments, questions, promises and delivery, but these provider-hook rules and MCP compatibility are unqualified. The recorded asks and decisions do not identify which individual hook path executed.
 
-### Candidate follow-up work
+### Ranked follow-up work
 
-These are provisional priorities, not authorization to create tasks or evidence that the inventory is complete. Main should merge them with existing work, particularly the assigned daily retrospective.
-
-1. **Daily retrospective:** produce the prior 24-hour report at a configurable time; acceptance: the commander sees the sourced report at 09:00 KST and can set goals and experiments with main.
-2. **Promise follow-through:** connect a promise to observable completion or a reply; acceptance: a matching event resolves only the correct promise and a missed or uncertain predicate remains visible.
-3. **Main recovery:** retain the selected main and outstanding instructions across interruption; acceptance: an interrupted session resumes with the same open work and no duplicate instruction.
-4. **Scheduled delivery:** schedule durable, configurable events; acceptance: a restart across a due time delivers one event and shows uncertainty rather than silently losing it.
-5. **Useful work selection:** select unblocked work when a seat becomes idle; acceptance: a recorded blocked-PR scenario routes another eligible task without repeating diagnosis.
-6. **Remote seat delivery:** address a named remote worker with a receipt; acceptance: a disconnected and reconnected seat receives the intended message once or exposes uncertainty.
-7. **Review coverage:** retain exact-revision review scope and unresolved findings; acceptance: unread or stale evidence cannot approve a changed head.
-8. **Feedback triage:** classify recorded feedback into accountable work; acceptance: an actual feedback item reaches a tracked outcome with its source preserved.
-9. **Adaptive independent review:** schedule fresh review according to observed need; acceptance: overdue review is visible and a new review preserves its scope and findings.
-10. **Report-page conversation:** attach a commander comment to its original report context; acceptance: an edit preserves or explicitly marks a lost anchor and the reply appears at that context.
+The [evidence-ranked migration candidates](<Legacy Priorities.md>) give the current ordering, including a one-line requirement and observable acceptance for each of the top ten.
+The existing daily retrospective task should absorb its corresponding candidate.
+The ranking applies to responsibilities; it must not be mistaken for independent evidence of use for every helper within one responsibility.
+The [automation inventory](<Legacy Automation Inventory.md>) examines units, hooks, mods and analysis modules, and the [operations inventory](<Legacy Operations Inventory.md>) examines seats, room, promises and reports.
+The [page inventory](<Legacy Page Inventory.md>) covers individual analysis UI components, the push hook and the inspected cron configuration.
+The [database evidence](<Legacy Database Evidence.md>) records the separate read-only search of retained event and room-message snapshots, including its WAL and attribution limits.
+The [bin inventory](<Legacy Bin Inventory.md>) links a source survey and the more detailed [A–F](<Legacy Bin A-F.md>), [G–P](<Legacy Bin G-P.md>) and [Q–Z](<Legacy Bin Q-Z.md>) comparisons.
 
 ## Migration decision rule
 
