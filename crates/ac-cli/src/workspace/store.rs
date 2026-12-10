@@ -150,6 +150,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let owed_replies = super::owed::project(&tx, &threads)?;
     let promises = super::promises::project(&tx, &threads)?;
     let message_outcomes = super::promises::outcomes(&tx, &threads)?;
+    let message_partitions = super::partition::project(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -191,6 +192,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
+    let work_sources = super::work_sources::project(&tx, &interpretations)?;
     let delivery = super::delivery::project(&tx, session)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
@@ -240,6 +242,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         questions,
         decisions,
         interpretations,
+        work_sources,
         goals,
         boards,
         links,
@@ -251,6 +254,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         owed_replies,
         promises,
         message_outcomes,
+        message_partitions,
         wiki,
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,

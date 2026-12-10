@@ -32,6 +32,7 @@ mod lifecycle;
 mod links;
 mod operations;
 mod owed;
+mod partition;
 mod promises;
 mod provider;
 mod readings;
@@ -47,6 +48,7 @@ mod upgrade;
 mod watch;
 mod wiki;
 mod wip;
+mod work_sources;
 pub mod worker;
 
 #[test]

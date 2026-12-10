@@ -9,11 +9,19 @@
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
-  const text = (board: Whiteboard) => `${board.title} ${notes(board).map(t => `${threadTitle(data, t)} ${data.comments.filter(c => c.thread === t.id).map(c => c.body).join(' ')}`).join(' ')}`.toLowerCase();
+  const text = (board: Whiteboard) => `${board.title} ${notes(board).map(t => `${threadTitle(data, t)} ${data.comments.filter(c => c.thread === t.id).map(c => `${c.body} ${c.amended?.original ?? ''}`).join(' ')}`).join(' ')}`.toLowerCase();
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const recent = $derived(data.threads.map(t => ({ thread: t, said: lastWords(data, t) })).filter(r => r.said && (!q || `${threadTitle(data, r.thread)} ${r.said.line}`.toLowerCase().includes(q))).sort((a, b) => b.said!.at.localeCompare(a.said!.at)));
+  const matches = $derived(q ? data.threads.flatMap(thread => {
+    const matched = data.comments.filter(c => c.thread === thread.id).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
+    return matched || threadTitle(data, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
+  }) : []);
+  const excerpt = (body: string) => {
+    const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
+    return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
+  };
   const waiting = $derived(data.decisions?.length ?? 0);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
 </script>
@@ -31,7 +39,10 @@
         {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
       {:else}
       {#if wide}<Decisions {data} {root} {send} {disabled} {open} {visit} />{/if}
-      {#if view === 'recent'}
+      {#if q}
+        {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
+        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
+      {:else if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}

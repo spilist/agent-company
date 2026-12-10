@@ -3,10 +3,16 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 
+#[path = "conversation_helpers.rs"]
+mod conversation_helpers;
+use conversation_helpers::{create_mission, upload_image};
+
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "intent.rs"]
 mod intent;
+#[path = "partition_tests.rs"]
+mod partition_tests;
 #[path = "promise_tests.rs"]
 mod promise_tests;
 
@@ -433,10 +439,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
 fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     let w = Workspace::new();
     let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = create_mission(&w, &main);
     let routed = |key: &str, session: &str| {
         let mut command = work(&w, &main, &mission);
         command["session"] = json!(session);
@@ -489,3 +492,6 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
         }
     }
 }
+
+#[path = "work_sources_test.rs"]
+mod work_sources_test;

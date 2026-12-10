@@ -70,7 +70,7 @@ for (const width of [390, 1440]) {
       await expect(task.locator('.assessment')).toContainText('Accepted by reader');
       await expect(task.locator('.report .evidence')).toContainText(hostile);
       await expect(page.locator('script')).toHaveCount(0);
-      await page.getByText('Read original requests and prior intent', { exact: true }).click();
+      await page.getByText('Read cited sources and prior intent', { exact: true }).click();
       await expect(page.locator('.original:not(.request)')).toContainText('Proposed work:');
       expect(await page.locator('.request blockquote p').textContent()).toBe('  ' + hostile + '\nContinue.  ');
       await page.locator('.mission').getByText('Source identity and original record', { exact: true }).click();
