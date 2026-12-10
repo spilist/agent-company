@@ -1,0 +1,36 @@
+---
+profile: guide
+---
+
+Decisions the commander or main has already made, so that a worker does not stop to ask them again.
+Each line says what is decided and where it came from; a task's requirements or a later message on its thread override a line here.
+Main adds a line whenever it answers the same question for a second worker.
+
+## Asking and stopping
+
+- Report only when the conditions are met or a real block stands; a large task is not a block, and an unclear detail that a line here or the commander's words settle is not one either.
+- Do the task alone; do not wait for a free ac slot to start helpers, since slots belong to other tasks.
+- A real phone is never required; the commander judges on his phone after installation, and a worker shows emulated phone widths.
+- A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote or main's transcription on the thread, and the report names that source.
+
+## Publishing and outside effects
+
+- General Overlord improvements and security fixes go upstream to corca-ai/overlord as pull requests (commander, 2026-12-10 terminal: "오버로드 관련 개선점은 다 이슈든 PR이든 올려도 됨", "보안 문제 같은 건 다 올리라니까?").
+- A security fix's description says what changed and never how to exploit it; no names, emails, machine names, tailnet addresses or internal paths go into anything public.
+- What cannot be undone (rewriting pushed history, deleting the installed store, outside publication beyond the line above) still goes to the commander first.
+- The installed store, the operating overlord and real agent panes are read-only for a worker; main installs.
+
+## Product choices
+
+- Overlord screens are reached by a same-tab link, never drawn inside a post-it; diffs are viewed in Overlord, and ac does not run `git diff`.
+- File reading in ac is commander only, read-only, inside registered checkouts, opened component by component without following links, and rendered as text or sanitized Markdown.
+- Conditions are small squares only: filled when met, empty when not, red when the commander must act; no diamonds and no n/m counts.
+- No information is drawn twice on one screen; a summary that repeats the lines beside it is removed.
+- No number without its source record; what has no record says so instead of an estimate.
+- Less but better: when a boundary cannot be made safe at reasonable cost, drop the feature and link to where it already exists.
+
+## Workers and costs
+
+- Worker CLIs start in their no-ask mode; the slot folders are trusted by recorded consent on narnia and oc.
+- Codex and Claude quotas are nearly spent until they reset; new workers run on Muse.
+- A paid model experiment needs the commander's approval with a stated budget; the originals task holds $0.05 for Claude calls.

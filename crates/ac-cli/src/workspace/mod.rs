@@ -36,11 +36,13 @@ mod owed;
 mod partition;
 mod promises;
 mod provider;
+mod push;
 mod readings;
 mod reply_config;
 mod repositories;
 mod server;
 mod source_inventory;
+mod stats;
 mod store;
 mod threads;
 #[cfg(unix)]
