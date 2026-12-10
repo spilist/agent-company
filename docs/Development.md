@@ -158,11 +158,10 @@ Evidence bytes, such as a reviewed source archive, a build output or a capture, 
 ## Structural review
 
 Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
-The gate rejects new findings on Nose's default surface; use `.tools/bin/nose query crates all` to inspect additional hints, including shallow similarities between test scenarios.
-Its [baseline](../nose-baseline.json) starts empty; new findings require judgment, not automatic extraction.
-The [exact exceptions](../nose.ignore.json) retain independent Boolean-case construction for different formal contracts, enum arms serving distinct authority/execution responsibilities, and decoders for different SQLite column layouts.
-Each has zero shared whole source lines; its retained rationale explains why sharing would couple different behavior rather than remove duplication.
-When retaining a finding is justified, include that reason in the PR and review the baseline change alongside the code.
+Nose is advisory only: `make structural` prints the full-surface report (`nose query crates all`) for the reviewer and never fails on findings, since 2026-12-11 (commander, terminal: "아 그래 목록을 어떻게든 아예 없앴었군. 주석은 어노테이션만 하고.", "즉 nose는 차단 사유가 아니게 하고 리뷰 잘 한다.").
+The former `nose.ignore.json` exception list held line-position hashes (`family_id`) that had to be rewritten whenever lines moved and conflicted on merge, with 8 of 14 entries already pointing at nothing, so both it and the empty `nose-baseline.json` were removed; ceal retired its blocking duplicate gate the same way (`2f85ee3888`, ceal `docs/implementation-quality-gates.md`: "Source copy detection no longer blocks lint or pre-push").
+Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use `.tools/bin/nose query crates 'all' id=ID full` to open one finding's source comparison.
+The pinned `nose` binary stays required by `make bootstrap` and `make doctor` only so this report always runs; no finding it prints can fail verification.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
