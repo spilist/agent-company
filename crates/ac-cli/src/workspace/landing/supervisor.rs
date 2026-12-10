@@ -32,6 +32,7 @@ fn comment(db: &Connection, root: &Path, main: &str, work: &Work) -> Result<()> 
             in_reply_to: None,
             outcome: None,
             reason: None,
+            report: None,
         },
     };
     let encoded = serde_json::to_string(&request)?;

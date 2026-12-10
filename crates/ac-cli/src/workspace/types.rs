@@ -248,6 +248,10 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    /// The work report this message answers, when it was written on a report card.
+    pub report: Option<String>,
+    /// That report's commit as recorded when this message was written.
+    pub report_commit: Option<String>,
     /// The latest amendment, when the author corrected the message; `body` is then its text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amended: Option<super::amendments::Amended>,

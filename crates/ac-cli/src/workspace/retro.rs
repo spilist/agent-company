@@ -383,6 +383,7 @@ fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Resul
             in_reply_to: None,
             outcome: None,
             reason: None,
+            report: None,
         },
     };
     operations::append_comment(db, &request, thread, body, at)?;

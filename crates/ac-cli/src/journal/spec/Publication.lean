@@ -171,6 +171,28 @@ theorem a_conclusion_in_progress_never_reads_as_settled (current : Bool) (file :
     conclusionLabel .progress current file covered = "In progress · " ++ (reading current file covered).label := by
   simp [conclusionLabel, Standing.tag]
 
+/-- Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
+`hasAnswered` from the answered question·answer records on the thread. -/
+def decisionsSectionRequired (hasAnswered : Bool) : Bool := hasAnswered
+
+/-- Whether the published page carries a complete Decisions Made section. Rust supplies both bools:
+`sectionPresent` says the frozen content holds the heading, `allAnsweredListed` says every answered
+question appears after it with its answer and source reference (containment is a heuristic, named as
+such, not a proof of sense). The server injects the canonical section, so a stub cannot pass. -/
+def decisionsReady (sectionPresent allAnsweredListed : Bool) : Bool :=
+  sectionPresent && allAnsweredListed
+
+theorem a_decisions_section_is_required_exactly_with_answered_decisions (hasAnswered : Bool) :
+    decisionsSectionRequired hasAnswered = hasAnswered := by simp [decisionsSectionRequired]
+
+theorem a_complete_decisions_section_is_exactly_both (sectionPresent allAnsweredListed : Bool) :
+    decisionsReady sectionPresent allAnsweredListed = true ↔
+      sectionPresent = true ∧ allAnsweredListed = true := by
+  cases sectionPresent <;> cases allAnsweredListed <;> simp [decisionsReady]
+
+theorem a_stub_section_without_every_answer_is_not_ready (sectionPresent : Bool) :
+    decisionsReady sectionPresent false = false := by simp [decisionsReady]
+
 rust_module rules where
   emit_type File
   emit_type Decision
@@ -186,6 +208,8 @@ rust_module rules where
   emit_fn conclusionLabel
   emit_fn proposalLabel
   emit_fn critiqueLabel
+  emit_fn decisionsSectionRequired
+  emit_fn decisionsReady
 
 def rustSource : String :=
   "// Generated from journal/spec/Publication.lean.\n" ++
