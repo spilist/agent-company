@@ -248,6 +248,10 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    /// The work report this message answers, when it was written on a report card.
+    pub report: Option<String>,
+    /// That report's commit as recorded when this message was written.
+    pub report_commit: Option<String>,
     /// The latest amendment, when the author corrected the message; `body` is then its text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amended: Option<super::amendments::Amended>,
@@ -331,4 +335,7 @@ pub struct View {
     pub idle_offer: super::idle_offer::IdleOffer,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
+    /// The returning main's one-place briefing: valid, superseded and uncertain
+    /// commander instructions, with open work, promises and waiting reports.
+    pub main_brief: super::brief::Brief,
 }

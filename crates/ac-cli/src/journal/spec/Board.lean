@@ -462,6 +462,51 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
+/-- Whether a comment may name a report: only when it names one, that report exists, and it
+belongs to the same work the comment's conversation is about. An unbound comment is allowed. -/
+def reportBound (hasReport found sameWork : Bool) : Bool :=
+  !hasReport || (found && sameWork)
+
+theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
+    reportBound false found sameWork = true := by simp [reportBound]
+
+theorem a_named_report_binds_exactly_with_an_existing_same_work_report
+    (found sameWork : Bool) :
+    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
+
+/-- How a report card's preview reads: nothing recorded for that commit, the preview service
+cannot answer, or the preview address of that report's own commit. The first two carry no
+address, so they cannot show another commit's screen or an earlier success. The web client
+draws this; Rust has no enforcement point for it, so it is not emitted. -/
+inductive Preview where
+  | none | failed | ready
+  deriving Repr, DecidableEq
+
+/-- The preview of a report follows from that report alone: no commit means no preview, a
+commit that cannot be reached through the file screen fails visibly, and a reachable commit
+opens its own preview. It never borrows another commit's preview. -/
+def previewOf (hasCommit filesBase : Bool) : Preview :=
+  if !hasCommit then .none
+  else if !filesBase then .failed
+  else .ready
+
+/-- The preview address for a report: the file screen with exactly that report's commit. -/
+def previewUrl (base commit : String) : String := base ++ "?commit=" ++ commit
+
+theorem a_report_without_a_commit_has_no_preview (filesBase : Bool) :
+    previewOf false filesBase = .none := by simp [previewOf]
+
+theorem a_commit_without_a_file_screen_fails_rather_than_shows_another_screen (filesBase : Bool)
+    (h : filesBase = false) : previewOf true filesBase = .failed := by simp [previewOf, h]
+
+theorem a_reachable_commit_previews_its_own_address (base commit : String) :
+    previewOf true true = .ready ∧ previewUrl base commit = base ++ "?commit=" ++ commit := by
+  simp [previewOf, previewUrl]
+
+theorem a_failed_or_missing_preview_never_opens_an_address (hasCommit filesBase : Bool)
+    (h : previewOf hasCommit filesBase ≠ .ready) :
+    previewOf hasCommit filesBase = .none ∨ previewOf hasCommit filesBase = .failed := by
+  cases hasCommit <;> cases filesBase <;> simp [previewOf] at h ⊢ <;> simp [h]
 /-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
 def offerable (idle free ready taken held predecessor : Bool) : Bool :=
   idle && free && ready && !taken && !held && !predecessor
@@ -517,6 +562,7 @@ rust_module rules where
   emit_type Mark "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn mark
   emit_fn urgency
+  emit_fn reportBound
   emit_fn offerable
   emit_fn idleSeconds
 
