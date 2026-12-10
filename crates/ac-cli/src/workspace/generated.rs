@@ -138,7 +138,7 @@ impl Facts {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn required(x: Action) -> Vec<Guard> {
     match x {
         Action::Register => vec![Guard::Administrator],
@@ -186,7 +186,7 @@ pub fn required(x: Action) -> Vec<Guard> {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn guard_capability(x: Guard) -> Option<Capability> {
     match x {
         Guard::Create => Some(Capability::Create),
@@ -200,20 +200,20 @@ pub fn guard_capability(x: Guard) -> Option<Capability> {
 
 /// The delegated capability an action's decision rests on, if its rule names one.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn action_capability(a: Action) -> Option<Capability> {
     (&required(a)).iter().find_map(|&a_1| guard_capability(a_1))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn allowed(action: Action, facts: &Facts) -> bool {
     facts.authenticated && (&required(action)).iter().all(|&a| facts.get(a))
 }
 
 /// Names no session may register under: the person, the server's own posts and the key file.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reserved(name: &str) -> bool {
     ((*name == *(&"commander".to_owned())) || (*name == *(&"controller".to_owned()))) || (*name == *(&"administration".to_owned()))
 }
@@ -221,7 +221,7 @@ pub fn reserved(name: &str) -> bool {
 /// Whether an actor counts as a session: it is registered, and not under a reserved name, which an
 /// older store may hold as a registered session.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn session_actor(name: &str, registered: bool) -> bool {
     !reserved(name) && registered
 }
@@ -229,7 +229,7 @@ pub fn session_actor(name: &str, registered: bool) -> bool {
 /// Whether a request's `acting` stands. A request by the administration key names the session on
 /// whose behalf it is made and carries that session's own credential; no other request names one.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn acting_stands(administration: bool, named: bool, proved: bool) -> bool {
     ((administration && named) && proved) || (!administration && !named)
 }
@@ -237,45 +237,45 @@ pub fn acting_stands(administration: bool, named: bool, proved: bool) -> bool {
 /// A recorded ended worker grant can recover its task route only if no later assignment
 /// supersedes the end. The identity and scoped grant are facts read from the store.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn recover_worker_route(worker: bool, scope_matches: bool, ended: bool, later_assignment: bool) -> bool {
     ((worker && scope_matches) && ended) && !later_assignment
 }
 
 /// A return is valid only for the session and route generation the caller observed.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn return_route(same_session: bool, same_generation: bool) -> bool {
     same_session && same_generation
 }
 
 /// An assignment observed at or below the current generation commits on the current one, so a return in between does not reject it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn assign_wins(observed: u64, current: u64) -> bool {
     observed <= current
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn granted(actor: bool, scope: bool, capability: bool, revoked: bool) -> bool {
     ((actor && scope) && capability) && !revoked
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, generation: bool, enrolled: bool) -> bool {
     (granted(actor, scope, capability, revoked) && generation) && enrolled
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {
     ((((subject && independent) && complete) && available) && disposed) && !blockers
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn review_ready(needed: u64, eligible: u64, blockers: bool) -> bool {
     ((needed <= 2) && (eligible >= needed)) && !blockers
 }
@@ -283,46 +283,46 @@ pub fn review_ready(needed: u64, eligible: u64, blockers: bool) -> bool {
 /// A reading stands for the present only while its source keeps reporting: past its validity it
 /// is shown as unknown, whatever level it last carried.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fresh(age: u64, valid: u64) -> bool {
     age <= valid
 }
 
 /// A reply is owed until the assigned session responds or records a reasoned resolution.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reply_owed(human: bool, message_order: u64, reply_order: u64, resolution_order: u64) -> bool {
     (human && (reply_order < message_order)) && (resolution_order < message_order)
 }
 
 /// A promise refers to an actual human message in the same conversation. Its author is an agent.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_allowed(source_is_commander: bool, same_thread: bool, is_session: bool) -> bool {
     (source_is_commander && same_thread) && is_session
 }
 
 /// An outcome uses an existing response, task or reasoned refusal.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outcome_kind(kind: &str) -> bool {
     ((*kind == *(&"answered".to_owned())) || (*kind == *(&"work".to_owned()))) || (*kind == *(&"declined".to_owned()))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outcome_reason(declined: bool, has_reason: bool) -> bool {
     !declined || has_reason
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reply_kind(kind: &str) -> bool {
     (*kind == *(&"answered".to_owned())) || (*kind == *(&"declined".to_owned()))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn evidence_reference(found: bool, hash: bool) -> bool {
     found || hash
 }
@@ -336,7 +336,7 @@ pub enum PromiseStatus {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_status(resolved: bool, evidence: bool) -> PromiseStatus {
     if !resolved {
         PromiseStatus::Open_
@@ -348,40 +348,40 @@ pub fn promise_status(resolved: bool, evidence: bool) -> PromiseStatus {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_overdue(is_open: bool, deadline: u64, now: u64) -> bool {
     is_open && (deadline < now)
 }
 
 /// One open promise can end once, either with evidence or with a reason, never both.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn promise_resolution(is_open: bool, owner: bool, evidence: bool, reason: bool) -> bool {
     (is_open && owner) && ((evidence && !reason) || (!evidence && reason))
 }
 
 /// A partition is fenced by the exact source, the preceding proposal and attachment scope.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn partition_basis(same_source: bool, same_previous: bool, text_only: bool) -> bool {
     (same_source && same_previous) && text_only
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn partition_span(cursor: u64, start: u64, finish: u64, total: u64) -> bool {
     ((cursor == start) && (start < finish)) && (finish <= total)
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn partition_complete(finish: u64, total: u64) -> bool {
     finish == total
 }
 
 /// Destinations are an explicit unknown or an extant target; refusals need a reason.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn partition_destination(kind: &str, found: bool, empty_unknown: bool, has_reason: bool) -> bool {
     if *kind == *(&"unknown".to_owned()) {
         empty_unknown
@@ -392,7 +392,7 @@ pub fn partition_destination(kind: &str, found: bool, empty_unknown: bool, has_r
 
 /// A reconstructed historical source stands only when its entire saved coverage agrees.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
     (count && last) && digest
 }
@@ -418,7 +418,7 @@ pub enum Identity {
 /// the proxy from another machine under exactly the configured login. The proxy names the machine
 /// owner for every connection that starts on its own machine, whichever local account opened it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn identity(proxied: bool, login: &Option<String>, sent: &[String], source: Source, origin: bool, site: bool) -> Identity {
     match login {
         Some(name) => {

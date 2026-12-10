@@ -15,6 +15,9 @@ pub struct Delivery {
     pub id: String,
     pub session: String,
     pub provider_session: String,
+    /// The overlord host name that typed it; absence is the controller's own host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub thread: String,
     pub generation: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

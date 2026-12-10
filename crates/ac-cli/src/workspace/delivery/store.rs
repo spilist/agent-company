@@ -189,7 +189,7 @@ pub(super) fn identity() -> Result<String> {
 pub(super) fn claim(
     db: &mut Connection,
     root: &Path,
-    (id, provider): (&str, &str),
+    (id, provider, host): (&str, &str, Option<&str>),
     known: Receiver,
     limit: Option<u64>,
 ) -> Result<Option<(String, String)>> {
@@ -263,6 +263,7 @@ pub(super) fn claim(
         id: id.clone(),
         session: session.id.clone(),
         provider_session: session.provider_session.clone(),
+        host: host.map(str::to_owned),
         thread: thread.clone(),
         generation: u64::try_from(generation)?,
         hook: limit.is_some(),
@@ -354,16 +355,65 @@ fn runs(provider: &str, pane: &overlord::Pane) -> bool {
         .is_some_and(|id| generated::runs(provider, id))
 }
 
-fn observe(db: &Connection, panes: &[overlord::Pane]) -> Result<()> {
+/// One overlord host's sessions reading: the panes when it answered, else the failure.
+struct HostRead {
+    name: String,
+    base: String,
+    panes: Option<Vec<overlord::Pane>>,
+    problem: String,
+}
+
+fn read_host(base: String, name: String) -> HostRead {
+    match overlord::sessions(&base) {
+        Ok(panes) => HostRead {
+            name,
+            base,
+            panes: Some(panes),
+            problem: String::new(),
+        },
+        Err(error) => HostRead {
+            name,
+            base,
+            panes: None,
+            problem: error.to_string(),
+        },
+    }
+}
+
+/// The controller's own host first, then each peer overlord lists over the tailnet.
+fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
+    let Some(base) = base else {
+        return vec![];
+    };
+    let (name, peers) = overlord::peers(base).unwrap_or_else(|_| (String::new(), Vec::new()));
+    let mut hosts = vec![read_host(base.to_owned(), name.clone())];
+    for peer in peers {
+        if peer.name != name {
+            hosts.push(read_host(peer.url, peer.name));
+        }
+    }
+    hosts
+}
+
+fn observe(db: &Connection, hosts: &[HostRead]) -> Result<()> {
     let open: Vec<Delivery> = journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?;
     for delivery in open {
-        if panes.iter().any(|pane| {
-            let named = pane.latest_request.as_deref().unwrap_or_default();
-            generated::seen(
-                runs(&delivery.provider_session, pane),
-                pane.state_approx,
-                named.contains(&delivery.id),
-            )
+        let panes = match &delivery.host {
+            Some(name) => hosts
+                .iter()
+                .find(|host| host.name == *name)
+                .and_then(|host| host.panes.as_deref()),
+            None => hosts.first().and_then(|host| host.panes.as_deref()),
+        };
+        if panes.is_some_and(|panes| {
+            panes.iter().any(|pane| {
+                let named = pane.latest_request.as_deref().unwrap_or_default();
+                generated::seen(
+                    runs(&delivery.provider_session, pane),
+                    pane.state_approx,
+                    named.contains(&delivery.id),
+                )
+            })
         }) {
             db.execute(
                 &format!("UPDATE workspace_deliveries SET seen_at=({NOW}) WHERE id=?1"),
@@ -399,62 +449,115 @@ pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Du
     };
     waiting.sort();
     waiting.dedup();
-    let observed = base.map(overlord::sessions);
-    let (panes, problem) = match &observed {
-        Some(Ok(panes)) => (&panes[..], String::new()),
-        Some(Err(error)) => (&[][..], error.to_string()),
-        None => (&[][..], String::new()),
-    };
+    let hosts = read_hosts(base);
     let mut db = storage::database(&path)?;
-    observe(&db, panes)?;
+    observe(&db, &hosts)?;
     for session in waiting {
-        let answered = matches!(observed, Some(Ok(_)));
         if let Err(error) = serve(
             &mut db,
             root,
-            base,
-            answered.then_some(panes),
-            &problem,
+            &hosts,
             (&session, owed.contains(&session).then_some(marked)),
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
-    if let (Some(base), Some(Ok(panes))) = (base, &observed) {
-        super::nudge::tick(&mut db, base, panes)?;
+    if let Some(local) = hosts.first()
+        && let Some(panes) = &local.panes
+    {
+        super::nudge::tick(&mut db, &local.base, panes)?;
     }
     Ok(None)
+}
+
+/// The first pane on this host that runs the session, if the host answered with one.
+fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
+    host.panes
+        .as_deref()
+        .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))
 }
 
 fn serve(
     db: &mut Connection,
     root: &Path,
-    base: Option<&str>,
-    answer: Option<&[overlord::Pane]>,
-    problem: &str,
+    hosts: &[HostRead],
     (session, channel): (&str, Option<bool>),
 ) -> Result<()> {
     let session = store::load_session(db, session)?;
-    let matching: Vec<&overlord::Pane> = answer
-        .unwrap_or_default()
-        .iter()
-        .filter(|pane| runs(&session.provider_session, pane))
-        .collect();
-    let facts = super::panes::facts(&matching);
     let flying = generated::occupied(&unseen(db, &session.id)?);
-    let known = generated::receiver(base.is_some(), answer.is_some(), flying, &facts);
-    let mut detail = match known {
-        Receiver::Unanswered => problem.to_owned(),
-        Receiver::Busy => matching[0].state.clone(),
-        _ => String::new(),
+    let (known, mut detail, target): (Receiver, String, Option<(&HostRead, String)>) = if hosts
+        .is_empty()
+    {
+        (Receiver::Unconfigured, String::new(), None)
+    } else {
+        let holding: Vec<&HostRead> = hosts
+            .iter()
+            .filter(|host| matching_pane(host, &session.provider_session).is_some())
+            .collect();
+        let panes: Vec<generated::Pane> = holding
+            .first()
+            .map(|host| {
+                let matching: Vec<&overlord::Pane> = host
+                    .panes
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|pane| runs(&session.provider_session, pane))
+                    .collect();
+                super::panes::facts(&matching)
+            })
+            .unwrap_or_default();
+        let downed = generated::down(
+            &hosts
+                .iter()
+                .map(|host| host.panes.is_some())
+                .collect::<Vec<_>>(),
+        );
+        let known = generated::addressed(true, downed, holding.len() > 1, &panes, flying);
+        let detail = match known {
+            Receiver::Unanswered => hosts
+                .iter()
+                .filter(|host| host.panes.is_none())
+                .map(|host| {
+                    if host.name.is_empty() {
+                        host.problem.clone()
+                    } else {
+                        format!("{}: {}", host.name, host.problem)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+            Receiver::Busy => holding
+                .first()
+                .and_then(|host| {
+                    matching_pane(host, &session.provider_session).map(|pane| pane.state.clone())
+                })
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        let target = match (generated::sendable(known, true), &holding[..]) {
+            (true, [host]) => matching_pane(host, &session.provider_session)
+                .map(|pane| (*host, pane.pane.clone())),
+            _ => None,
+        };
+        (known, detail, target)
     };
-    let own = (&session.id[..], &session.provider_session[..]);
-    if let (Some(base), [pane], true) = (base, &matching[..], generated::sendable(known, true))
-        && let Some((id, text)) = claim(db, root, own, known, None)?
+    if let Some((host, pane)) = target
+        && let Some((id, text)) = claim(
+            db,
+            root,
+            (
+                &session.id,
+                &session.provider_session,
+                (!host.name.is_empty()).then_some(host.name.as_str()),
+            ),
+            known,
+            None,
+        )?
     {
         match overlord::keys(
-            base,
-            &pane.pane,
+            &host.base,
+            &pane,
             Some(&session.provider_session),
             &id,
             &text,

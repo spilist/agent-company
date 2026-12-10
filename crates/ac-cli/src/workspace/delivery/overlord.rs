@@ -101,6 +101,28 @@ pub fn host(base: &str) -> Result<String> {
         .into())
 }
 
+#[derive(Clone, Deserialize)]
+pub struct Peer {
+    pub name: String,
+    pub url: String,
+}
+
+/// The host's own name and the peers it lists, each with the address to ask instead.
+pub fn peers(base: &str) -> Result<(String, Vec<Peer>)> {
+    let mut response = agent(2)
+        .get(format!("{base}/api/peers"))
+        .header("x-overlord", "ac")
+        .call()?;
+    let body: Value = response.body_mut().read_json()?;
+    let name = body["self"]
+        .as_str()
+        .ok_or("overlord named no host")?
+        .to_owned();
+    let peers: Vec<Peer> = serde_json::from_value(body["peers"].clone())
+        .map_err(|_| "overlord listed no readable peers")?;
+    Ok((name, peers))
+}
+
 /// An answer from overlord, or its refusal.
 type Answer<T> = std::result::Result<T, String>;
 
