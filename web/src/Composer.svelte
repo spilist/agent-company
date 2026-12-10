@@ -4,7 +4,7 @@
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { context, target, thread, outbox, upload, loadImage, label, placeholder, wrote = () => {} }: { context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; wrote?: () => void } = $props();
+  let { context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
   let body = $state('');
   let tip = $state('');
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +111,7 @@
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
     keeping = held; body = ''; images = []; unkept = '';
-    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id);
+    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id);
     keeping = null;
     if (kept) { removed = null; wrote(); }
     else { body = [held.body, body].filter(Boolean).join('\n'); images = [...held.images, ...images]; unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`; }
@@ -172,7 +172,7 @@
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
     <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) keyboard?.flush(); else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
     <button class="write action" type="button" aria-label="Write" title="Write · Ctrl / ⌘ + Enter" disabled={!ready} onpointerdown={e => tipStart('write', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => actionClick(e, () => void write())}><span aria-hidden="true">✎</span><span class="tip" class:visible={tip === 'write'} role="tooltip">Write · Ctrl / ⌘ + Enter</span></button>
-    <button class="send action" type="submit" aria-label="Send" title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
+    <button class="send action" type="submit" aria-label={sendLabel} title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
   </div>
   {#if keyboardOpen}
     {#if composing}<p aria-label="Composing">{composing}</p>{/if}

@@ -49,6 +49,11 @@
       "family_id": "af89510169456301",
       "reason": "Independent workspace tests share only the opening workspace, main session, work creation and thread lookup lines. Each test then covers a different route and delivery scenario; extracting the setup would hide which fixture each scenario starts from without sharing behavior.",
       "owner": "Workspace contract maintainers"
+    },
+    {
+      "family_id": "36d73b679916608f",
+      "reason": "The handoff and message outcome decoders read different SQLite schemas and have no shared whole lines. A shared decoder would couple unrelated column layouts.",
+      "owner": "Workspace contract maintainers"
     }
   ]
 }

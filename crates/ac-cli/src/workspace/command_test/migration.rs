@@ -7,7 +7,7 @@ pub(super) fn upgrade_from_15(w: &mut Workspace) {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
-        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; PRAGMA user_version=15;",
+        "DROP TABLE workspace_nudges; DROP TABLE workspace_returns; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=15;",
     )
     .unwrap();
     drop(db);
@@ -28,13 +28,13 @@ fn migrate_fixture(downgrade: &str) -> Workspace {
 #[test]
 fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     let w = migrate_fixture(
-        "DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; PRAGMA user_version=16;",
+        "DROP TABLE workspace_nudges; DROP TABLE workspace_message_outcomes; DROP TABLE workspace_promises; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=16;",
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     for table in [
         "workspace_returns",
@@ -79,12 +79,19 @@ fn fixture(root: &Path, input: &Value) {
             vec!["?"; columns.len()].join(",")
         );
         for row in content["rows"].as_array().unwrap() {
-            let values = row.as_array().unwrap().iter().map(|v| match v {
-                Value::String(s) => SqlValue::Text(s.clone()),
-                Value::Number(n) => SqlValue::Integer(n.as_i64().unwrap()),
-                Value::Null => SqlValue::Null,
-                _ => panic!("Unexpected fixture cell"),
-            });
+            // The fixture rows are written in the final table shape; columns a
+            // later migration adds are not present when the old table is made.
+            let values = row
+                .as_array()
+                .unwrap()
+                .iter()
+                .take(columns.len())
+                .map(|v| match v {
+                    Value::String(s) => SqlValue::Text(s.clone()),
+                    Value::Number(n) => SqlValue::Integer(n.as_i64().unwrap()),
+                    Value::Null => SqlValue::Null,
+                    _ => panic!("Unexpected fixture cell"),
+                });
             db.execute(&sql, params_from_iter(values)).unwrap();
         }
     }
@@ -138,7 +145,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            21
+            22
         );
         for table in [
             "missions",
@@ -217,12 +224,14 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
 
 #[test]
 fn schema18_upgrade_creates_nudge_reservations() {
-    let w = migrate_fixture("DROP TABLE workspace_nudges; PRAGMA user_version=18;");
+    let w = migrate_fixture(
+        "DROP TABLE workspace_nudges; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=18;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -234,12 +243,14 @@ fn schema18_upgrade_creates_nudge_reservations() {
 
 #[test]
 fn schema19_upgrade_creates_partition_history() {
-    let w = migrate_fixture("DROP TABLE workspace_partitions; PRAGMA user_version=19;");
+    let w = migrate_fixture(
+        "DROP TABLE workspace_partitions; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=19;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -250,13 +261,39 @@ fn schema19_upgrade_creates_partition_history() {
 }
 
 #[test]
-fn schema20_upgrade_adds_terminal_opening_history() {
-    let w = migrate_fixture("DROP TABLE workspace_terminal_openings; PRAGMA user_version=20;");
+fn schema21_upgrade_anchors_comments_to_reports() {
+    let w = migrate_fixture(
+        "DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=21;",
+    );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        21
+        22
+    );
+    for column in ["report", "report_commit"] {
+        let found: i64 = db
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('workspace_comments') WHERE name=?1",
+                [column],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert_eq!(found, 1, "{column}");
+    }
+    assert_eq!(w.show()["comments"], json!([]));
+}
+
+#[test]
+fn schema20_upgrade_adds_terminal_opening_history() {
+    let w = migrate_fixture(
+        "DROP TABLE workspace_terminal_openings; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=20;",
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        22
     );
     assert_eq!(
         db.query_row(

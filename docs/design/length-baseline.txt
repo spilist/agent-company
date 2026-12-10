@@ -2,6 +2,7 @@
 520 crates/ac-cli/src/conversations/context_hook.rs
 655 crates/ac-cli/src/conversations/context_hook/tests.rs
 570 crates/ac-cli/src/conversations/sources.rs
+533 crates/ac-cli/src/journal/spec/Board.lean
 528 crates/ac-cli/src/conversations/spec/Containers.lean
 526 crates/ac-cli/src/conversations/tests.rs
 962 crates/ac-cli/src/workspace/command_test.rs

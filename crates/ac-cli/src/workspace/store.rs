@@ -103,7 +103,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let threads = super::threads::all(&tx, session)?;
     let mut comments = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source FROM workspace_comments ORDER BY sequence",
+        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source,report,report_commit FROM workspace_comments ORDER BY sequence",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
@@ -121,6 +121,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                 },
                 acknowledged_by: vec![],
                 images: vec![],
+                report: row.get(8)?,
+                report_commit: row.get(9)?,
                 amended: None,
                 mark: super::board::generated::Mark::Covered,
             },
