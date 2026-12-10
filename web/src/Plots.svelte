@@ -65,8 +65,8 @@
 </div>
 
 <style>
-  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
-  .plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 8px 10px 10px; min-width: 0; }
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 14px; align-items: start; padding: 12px 0; }
+  .plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 10px; min-width: 0; min-height: 280px; }
   .plot.closed { border-width: 1px; }
   h2 { margin: 0 0 4px; font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: none; }
@@ -75,7 +75,7 @@
   .up { margin: 6px 0; }
   h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   .squares { margin: 0 0 6px; }
-  .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 6px; }
+  .notes, .lines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 6px; }
   .lines { grid-template-columns: 1fr; gap: 2px; font-size: var(--fs-ui); }
   .note { display: block; overflow: hidden; overflow-wrap: anywhere; min-height: 44px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--row); color: inherit; font-size: var(--fs-ui); line-height: 1.35; text-decoration: none; }
   .note:hover { text-decoration: underline; }

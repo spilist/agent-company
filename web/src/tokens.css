@@ -6,6 +6,9 @@
    from this file and writes none of its own. */
 :root {
   color-scheme: dark;
+  --ui-scale: 1;
+  --work: oklch(0.7 0.16 250);
+  --accent-strong: oklch(0.48 0.14 250);
   --termbg: oklch(0.155 0.008 250);
   --bg: oklch(0.175 0.009 250);
   --row: oklch(0.205 0.011 250);

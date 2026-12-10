@@ -68,3 +68,38 @@ test('the board and conversation follow the reported currency of an interpretati
   await expect(pane.getByText('Technical assessment accepted; human acceptance is separate.', { exact: true })).toBeVisible();
   expect(commands).toEqual([]);
 });
+
+test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ page }) => {
+  const { data } = observation();
+  data.overlord = 'https://overlord.test';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  await page.route('https://workspace.test/agent-company/**', async route => {
+    const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
+    if (path === 'api/state') await route.fulfill({ json: data });
+    else if (path === 'api/sidebar') await route.fulfill({ json: { host: 'machine', sessions: [{ pane: '%1', target: 'work:0.0', agent: 'codex', cwd: '/work/project', state: 'idle', pending_questions: 0 }] } });
+    else if (path === 'api/identity') await route.fulfill({ status: 404 });
+    else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+  });
+  await page.goto('https://workspace.test/agent-company/');
+  await page.getByLabel('Access key', { exact: true }).fill('test');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('button', { name: 'Boards and decisions' }).click();
+  await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Boards and decisions' }).click();
+  await page.getByRole('button', { name: 'New post-it on Everything else' }).click();
+  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+  const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+  await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).click();
+  await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).click();
+  await expect(page.getByLabel('Composing')).toHaveText('하');
+  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+  const editor = page.getByLabel('New post-it', { exact: true });
+  await expect(editor).toHaveValue('하');
+  await editor.fill('A👩‍💻');
+  await editor.evaluate((node: HTMLTextAreaElement) => { node.setSelectionRange(node.value.length, node.value.length); node.dispatchEvent(new Event('select')); });
+  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+  await keyboard.getByRole('button', { name: 'Backspace', exact: true }).click();
+  await expect(editor).toHaveValue('A');
+});

@@ -232,7 +232,9 @@ The controller asks overlord for its panes every two seconds while a page has re
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
 A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
-The page asks overlord nothing itself.
+The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
+
+The composer offers Overlord's virtual keyboard through its keyboard button. It inserts into the current selection and keeps a pending Korean composition with the draft. The browser uses the system keyboard until the virtual keyboard is opened. The script policy permits the built Svelte bootstrap by hash and does not permit arbitrary inline scripts.
 
 ## Implementation
 

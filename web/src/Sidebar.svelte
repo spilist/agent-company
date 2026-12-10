@@ -1,8 +1,9 @@
 <script lang="ts">
   import Squares from './Squares.svelte';
+  import OverlordSidebar from './OverlordSidebar.svelte';
   import Decisions from './Decisions.svelte';
   import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit }: { data: Workspace; root: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
+  let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -24,6 +25,7 @@
   {#if !collapsed || menu}
     <div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>
     <div class="list">
+      {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{/if}
       {#if wide}<Decisions {data} {root} {send} {disabled} {open} {visit} />{/if}
       {#if view === 'recent'}
         <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>

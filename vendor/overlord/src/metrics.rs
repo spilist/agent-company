@@ -1,0 +1,288 @@
+//! One-hour, 5-second host load history (720 samples), persisted in a bounded JSONL journal.
+//! One thread wakes every 5 s for a few kernel/IOKit calls (macOS) or `/proc` reads (Linux); no subprocesses.
+use crate::fs_util::{lock, write_atomic_private};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+#[path = "metrics/linux.rs"]
+mod sys;
+#[cfg(target_os = "macos")]
+#[path = "metrics/macos.rs"]
+mod sys;
+
+pub const INTERVAL: Duration = Duration::from_secs(5);
+const IDLE_INTERVAL: Duration = Duration::from_secs(20);
+const IDLE_CUTOFF_MS: u64 = 5 * 60_000;
+const FLUSH_BATCH: usize = 6;
+const CAPACITY: usize = 720;
+static LAST_DEMAND: AtomicU64 = AtomicU64::new(0);
+
+/// Records dashboard demand so metrics stay at 5s + GPU when active and back off when idle.
+pub fn touch() {
+    LAST_DEMAND.store(crate::now_ms(), Ordering::Relaxed);
+}
+
+fn is_idle() -> bool {
+    let last = LAST_DEMAND.load(Ordering::Relaxed);
+    last == 0 || crate::now_ms().saturating_sub(last) > IDLE_CUTOFF_MS
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Sample {
+    pub seq: u64,
+    pub at: u64, // unix ms
+    pub cpu: Option<f32>,
+    pub gpu: Option<f32>,
+    pub mem: Option<f32>,
+}
+#[derive(Default)]
+struct History {
+    seq: u64,
+    samples: VecDeque<Sample>,
+    mem_total: u64,
+}
+fn history() -> &'static Mutex<History> {
+    static H: OnceLock<Mutex<History>> = OnceLock::new();
+    H.get_or_init(|| Mutex::new(History::default()))
+}
+
+/// Samples newer than `since` (all retained samples when 0), plus capacity info.
+pub fn since(since: u64) -> serde_json::Value {
+    let h = lock(history());
+    let samples: Vec<_> = h.samples.iter().filter(|s| s.seq > since).collect();
+    serde_json::json!({ "interval_ms": INTERVAL.as_millis() as u64, "capacity": CAPACITY,
+        "mem_total": h.mem_total, "samples": samples })
+}
+
+fn retain_recent(samples: &mut VecDeque<Sample>, now: u64) {
+    samples.retain(|s| s.at > now.saturating_sub(3_600_000) && s.at <= now.saturating_add(5000));
+    while samples.len() > CAPACITY {
+        samples.pop_front();
+    }
+}
+fn read_history(path: &Path, now: u64) -> std::io::Result<History> {
+    let mut text = String::new();
+    std::fs::File::open(path)?.take(512 * 1024).read_to_string(&mut text)?;
+    let mut samples: Vec<Sample> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Sample>(line).ok())
+        .filter(|s| {
+            s.seq < 9_007_199_254_740_991
+                && [s.cpu, s.gpu, s.mem]
+                    .iter()
+                    .all(|v| v.is_none_or(|v| v.is_finite() && (0.0..=100.0).contains(&v)))
+        })
+        .collect();
+    samples.sort_by_key(|s| s.seq);
+    samples.dedup_by_key(|s| s.seq);
+    let mut h = History {
+        samples: samples.into(),
+        ..History::default()
+    };
+    retain_recent(&mut h.samples, now);
+    h.seq = h.samples.back().map(|s| s.seq).unwrap_or(0).max(now);
+    Ok(h)
+}
+fn encode_samples<'a>(samples: impl ExactSizeIterator<Item = &'a Sample>) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::with_capacity(samples.len() * 80);
+    for sample in samples {
+        serde_json::to_writer(&mut buf, sample)?;
+        buf.push(b'\n');
+    }
+    Ok(buf)
+}
+fn compact(path: &Path, samples: &VecDeque<Sample>) -> std::io::Result<()> {
+    let buf = encode_samples(samples.iter())?;
+    write_atomic_private(path, &buf)
+}
+fn append_batch(path: &Path, samples: &[Sample]) -> std::io::Result<()> {
+    if samples.is_empty() {
+        return Ok(());
+    }
+    let buf = encode_samples(samples.iter())?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(&buf)
+}
+
+fn cpu_percent(previous: Option<[u32; 4]>, now: Option<[u32; 4]>) -> Option<f32> {
+    let (a, b) = (previous?, now?);
+    let d = |i: usize| u64::from(b[i].wrapping_sub(a[i]));
+    let busy = d(0) + d(1) + d(3);
+    let total = busy + d(2);
+    (total > 0).then(|| (busy as f32 * 100.0 / total as f32).clamp(0.0, 100.0))
+}
+
+fn record_sample(
+    cpu: Option<f32>,
+    gpu: Option<f32>,
+    mem: Option<f32>,
+    written: &mut usize,
+) -> (Sample, Option<VecDeque<Sample>>) {
+    let at = crate::now_ms();
+    let mut h = lock(history());
+    h.seq = h.seq.saturating_add(1).max(at);
+    let sample = Sample {
+        seq: h.seq,
+        at,
+        cpu,
+        gpu,
+        mem,
+    };
+    if h.samples.len() == CAPACITY {
+        h.samples.pop_front();
+    }
+    h.samples.push_back(sample);
+    retain_recent(&mut h.samples, at);
+    *written += 1;
+    let snapshot = if *written >= CAPACITY {
+        *written = 0;
+        Some(h.samples.clone())
+    } else {
+        None
+    };
+    (sample, snapshot)
+}
+
+fn flush_journal(
+    path: &Path,
+    snapshot: Option<VecDeque<Sample>>,
+    pending: &mut Vec<Sample>,
+    batch: usize,
+    save_failed: &mut bool,
+) {
+    // Batch disk appends (every 30s active, every sample idle); rewrite the bounded journal hourly.
+    let result = if let Some(samples) = snapshot {
+        pending.clear();
+        compact(path, &samples)
+    } else if pending.len() >= batch {
+        let r = append_batch(path, pending);
+        if r.is_ok() {
+            pending.clear();
+        }
+        r
+    } else {
+        Ok(())
+    };
+    if let Err(e) = result {
+        if !*save_failed {
+            eprintln!("overlord: metrics save: {e}");
+        }
+        *save_failed = true;
+    } else {
+        *save_failed = false;
+    }
+}
+
+fn collector_loop(path: std::path::PathBuf) {
+    let mem_total = sys::mem_total();
+    lock(history()).mem_total = mem_total;
+    let mut previous = sys::cpu_ticks();
+    let mut written = 0usize;
+    let mut pending: Vec<Sample> = Vec::with_capacity(FLUSH_BATCH);
+    let mut save_failed = false;
+    loop {
+        std::thread::sleep(if is_idle() { IDLE_INTERVAL } else { INTERVAL });
+        let idle = is_idle();
+        let now = sys::cpu_ticks();
+        let cpu = cpu_percent(previous, now);
+        previous = now;
+        let mem = sys::memory_used()
+            .filter(|_| mem_total > 0)
+            .map(|u| ((u as f64 * 100.0 / mem_total as f64) as f32).clamp(0.0, 100.0));
+        // The GPU query can be slow (IOKit): run it before taking the lock /api/metrics waits on.
+        let gpu = sys::gpu_utilization();
+        let (sample, snapshot) = record_sample(cpu, gpu, mem, &mut written);
+        pending.push(sample);
+        flush_journal(
+            &path,
+            snapshot,
+            &mut pending,
+            if idle { 1 } else { FLUSH_BATCH },
+            &mut save_failed,
+        );
+    }
+}
+
+pub fn start() {
+    let path = crate::state_file("metrics.jsonl");
+    match read_history(&path, crate::now_ms()) {
+        Ok(h) => *lock(history()) = h,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => eprintln!("overlord: metrics restore: {e}"),
+    }
+    // Repair torn tail records and remove expired history before appending.
+    if let Err(e) = compact(&path, &lock(history()).samples) {
+        eprintln!("overlord: metrics save: {e}");
+    }
+    let _ = std::thread::Builder::new()
+        .name("metrics".into())
+        .spawn(move || collector_loop(path));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn make_sample(seq: u64, at: u64) -> Sample {
+        Sample {
+            seq,
+            at,
+            cpu: Some(12.0),
+            gpu: None,
+            mem: Some(50.0),
+        }
+    }
+
+    #[test]
+    fn journal_restores_recent_samples_and_repairs_torn_records() {
+        let dir = std::env::temp_dir().join(format!("overlord-metrics-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("metrics.jsonl");
+        let now = 10_000_000;
+        compact(
+            &path,
+            &VecDeque::from([make_sample(1, now - 3_600_001), make_sample(2, now - 10_000)]),
+        )
+        .unwrap();
+        append_batch(&path, &[make_sample(3, now - 5_000)]).unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{broken")
+            .unwrap();
+        let restored = read_history(&path, now).unwrap();
+        assert_eq!(restored.samples.iter().map(|s| s.seq).collect::<Vec<_>>(), vec![2, 3]);
+        assert!(restored.seq >= now);
+        compact(&path, &restored.samples).unwrap();
+        append_batch(&path, &[make_sample(now + 1, now)]).unwrap();
+        let again = read_history(&path, now).unwrap();
+        assert_eq!(again.samples.len(), 3);
+        assert_eq!(again.samples.back().unwrap().seq, now + 1);
+        assert_eq!(again.samples.front().unwrap().cpu, Some(12.0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn journal_bounds_capacity_and_expiry() {
+        let dir = std::env::temp_dir().join(format!("overlord-metrics-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("metrics.jsonl");
+        let now = 10_000_000;
+        let many: VecDeque<_> = (0..800).map(|i| make_sample(i + 1, now - 800 + i)).collect();
+        compact(&path, &many).unwrap();
+        assert_eq!(read_history(&path, now).unwrap().samples.len(), CAPACITY);
+        assert!(read_history(&path, now + 3_600_001).unwrap().samples.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
