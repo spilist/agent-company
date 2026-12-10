@@ -218,39 +218,31 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
             if files.join("status").exists() {
                 break;
             }
-            if let Ok(panes) = overlord::sessions(&base) {
-                if let Some(p) = panes
+            if let Ok(panes) = overlord::sessions(&base)
+                && let Some(p) = panes
                     .iter()
                     .find(|p| p.pane == pane && p.pid.to_string() == child && p.cwd == cwd)
-                {
-                    if !p.state_approx && p.session_id.is_some() {
-                        break;
+            {
+                if !p.state_approx && p.session_id.is_some() {
+                    break;
+                }
+                let detected = overlord::screen(&base, &pane).ok().is_some_and(|screen| {
+                    ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
+                });
+                if detected {
+                    let published = client::json_call(endpoint, Path::new(by), "state", None)
+                        .and_then(|fresh| {
+                            trust_question(endpoint, Path::new(by), name, &files, &record, &fresh)
+                        });
+                    if let Err(error) = published {
+                        record["trust_notice"] = json!(format!(
+                            "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
+                        ));
+                    } else {
+                        record["trust_notice"] =
+                            json!("Trust dialog detected; commander question recorded.");
                     }
-                    let detected = overlord::screen(&base, &pane).ok().is_some_and(|screen| {
-                        ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
-                    });
-                    if detected {
-                        let published = client::json_call(endpoint, Path::new(by), "state", None)
-                            .and_then(|fresh| {
-                                trust_question(
-                                    endpoint,
-                                    Path::new(by),
-                                    name,
-                                    &files,
-                                    &record,
-                                    &fresh,
-                                )
-                            });
-                        if let Err(error) = published {
-                            record["trust_notice"] = json!(format!(
-                                "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
-                            ));
-                        } else {
-                            record["trust_notice"] =
-                                json!("Trust dialog detected; commander question recorded.");
-                        }
-                        break;
-                    }
+                    break;
                 }
             }
         }
