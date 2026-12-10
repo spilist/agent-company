@@ -88,10 +88,10 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
-  await page.getByRole('button', { name: 'Terminal sessions' }).click();
+  await page.getByRole('button', { name: 'Show terminal sessions' }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
-  await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
+  await expect(page.getByLabel('Find a conversation')).toBeDisabled();
+  await page.getByRole('button', { name: 'Show whiteboards', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
