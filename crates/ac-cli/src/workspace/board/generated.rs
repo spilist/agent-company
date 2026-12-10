@@ -300,14 +300,14 @@ pub struct Thread {
 
 /// Whether a completed conversation owes its conclusion wiki: completed, not published and not dismissed.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn wiki_outstanding(completed: bool, published: bool, dismissed: bool) -> bool {
     (completed && !published) && !dismissed
 }
 
 /// Whether a new proposal is needed: outstanding without a current proposal; this only hides the action.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn needs_new_proposal(outstanding: bool, proposed: bool) -> bool {
     outstanding && !proposed
 }
@@ -392,7 +392,7 @@ pub fn phase_label(x: Phase) -> String {
 
 /// The words an owed wiki is listed with.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn wiki_owed_label(owner: &str, proposed: bool) -> String {
     [["Wiki owed · owner: ".to_owned(), owner.to_owned()].concat(), (if proposed {
         " · proposal exists".to_owned()
@@ -505,7 +505,7 @@ pub fn urgency(x: Level) -> u64 {
 /// Whether a comment may name a report: only when it names one, that report exists, and it
 /// belongs to the same work the comment's conversation is about. An unbound comment is allowed.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
     !has_report || (found && same_work)
 }
