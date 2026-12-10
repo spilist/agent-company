@@ -3,6 +3,7 @@
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
+  import { viewportLayout, summonsSystemKeyboard } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Promises from '../Promises.svelte';
@@ -266,11 +267,25 @@
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workspace-top'); };
   });
   // An on-screen keyboard that overlays the page shrinks only the visual viewport.
+  // Standalone WebKit underreports that viewport by the status-bar inset at rest, so a short
+  // viewport is a keyboard only when a system-keyboard field is focused (overlord's own rule).
   $effect(() => {
     const view = window.visualViewport; if (!view) return;
-    const update = () => { const style = document.documentElement.style; style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`); };
-    view.addEventListener('resize', update); view.addEventListener('scroll', update); update();
-    return () => { view.removeEventListener('resize', update); view.removeEventListener('scroll', update); };
+    const update = () => {
+      const style = document.documentElement.style;
+      const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+      const active = document.activeElement;
+      const editing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && summonsSystemKeyboard(active);
+      const fullHeight = standalone ? (matchMedia('(orientation: landscape)').matches ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : innerHeight;
+      const layout = viewportLayout({ standalone, editing, fullHeight, height: view.height, top: view.offsetTop });
+      if (standalone && !layout.keyboard) { style.setProperty('--visible-top', '0px'); style.setProperty('--visible-height', `${innerHeight}px`); style.setProperty('--keyboard', '0px'); return; }
+      style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`);
+    };
+    update();
+    view.addEventListener('resize', update); view.addEventListener('scroll', update);
+    window.addEventListener('resize', update); window.addEventListener('scroll', update);
+    document.addEventListener('focusin', update); document.addEventListener('focusout', update);
+    return () => { view.removeEventListener('resize', update); view.removeEventListener('scroll', update); window.removeEventListener('resize', update); window.removeEventListener('scroll', update); document.removeEventListener('focusin', update); document.removeEventListener('focusout', update); };
   });
 
 </script>
