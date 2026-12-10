@@ -32,8 +32,16 @@ export interface MessageOutcome { thread: string; source: string; kind: 'answere
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }
+export interface Stats {
+  observed_at: string;
+  tasks: { task: string; title: string; sorties: { sortie: string; owner: string; claimed_at: string; reports: string[]; ended_by: string | null; reported_at: string | null; seconds: number | null }[]; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: string[] }[];
+  gaps: { task: string; from_report: string; to_sortie: string; seconds: number | null }[];
+  totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: number; wait_gaps: number };
+  tokens: string | null;
+}
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
+  stats?: Stats;
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[] };
   terminal_openings?: TerminalOpening[];
   promises?: PromiseRecord[];
