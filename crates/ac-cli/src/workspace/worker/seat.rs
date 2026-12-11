@@ -1,4 +1,3 @@
-
 use super::{Result, client, generated, resume, seat_settings, seat_skip::apply_skip, start};
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};

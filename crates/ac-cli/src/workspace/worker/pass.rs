@@ -7,7 +7,6 @@ use super::generated::{Act, Facts};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
-
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
@@ -164,7 +163,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     &files, endpoint, starter, name, acting, &view, pane, &reason,
                 ) {
                     act = Act::Look;
-                    says = format!("Look: {}", super::reclaim::exit_summary(name, pane, &reason));
+                    says = format!(
+                        "Look: {}",
+                        super::reclaim::exit_summary(name, pane, &reason)
+                    );
                 }
             }
         }
@@ -217,7 +219,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         .as_array()
                         .and_then(|revisions| revisions.last())
                 {
-                    super::reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
+                    super::reclaim::return_to_ready(
+                        endpoint, starter, name, task, thread, revision,
+                    )?;
                 }
                 if let Some(pane_id) = record["pane"].as_str()
                     && overlord::sessions(&base)?.iter().any(|p| here(&p))
@@ -235,4 +239,3 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
     )
 }
-

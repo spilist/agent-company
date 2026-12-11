@@ -1,4 +1,3 @@
-
 use super::{Result, seat::agents_path};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use serde_json::Value;
