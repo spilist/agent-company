@@ -58,12 +58,13 @@
       {#if stats.perf?.latest}
         {@const latest = stats.perf.latest}
         {@const prev = stats.perf.prev_medians}
-        <p class="item"><span>Board open</span><span>{latest.board_open_ms != null ? `${latest.board_open_ms}ms` : 'no record'}{prev ? ` · prev ${prev.board_open_ms != null ? `${prev.board_open_ms}ms` : 'no record'}` : ' · prev pending'} · {latest.at}{latest.source ? ` · ${latest.source}` : ''}</span></p>
+        <p class="item"><span>Board open</span><span>{latest.board_open_ms != null ? `${latest.board_open_ms}ms` : 'no record'}{prev ? ` · prev ${prev.board_open_ms != null ? `${prev.board_open_ms}ms` : 'no record'}` : ' · prev pending'}</span></p>
         <p class="item"><span>Key input visible</span><span>{latest.key_ms != null ? `${latest.key_ms}ms` : 'no record'}{prev ? ` · prev ${prev.key_ms != null ? `${prev.key_ms}ms` : 'no record'}` : ' · prev pending'}</span></p>
         <p class="item"><span>Comment state-visible</span><span>{latest.comment_ms != null ? `${latest.comment_ms}ms` : 'no record'}{prev ? ` · prev ${prev.comment_ms != null ? `${prev.comment_ms}ms` : 'no record'}` : ' · prev pending'}</span></p>
         <p class="item"><span>make verify wall</span><span>{latest.verify_s != null ? fmt(latest.verify_s) : 'no record'}{prev ? ` · prev ${prev.verify_s != null ? fmt(prev.verify_s) : 'no record'}` : ' · prev pending'}</span></p>
         <p class="item"><span>CI queue median</span><span>{latest.ci_queue_s != null ? fmt(latest.ci_queue_s) : 'no record'}{prev ? ` · prev ${prev.ci_queue_s != null ? fmt(prev.ci_queue_s) : 'no record'}` : ' · prev pending'}</span></p>
         <p class="item"><span>CI run median</span><span>{latest.ci_run_s != null ? fmt(latest.ci_run_s) : 'no record'}{prev ? ` · prev ${prev.ci_run_s != null ? fmt(prev.ci_run_s) : 'no record'}` : ' · prev pending'}{latest.ci_ids?.length ? ` · runs ${latest.ci_ids.join(', ')}` : ''}</span></p>
+        <p class="muted">All medians above are from the latest collection {latest.at}{latest.source ? ` (${latest.source})` : ''}; CI run ids are the 3 most recent in that collection.</p>
         <p class="muted">{stats.perf.note} · {stats.perf.count} samples · gate 1.5x prev-day median with floor (felt 100ms, verify 30s, queue 10s, run 60s) and at least 2 previous samples.</p>
       {:else}
         <p class="muted">{stats.perf?.note ?? '수집 중 — 기록 없음'} · gate 1.5x needs at least 2 previous samples.</p>

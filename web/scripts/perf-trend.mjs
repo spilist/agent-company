@@ -115,7 +115,7 @@ if (checkOnly) {
   }
   for (const m of METRICS) {
     const prev = prev_medians[m];
-    const cur = d24_medians[m] ?? latest[m];
+    const cur = d24_medians[m];
     if (prev == null || cur == null) continue;
     if (prev < FLOORS[m]) continue;
     if (cur > REGRESSION * prev) {
@@ -140,13 +140,17 @@ if (perfJson && existsSync(perfJson)) {
 }
 // The always-on perf.spec artifact fills null felt-speed slots from the fixture leg.
 // CI uploads it as an artifact; the host collect step downloads it and passes --spec-json.
+// It carries an `at` stamp; older than a day is stale and ignored (same rule as verify).
 if (specJson && existsSync(specJson)) {
   try {
     const spec = JSON.parse(readFileSync(specJson, 'utf8'));
-    for (const m of ['board_open_ms', 'key_ms', 'comment_ms']) {
-      if (typeof probes[m] !== 'number' && typeof spec[m] === 'number') probes[m] = spec[m];
+    const fresh = !spec.at || (Date.now() - Date.parse(spec.at) >= 0 && Date.now() - Date.parse(spec.at) < DAY);
+    if (fresh) {
+      for (const m of ['board_open_ms', 'key_ms', 'comment_ms']) {
+        if (typeof probes[m] !== 'number' && typeof spec[m] === 'number') probes[m] = spec[m];
+      }
+      if (!probes.source && typeof spec.source === 'string') probes.source = spec.source;
     }
-    if (!probes.source && typeof spec.source === 'string') probes.source = spec.source;
   } catch { fail(`spec-json unreadable: ${specJson}`); }
 }
 
