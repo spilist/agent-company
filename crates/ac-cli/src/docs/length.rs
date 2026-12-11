@@ -1,22 +1,23 @@
 use super::{Report, Violation, generated};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path, process::Command};
 
-pub fn check(root: &Path) -> io::Result<Vec<Report>> {
-    let baseline = root.join("docs/design/length-baseline.txt");
-    let mut records = BTreeMap::new();
-    for line in fs::read_to_string(&baseline)?.lines() {
-        let (count, path) = line
-            .split_once(' ')
-            .ok_or_else(|| io::Error::other("invalid length baseline"))?;
-        let count: usize = count.parse().map_err(io::Error::other)?;
-        if records.insert(path.to_owned(), count).is_some() {
-            return Err(io::Error::other("duplicate length baseline entry"));
+pub fn check(root: &Path, base_flag: Option<&str>) -> io::Result<Vec<Report>> {
+    if let Some(rev) = base_flag {
+        let spec = format!("{rev}^{{commit}}");
+        if git_output(root, &["rev-parse", "--verify", &spec]).is_none() {
+            return Err(io::Error::other(format!("unknown base revision: {rev}")));
         }
     }
+    let base = resolve_base(root, base_flag);
+    let rename_map = base
+        .as_deref()
+        .map(|rev| rename_map(root, rev))
+        .unwrap_or_default();
     let mut files = Vec::new();
     walk(root, root, &mut files)?;
     let mut totals = [0usize; 7];
     let mut reports = Vec::new();
+    let mut rows = Vec::new();
     for path in files {
         let name = path.to_string_lossy();
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("");
@@ -42,21 +43,38 @@ pub fn check(root: &Path) -> io::Result<Vec<Report>> {
         let lines = bytes.iter().filter(|&&b| b == b'\n').count()
             + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
         totals[category] += lines;
-        if !generated && (matches!(ext, "rs" | "lean") || category == 6) {
-            let record = records.remove(name.as_ref());
-            if !generated::length_accepts(lines as u64, record.map(|count| count as u64)) {
-                reports.push(Report { path, errors: vec![Violation::new("file.length", &format!("{lines} lines; limit is 500 or the exact baseline record {record:?}; lower or remove stale entries."))] });
-            }
+        // Vendored code is imported by subtree and does not belong to the
+        // 500-line ratchet; count it above but do not enforce it.
+        let vendored = name.starts_with("vendor/");
+        if vendored || generated || !(matches!(ext, "rs" | "lean") || category == 6) || lines <= 500
+        {
+            continue;
+        }
+        let before = base
+            .as_deref()
+            .map(|rev| base_lines(root, rev, name.as_ref(), &rename_map));
+        if before.is_some() {
+            rows.push((path.clone(), before.unwrap_or(0), lines));
+        }
+        let record = before.map(|count| count as u64);
+        if !generated::length_accepts(lines as u64, record) {
+            let message = match before {
+                Some(before) => format!(
+                    "grows from {before} to {lines} lines; limit is 500 or the merge-base record; shorten the file or split it along its owner."
+                ),
+                None => format!("{lines} lines; limit is 500; length history is unavailable."),
+            };
+            reports.push(Report {
+                path,
+                errors: vec![Violation::new("file.length", &message)],
+            });
         }
     }
-    for (path, _) in records {
-        reports.push(Report {
-            path: path.into(),
-            errors: vec![Violation::new(
-                "file.length",
-                "Remove stale baseline entry.",
-            )],
-        });
+    for (path, before, after) in &rows {
+        println!("{}: {before} -> {after} lines", path.display());
+    }
+    if base.is_none() {
+        println!("size facts unavailable: no git base; enforcing 500");
     }
     for (name, count) in [
         "rust",
@@ -73,6 +91,86 @@ pub fn check(root: &Path) -> io::Result<Vec<Report>> {
         println!("{name}: {count} lines");
     }
     Ok(reports)
+}
+
+fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .ok()?;
+    if out.status.success() {
+        Some(out.stdout)
+    } else {
+        None
+    }
+}
+
+fn resolve_base(root: &Path, base_flag: Option<&str>) -> Option<String> {
+    if let Some(rev) = base_flag {
+        return Some(rev.to_owned());
+    }
+    if let Some(stdout) = git_output(root, &["merge-base", "HEAD", "origin/main"]) {
+        let rev = String::from_utf8_lossy(&stdout).trim().to_owned();
+        if !rev.is_empty() {
+            return Some(rev);
+        }
+    }
+    if let Some(stdout) = git_output(root, &["rev-parse", "HEAD"]) {
+        let rev = String::from_utf8_lossy(&stdout).trim().to_owned();
+        if !rev.is_empty() {
+            println!("length base: HEAD fallback (origin/main unavailable)");
+            return Some(rev);
+        }
+    }
+    None
+}
+
+fn rename_map(root: &Path, base: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    if let Some(stdout) = git_output(root, &["diff", "--name-status", "-M", base]) {
+        let text = String::from_utf8_lossy(&stdout);
+        for line in text.lines() {
+            let mut parts = line.split('\t');
+            let status = parts.next().unwrap_or("");
+            if status.starts_with('R')
+                && let (Some(old), Some(new)) = (parts.next(), parts.next())
+            {
+                map.insert(new.to_owned(), old.to_owned());
+            }
+        }
+    }
+    map
+}
+
+fn repo_path(root: &Path, name: &str) -> String {
+    if let Some(stdout) = git_output(root, &["rev-parse", "--show-toplevel"]) {
+        let toplevel = String::from_utf8_lossy(&stdout).trim().to_owned();
+        let absolute = root
+            .canonicalize()
+            .unwrap_or_else(|_| root.to_path_buf())
+            .join(name);
+        if let Ok(relative) = absolute.strip_prefix(&toplevel) {
+            return relative.to_string_lossy().into_owned();
+        }
+    }
+    name.to_owned()
+}
+
+fn base_lines(root: &Path, base: &str, name: &str, rename_map: &BTreeMap<String, String>) -> usize {
+    let repo_name = repo_path(root, name);
+    let mut key = repo_name.clone();
+    if let Some(old) = rename_map.get(&repo_name) {
+        key = old.clone();
+    }
+    let spec = format!("{base}:{key}");
+    if let Some(bytes) = git_output(root, &["show", &spec]) {
+        bytes.iter().filter(|&&b| b == b'\n').count()
+            + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+    } else {
+        0
+    }
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Vec<std::path::PathBuf>) -> io::Result<()> {

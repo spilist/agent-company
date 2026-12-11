@@ -180,7 +180,7 @@
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#if keyboardOpen}
-    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; editor.blur(); }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
+    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; editor.blur(); }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
   {/if}
 </form>
 <style>

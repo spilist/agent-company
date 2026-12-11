@@ -76,7 +76,7 @@
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details { margin-top: 4px; color: var(--dim); }
   summary { padding: 5px 10px; }
-  .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); }
+  .toolbar { display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line-strong); background: var(--bg); }
   .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; }
   .toolbar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: auto; }
   .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }

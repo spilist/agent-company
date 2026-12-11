@@ -96,7 +96,7 @@ pub const RULES: &str = "Metadata is optional for ordinary documents; the ADR pr
 pub fn length_accepts(lines: u64, record: Option<u64>) -> bool {
     match record {
         None => lines <= 500,
-        Some(n) => (500 < lines) && (lines == n),
+        Some(n) => (lines <= 500) || (lines <= n),
     }
 }
 
