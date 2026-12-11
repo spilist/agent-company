@@ -105,6 +105,24 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         "INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6)",
         params![request.key, comment, body, at, source, digest],
     )?;
+    // An amended question shows its new text everywhere, not only in its message.
+    let is_question: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_questions WHERE id=?1)",
+        [comment],
+        |r| r.get(0),
+    )?;
+    if is_question {
+        let mut document: Value = crate::journal::store::load(
+            db,
+            "SELECT document FROM workspace_questions WHERE id=?1",
+            comment,
+        )?;
+        document["body"] = json!(body);
+        db.execute(
+            "UPDATE workspace_questions SET document=?1 WHERE id=?2",
+            params![document.to_string(), comment],
+        )?;
+    }
     Ok(json!({"thread":thread,"comment":comment,"amendment":request.key}))
 }
 

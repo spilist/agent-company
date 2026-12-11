@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
+pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
     let q: Question = journal::store::load(
         db,
         "SELECT document FROM workspace_questions WHERE id=?1",
@@ -33,8 +33,11 @@ fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionV
             answer.is_some(),
             superseded_by.is_some(),
             current,
+            q.mending,
             viewer == Some(q.respondent.as_str()),
         ),
+        body_html: wiki::verbatim(&q.body),
+        grounds_html: wiki::markdown(&q.grounds).replace("<a href=", "<a target=\"_blank\" href="),
         question: q,
         answer,
         superseded_by,
@@ -100,8 +103,19 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
         facts.previous = same_subject;
         facts.proposal = q.question.thread == *thread
             && q.current
+            && !q.question.mending
             && threads::premise_eq(&q.question.response_basis, basis)
             && threads::subject_same(db, thread, basis)?;
+    }
+    if let Command::RequestMend {
+        thread,
+        question: id,
+        ..
+    } = &request.command
+    {
+        let q = question(db, id, Some(&request.actor))?;
+        facts.respondent = q.question.respondent == request.actor;
+        facts.proposal = q.question.thread == *thread && q.current && !q.question.mending;
     }
     Ok(())
 }
@@ -169,6 +183,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             respondent,
             affects,
             supersedes,
+            grounds,
+            images,
         } => {
             nonblank(body, "Question")?;
             operations::validate_consumer(db, respondent)?;
@@ -185,7 +201,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
-            // An open question with the same thread, text, respondent and options is one decision.
+            let grounds_text = grounds.clone().unwrap_or_default();
+            let image_ids = images.clone().unwrap_or_default();
+            if grounds_text.len() > 65536 {
+                return Err("Question grounds must contain at most 65536 bytes".into());
+            }
+            super::images::content(db, &image_ids)?;
+            // An open question with the same thread, text, respondent, options and evidence is one decision.
             if supersedes.is_none() {
                 let mut stmt = db.prepare(
                     "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
@@ -200,6 +222,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         && existing.question.body == *body
                         && existing.question.respondent == *respondent
                         && existing.question.options == *options
+                        && existing.question.grounds == grounds_text
+                        && existing.question.images == image_ids
                     {
                         let doc: Question = journal::store::load(
                             db,
@@ -223,9 +247,30 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 affects: affects.clone(),
                 supersedes: supersedes.clone(),
                 recorded_at: at.into(),
+                grounds: grounds_text,
+                images: image_ids,
+                mending: false,
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,supersedes,doc.to_string()])?;
+            // The superseding question ends the redo: the old document keeps only its text history.
+            if let Some(id) = supersedes {
+                let mut old: Value = journal::store::load(
+                    db,
+                    "SELECT document FROM workspace_questions WHERE id=?1",
+                    id,
+                )?;
+                if old
+                    .get("mending")
+                    .is_some_and(|v| v.as_bool() == Some(true))
+                {
+                    old["mending"] = json!(false);
+                    db.execute(
+                        "UPDATE workspace_questions SET document=?1 WHERE id=?2",
+                        params![old.to_string(), id],
+                    )?;
+                }
+            }
             Ok(doc)
         }
         Command::Answer {
@@ -235,6 +280,21 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             images,
             ..
         } => {
+            if let crate::workspace::types::Target::Task { id } = threads::target(db, thread)? {
+                let task: crate::journal::types::Task =
+                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                if task.state.phase == crate::journal::generated::Phase::Cancelled {
+                    return Err("This question's work was cancelled".into());
+                }
+            }
+            // Defense in depth: the authority check above can race a mend that
+            // landed since, so the answer arm itself refuses a redoing question.
+            let view = self::question(db, question, Some(&request.actor))?;
+            if view.question.mending || !view.current {
+                return Err(
+                    "This question is being redone or changed; open the conversation".into(),
+                );
+            }
             operations::append_with_images(
                 db,
                 request,
@@ -248,6 +308,47 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 params![request.key, question],
             )?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
+        }
+        Command::RequestMend {
+            thread,
+            question: question_id,
+            reason,
+        } => {
+            nonblank(reason, "Mend reason")?;
+            let view = question(db, question_id, Some(&request.actor))?;
+            if view.question.thread != *thread {
+                return Err("Mend a question in this conversation only".into());
+            }
+            if view.answer.is_some()
+                || view.superseded_by.is_some()
+                || !view.current
+                || view.question.mending
+            {
+                return Err(
+                    "Mend an open current question that is not already being redone".into(),
+                );
+            }
+            if view.question.respondent != request.actor {
+                return Err("Only the respondent may ask for a redo".into());
+            }
+            operations::append_comment(
+                db,
+                request,
+                thread,
+                &format!("Redo this decision: {reason}"),
+                at,
+            )?;
+            let mut document: serde_json::Value = journal::store::load(
+                db,
+                "SELECT document FROM workspace_questions WHERE id=?1",
+                question_id,
+            )?;
+            document["mending"] = json!(true);
+            db.execute(
+                "UPDATE workspace_questions SET document=?1 WHERE id=?2",
+                params![document.to_string(), question_id],
+            )?;
+            Ok(document)
         }
         Command::Interpret {
             thread,
@@ -379,7 +480,7 @@ fn require_destination(
     Ok(())
 }
 
-fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
+pub(super) fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
     let mut identities = std::collections::BTreeSet::new();
     for target in links {
         threads::validate_target(db, target)?;
@@ -387,64 +488,5 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
             return Err("Related responsibilities must have distinct stable identities".into());
         }
     }
-    Ok(())
-}
-
-/// The latest unanswered, unsuperseded, current retro decision, if any.
-pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
-    let mut stmt = db.prepare("SELECT id FROM workspace_questions ORDER BY sequence")?;
-    let ids: Vec<String> = stmt
-        .query_map([], |r| r.get::<_, String>(0))?
-        .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
-        .collect::<Result<Vec<_>>>()?;
-    let mut latest = None;
-    for id in ids {
-        let view = question(db, &id, None)?;
-        if view.current && view.question.actor == "controller" {
-            latest = Some(id);
-        }
-    }
-    Ok(latest)
-}
-
-/// Retro insertion owned by retro::tick (actor `controller`, retro- keys, no manage guard).
-/// Callers pass the open retro question from open_retro_question; supersedes may cross retro threads.
-pub fn ask_retro(
-    db: &Connection,
-    key: &str,
-    thread: &str,
-    body: &str,
-    supersedes: Option<&str>,
-    at: &str,
-) -> Result<()> {
-    use operations::nonblank;
-    nonblank(body, "Question")?;
-    operations::validate_consumer(db, "commander")?;
-    validate_links(db, &[])?;
-    if let Some(id) = supersedes {
-        let old = question(db, id, None)?;
-        if old.superseded_by.is_some() {
-            return Err("Replace only an unsuperseded question in this conversation".into());
-        }
-    }
-    let basis = threads::basis(db, thread)?;
-    let q = Question {
-        id: key.into(),
-        thread: thread.into(),
-        actor: "controller".into(),
-        basis: basis.clone(),
-        response_basis: basis,
-        body: body.into(),
-        options: vec![],
-        respondent: "commander".into(),
-        affects: vec![],
-        supersedes: supersedes.map(str::to_string),
-        recorded_at: at.into(),
-    };
-    let doc = serde_json::to_value(&q)?;
-    db.execute(
-        "INSERT OR IGNORE INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
-        params![q.id, q.thread, q.supersedes, doc.to_string()],
-    )?;
     Ok(())
 }

@@ -116,22 +116,7 @@ fn access(app: &App, request: &Request, read: bool) -> super::Result<serde_json:
         if path.to_ascii_lowercase().ends_with(".md")
             || path.to_ascii_lowercase().ends_with(".markdown")
         {
-            let mut html = String::new();
-            pulldown_cmark::html::push_html(
-                &mut html,
-                pulldown_cmark::Parser::new_ext(
-                    &text,
-                    pulldown_cmark::Options::ENABLE_TABLES
-                        | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
-                ),
-            );
-            let safe = ammonia::Builder::default()
-                .rm_tags(&["img"])
-                .url_relative(ammonia::UrlRelative::Deny)
-                .url_schemes(std::collections::HashSet::from(["http", "https"]))
-                .link_rel(Some("noopener noreferrer"))
-                .clean(&html)
-                .to_string();
+            let safe = crate::workspace::wiki::markdown(&text);
             return Ok(json!({"text":text,"html":safe}));
         }
         return Ok(json!({"text":text}));

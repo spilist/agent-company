@@ -7,6 +7,8 @@ mod conversation_helpers;
 use conversation_helpers::{create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
+#[path = "grounds.rs"]
+mod grounds;
 #[path = "intent.rs"]
 mod intent;
 #[path = "partition_tests.rs"]

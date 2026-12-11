@@ -160,6 +160,12 @@ pub struct Question {
     pub affects: Vec<Target>,
     pub supersedes: Option<String>,
     pub recorded_at: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grounds: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mending: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -169,8 +175,11 @@ pub struct QuestionView {
     pub answer: Option<String>,
     pub superseded_by: Option<String>,
     pub current: bool,
-    /// How the question reads to the one looking at it.
     pub state: super::board::generated::Asking,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body_html: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grounds_html: String,
 }
 
 /// How a standing condition reads: nothing to do, something a person or an owner should look

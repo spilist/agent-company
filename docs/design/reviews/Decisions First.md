@@ -37,7 +37,7 @@ Ordered by consequence.
    This is the rule `origin/main` had for `needs_me`; it is now the first thing on the page.
 6. A question that goes stale disappears from the section without a trace, and a question asked again loses its place and its waiting time.
    Any new input makes it stale: another agent's comment, or the asker's second question on the same conversation without `supersedes`.
-   The conversation then reads "Question needs updating" with `needs_me` false, so nothing in the first section says a decision was withdrawn.
+   The conversation then reads "Question must be asked again" with `needs_me` false, so nothing in the first section says a decision was withdrawn.
    The superseding question is listed last with its own `recorded_at`, so "the one that has waited longest first" means longest since the last asking.
    Requirement 3 asks that stale and superseded questions are not counted, so this is as ordered; the guide should say what the person sees.
 7. `inbox` lists fewer decisions than `show` for the same identity, against the sentence the contract places above it.

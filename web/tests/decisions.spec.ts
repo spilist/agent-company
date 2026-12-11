@@ -45,8 +45,8 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(card.getByText('Which scope is reserved for this observation?', { exact: true })).toBeVisible();
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);
     await expect(card.getByText('Board Main')).toBeVisible();
-    await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}`);
-    await expect(card.locator('textarea')).toHaveCount(0);
+    await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}?decision=${one}`);
+    await expect(card.locator('textarea')).toHaveCount(1);
     await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
     await shots('one', 1);
@@ -64,7 +64,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
-    await expect(written.getByRole('button')).toHaveCount(0);
+    await expect(written.getByRole('button')).toHaveCount(2);
     await expect(written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
@@ -103,7 +103,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
     await changed.getByRole('link', { name: 'open the conversation', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${secondTask}$`));
-    await expect(page.getByText(/must be asked again/)).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText(/must be asked again/)).toBeVisible();
     await expect(changed).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).filter({ hasText: 'Which scope is reserved for this observation?' }).getByRole('button', { name: 'Installation only', exact: true }).click();
@@ -126,9 +126,10 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
     expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
     await expect(region(page)).toContainText('No decision is waiting for you.');
-    await expect(also).toHaveCount(2);
-    await expect(also.filter({ hasText: 'Question needs updating' })).toHaveCount(1);
-    await expect(page).toHaveTitle('(2) Agent Company');
+    // A stale todo belongs to main, who re-asks: the commander sees no stale line.
+    await expect(also).toHaveCount(1);
+    await expect(also.filter({ hasText: 'Question must be asked again' })).toHaveCount(0);
+    await expect(page).toHaveTitle('(1) Agent Company');
   } finally { await phone.close(); await f.close(); }
 });
 
