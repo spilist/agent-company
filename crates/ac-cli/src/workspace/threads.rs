@@ -52,9 +52,6 @@ pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
         digest: storage::digest(serde_json::to_string(&(thread, &entries))?.as_bytes()),
     })
 }
-/// Whether two bases share the question's subject: same adopted head, same mission
-/// revision, and same task presence and mission revision. Coverage, route revision,
-/// task revision number, generation and latest report are running state.
 pub fn premise_eq(a: &wiki::Basis, b: &wiki::Basis) -> bool {
     a.previous == b.previous
         && a.mission_revision == b.mission_revision
@@ -62,9 +59,6 @@ pub fn premise_eq(a: &wiki::Basis, b: &wiki::Basis) -> bool {
             == b.task.as_ref().map(|t| t.expected.mission_revision)
 }
 
-/// Whether the basis names the task revision that still has the same requirements
-/// and consumer as now. Assign re-uploads identical content, so it stays true.
-/// A missing revision or changed content means the subject changed.
 pub fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Result<bool> {
     let Target::Task { id } = target(db, thread)? else {
         return Ok(true);

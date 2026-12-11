@@ -90,10 +90,11 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
     await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
 
-    const four = await ask(task, 'Should the release note include the refactor?', ['Installation only', 'Whole first use']);
+    const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    const four = await ask(secondTask, 'Should the release note include the refactor?', ['Installation only', 'Whole first use']);
     await expect(cards(page)).toHaveCount(3);
     let held = false;
-    await page.route('**/api/commands', async route => { held = await cards(page).last().getByRole('button').first().isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task, expected: f.thread(task).basis.task!.expected, title: 'Observe the installation journey', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
+    await page.route('**/api/commands', async route => { held = await cards(page).last().getByRole('button').first().isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: f.thread(secondTask).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
     await cards(page).last().getByRole('button', { name: 'Installation only', exact: true }).click();
     const changed = region(page).getByRole('status');
     await expect(changed).toHaveText('This question changed; open the conversation');
@@ -101,7 +102,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(cards(page)).toHaveCount(2);
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
     await changed.getByRole('link', { name: 'open the conversation', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${task}$`));
+    await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${secondTask}$`));
     await expect(page.getByText(/must be asked again/)).toBeVisible();
     await expect(changed).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();

@@ -93,9 +93,6 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     {
         let q = question(db, id, Some(&request.actor))?;
         facts.respondent = q.question.respondent == request.actor;
-        // Answer accepts old (response_basis) and fresh bases while the subject
-        // holds; drift rejects both. For answer, basis, covered and previous
-        // all read subject equality — covered is not an exact prefix check.
         let same_subject = threads::premise_eq(&threads::basis(db, thread)?, basis)
             && threads::subject_same(db, thread, basis)?;
         facts.basis = same_subject;

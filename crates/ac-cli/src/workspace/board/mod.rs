@@ -220,6 +220,17 @@ pub fn threads(
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
         .map(|(_, thread)| thread.id.clone())
         .collect();
+    let mains: Vec<String> = super::lifecycle::all(db)?
+        .iter()
+        .filter(|c| c.commission.role == "main" && c.revoked_at.is_none())
+        .flat_map(|c| {
+            c.commission
+                .sessions
+                .iter()
+                .cloned()
+                .chain(c.session.clone())
+        })
+        .collect();
     threads
         .into_iter()
         .map(|thread| {
@@ -232,12 +243,6 @@ pub fn threads(
                 Target::Task { id } => sources.journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            let asks = |state| {
-                sources
-                    .questions
-                    .iter()
-                    .any(|q| q.question.thread == thread.id && q.state == state)
-            };
             let adopted = sources
                 .wiki
                 .publications
@@ -247,9 +252,14 @@ pub fn threads(
                 asked: decided.contains(&thread.id),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
-                outdated: asks(Asking::Stale)
-                    && task.map(|t| t.state.phase)
-                        != Some(crate::journal::generated::Phase::Cancelled),
+                outdated: sources.questions.iter().any(|q| {
+                    q.state == Asking::Stale
+                        && q.question.thread == thread.id
+                        && sources.actor.is_some_and(|actor| {
+                            q.question.respondent == actor || mains.iter().any(|m| m == actor)
+                        })
+                }) && task.map(|t| t.state.phase)
+                    != Some(crate::journal::generated::Phase::Cancelled),
                 framed: frame.is_some(),
                 current: interpretation.as_ref().is_some_and(|i| i.current),
                 raised: frame.map_or(Attention::None, |f| f.attention),

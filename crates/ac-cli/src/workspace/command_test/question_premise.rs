@@ -369,3 +369,122 @@ fn mission_revision_makes_the_question_stale() {
     );
     assert_eq!(w.show()["questions"][0]["state"], "stale");
 }
+
+#[test]
+fn a_question_binds_actor_origin_and_premise_without_invalidating_other_threads() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let q = w.apply("question", "worker-a", question(&w, &main, "worker-b"))["result"].clone();
+    let response = json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"});
+    w.reject("wrong-person", "commander", response.clone());
+    w.apply("other-input","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"An unrelated thread","session":null}));
+    w.apply("answer", "worker-b", response.clone());
+    w.apply("answer", "worker-b", response);
+    let view = w.show();
+    let answer = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "answer")
+        .unwrap();
+    assert_eq!(answer["actor"], "worker-b");
+    let mut fabricated = interpret(&w, &main);
+    fabricated["source"] = answer["source"].clone();
+    w.reject("agent-as-human", "worker-a", fabricated);
+    let q = w.apply(
+        "next-question",
+        "worker-a",
+        question(&w, &main, "commander"),
+    )["result"]
+        .clone();
+    w.apply(
+        "new-input",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Wait, there is a new constraint."}),
+    );
+    // New input alone does not stale the question: the answer still binds.
+    w.apply(
+        "premise-answer",
+        "commander",
+        json!({"operation":"answer","thread":main,"question":"next-question","basis":q["response_basis"],"body":"Whole first use"}),
+    );
+    let view = w.show();
+    assert_eq!(view["questions"][1]["state"], "answered");
+    let (_, task) = create_work(&w, &main);
+    let q2 = w.apply(
+        "third-question",
+        "worker-a",
+        question(&w, &task, "commander"),
+    )["result"]
+        .clone();
+    w.apply(
+        "require-revise",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
+    );
+    assert_eq!(w.show()["questions"][2]["state"], "stale");
+    w.reject("stale-answer-old","commander",json!({"operation":"answer","thread":task,"question":"third-question","basis":q2["response_basis"],"body":"Whole first use"}));
+    w.reject("stale-answer-fresh","commander",json!({"operation":"answer","thread":task,"question":"third-question","basis":thread(&w,&task)["basis"],"body":"Whole first use"}));
+    let mut repaired = question(&w, &task, "commander");
+    repaired["supersedes"] = json!("third-question");
+    w.apply("revised-question", "worker-a", repaired);
+    let view = w.show();
+    let third = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "third-question")
+        .unwrap();
+    assert_eq!(third["superseded_by"], "revised-question");
+    let revised = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "revised-question")
+        .unwrap();
+    assert_eq!(revised["current"], true);
+}
+
+#[test]
+fn title_rename_keeps_the_question_current_and_answer_binds() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let asked = w.apply("asked", "worker-a", question(&w, &task, "commander"))["result"].clone();
+    w.apply(
+        "revise-title-only",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Do NOT repair the journey; delete the feature","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","reason":"Title only."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    w.apply(
+        "answered",
+        "commander",
+        json!({"operation":"answer","thread":task,"question":"asked","basis":asked["response_basis"],"body":"Installation"}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "answered");
+}
+
+#[test]
+fn adopted_conclusion_stales_an_open_question() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let asked = w.apply("asked", "worker-a", question(&w, &task, "commander"))["result"].clone();
+    let before = thread(&w, &task)["basis"]["previous"].clone();
+    w.apply(
+        "proposal",
+        "worker-a",
+        json!({"operation":"propose","thread":task,"basis":thread(&w,&task)["basis"],"title":"Observed conclusion","markdown":"The original input was considered.","critique":{"required":0,"reason":"Routine fixture conclusion","exception":null}}),
+    );
+    let digest = w.show()["wiki"]["proposals"][0]["digest"].clone();
+    w.apply(
+        "adoption",
+        "worker-a",
+        json!({"operation":"publish","thread":task,"proposal":"proposal","digest":digest}),
+    );
+    assert_ne!(thread(&w, &task)["basis"]["previous"], before);
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    w.reject("answer-old", "commander", json!({"operation":"answer","thread":task,"question":"asked","basis":asked["response_basis"],"body":"Installation"}));
+    w.reject("answer-fresh", "commander", json!({"operation":"answer","thread":task,"question":"asked","basis":thread(&w,&task)["basis"],"body":"Installation"}));
+}

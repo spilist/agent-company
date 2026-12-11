@@ -381,3 +381,69 @@ fn an_assignment_observed_before_a_return_still_wins_and_a_stale_return_never_ov
     assert!(!stale.status.success(), "stale return must be fenced");
     assert_eq!(thread(&w, &task)["session"], "worker-b");
 }
+
+#[test]
+fn stale_a_question_asked_of_another_is_hidden_from_the_commander() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply("asked", "worker-a", question(&w, &task, "worker-b"));
+    w.apply(
+        "revise-changed",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    let standing = |view: &Value| {
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == task)
+            .unwrap()["status"]
+            .clone()
+    };
+    let respondent = standing(&show_as(&w, "worker-b"));
+    assert_eq!(
+        respondent,
+        json!({"state":"question_stale","label":"Question needs updating","needs_me":true,"also_needs_me":true})
+    );
+    let main_view = standing(&show_as(&w, "worker-a"));
+    assert_eq!(main_view["state"], "question_stale");
+    assert_eq!(main_view["needs_me"], true);
+    let commander = standing(&w.show());
+    assert_ne!(commander["state"], "question_stale");
+    assert_eq!(commander["needs_me"], false);
+    assert_eq!(commander["also_needs_me"], false);
+}
+
+#[test]
+fn decision_notification_goes_out_once_across_a_requirement_flip() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    drop(devices);
+    w.apply("asked", "worker-a", question(&w, &task, "commander"));
+    w.apply(
+        "changed",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
+    );
+    w.apply(
+        "back",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","reason":"Back to the original."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let count: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1",
+            [&task],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+}

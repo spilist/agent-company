@@ -160,12 +160,13 @@ fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &
             [remove],
         )?;
     }
-    db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES (?1,?2,?3,?4,?5)", params![id,kind,thread,body,at])?;
+    db.execute("INSERT OR IGNORE INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES (?1,?2,?3,?4,?5)", params![id,kind,thread,body,at])?;
     Ok(())
 }
 
-/// The request key makes each transition identity stable under request replay, even if the same
-/// question later becomes waiting again. When full, the oldest event is evicted and the drop counter is incremented.
+/// The question id keeps each question's decision event stable under request replay and
+/// subject flips, so the same question never notifies twice inside the eviction window.
+/// When full, the oldest event is evicted and the drop counter is incremented.
 pub fn after(
     db: &Connection,
     root: &Path,
@@ -193,7 +194,7 @@ pub fn after(
         };
         insert(
             db,
-            &format!("decision:{}:{request_key}", decision.question),
+            &format!("decision:{}", decision.question),
             "decision",
             &decision.thread,
             &question.question.body,
