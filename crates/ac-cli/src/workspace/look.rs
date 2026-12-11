@@ -244,12 +244,17 @@ fn serve_and_capture(
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
         let web = web_dir()?;
+        // Hands-free collection: the disposable copy gets the series read-only for
+        // display, and the collector appends to the production series by absolute path.
+        // The host collect fragment is the primary writer; this look fold is a second trigger.
+        let series = store.join("evidence").join("perf-series.jsonl");
         let status = Command::new("node")
             .arg(web.join("look.mjs"))
             .current_dir(&web)
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
             .env("AC_LOOK_TOKEN", &token)
+            .env("AC_PERF_SERIES", &series)
             .status()?;
         if !status.success() {
             return Err(format!(

@@ -11,24 +11,26 @@ use std::path::Path;
 pub struct PerfSample {
     pub at: String,
     pub source: String,
-    pub board_open_ms: Option<u64>,
-    pub key_ms: Option<u64>,
-    pub comment_ms: Option<u64>,
-    pub verify_s: Option<u64>,
-    pub ci_queue_s: Option<u64>,
-    pub ci_run_s: Option<u64>,
+    // Metrics are floats: the collector median can be x.5 and a u64 parse
+    // would drop the whole row. Only ci_n/ci_ids stay integer.
+    pub board_open_ms: Option<f64>,
+    pub key_ms: Option<f64>,
+    pub comment_ms: Option<f64>,
+    pub verify_s: Option<f64>,
+    pub ci_queue_s: Option<f64>,
+    pub ci_run_s: Option<f64>,
     pub ci_n: Option<u64>,
     pub ci_ids: Vec<u64>,
 }
 
 #[derive(Serialize)]
 pub struct PerfMedians {
-    pub board_open_ms: Option<u64>,
-    pub key_ms: Option<u64>,
-    pub comment_ms: Option<u64>,
-    pub verify_s: Option<u64>,
-    pub ci_queue_s: Option<u64>,
-    pub ci_run_s: Option<u64>,
+    pub board_open_ms: Option<f64>,
+    pub key_ms: Option<f64>,
+    pub comment_ms: Option<f64>,
+    pub verify_s: Option<f64>,
+    pub ci_queue_s: Option<f64>,
+    pub ci_run_s: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -45,26 +47,26 @@ pub struct Perf {
 struct SeriesRow {
     at: String,
     source: Option<String>,
-    board_open_ms: Option<u64>,
-    key_ms: Option<u64>,
-    comment_ms: Option<u64>,
-    verify_s: Option<u64>,
-    ci_queue_s: Option<u64>,
-    ci_run_s: Option<u64>,
+    board_open_ms: Option<f64>,
+    key_ms: Option<f64>,
+    comment_ms: Option<f64>,
+    verify_s: Option<f64>,
+    ci_queue_s: Option<f64>,
+    ci_run_s: Option<f64>,
     ci_n: Option<u64>,
     ci_ids: Option<Vec<u64>>,
 }
 
-fn median(mut values: Vec<u64>) -> Option<u64> {
+fn median(mut values: Vec<f64>) -> Option<f64> {
     if values.is_empty() {
         return None;
     }
-    values.sort_unstable();
+    values.sort_by(|a, b| a.total_cmp(b));
     let mid = values.len() / 2;
     if values.len() % 2 == 1 {
         Some(values[mid])
     } else {
-        Some((values[mid - 1] + values[mid]) / 2)
+        Some((values[mid - 1] + values[mid]) / 2.0)
     }
 }
 

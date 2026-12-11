@@ -184,23 +184,28 @@ async function perfProbes(page) {
       out.key_ms = Date.now() - start;
     }
   } catch { out.key_ms = null; }
-  // Comment delivered: nonce comment via API, poll state until nonce appears.
+  // Comment state-visible: nonce comment via /commands, poll state until nonce appears.
+  // The probe measures state visibility, not worker inbox delivery. Browser open keeps the
+  // first-use path shape; long polls of the full state body happen only after a committed post.
   try {
     const nonce = `perf-nonce-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const start = Date.now();
     const reply = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!reply.ok) throw new Error(`state ${reply.status}`);
     const stateNow = await reply.json();
     const thread = stateNow.boards?.list?.[0]?.threads?.[0] ?? stateNow.threads?.[0]?.id;
     if (thread) {
-      await fetch(`${origin}/agent-company/api/comment`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ thread, body: nonce }) });
-      let delivered = false;
-      for (let i = 0; i < 20 && !delivered; i++) {
+      const posted = await fetch(`${origin}/agent-company/api/commands`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: `perf-${nonce}`, command: { operation: 'comment', thread, body: nonce } }) });
+      if (!posted.ok) throw new Error(`commands ${posted.status}`);
+      let visible = false;
+      for (let i = 0; i < 20 && !visible; i++) {
         await new Promise(done => setTimeout(done, 250));
         const next = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!next.ok) break;
         const json = await next.json();
-        delivered = JSON.stringify(json).includes(nonce);
+        visible = JSON.stringify(json).includes(nonce);
       }
-      if (delivered) out.comment_ms = Date.now() - start;
+      if (visible) out.comment_ms = Date.now() - start;
     }
   } catch { out.comment_ms = null; }
   return out;
@@ -258,7 +263,9 @@ async function main() {
     try {
       const collector = join(import.meta.dirname, 'scripts', 'perf-trend.mjs');
       const verifyJson = join(import.meta.dirname, '..', 'target', 'perf-verify.json');
-      execFileSync('node', [collector, '--series', series, '--perf-json', join(outdir, 'perf.json'), '--verify-json', verifyJson], { encoding: 'utf8', timeout: 35_000 });
+      const queueJson = join(import.meta.dirname, 'src', 'company-stats.json');
+      const specJson = join(import.meta.dirname, '..', 'target', 'perf-spec.json');
+      execFileSync('node', [collector, '--series', series, '--perf-json', join(outdir, 'perf.json'), '--verify-json', verifyJson, '--spec-json', specJson, '--queue-json', queueJson], { encoding: 'utf8', timeout: 35_000 });
     } catch (error) {
       const out = String(error.stdout ?? '') + String(error.stderr ?? '');
       if (out.includes('perf regression:')) {

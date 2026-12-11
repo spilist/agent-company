@@ -9,10 +9,14 @@
 // skipped (watch check must stay under 10 seconds).
 //
 // Modes:
-//   node perf-trend.mjs --series /abs/store/evidence/perf-series.jsonl [--perf-json f] [--verify-json f]
-//       collect: read probes + verify wall + one bounded gh call, append one row.
+//   node perf-trend.mjs --series /abs/store/evidence/perf-series.jsonl [--perf-json f] [--verify-json f] [--spec-json f] [--queue-json f]
+//       collect: read probes (look perf.json) + spec artifact + verify wall + one bounded gh call +
+//       queue median from the company-stats snapshot, append one row. --spec-json fills null
+//       felt-speed slots from web/tests/perf.spec.ts output; --queue-json is the snapshot file
+//       (web/src/company-stats.json) and is read only when its date is within 2 days, else null.
 //   node perf-trend.mjs --check --series /abs/store/evidence/perf-series.jsonl
 //       check-only (watch): read file, compute prev medians, exit 0/1. No gh, no writes.
+//       A latest sample older than 48h exits 2 (watch reports unknown, not ok).
 //   --series is required and must be absolute. Checkout paths are refused.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -101,6 +105,10 @@ if (checkOnly) {
     console.log('판단 보류, 표본 0/2 — 수집 중');
     process.exit(0);
   }
+  if (now - Date.parse(latest.at) > 2 * DAY) {
+    console.log(`perf stale: last sample ${latest.at} (>48h ago), collector stopped`);
+    process.exit(2);
+  }
   if (prev_n < 2) {
     console.log(`판단 보류, 표본 ${prev_n}/2 — 전일 표본 없음`);
     process.exit(0);
@@ -122,11 +130,24 @@ if (checkOnly) {
 // --- collect mode ---
 const perfJson = arg('--perf-json');
 const verifyJson = arg('--verify-json', 'target/perf-verify.json');
+const specJson = arg('--spec-json', process.env.AC_SPEC_JSON ?? 'target/perf-spec.json');
+const queueJson = arg('--queue-json', process.env.AC_QUEUE_JSON ?? '');
 let probes = {};
 if (perfJson && existsSync(perfJson)) {
   try { probes = JSON.parse(readFileSync(perfJson, 'utf8')); } catch { fail(`perf-json unreadable: ${perfJson}`); }
 } else if (perfJson) {
   fail(`perf-json not found: ${perfJson}`);
+}
+// The always-on perf.spec artifact fills null felt-speed slots from the fixture leg.
+// CI uploads it as an artifact; the host collect step downloads it and passes --spec-json.
+if (specJson && existsSync(specJson)) {
+  try {
+    const spec = JSON.parse(readFileSync(specJson, 'utf8'));
+    for (const m of ['board_open_ms', 'key_ms', 'comment_ms']) {
+      if (typeof probes[m] !== 'number' && typeof spec[m] === 'number') probes[m] = spec[m];
+    }
+    if (!probes.source && typeof spec.source === 'string') probes.source = spec.source;
+  } catch { fail(`spec-json unreadable: ${specJson}`); }
 }
 
 let verify_s = null;
@@ -145,20 +166,39 @@ if (verifyJson && existsSync(verifyJson)) {
 }
 
 // Bounded gh: one call, 30s timeout. Failure → null, never fatal.
+// Only successful completed runs count; skipped 20s main stabs and cancelled runs are excluded.
+// The 100-run limit is the collector's window before the 24h filter, documented as truncation.
 let ci_queue_s = null, ci_run_s = null, ci_n = 0, ci_ids = [];
 try {
   const raw = execFileSync('gh', ['run', 'list', '--repo', 'spilist/agent-company', '--limit', '100', '--json', 'databaseId,createdAt,updatedAt,status,conclusion,headBranch'], { encoding: 'utf8', timeout: 30_000 });
-  const runs = JSON.parse(raw).filter(r => r.status === 'completed' && r.conclusion !== 'cancelled');
+  const runs = JSON.parse(raw).filter(r => r.status === 'completed' && r.conclusion === 'success');
   const now = Date.now();
   const d24 = runs.filter(r => { const t = Date.parse(r.createdAt); return t > now - DAY; });
   const secs = d24.map(r => Math.max(0, (Date.parse(r.updatedAt) - Date.parse(r.createdAt)) / 1000)).filter(Number.isFinite);
   ci_n = d24.length;
   ci_run_s = median(secs);
   ci_ids = d24.slice(0, 3).map(r => r.databaseId);
-  // Queue is not in run list output; median run time only. Queue comes from company-stats snapshot when present.
-  ci_queue_s = null;
 } catch {
   ci_queue_s = null; ci_run_s = null; ci_n = 0; ci_ids = [];
+}
+// Queue comes only from the company-stats snapshot (per-run queue_seconds), never from
+// run-list createdAt. A snapshot older than 2 days is stale and yields null ("no snapshot").
+if (queueJson && existsSync(queueJson)) {
+  try {
+    const snap = JSON.parse(readFileSync(queueJson, 'utf8'));
+    const age = snap.date ? Date.now() - Date.parse(`${snap.date}T00:00:00Z`) : Infinity;
+    if (age < 2 * DAY) {
+      const queues = [];
+      for (const pr of snap.ci ?? []) {
+        for (const run of pr.runs ?? []) {
+          if (typeof run.queue_seconds === 'number' && Number.isFinite(run.queue_seconds)) queues.push(run.queue_seconds);
+        }
+      }
+      ci_queue_s = median(queues);
+    } else {
+      ci_queue_s = null;
+    }
+  } catch { ci_queue_s = null; }
 }
 
 const now = new Date().toISOString();

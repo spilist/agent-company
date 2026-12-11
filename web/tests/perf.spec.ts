@@ -16,7 +16,7 @@ test('felt speeds are timed hands-free and recorded for the trend', async ({ pag
     const board_open_ms = Date.now() - boardStart;
     expect(board_open_ms).toBeGreaterThan(0);
 
-    // Key input visible: one keystroke into the composer.
+    // Key input visible: one keystroke into the composer, timed from before clear to value shown.
     const form = await f.fresh(page);
     const input = form.getByRole('textbox', { name: 'New post-it', exact: true });
     const keyStart = Date.now();
@@ -26,7 +26,8 @@ test('felt speeds are timed hands-free and recorded for the trend', async ({ pag
     const key_ms = Date.now() - keyStart;
     expect(key_ms).toBeGreaterThan(0);
 
-    // Comment delivered: nonce must appear in state, not a pre-existing word.
+    // Comment state-visible: nonce must appear in state, not a pre-existing word.
+    // Measures state visibility, not worker inbox delivery.
     const nonce = `perf-nonce-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const shown = f.show();
     const thread = shown.threads[0]?.id;

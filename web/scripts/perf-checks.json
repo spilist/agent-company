@@ -6,8 +6,7 @@
   "checks": [
     {
       "subject": "performance trend",
-      "command": ["node", "/ABSOLUTE/PATH/TO/CHECKOUT/web/scripts/perf-trend.mjs", "--check", "--series", "/ABSOLUTE/STORE/evidence/perf-series.jsonl"],
-      "owner": "main"
+      "command": ["node", "/ABSOLUTE/PATH/TO/CHECKOUT/web/scripts/perf-trend.mjs", "--check", "--series", "/ABSOLUTE/STORE/evidence/perf-series.jsonl"]
     }
   ]
 }
