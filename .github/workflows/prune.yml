@@ -1,0 +1,32 @@
+name: Prune caches
+
+# Superseded Actions caches are deleted here (never in verify.yml, which
+# stays contents: read). Keeping the newest main entries per prefix is
+# enough because a restore falls back to the most recent restore-key
+# match, so deleting older entries cannot make an in-flight run miss.
+# Open pull-request caches are kept; closed ones are deleted.
+
+on:
+  schedule:
+    - cron: '23 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Delete superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: sh .github/scripts/prune-caches.sh
