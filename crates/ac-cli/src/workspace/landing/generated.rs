@@ -32,6 +32,24 @@ pub fn ci_success(current: bool, ci: &Option<String>) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn all_answered(blockers: u64, distinct_answers: u64) -> bool {
+    blockers == distinct_answers
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bool) -> bool {
+    !pending && (!(screen || requested) || approved)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn manual_clear(current_report: bool, decision: bool, main_green: bool, mergeable: bool, reviewed: bool, verified: bool) -> bool {
+    ((((current_report && decision) && main_green) && mergeable) && reviewed) && verified
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn main_red(main_ci: &Option<String>) -> bool {
     *main_ci == *(&Some("failure".to_owned()))
 }
@@ -306,6 +324,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "merge_proven" => merge_proven(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4]), &<Option<String>>::read(&args[5])).show(),
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
+        "all_answered" => all_answered(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
         "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),

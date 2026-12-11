@@ -100,6 +100,8 @@ The translator has an arm only for what a converted rule uses, so a rule that ne
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
+Use the [landing guide](Landing.md) for worker publication, review, main approval checks, merge and installation.
+
 ## Writing work
 
 The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.

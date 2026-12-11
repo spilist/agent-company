@@ -18,6 +18,24 @@ def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
 
+def allAnswered (blockers distinctAnswers : Nat) : Bool := blockers == distinctAnswers
+
+def decisionClear (pending screen requested approved : Bool) : Bool :=
+  !pending && (!(screen || requested) || approved)
+
+def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
+  currentReport && decision && mainGreen && mergeable && reviewed && verified
+
+theorem screen_needs_approval (pending requested : Bool) :
+    decisionClear pending true requested false = false := by simp [decisionClear]
+
+theorem manual_requires_clearance (report decision green mergeable reviewed verified : Bool)
+    (h : manualClear report decision green mergeable reviewed verified = true) :
+    report = true ∧ decision = true ∧ green = true ∧ mergeable = true ∧
+      reviewed = true ∧ verified = true := by
+  simp [manualClear, and_assoc] at h
+  exact h
+
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
   ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
@@ -180,6 +198,9 @@ rust_module rules where
   emit_fn mergeProven
   emit_fn ciFailure
   emit_fn ciSuccess
+  emit_fn allAnswered
+  emit_fn decisionClear
+  emit_fn manualClear
   emit_fn mainRed
   emit_fn infraFailure
   emit_fn testFailure

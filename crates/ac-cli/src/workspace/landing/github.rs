@@ -14,7 +14,7 @@ impl GitHub<'_> {
         Ok(self.repository)
     }
 
-    fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+    pub(super) fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
         let mut command = Command::new(self.executable);
         command.args(["api", "--hostname", "github.com", "--method", method, path]);
         if body.is_some() {
