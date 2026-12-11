@@ -23,11 +23,7 @@ pub(super) fn waited(since: &Value, observed: &Value) -> String {
     }
 }
 
-/// The counts line plus the item lines that name its failing and unrun
-/// reports. Counts one bucket per task from its newest delivered report:
-/// a wait or uncertain row never overwrites a delivered gate, a terminal
-/// (accepted or cancelled) task is excluded, and a task with no delivered
-/// report is uncounted rather than absent.
+/// One bucket per non-terminal task from its newest delivered report.
 pub(super) fn gate_lines(view: &Value) -> (String, Vec<String>) {
     let mut p = 0;
     let mut f = 0;
@@ -72,7 +68,6 @@ pub(super) fn gate_lines(view: &Value) -> (String, Vec<String>) {
     )
 }
 
-/// Push the counts line and the named gate item lines, capped.
 pub(super) fn push_gate_lines(lines: &mut Vec<String>, view: &Value, cap: usize) {
     let (counts, items) = gate_lines(view);
     lines.push(counts);
@@ -82,7 +77,7 @@ pub(super) fn push_gate_lines(lines: &mut Vec<String>, view: &Value, cap: usize)
         lines.push(format!(
             "... {} more '{}'",
             items.len() - cap,
-            ".journal.tasks[] | select(((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"fail\" or ((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"not_run\")"
+            ".journal.tasks[] | select(.state.phase != \"accepted\" and .state.phase != \"cancelled\" and (((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"fail\" or ((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"not_run\"))"
         ));
     }
 }

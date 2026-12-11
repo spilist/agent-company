@@ -295,7 +295,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(
-                        "Report gate needs a nonblank observation, for example {}.",
+                        "Report gate needs a nonblank observation, for example {}",
                         crate::journal::types::GATE_SHAPE
                     )
                     .into());

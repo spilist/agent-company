@@ -39,7 +39,6 @@
           <dl class="facts"><div><dt>Owner</dt><dd>{sortie?.owner ?? 'Unassigned'}</dd></div><div><dt>Consumer</dt><dd>{revision.consumer}</dd></div><div><dt>Basis</dt><dd>Mission {revision.mission_revision} · Task {revision.revision} · Sortie {task.state.generation}</dd></div></dl>
           {#if report}
             <div class="report"><span class="eyebrow">{report.outcome === 'uncertain' ? 'Uncertain outcome' : report.outcome === 'waiting' ? 'Waiting condition' : 'Latest report'}</span><p>{report.summary}</p>
-              {#if report.gate}<p class="gate" class:fail={report.gate.status === 'fail'}>gate: {report.gate.status} — {report.gate.observation}</p>{/if}
               {#if report.resume_when}<p><strong>Resume when.</strong> {report.resume_when}</p>{/if}
               {@render evidence(report.evidence)}
             </div>
@@ -55,7 +54,7 @@
             <h4>Sorties</h4>
             {#each task.sorties as prior}<p><code>{prior.id}</code> · {prior.owner} · Task {prior.basis.revision} · Generation {prior.basis.generation}</p>{/each}
             <h4>Reports</h4>
-            {#each task.reports as prior}<div class="record"><strong>{prior.outcome} · {prior.actor}</strong><p>{prior.summary}</p>{#if prior.gate}<p class="gate" class:fail={prior.gate.status === 'fail'}>gate: {prior.gate.status} — {prior.gate.observation}</p>{/if}<p class="muted">Task {prior.basis.revision} · Mission {prior.basis.mission_revision} · Sortie {prior.basis.generation} · {prior.recorded_at}</p>{#if prior.resume_when}<p>Resume when: {prior.resume_when}</p>{/if}{@render evidence(prior.evidence)}</div>{/each}
+            {#each task.reports as prior}<div class="record"><strong>{prior.outcome} · {prior.actor}</strong><p>{prior.summary}</p><p class="muted">Task {prior.basis.revision} · Mission {prior.basis.mission_revision} · Sortie {prior.basis.generation} · {prior.recorded_at}</p>{#if prior.resume_when}<p>Resume when: {prior.resume_when}</p>{/if}{@render evidence(prior.evidence)}</div>{/each}
             <h4>Consumer assessments</h4>
             {#if task.assessments.length === 0}<p>No assessment recorded.</p>{/if}
             {#each task.assessments as prior}<div class="record"><strong>{prior.verdict} · {prior.consumer}</strong><p>{prior.summary}</p><p class="muted">Task {prior.basis.revision} · Mission {prior.basis.mission_revision} · Sortie {prior.basis.generation} · Report <code>{prior.report}</code></p>{@render evidence(prior.evidence)}</div>{/each}
@@ -151,8 +150,6 @@
   .history { border-top:1px solid var(--line);padding-top:18px;margin-top:22px;font-size:var(--fs-ui) }
   .history>summary { margin-bottom:12px }
   .record { padding:18px 0;border-bottom:1px solid var(--line) }
-  .gate { font-size:var(--fs-ui) }
-  .gate.fail { color:var(--need);font-weight:700 }
   .mission { margin-bottom:18px }
   .mission details { font-size:var(--fs-body);margin-top:18px }
   blockquote { margin:20px 0;padding:16px 20px;border-left:3px solid var(--line-strong);background:var(--row);white-space:pre-wrap;font-size:14px }

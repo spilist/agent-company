@@ -1,7 +1,7 @@
 use super::operations::append_comment;
 use super::types::{Command, Request};
 use crate::journal::{self, types::Task};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 pub fn deliver_verdict(
     db: &Connection,
@@ -29,44 +29,49 @@ pub fn deliver_verdict(
             Some(old) => old.requirements != cur_req || old.consumer != cur_cons,
             None => true,
         };
+        // Identity is a digest of the current text, not the revision
+        // number: assign re-stamps the same text under a new revision,
+        // so rev alone would re-post on every retake.
+        let digest = crate::storage::digest(
+            serde_json::to_vec(&serde_json::json!([
+                a.report, cur_req, cur_title, cur_cons, older
+            ]))?
+            .as_slice(),
+        );
+        let identity = format!(
+            "Previous verdict on {task}: reject from {} (digest {})",
+            a.report, digest
+        );
+        // Bounded note (excerpt only); the take result keeps it whole.
+        let excerpt: String = a.summary.chars().take(2000).collect();
+        let truncated = if a.summary.chars().count() > 2000 {
+            " [truncated]"
+        } else {
+            ""
+        };
         let marker = if older {
             " This verdict is for an older revision of the requirements."
         } else {
             ""
         };
         let body = format!(
-            "Previous verdict on {task}: reject from {report} — {summary}.{marker} Evidence: {} Current requirements (rev {rev}): {title} — {req} Consumer: {cons}",
-            a.evidence
-                .iter()
-                .map(|e| format!("{} — {}", e.reference, e.observation))
-                .collect::<Vec<_>>()
-                .join("; "),
-            report = a.report,
-            summary = a.summary,
-            marker = marker,
-            rev = cur_rev,
-            title = cur_title,
-            req = cur_req,
-            cons = cur_cons,
+            "{identity} — {excerpt}{truncated}.{marker} Rejected by {}. Full verdict in take result; evidence entries: {}",
+            a.consumer,
+            a.evidence.len()
         );
-        // One verdict comment per (task, report) with the current text: a
-        // re-take of the same verdict whose requirements, title and consumer
-        // the thread already carries skips the insert, while a revise between
-        // takes posts a fresh comment with the current text. (The task
-        // revision number itself bumps on each take, so content, not the
-        // number, is the identity.) The take result below always carries it.
-        let posted: i64 = db.query_row(
-            "SELECT count(*) FROM workspace_comments WHERE thread = ?1 AND instr(body, ?2) = 1 AND instr(body, ?3) > 0 AND instr(body, ?4) > 0 AND instr(body, ?5) > 0",
-            rusqlite::params![
-                task,
-                format!("Previous verdict on {task}: reject from {report} — ", report = a.report),
-                cur_req,
-                cur_title,
-                cur_cons,
-            ],
-            |row| row.get(0),
-        )?;
-        if posted == 0 {
+        // Skip only when the latest note for this rejection already
+        // carries this exact identity; matching an older note is the
+        // A->B->A staleness hole, so it never skips.
+        let prefix = format!("Previous verdict on {task}: reject from {} ", a.report);
+        let latest: Option<String> = db
+            .query_row(
+                "SELECT body FROM workspace_comments WHERE thread = ?1 AND substr(body, 1, length(?2)) = ?2 ORDER BY sequence DESC LIMIT 1",
+                rusqlite::params![task, prefix],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let already = latest.is_some_and(|body| body.starts_with(&identity));
+        if !already {
             let key = format!("ws-{}-verdict", request.key);
             let synthetic = Request {
                 key: key.clone(),

@@ -288,8 +288,8 @@ fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
         .expect("verdict comment");
     let body = delivered["body"].as_str().unwrap();
     assert!(body.contains("Still needs the verdict comment."));
-    assert!(body.contains("reject"));
-    assert!(body.contains("consumer"));
+    assert!(body.contains("reject from ws-first-report"));
+    assert!(body.contains("Rejected by commander"));
     let count = view["comments"]
         .as_array()
         .unwrap()

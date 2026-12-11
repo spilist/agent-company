@@ -225,8 +225,7 @@ fn start(
             .as_array()
             .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
     {
-        // The older-revision marker mirrors verdict_delivery: the same
-        // sentence, computed from the same stored basis.
+        // Marker mirrors verdict_delivery from the same stored basis.
         let revisions = t["revisions"].as_array();
         let current = revisions.and_then(|revisions| revisions.last());
         let basis_revision = a["basis"]["revision"].as_u64();

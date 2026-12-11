@@ -136,9 +136,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = super::amendments::later(&tx, &revision.source)?;
     }
-    // A store written before the gate table existed and never rewritten
-    // has no table and no gate rows, so it enriches nothing. Every other
-    // read failure is a real error and fails the show.
+    // No gate table enriches nothing; other read failures fail the show.
     let mut gates: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
     let has_table = tx
@@ -166,7 +164,10 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                     status: match status.as_str() {
                         "pass" => journal::GateStatus::Pass,
                         "fail" => journal::GateStatus::Fail,
-                        _ => journal::GateStatus::NotRun,
+                        "not_run" => journal::GateStatus::NotRun,
+                        other => {
+                            return Err(format!("Unknown stored gate status {other}").into());
+                        }
                     },
                     observation: observation.clone(),
                 });

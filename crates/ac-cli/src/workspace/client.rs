@@ -48,9 +48,7 @@ pub fn acting_call(
         _ => "Workspace response outcome unknown; retry the identical request key and body to recover".to_string(),
     })?;
     let status = response.status();
-    // A rejection older than JSON answers with plain text (a 400 naming the
-    // unknown field), which is a refusal, not an uncertain outcome: retry
-    // the identical request would only be refused again.
+    // Plain-text 422 is a refusal, not an uncertain outcome.
     let bytes = response.body_mut().with_config().limit(16*1024*1024).read_to_vec()
         .map_err(|_| "Workspace response could not be read; outcome unknown, retry the identical request")?;
     let parsed = serde_json::from_slice::<Value>(&bytes);

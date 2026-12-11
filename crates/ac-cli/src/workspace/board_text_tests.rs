@@ -236,3 +236,34 @@ fn gate_line_counts_and_names_latest_delivered_per_task() {
         "accepted history must not surface: {all}"
     );
 }
+
+#[test]
+fn gate_cap_drill_excludes_terminal_tasks() {
+    let mut tasks = Vec::new();
+    for i in 0..14 {
+        tasks.push(json!({
+            "id": format!("fail{i}"), "state": {"phase": "reported"},
+            "reports": [{"id": format!("r{i}"), "outcome": "delivered", "gate": {"status": "fail", "observation": "x"}}]
+        }));
+    }
+    tasks.push(json!({
+        "id": "done", "state": {"phase": "accepted"},
+        "reports": [{"id": "rdone", "outcome": "delivered", "gate": {"status": "fail", "observation": "x"}}]
+    }));
+    let mut view = fixture();
+    view["journal"]["tasks"] = Value::Array(tasks);
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(
+        all.contains("... 2 more"),
+        "cap hides two named lines: {all}"
+    );
+    let drill = all
+        .lines()
+        .find(|l| l.contains("more") && l.contains(".journal.tasks[]"))
+        .unwrap();
+    assert!(
+        drill.contains(".state.phase != \"accepted\"")
+            && drill.contains(".state.phase != \"cancelled\""),
+        "cap drill must exclude terminal tasks: {drill}"
+    );
+}

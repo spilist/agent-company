@@ -13,6 +13,7 @@ fn report_malformed_gate_shapes_are_refused_with_the_shape() {
     let basis = w.basis();
     for (key, gate) in [
         ("shape-string", json!("pass")),
+        ("shape-sequence", json!(["pass", "x"])),
         ("shape-no-obs", json!({"status": "pass"})),
         (
             "shape-no-status",
@@ -206,4 +207,188 @@ fn gate_each_status_is_stored_and_fail_still_assesses() {
     let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
     w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
     assert!(w.show()["journal"]["tasks"][0]["reports"][0]["gate"].is_null());
+}
+
+#[test]
+fn blank_gate_observation_is_refused_without_a_double_dot() {
+    let w = Workspace::new();
+    w.open();
+    let pickup = w.apply(
+        "pickup-blank",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+    let out = w
+        .command(
+            "blank-obs",
+            "worker-a",
+            json!({"operation":"report","gate":{"status":"pass","observation":"   "},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Blank.","evidence":[{"reference":"fixture","observation":"Done."}]}),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !err.trim_end().ends_with(".."),
+        "must not end with a double dot: {err}"
+    );
+}
+
+#[test]
+fn unknown_stored_gate_status_fails_the_show() {
+    let w = Workspace::new();
+    w.open();
+    let pickup = w.apply(
+        "pickup-unknown",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+    w.apply("gated-unknown", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Gated.","evidence":[{"reference":"fixture","observation":"Done."}]}));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DROP TABLE workspace_report_gates", []).unwrap();
+    db.execute(
+        "CREATE TABLE workspace_report_gates (report TEXT PRIMARY KEY, status TEXT NOT NULL, observation TEXT NOT NULL, recorded_at TEXT NOT NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_report_gates VALUES ('ws-gated-unknown', 'bogus', 'hand-edited', '2026-01-01T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "show"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "unknown stored status must fail the show, not read as not_run: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+fn rejected_setup(prefix: &str, long_summary: Option<String>) -> Workspace {
+    let w = Workspace::new();
+    w.open();
+    let take_key = format!("{prefix}-take1");
+    let first = w.apply(
+        &take_key,
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
+    let report_key = format!("{prefix}-report1");
+    w.apply(&report_key, "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    let summary = long_summary.unwrap_or_else(|| "Needs rework.".to_owned());
+    w.apply(&format!("{prefix}-reject"), "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":format!("ws-{report_key}"),"verdict":"reject","summary":summary,"evidence":[{"reference":"consumer","observation":"Rejected."}]}));
+    w
+}
+
+fn free_task(w: &Workspace, key: &str) {
+    let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
+    w.apply(key, "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free"}));
+}
+
+fn verdict_count(w: &Workspace) -> usize {
+    w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"].as_str().is_some_and(|s| s.ends_with("-verdict")))
+        .count()
+}
+
+fn revise(w: &Workspace, key: &str, title: &str, requirements: &str) {
+    w.apply(key, "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.show()["threads"][0]["basis"]["task"]["expected"],"title":title,"requirements":requirements,"consumer":"commander","reason":"Reworded"}));
+}
+
+fn retake(w: &Workspace, key: &str, actor: &str) -> Value {
+    w.apply(
+        key,
+        actor,
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    )
+}
+
+#[test]
+fn long_rejection_take_succeeds_with_a_bounded_comment_and_full_result() {
+    let long = "x".repeat(70_000);
+    let w = rejected_setup("long", Some(long.clone()));
+    free_task(&w, "long-free");
+    let view = retake(&w, "long-take2", "worker-b");
+    let verdict = &view["result"]["verdict"];
+    assert!(!verdict.is_null(), "long verdict must still take: {view}");
+    assert_eq!(
+        verdict["summary"].as_str().unwrap().len(),
+        70_000,
+        "take result keeps the full summary"
+    );
+    let show = w.show();
+    let comment = show["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str().is_some_and(|s| s.ends_with("-verdict")))
+        .unwrap();
+    let body = comment["body"].as_str().unwrap();
+    assert!(
+        body.len() <= 65_536,
+        "durable verdict stays bounded: {}",
+        body.len()
+    );
+    assert!(body.contains("[truncated]"), "excerpt names truncation");
+    assert!(body.contains("reject from ws-long-report1"), "{body}");
+}
+
+#[test]
+fn shortened_title_only_and_reverted_revisions_each_post_fresh() {
+    let w = rejected_setup("revis", None);
+    free_task(&w, "revis-free1");
+    let first = retake(&w, "revis-take2", "worker-b");
+    assert_eq!(verdict_count(&w), 1);
+    assert_eq!(first["result"]["verdict"]["older_revision"], false);
+    // Title-only: same requirements as the basis, so unmarked, but still a
+    // fresh note with the new title era.
+    revise(
+        &w,
+        "revis-title",
+        "Recover browser intent, again",
+        "A consumer can read the exact original after restart.",
+    );
+    free_task(&w, "revis-free2");
+    let second = retake(&w, "revis-take3", "worker-a");
+    assert_eq!(
+        second["result"]["verdict"]["older_revision"], false,
+        "title-only is unmarked"
+    );
+    assert_eq!(verdict_count(&w), 2, "title-only posts fresh");
+    // Prefix-shortened requirements: a substring of the old comment. The
+    // old content check matched and posted nothing; identity (rev) posts.
+    revise(
+        &w,
+        "revis-short",
+        "Recover browser intent, again",
+        "A consumer can read the exact original after re",
+    );
+    free_task(&w, "revis-free3");
+    let third = retake(&w, "revis-take4", "worker-b");
+    assert_eq!(third["result"]["verdict"]["older_revision"], true);
+    assert_eq!(verdict_count(&w), 3, "prefix shorten posts fresh");
+    // A->B->A: back to the original requirements. Still a new revision.
+    revise(
+        &w,
+        "revis-back",
+        "Recover browser intent, again",
+        "A consumer can read the exact original after restart.",
+    );
+    free_task(&w, "revis-free4");
+    let fourth = retake(&w, "revis-take5", "worker-a");
+    assert_eq!(fourth["result"]["verdict"]["older_revision"], false);
+    assert_eq!(verdict_count(&w), 4, "A->B->A posts fresh");
 }
