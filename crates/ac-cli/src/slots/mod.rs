@@ -209,6 +209,8 @@ fn prepare(
         let tree = tree.to_str().ok_or("The slot path must be UTF-8")?;
         git(repository, &["worktree", "add", "--detach", tree, commit])?;
     }
+    // A new holder never inherits the earlier holder's worker record.
+    let _ = fs::remove_dir_all(tree.join(".worker"));
     empty(&directory.join("scratch"))
 }
 
@@ -320,6 +322,9 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
         if trimmed {
             let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
         }
+        // The released tree never keeps the earlier holder's worker record, under the same
+        // lock that frees the slot, so the next holder never shares it.
+        let _ = fs::remove_dir_all(tree.join(".worker"));
         slot.holder = None;
         Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
     })

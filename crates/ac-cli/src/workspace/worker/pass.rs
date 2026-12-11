@@ -7,6 +7,7 @@ use super::generated::{Act, Facts};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
+    super::sweep::sweep_ended(endpoint, Path::new(starter));
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
@@ -230,7 +231,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 }
                 let _ = fs::remove_file(credentials::path(store, Some(name))?);
                 slots::release(&token, false)?;
-                let _ = fs::remove_dir_all(&files);
             }
         }
         _ => {}

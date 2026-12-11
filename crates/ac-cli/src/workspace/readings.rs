@@ -35,6 +35,36 @@ pub fn subjects(named: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Removes the actor's named readings without touching the others, and settles occurrences.
+/// A subject that is not reported is simply gone; retracting one that was never there removes
+/// nothing and still settles, so a retry is harmless.
+pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+    let generated::Command::Retract { subjects: wanted } = &request.command else {
+        return Err("Not a retract request".into());
+    };
+    let named: Vec<&str> = wanted.iter().map(String::as_str).collect();
+    subjects(&named)?;
+    let mut removed = Vec::new();
+    for subject in &named {
+        let found: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2)",
+            params![request.actor, subject],
+            |row| row.get(0),
+        )?;
+        if found {
+            db.execute(
+                "DELETE FROM workspace_readings WHERE source=?1 AND subject=?2",
+                params![request.actor, subject],
+            )?;
+            removed.push(subject.to_string());
+        }
+    }
+    super::duty::settle(db, at, Some(&request.actor))?;
+    Ok(
+        json!({"source":request.actor,"removed":removed,"recorded_at":at,"occurrences":super::duty::reported(db, &request.actor)?}),
+    )
+}
+
 /// Replaces the actor's standing readings with the reported set. A subject keeps its `since`
 /// while its level is unchanged, and a subject left out of the set is no longer reported.
 pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
