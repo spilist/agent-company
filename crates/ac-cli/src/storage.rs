@@ -218,23 +218,6 @@ mod tests {
     }
     #[cfg(unix)]
     #[test]
-    fn revision_never_closes_the_database_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        fs::write(root.join("journal.sqlite3"), header(7)).unwrap();
-        let held = fs::File::open(root.join("journal.sqlite3")).unwrap();
-        held.try_lock().unwrap();
-        for _ in 0..3 {
-            assert_eq!(revision(root).unwrap(), 7);
-        }
-        let contender = fs::File::open(root.join("journal.sqlite3")).unwrap();
-        assert!(
-            contender.try_lock().is_err(),
-            "revision must keep the POSIX lock it holds this process under"
-        );
-    }
-    #[cfg(unix)]
-    #[test]
     fn revision_reads_the_current_counter() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

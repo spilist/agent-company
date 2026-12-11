@@ -544,10 +544,13 @@ fn serve(
                     detail = refusal;
                 }
                 Err(error) => {
-                    let _ = db.execute(
+                    eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
+                    if let Err(record) = db.execute(
                         "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
                         params![id, undo::undo_failed_problem(&error)],
-                    );
+                    ) {
+                        eprintln!("ac: the failed take-back of {id} was not recorded: {record:#}");
+                    }
                 }
             },
             Err(error) => {

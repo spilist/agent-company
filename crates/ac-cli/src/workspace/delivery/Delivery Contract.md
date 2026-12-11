@@ -34,7 +34,7 @@ The attempt, with its provider session, and the acknowledgement of its messages 
 Overlord answers 409 when it would not type, whatever its reason; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
 A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
 If the take-back of a refused attempt itself fails, the attempt stays sent and not seen, the record still names the attempted text as held, and the text is never sent again on its own; the controller records in delivery words that the text was not delivered when the recording write succeeds, and when that write also fails nothing is recorded and the page still reads that attempt as delivered and not yet seen.
-Only a fresh comment or an amendment with a changed text makes the message outstanding again.
+Only an amendment with a changed text makes the message outstanding again; a fresh comment is typed alone and names the earlier message as not typed here.
 A later text the receiver acknowledged in that moment stays held; an acknowledgement of the refused text itself is dropped with it, which is accepted.
 The ten-second limit is shorter than the thirty seconds an attempt is in flight, so a refusal is read while no other attempt of that session can have been recorded.
 While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted.
