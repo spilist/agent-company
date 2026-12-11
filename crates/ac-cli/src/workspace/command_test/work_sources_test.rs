@@ -97,3 +97,57 @@ fn assigned_worker_receives_the_fenced_source() {
         "Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope."
     );
 }
+
+#[test]
+fn task_sources_worker_reads_opener_last_captured_prompt_without_manual_original() {
+    let w = Workspace::new();
+    w.open();
+    let state = tempfile::tempdir().unwrap();
+    let agent_state = state.path().join("agent-company");
+    std::fs::create_dir_all(&agent_state).unwrap();
+    let db_path = agent_state.join("codex-inputs.sqlite3");
+    let db = rusqlite::Connection::open(&db_path).unwrap();
+    db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+    db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('fixture-worker-a','t','toggle icon stays put','/repo',1)", []).unwrap();
+    drop(db);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("XDG_STATE_HOME", state.path())
+        .args(["workspace", "task-sources"])
+        .arg(&w.endpoint)
+        .arg(w.credential("worker-b"))
+        .arg("ws-request-task")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["provider_session"], "fixture-worker-a");
+    assert_eq!(v["nearest_captured_input"]["state"], "ready");
+    assert_eq!(v["nearest_captured_input"]["text"], "toggle icon stays put");
+}
+
+#[test]
+fn task_sources_missing_input_db_is_unknown_with_cause_not_a_fence() {
+    let w = Workspace::new();
+    w.open();
+    let state = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("XDG_STATE_HOME", state.path())
+        .args(["workspace", "task-sources"])
+        .arg(&w.endpoint)
+        .arg(w.credential("worker-b"))
+        .arg("ws-request-task")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["nearest_captured_input"]["state"], "unknown");
+    assert_eq!(v["nearest_captured_input"]["cause"], "read_error");
+}

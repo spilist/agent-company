@@ -53,6 +53,8 @@ mod settings_write;
 mod source_inventory;
 mod stats;
 mod store;
+mod task_sources;
+mod task_time;
 mod threads;
 #[cfg(unix)]
 mod types;
@@ -119,6 +121,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
+       ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
@@ -365,6 +368,10 @@ pub fn run(args: &[String]) -> Result<()> {
                 &format!("source-observations/{id}"),
                 None,
             )?)?
+        }
+        ["task-sources", endpoint, credential, task] => {
+            crate::journal::store::validate_key(task)?;
+            print(&task_sources::read(endpoint, Path::new(credential), task)?)?
         }
         ["inbox", endpoint, credential, session, tail @ ..] if tail.len() <= 1 => {
             crate::journal::store::validate_key(session)?;

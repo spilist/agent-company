@@ -22,14 +22,12 @@ const CANDIDATES: i64 = 12;
 const STORE: &str = "codex-inputs.sqlite3";
 
 type Inputs = Vec<(String, &'static str)>;
-
 #[derive(Debug, Default, PartialEq)]
 struct Tail {
     inputs: Inputs,
     reply: Option<String>,
     bytes: u64,
 }
-
 struct Env<'a> {
     state: &'a Path,
     vars: ac_agents::Vars,
@@ -95,13 +93,16 @@ fn input_db() -> Result<Connection> {
     )?)
 }
 
+pub(crate) fn input_db_path() -> PathBuf {
+    state_root(&env::var_os("HOME").unwrap_or_default()).join(STORE)
+}
+
 fn state_root(home: &std::ffi::OsStr) -> PathBuf {
     env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(home).join(".local/state"))
         .join("agent-company")
 }
-
 fn input_page(db: &Connection, session: &str, after: i64) -> Result<Value> {
     if session.is_empty() || after < 0 {
         return Err("A session and a nonnegative cursor are required".into());
@@ -142,12 +143,10 @@ fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result
         json!({"session":session,"id":id,"offset_chars":offset,"text":chunk,"next_offset_chars":next,"membership":"unknown; consult the selected source lineage"}),
     )
 }
-
 #[cfg(test)]
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
     handle_event(hook, name, env, &Value::Null)
 }
-
 fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<String> {
     let session = hook.session.as_str();
     let source = hook.transcript.as_deref();
