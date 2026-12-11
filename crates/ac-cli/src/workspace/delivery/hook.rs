@@ -374,21 +374,21 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 ));
             }
             // Fail-open tool receipt: register Bash and carry token when controller reachable.
-            if event["tool_name"] == "Bash" {
-                if let Some(transcript) = hook.transcript.as_deref() {
-                    // Best effort: unreachable stays unknown, never deny.
-                    let credential_path = Path::new(credential);
-                    if let Some(out) = crate::workspace::tool_hook::try_register(
-                        endpoint,
-                        credential_path,
-                        &hook.session,
-                        transcript,
-                        event,
-                    ) {
-                        return Some(out);
-                    }
-                    // Try close is not needed pre-tool; fail-open leaves no token.
+            if event["tool_name"] == "Bash"
+                && let Some(transcript) = hook.transcript.as_deref()
+            {
+                // Best effort: unreachable stays unknown, never deny.
+                let credential_path = Path::new(credential);
+                if let Some(out) = crate::workspace::tool_hook::try_register(
+                    endpoint,
+                    credential_path,
+                    &hook.session,
+                    transcript,
+                    event,
+                ) {
+                    return Some(out);
                 }
+                // Try close is not needed pre-tool; fail-open leaves no token.
             }
             return Some(String::new());
         }

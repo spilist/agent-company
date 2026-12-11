@@ -319,12 +319,12 @@ async fn command(
         )?;
         // Bind the verified tool receipt to the task created by this Open, if any.
         // Fail-open: a missing/expired token leaves no claim (unknown), never an error.
-        if is_open {
-            if let Some(token) = tool_receipt {
-                let task = format!("{req_key}-task");
-                let db = storage::database(&app.root.join("journal.sqlite3"))?;
-                let _ = super::tool_receipts::claim(&db, &req_actor, &token, &task);
-            }
+        if is_open
+            && let Some(token) = tool_receipt
+        {
+            let task = format!("{req_key}-task");
+            let db = storage::database(&app.root.join("journal.sqlite3"))?;
+            let _ = super::tool_receipts::claim(&db, &req_actor, &token, &task);
         }
         let local = format!("http://{}/agent-company", app.address);
         refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
