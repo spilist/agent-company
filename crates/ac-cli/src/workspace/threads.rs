@@ -52,6 +52,17 @@ pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
         digest: storage::digest(serde_json::to_string(&(thread, &entries))?.as_bytes()),
     })
 }
+/// Whether two bases share the question's premise: the conversation's target,
+/// adopted head, task and mission states. Coverage (message count and digest)
+/// is conversation flow, so new text — including an amendment — does not
+/// alone make an open question stale.
+pub fn premise_eq(a: &wiki::Basis, b: &wiki::Basis) -> bool {
+    a.context_revision == b.context_revision
+        && a.previous == b.previous
+        && a.task == b.task
+        && a.mission_revision == b.mission_revision
+}
+
 pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
     let context_revision: i64 = db.query_row(
         "SELECT revision FROM workspace_threads WHERE id=?1",

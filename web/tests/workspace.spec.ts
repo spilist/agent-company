@@ -123,13 +123,13 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
   } finally { await f.close(); }
 });
 
-test('bound inline choices remain current across sibling input but reject new input between display and answer', async ({ page }) => {
+test('bound inline choices remain current across new input but reject a premise change between display and answer', async ({ page }) => {
   test.setTimeout(45000);
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    const q = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
     await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
     await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
@@ -138,13 +138,19 @@ test('bound inline choices remain current across sibling input but reject new in
     expect(f.show().questions[0].current).toBe(true);
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
     await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
-    await expect(page.getByText(/New input changed this question/)).toBeVisible();
-    expect(f.show().questions[0].answer).toBeNull();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Updated scope after considering the new constraint?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: q.key });
+    await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
+    expect(f.show().questions[0].answer).toBeTruthy();
+    const q2 = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
+    await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
+    await page.route('**/api/commands', async route => { const now = f.thread(thread); await f.apply('fixture-codex', { operation: 'context', thread, revision: now.revision, target: now.target, reason: 'The conversation target changed.' }); await route.continue(); }, { times: 1 });
+    await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
+    await expect(page.getByText(/premise changed/)).toBeVisible();
+    expect(f.show().questions[1].answer).toBeNull();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Updated scope after considering the new constraint?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: q2.key });
     await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
     await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
-    expect(f.show().questions[1].answer).toBeTruthy();
+    expect(f.show().questions[2].answer).toBeTruthy();
     expect(f.show().comments.at(-1)!.actor).toBe('commander');
   } finally { await f.close(); }
 });

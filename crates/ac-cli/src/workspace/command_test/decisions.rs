@@ -33,9 +33,17 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(decisions(&w), listed);
 
     w.apply(
-        "changed",
+        "opinion",
         "commander",
-        json!({"operation":"comment","thread":task,"body":"The premise changed."}),
+        json!({"operation":"comment","thread":task,"body":"Here is my opinion."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    assert_eq!(decisions(&w), listed);
+    let now = thread(&w, &task);
+    w.apply(
+        "changed-context",
+        "worker-a",
+        json!({"operation":"context","thread":task,"revision":now["revision"],"target":now["target"],"reason":"The conversation target changed."}),
     );
     assert_eq!(w.show()["questions"][0]["state"], "stale");
     assert_eq!(decisions(&w), json!([listed[1]]));
@@ -50,6 +58,101 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     w.apply("answer", "commander", json!({"operation":"answer","thread":main,"question":"second","basis":second["response_basis"],"body":"Installation"}));
     assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
     assert_eq!(standing(&main)["needs_me"], false);
+}
+
+#[test]
+fn decisions_survive_main_commander_and_retro_replies_and_answer() {
+    // Main reply after the question on a work conversation.
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
+    let asked = w.apply("asked", "worker-a", question(&w, &task, "commander"))["result"].clone();
+    w.apply(
+        "main-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"Main reply after the question."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    assert_eq!(
+        decisions(&w),
+        json!([{"question":"asked","thread":task,"goal":mission,"repository":"ac"}])
+    );
+    w.apply(
+        "answered",
+        "commander",
+        json!({"operation":"answer","thread":task,"question":"asked","basis":asked["response_basis"],"body":"Installation"}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "answered");
+    assert_ne!(thread(&w, &task)["status"]["state"], "your_decision");
+
+    // Commander ordinary comment after the question.
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply("asked", "worker-a", question(&w, &task, "commander"));
+    w.apply(
+        "opinion",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Ordinary commander comment."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    let fresh = thread(&w, &task)["basis"].clone();
+    w.apply(
+        "answered",
+        "commander",
+        json!({"operation":"answer","thread":task,"question":"asked","basis":fresh,"body":"Whole first use"}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "answered");
+
+    // Retro question (main conversation) then a main reply.
+    let w = Workspace::new();
+    let main = start(&w);
+    let asked =
+        w.apply("retro-asked", "worker-a", question(&w, &main, "commander"))["result"].clone();
+    w.apply(
+        "retro-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Main reply on the retro conversation."}),
+    );
+    assert_eq!(
+        decisions(&w),
+        json!([{"question":"retro-asked","thread":main,"goal":null,"repository":null}])
+    );
+    w.apply(
+        "answered",
+        "commander",
+        json!({"operation":"answer","thread":main,"question":"retro-asked","basis":asked["response_basis"],"body":"Installation"}),
+    );
+    assert_eq!(decisions(&w), json!([]));
+}
+
+#[test]
+fn decision_notification_goes_out_once_despite_reply_comments() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    w.apply("asked", "worker-a", question(&w, &task, "commander"));
+    w.apply(
+        "reply-1",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"Main reply."}),
+    );
+    w.apply(
+        "reply-2",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Commander opinion."}),
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let count: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1",
+            [&task],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
 }
 
 fn show_as(w: &Workspace, actor: &str) -> Value {

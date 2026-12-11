@@ -91,7 +91,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
 
     let held = false;
-    await page.route('**/api/commands', async route => { held = await cards(page).first().getByRole('button').first().isDisabled(); await f.apply('commander', { operation: 'comment', thread: first, body: 'The premise changed.' }); await route.continue(); }, { times: 1 });
+    await page.route('**/api/commands', async route => { held = await cards(page).first().getByRole('button').first().isDisabled(); const now = f.thread(first); await f.apply('fixture-codex', { operation: 'context', thread: first, revision: now.revision, target: now.target, reason: 'The conversation target changed.' }); await route.continue(); }, { times: 1 });
     await cards(page).first().getByRole('button', { name: 'Installation only', exact: true }).click();
     const changed = region(page).getByRole('status');
     await expect(changed).toHaveText('This question changed; open the conversation');
