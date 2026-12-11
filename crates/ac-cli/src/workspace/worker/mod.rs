@@ -3,6 +3,80 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
+/// How far a start got, so a caller decides refunding from the failure itself
+/// rather than from re-reading the slots or matching an error message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StartStage {
+    /// Nothing was claimed. Refund with backoff so a momentary outage cannot
+    /// sunset every candidate.
+    PreSlot,
+    /// A slot was claimed, then released: overlord answered that no window was
+    /// made. Retrying soon is still nothing, so the reservation stands.
+    Refused,
+    /// A slot was claimed and stays held: the window may exist.
+    Held,
+}
+
+#[derive(Debug)]
+pub(super) struct StartFailure {
+    pub message: String,
+    pub stage: StartStage,
+}
+
+impl StartFailure {
+    fn pre(message: String) -> Self {
+        Self {
+            message,
+            stage: StartStage::PreSlot,
+        }
+    }
+
+    fn held<E: std::fmt::Display>(error: E) -> Self {
+        Self {
+            message: error.to_string(),
+            stage: StartStage::Held,
+        }
+    }
+}
+
+impl std::fmt::Display for StartFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StartFailure {}
+
+impl From<String> for StartFailure {
+    fn from(message: String) -> Self {
+        Self::pre(message)
+    }
+}
+
+impl From<&str> for StartFailure {
+    fn from(message: &str) -> Self {
+        Self::pre(message.to_owned())
+    }
+}
+
+impl From<std::io::Error> for StartFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for StartFailure {
+    fn from(error: serde_json::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<Box<dyn std::error::Error>> for StartFailure {
+    fn from(error: Box<dyn std::error::Error>) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
 pub mod generated;
 mod reclaim;
 use reclaim::{base, conversation, held, named, repository, source};
@@ -13,6 +87,7 @@ mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
 pub(super) mod seat_settings;
+mod seat_skip;
 mod trust_alert;
 
 const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
@@ -50,26 +125,22 @@ const KEPT: [&str; 11] = [
 
 fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
     if agent == "opencode" {
-        let prompt = format!(
-            "Read the file {} and do what it says.",
-            files.join("prompt.txt").display()
-        );
         return Ok(ac_agents::Start {
             cwd: tree.into(),
             argv: vec![
                 "opencode".into(),
                 "--auto".into(),
                 "--prompt".into(),
-                prompt.into(),
+                format!(
+                    "Read the file {} and do what it says.",
+                    files.join("prompt.txt").display()
+                )
+                .into(),
             ],
             env: &[],
         });
     }
     if agent == "muse" {
-        let prompt = format!(
-            "Read the file {} and do what it says.",
-            files.join("prompt.txt").display()
-        );
         return Ok(ac_agents::Start {
             cwd: tree.into(),
             argv: vec![
@@ -77,7 +148,11 @@ fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
                 "--yolo".into(),
                 "--workspace".into(),
                 tree.as_os_str().into(),
-                prompt.into(),
+                format!(
+                    "Read the file {} and do what it says.",
+                    files.join("prompt.txt").display()
+                )
+                .into(),
             ],
             env: &[],
         });
@@ -93,7 +168,7 @@ fn start(
     names: [&str; 5],
     automatic: bool,
     resume: Option<(&str, &str, Option<&str>)>,
-) -> Result<Value> {
+) -> std::result::Result<Value, StartFailure> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
     let _launch_lock = resume::launch_lock(store, task, automatic)?;
@@ -109,6 +184,48 @@ fn start(
     let view = client::json_call(endpoint, Path::new(by), "state", None)?;
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
+    }
+    // A seat fresh start re-reads the route: between the tick's view and this
+    // one the task may have been routed to a live someone. Resume restarts
+    // (resume.is_some()) skip this: they follow waiting workers.
+    if automatic && resume.is_none() {
+        let store_db = store.join("journal.sqlite3");
+        let main = match crate::storage::read_database(&store_db) {
+            Ok(db) => match crate::workspace::lifecycle::main_session(&db) {
+                Ok(main) => main,
+                Err(error) => {
+                    return Err(StartFailure::pre(format!(
+                        "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
+                    )));
+                }
+            },
+            Err(error) => {
+                return Err(StartFailure::pre(format!(
+                    "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
+                )));
+            }
+        };
+        if let Some(main) = main {
+            let thread = view["threads"].as_array().and_then(|threads| {
+                threads
+                    .iter()
+                    .find(|t| t["target"] == json!({"kind":"task","id":task}))
+            });
+            let routed = match thread.and_then(|t| t["session"].as_str()) {
+                None => thread.is_some(),
+                Some(session) => {
+                    session == main
+                        || view["sessions"]
+                            .as_array()
+                            .is_some_and(|sessions| !sessions.iter().any(|s| s["id"] == session))
+                }
+            };
+            if !routed {
+                return Err(StartFailure::pre(format!(
+                    "Task {task} is routed to a live session; the seat loop will not start it"
+                )));
+            }
+        }
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
@@ -145,18 +262,19 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
-    // Ledger for the wasted count, just before the work is claimed and
-    // before any window creation: a crash after this still counts a start,
-    // while a refusal before it does not.
+    // Ledger for the wasted count. Requested, before the claim; confirmed
+    // only once the pane is verified. A refusal before confirmation leaves no
+    // wasted start, and a crash after the window can still be told apart.
     seat::record_start(&store, name, task)?;
     let claim = slots::claim(&checkout, name, commit)?;
-    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
+    let tree =
+        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
     let _ = fs::remove_dir_all(&files);
-    fs::create_dir(&files)?;
-    fs::write(files.join(".gitignore"), "*\n")?;
+    fs::create_dir(&files).map_err(StartFailure::held)?;
+    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let (ac, key) = (
-        std::env::current_exe()?,
+        std::env::current_exe().map_err(StartFailure::held)?,
         store.join(format!("credentials/{name}.key")),
     );
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
@@ -166,10 +284,16 @@ fn start(
     if let Some((report, _, Some(commit))) = resume {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
     }
-    fs::write(files.join("prompt.txt"), prompt)?;
-    let begun = begin(&json!(agent), &tree, &files)?;
+    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
+    let begun = begin(&json!(agent), &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
-    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
+    let request = format!(
+        "acw-{:x}",
+        std::time::UNIX_EPOCH
+            .elapsed()
+            .map_err(StartFailure::held)?
+            .as_nanos()
+    );
     let mut record = json!({"task":task,"agent":agent,"request":request});
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
@@ -177,31 +301,58 @@ fn start(
         record["resume_commit"] = json!(commit);
     }
     if let Some(binding) = binding {
-        record["account_binding"] = serde_json::to_value(binding)?;
+        record["account_binding"] = serde_json::to_value(binding).map_err(StartFailure::held)?;
     }
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    save(&record)?;
-    let made = overlord::create(&base, &request, target, &cwd)
-        .map_err(|error| format!("Window creation is uncertain; the slot stays held: {error}"))?;
-    if made.is_err() {
-        slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
-    }
-    let pane = made.map_err(|no| format!("No window was created; the slot is released: {no}"))?;
-    let listed = overlord::sessions(&base)?;
+    save(&record).map_err(StartFailure::held)?;
+    let pane = match overlord::create(&base, &request, target, &cwd) {
+        Ok(pane) => pane,
+        Err(overlord::CreateError::Down(error)) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)
+                .map_err(StartFailure::held)?;
+            return Err(StartFailure {
+                message: format!("No window was created; nothing listens at overlord: {error}"),
+                stage: StartStage::PreSlot,
+            });
+        }
+        Err(overlord::CreateError::Refused(error)) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)
+                .map_err(StartFailure::held)?;
+            return Err(StartFailure {
+                message: format!("No window was created; the slot is released: {error}"),
+                stage: StartStage::Refused,
+            });
+        }
+        Err(overlord::CreateError::Uncertain(error)) => {
+            return Err(StartFailure {
+                message: format!("Window creation is uncertain; the slot stays held: {error}"),
+                stage: StartStage::Held,
+            });
+        }
+    };
+    let listed = overlord::sessions(&base).map_err(StartFailure::held)?;
     let mut shells = listed
         .iter()
         .filter(|p| p.agent == "shell" && p.started.is_some());
     let Some(shell) = shells.find(|p| p.pane == pane && p.cwd == cwd) else {
-        return Err(format!("Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held").into());
+        return Err(StartFailure::held(format!(
+            "Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held"
+        )));
     };
     record["pane"] = json!(pane);
     record["pid"] = json!(shell.pid);
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
-    save(&record)?;
+    save(&record).map_err(StartFailure::held)?;
+    // The pane is verified: this start counts for the wasted ledger.
+    seat::confirm_start(&store, name).map_err(StartFailure::held)?;
     let line = format!("{ac} worker enter {name}");
-    if let Some(refusal) = overlord::keys(&base, &pane, None, &request, &line)? {
-        return Err(format!("The enter line was not typed: {refusal}").into());
+    if let Some(refusal) =
+        overlord::keys(&base, &pane, None, &request, &line).map_err(StartFailure::held)?
+    {
+        return Err(StartFailure::held(format!(
+            "The enter line was not typed: {refusal}"
+        )));
     }
     // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
     // and is checked again by pass; never infer a dialog from a missing session.
@@ -300,14 +451,16 @@ pub fn run(args: &[String]) -> Result<()> {
             [key, name, task, agent, target],
             false,
             None,
-        )?,
+        )
+        .map_err(|failure| failure.message)?,
         ["start", store, endpoint, key, name, task, target] => start(
             Path::new(store),
             endpoint,
             [key, name, task, "", target],
             false,
             None,
-        )?,
+        )
+        .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
         ["--help" | "-h"] => {

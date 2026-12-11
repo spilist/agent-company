@@ -26,13 +26,13 @@ def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
 has no open predecessor question. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor : Bool) : Bool :=
-  ready && !taken && !held && !predecessor
+def seatCandidate (ready taken held predecessor routed : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed
 
-theorem a_seat_candidate_needs_all_four (ready taken held predecessor : Bool) :
-    seatCandidate ready taken held predecessor = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
+theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : Bool) :
+    seatCandidate ready taken held predecessor routed = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing work awaiting assessment outranks a new start. -/

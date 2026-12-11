@@ -111,7 +111,7 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
     let (_created, record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], Value::Null);
@@ -236,7 +236,7 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(
@@ -282,8 +282,15 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     .unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    // Outage: the rotation file is missing. A pre-slot failure must refund.
-    std::fs::rename(&agents, root.join("agents.json.away")).unwrap();
+    // Outage: rotation finds no usable CLI (the file parses, but the only CLI
+    // is disabled). A pre-slot failure must refund. (A missing file blocks
+    // even earlier on the skip mirror.)
+    std::fs::write(
+        &agents,
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":false}])
+            .to_string(),
+    )
+    .unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     w.apply(
@@ -325,7 +332,7 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
     std::thread::sleep(std::time::Duration::from_secs(7));
     assert!(stand.posts(201).is_empty(), "no window during the outage");
@@ -338,7 +345,12 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         .ok();
     assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
     // The outage heals: the same task starts instead of staying sunset.
-    std::fs::rename(root.join("agents.json.away"), &agents).unwrap();
+    std::fs::write(
+        &agents,
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
     stand.set(vec![pane(
         "%5",
         "shell",
@@ -355,7 +367,7 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     w.apply(
         "seat-skip",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex","expected":1}),
     );
     let mirrored = until("skip mirror", || {
         let value: serde_json::Value =

@@ -16,7 +16,9 @@
 //! (a start in the worker ledger whose owner has no sortie on the task). A
 //! session that took and reported is not wasted, even without a commit.
 //! A still-running sortie is not counted until it ends; neither is a start
-//! that still holds its slot. There is no per-sortie token record in the
+//! that still holds its slot. Only confirmed starts count as waste: a crash
+//! between the window and its confirm leaves an invisible start. There is no
+//! per-sortie token record in the
 //! journal, so tokens are always
 //! `null` and the page shows `기록 없음`.
 

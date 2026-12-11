@@ -154,14 +154,22 @@ fn render(all: &BTreeMap<String, String>) -> String {
     let mut out = String::from(
         "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\n",
     );
-    for (key, _, _) in FIELDS {
-        if let Some(value) = all.get(*key) {
-            out.push_str(&format!("{key}={value}\n"));
-        }
-    }
+    // Known fields and derived values in file order, then hand-written values
+    // (the seat loop keys are such machine values) kept as they were.
+    let derived = derive(&inputs_of(all));
+    let pairs: Vec<(&str, &str)> = FIELDS
+        .iter()
+        .map(|(key, _, _)| *key)
+        .chain(derived.iter().map(|(key, _)| *key))
+        .filter_map(|key| all.get(key).map(|value| (key, value.as_str())))
+        .collect();
     out.push_str("# Derived from the values above; stored so the service can read them, recomputed by init --check.\n");
-    for (key, _) in derive(&inputs_of(all)) {
-        if let Some(value) = all.get(key) {
+    for (key, value) in &pairs {
+        out.push_str(&format!("{key}={value}\n"));
+    }
+    let known: std::collections::HashSet<&str> = pairs.iter().map(|(key, _)| *key).collect();
+    for (key, value) in all {
+        if !known.contains(key.as_str()) {
             out.push_str(&format!("{key}={value}\n"));
         }
     }
@@ -338,9 +346,9 @@ pub(super) fn check(path: &Path) -> usize {
     } else {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
-    // The seat loop needs both keys and the rotation file: without them a
-    // started worker can never be passed, so name the missing piece here.
-    problems.extend(crate::workspace::worker::seat_settings::init_problems());
+    // Without both keys held by the file (the service env source), a started
+    // worker never passes; the file names it here.
+    problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
         && peers.is_empty()

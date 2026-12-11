@@ -47,25 +47,37 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["muse"],"reason":"Turn it on and skip Muse"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":["muse"],"reason":"Turn it on and skip Muse","expected":0}),
     );
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_opencode"), 0);
+    assert_eq!(setting(&w, "seat_loop_version"), 1);
 
     // Turning off keeps the skip list; unskipping writes a new full list.
     w.apply(
         "seat-off",
         "commander",
-        json!({"operation":"seat_loop","enabled":false,"skip":["muse"],"reason":"Turn it off"}),
+        json!({"operation":"seat_loop","enabled":false,"skip":["muse"],"reason":"Turn it off","expected":1}),
     );
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 1);
     w.apply(
         "seat-unskip",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Unskip"}),
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Unskip","expected":2}),
     );
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 0);
+    assert_eq!(setting(&w, "seat_loop_version"), 3);
+
+    // A stale page (old version) cannot revert a newer change.
+    w.reject(
+        "seat-stale",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":["muse"],"reason":"Stale tab","expected":0}),
+    );
+    assert_eq!(setting(&w, "seat_loop_enabled"), 1);
+    assert_eq!(setting(&w, "seat_loop_skip_muse"), 0);
+    assert_eq!(setting(&w, "seat_loop_version"), 3);
 }

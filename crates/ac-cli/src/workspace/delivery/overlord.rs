@@ -158,24 +158,55 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
+/// Why a window was not made. `Down` means nobody listened: nothing was made
+/// and a retry may serve. `Refused` means overlord answered: nothing was made,
+/// and retrying soon is still nothing. `Uncertain` means the ask may have made
+/// the window, so the slot must be treated as held.
+#[derive(Debug)]
+pub enum CreateError {
+    Down(String),
+    Refused(String),
+    Uncertain(String),
+}
+
+impl std::fmt::Display for CreateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::Down(reason) | Self::Refused(reason) | Self::Uncertain(reason) => reason,
+        };
+        f.write_str(message)
+    }
+}
+
+impl std::error::Error for CreateError {}
+
 /// Asks for a window. A refusal made nothing: it is overlord's own, or nothing listened. Any other
 /// failure may have made the window, so the same request is asked once more, which overlord
 /// answers with the first pane; an error after that is uncertain.
-pub fn create(base: &str, request: &str, target: &str, cwd: &str) -> Result<Answer<String>> {
+pub fn create(
+    base: &str,
+    request: &str,
+    target: &str,
+    cwd: &str,
+) -> std::result::Result<String, CreateError> {
     let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
     let ask = || post(base, "terminal-create", body.clone());
     let unheard = |error: &ureq::Error| matches!(error, ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused);
     let answer = ask().or_else(|error| match error.downcast_ref().is_some_and(unheard) {
         true => Ok(Err(format!("nothing listens at {base}"))),
         false => ask(),
-    })?;
-    Ok(match answer {
-        Ok(answer) => Ok(answer["pane"]
+    });
+    match answer {
+        Err(error) => Err(CreateError::Uncertain(error.to_string())),
+        Ok(Ok(answer)) => answer["pane"]
             .as_str()
-            .ok_or("overlord named no pane")?
-            .into()),
-        Err(refusal) => Err(refusal),
-    })
+            .map(str::to_owned)
+            .ok_or_else(|| CreateError::Uncertain("overlord named no pane".to_owned())),
+        Ok(Err(refusal)) if refusal.starts_with("nothing listens") => {
+            Err(CreateError::Down(refusal))
+        }
+        Ok(Err(refusal)) => Err(CreateError::Refused(refusal)),
+    }
 }
 
 pub fn close(base: &str, pane: &str) -> Result<()> {

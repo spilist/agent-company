@@ -9,15 +9,13 @@
 //! a slot keeps its reservation, so two failed starts sunset one basis
 //! instead of retrying forever. A "seat" start is its own trigger, so
 //! consecutive no-report tries on one task are capped without a list hash
-//! resetting the cap. In-flight workers keep passing through resume while
-//! the seat loop is off; seat off only stops fresh starts.
+//! resetting the cap.
 //!
 //! The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key
 //! for following. A started worker whose resume key is absent would hold its
-//! slot forever, so the seat tick checks the resume key before starting and
-//! fails with the fix named.
+//! slot forever, so the seat tick checks the resume key before starting.
 
-use super::{Result, client, generated, resume, seat_settings, start};
+use super::{Result, client, generated, resume, seat_settings, seat_skip::apply_skip, start};
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -39,23 +37,40 @@ pub(crate) fn agents_path() -> Result<PathBuf> {
     Ok(Path::new(&home).join(".config/agent-company/worker-agents.json"))
 }
 
-fn reserved_db(store: &Path) -> Result<Connection> {
+pub(super) fn reserved_db(store: &Path) -> Result<Connection> {
     let db = Connection::open(store.join("worker-resume.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;")?;
+    let _ = db.execute(
+        "ALTER TABLE seat_starts ADD COLUMN state TEXT NOT NULL DEFAULT 'confirmed'",
+        [],
+    );
     Ok(db)
 }
 
-/// Record a start before any external request, like `reserve`. One row per
-/// session name; a crash after this still counts as one start.
+/// Record a start as requested before any external request, like `reserve`.
+/// One row per session name stays requested until the pane is verified, so a
+/// refused window never counts as wasted.
 pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
-    let mut db = reserved_db(store)?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
-        "INSERT OR IGNORE INTO seat_starts(name,task,started_at) VALUES(?1,?2,unixepoch('now'))",
+    reserved_db(store)?.execute(
+        "INSERT OR IGNORE INTO seat_starts(name,task,started_at,state) VALUES(?1,?2,unixepoch('now'),'requested')",
         params![name, task],
     )?;
-    tx.commit()?;
+    Ok(())
+}
+
+/// Confirm a requested start once its pane is verified in `start`. A row that
+/// cannot be found is an error: the start exists, so the waste count must see
+/// it. A crash between the window and this update leaves a start that only
+/// confirmed starts count, so the page says so.
+pub(crate) fn confirm_start(store: &Path, name: &str) -> Result<()> {
+    let n = reserved_db(store)?.execute(
+        "UPDATE seat_starts SET state='confirmed' WHERE name=?1",
+        params![name],
+    )?;
+    if n == 0 {
+        return Err(format!("The start ledger has no row for {name}").into());
+    }
     Ok(())
 }
 
@@ -87,35 +102,71 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     if table.is_none() {
         return Vec::new();
     }
-    db.prepare("SELECT task,name FROM seat_starts")
+    let has_state: bool = db
+        .query_row(
+            "SELECT 1 FROM pragma_table_info('seat_starts') WHERE name='state'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok();
+    let rows: Vec<(String, String, String)> = db
+        .prepare(if has_state {
+            "SELECT task,name,state FROM seat_starts"
+        } else {
+            "SELECT task,name,'confirmed' FROM seat_starts"
+        })
         .and_then(|mut stmt| {
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()
         })
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(_, name)| !held_now.contains(name))
+        .unwrap_or_default();
+    rows.into_iter()
+        .filter(|(_, name, state)| state == "confirmed" && !held_now.contains(name))
+        .map(|(task, name, _)| (task, name))
         .collect()
 }
 
-/// Last tick reason for the company index: one word plus an optional task.
+/// Last tick reason for the company index.
 fn set_reason(store: &Path, reason: &str) {
     let _ = (|| -> Result<()> {
         let mut db = reserved_db(store)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [reason],
-        )?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
         tx.commit()?;
         Ok(())
     })();
+}
+
+/// The resume preflight: the resume key and target must belong to the current
+/// main. Returns the reason with its remedy, or `None` when resume can follow.
+fn resume_preflight(store: &Path, main: &str) -> Option<String> {
+    let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
+        return Some("resume_missing: set AC_WORKER_RESUME_KEY to the current main key and restart the service".to_owned());
+    };
+    let target_missing = std::env::var("AC_WORKER_RESUME_TARGET").is_err()
+        || std::env::var("AC_WORKER_RESUME_TARGET").is_ok_and(|v| v.is_empty());
+    if target_missing {
+        return Some("resume_target_missing: set AC_WORKER_RESUME_TARGET to a shell pane and restart the service".to_owned());
+    }
+    if seat_credential(store, &key, main).is_none() {
+        return Some(format!(
+            "resume_key_mismatch: mint with ac workspace key STORE {main} and restart the service"
+        ));
+    }
+    None
+}
+
+/// A tick error exit: name the reason on the page, then fail with the remedy.
+fn fail(store: &Path, what: &str, error: impl std::fmt::Display) -> Box<dyn std::error::Error> {
+    set_reason(store, &format!("{what}: {error}"));
+    format!("Seat loop cannot {what}: {error}").into()
 }
 
 /// The seat switch, skip list and last tick reason as the page shows them.
 pub(crate) struct Status {
     pub enabled: bool,
     pub skip: Vec<String>,
+    pub version: u64,
     pub reason: Option<String>,
 }
 
@@ -143,81 +194,30 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     Status {
         enabled: seat.enabled,
         skip: seat.skip,
+        version: seat.version,
         reason: reason.or_else(|| missing_key.then(|| "needs AC_SEAT_KEY".to_owned())),
     }
 }
 
-/// Mirror the commander skip list into this machine's worker-agents file, the
-/// only place rotation reads. Only entries this loop previously disabled are
-/// restored on unskip, so an operator-disabled CLI stays off. A skip set
-/// while the loop is off persists in settings and is mirrored on the next
-/// enabled tick; off never rewrites the file. Writes are atomic (temp file
-/// plus rename).
-fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
-    let path = agents_path()?;
-    let bytes = fs::read(&path)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    let mut entries: Value = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    let Some(list) = entries.as_array_mut() else {
-        return Ok(());
-    };
-    let mut db = reserved_db(store)?;
-    let last: Option<String> = db
-        .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let prev: std::collections::HashMap<String, bool> = last
-        .as_deref()
-        .map(|s| serde_json::from_str(s).unwrap_or_default())
-        .unwrap_or_default();
-    let want: std::collections::HashSet<&str> = skip.iter().map(String::as_str).collect();
-    // The baseline is each skipped agent's enabled value before this loop
-    // first disabled it, so unskipping restores the operator's value and
-    // never turns an operator-disabled CLI on.
-    let before: std::collections::HashSet<&str> = prev.keys().map(String::as_str).collect();
-    if want == before {
-        return Ok(());
-    }
-    let mut next = prev.clone();
-    for entry in list.iter_mut() {
-        let agent = entry["agent"].as_str().unwrap_or_default().to_owned();
-        if want.contains(agent.as_str()) {
-            next.entry(agent)
-                .or_insert(entry["enabled"].as_bool().unwrap_or(true));
-            entry["enabled"] = serde_json::json!(false);
-        } else if let Some(prior) = prev.get(&agent) {
-            entry["enabled"] = serde_json::json!(prior);
-            next.remove(&agent);
-        }
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string(&entries)?)?;
-    fs::rename(&tmp, &path)?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
-        "INSERT INTO seat_state(key,value) VALUES('skip',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        [serde_json::to_string(&next)?],
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
-/// Takeable work: ready, untaken, unheld, no open predecessor question, in an
-/// open goal that is not undecided. Routing to main does not block a start
-/// (start itself checks only a running task). Sorted by task id so the first
-/// candidate is deterministic.
-pub(crate) fn candidates(view: &Value) -> Vec<String> {
+/// Takeable work: ready, untaken, unheld, no open predecessor question, not
+/// routed to a live someone, in an open goal that is not undecided. Routing to
+/// main or to nobody or to an ended (unregistered) session does not block a
+/// start. Sorted by task id so the first candidate is deterministic.
+pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
     let threads = view["threads"].as_array();
     let questions = view["questions"].as_array();
     let goals = view["goals"].as_array();
-    let (Some(tasks), Some(threads), Some(questions), Some(goals)) =
-        (tasks, threads, questions, goals)
+    let sessions = view["sessions"].as_array();
+    let (Some(tasks), Some(threads), Some(questions), Some(goals), Some(sessions)) =
+        (tasks, threads, questions, goals, sessions)
     else {
         return Vec::new();
     };
+    let registered: std::collections::HashSet<&str> = sessions
+        .iter()
+        .filter_map(|session| session["id"].as_str())
+        .collect();
     let thread_of = |task: &str| {
         threads
             .iter()
@@ -232,8 +232,7 @@ pub(crate) fn candidates(view: &Value) -> Vec<String> {
         let Some(thread) = thread_of(id) else {
             continue;
         };
-        let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
-        if held {
+        if thread["hold_seconds"].as_u64().unwrap_or(0) > 0 {
             continue;
         }
         let predecessor = questions.iter().any(|q| {
@@ -256,7 +255,11 @@ pub(crate) fn candidates(view: &Value) -> Vec<String> {
         });
         let ready = task["state"]["phase"] == "ready";
         let taken = !task["current_sortie"].is_null();
-        if generated::seat_candidate(ready, taken, held, predecessor) && goal_ok {
+        let routed = match thread["session"].as_str() {
+            None => true,
+            Some(session) => session == main || !registered.contains(session),
+        };
+        if generated::seat_candidate(ready, taken, false, predecessor, routed) && goal_ok {
             out.push(id.to_owned());
         }
     }
@@ -264,30 +267,44 @@ pub(crate) fn candidates(view: &Value) -> Vec<String> {
     out
 }
 
-/// Reports awaiting assessment: a task in `reported` whose latest report is
-/// delivered with a commit that has not yet been assessed. The landing
-/// supervisor owns that work; the loop only counts it. A fresh start waits
-/// only when more than two reports await assessment (Worker Sessions.md:21).
+/// Whether one task awaits assessment: reported, with a delivered report that
+/// carries a commit and has not been assessed. The landing supervisor owns
+/// that work; the loop only counts it.
+fn report_awaiting(task: &Value) -> bool {
+    if task["state"]["phase"] != "reported" || !task["latest_report"].is_string() {
+        return false;
+    }
+    task["reports"].as_array().is_some_and(|reports| {
+        reports.iter().any(|r| {
+            r["id"] == task["latest_report"]
+                && r["outcome"] == "delivered"
+                && r["commit"].as_str().is_some_and(|c| !c.is_empty())
+        })
+    })
+}
+
 fn landing_count(view: &Value) -> u64 {
     view["journal"]["tasks"]
         .as_array()
-        .map(|tasks| {
-            tasks
-                .iter()
-                .filter(|task| {
-                    task["state"]["phase"] == "reported"
-                        && task["latest_report"].is_string()
-                        && task["reports"].as_array().is_some_and(|reports| {
-                            reports.iter().any(|r| {
-                                r["id"] == task["latest_report"]
-                                    && r["outcome"] == "delivered"
-                                    && r["commit"].as_str().is_some_and(|c| !c.is_empty())
-                            })
-                        })
-                })
-                .count() as u64
-        })
+        .map(|tasks| tasks.iter().filter(|t| report_awaiting(t)).count() as u64)
         .unwrap_or(0)
+}
+
+/// A credential that belongs to the current main: the given path when it names
+/// the main, else the store's own copy (`ac workspace key STORE <main>` mints
+/// it). The second case follows a main rotation without a service restart.
+pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<PathBuf> {
+    let names_main = |path: &Path| {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|value| value.split_once(':').map(|(name, _)| name == main))
+            .unwrap_or(false)
+    };
+    if names_main(key) {
+        return Some(key.to_path_buf());
+    }
+    let fallback = store.join("credentials").join(format!("{main}.key"));
+    names_main(&fallback).then_some(fallback)
 }
 
 /// Runs one tick. `AC_SEAT_KEY` must hold the current main, as resume's key
@@ -296,50 +313,56 @@ fn landing_count(view: &Value) -> u64 {
 pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
     let lock = fs::File::create(store.join("worker-seat.lock"))?;
     if lock.try_lock().is_err() {
+        set_reason(store, "tick_busy");
         return Ok(Some(Duration::from_secs(2)));
     }
-    let db = storage::read_database(&store.join("journal.sqlite3"))?;
+    let db = storage::read_database(&store.join("journal.sqlite3"))
+        .map_err(|error| fail(store, "read the journal", error))?;
     let Some(main) = lifecycle::main_session(&db)? else {
+        set_reason(store, "no_main");
         return Ok(Some(Duration::from_secs(2)));
     };
-    let credential = fs::read_to_string(key)?;
-    if credential.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
-        return Err("Seat-loop credential must belong to the currently bound main".into());
-    }
+    // The credential must belong to the current main. A stale env path may be
+    // followed by the store's own copy: ac workspace key STORE <main> mints it.
+    let key = match seat_credential(store, key, &main) {
+        Some(key) => key,
+        None => {
+            set_reason(
+                store,
+                &format!(
+                    "key_mismatch: mint with ac workspace key STORE {main} and restart the service"
+                ),
+            );
+            return Ok(Some(Duration::from_secs(2)));
+        }
+    };
     // Switch first: a disabled loop never starts, and in-flight workers are
     // still passed by resume. The resume preflight runs only when the loop
     // is on, so turning it off never errors on a missing resume key.
-    let seat_settings = seat_settings::settings(&db)?;
+    let seat_settings =
+        seat_settings::settings(&db).map_err(|error| fail(store, "read its switch", error))?;
     if !seat_settings.enabled {
         set_reason(store, "off");
         return Ok(Some(Duration::from_secs(2)));
     }
     // Resume preflight: a started worker needs pass/close/release, which only
     // resume runs. Without its key the slot would be held forever.
-    let Some(resume_key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
-        set_reason(store, "resume_missing");
-        return Err(
-            "Seat loop needs AC_WORKER_RESUME_KEY for the current main: without it a started worker can never be passed, so the seat loop will not start".into(),
-        );
-    };
-    if std::env::var("AC_WORKER_RESUME_TARGET").is_err()
-        || std::env::var("AC_WORKER_RESUME_TARGET").is_ok_and(|v| v.is_empty())
-    {
-        set_reason(store, "resume_target_missing");
-        return Err("Seat loop needs AC_WORKER_RESUME_TARGET for resume".into());
+    if let Some(reason) = resume_preflight(store, &main) {
+        set_reason(store, &reason);
+        return Ok(Some(Duration::from_secs(2)));
     }
-    let resume_credential = fs::read_to_string(&resume_key).map_err(|e| {
-        format!("Seat loop needs AC_WORKER_RESUME_KEY readable for the current main: {e}")
-    })?;
-    if resume_credential.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
-        set_reason(store, "resume_key_mismatch");
-        return Err("Seat-loop resume credential must belong to the currently bound main".into());
-    }
-    // Mirror errors do not decide starts: note the reason and continue.
+    // A failed skip mirror decides starts: a skip that is not honored must not
+    // start the wrong CLI.
     if let Err(error) = apply_skip(store, &seat_settings.skip) {
-        set_reason(store, &format!("skip_error: {error}"));
+        set_reason(
+            store,
+            &format!(
+                "skip_error: {error}; check the worker-agents.json file and restart the service"
+            ),
+        );
+        return Ok(Some(Duration::from_secs(2)));
     }
-    let slots_list = slots::list()?;
+    let slots_list = slots::list().map_err(|error| fail(store, "list slots", error))?;
     let total = slots_list["slots"]
         .as_array()
         .map(|a| a.len() as u64)
@@ -349,8 +372,11 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         .map(|a| a.iter().filter(|s| s["owner"].is_string()).count() as u64)
         .unwrap_or(0);
     let free = held_count < total;
-    let view = client::json_call(endpoint, key, "state", None)?;
-    let list = candidates(&view);
+    let view = match client::json_call(endpoint, &key, "state", None) {
+        Ok(view) => view,
+        Err(error) => return Err(fail(store, "read state", error)),
+    };
+    let list = candidates(&view, &main);
     let landing = landing_count(&view) > 2;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
@@ -366,13 +392,14 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     }
     // Never re-start a task whose slot is already held; launch_lock would
     // refuse it and burn the attempt budget.
-    let held_now = resume::held()?;
+    let held_now = resume::held().map_err(|error| fail(store, "read held slots", error))?;
     let held_task = |task_id: &str| {
         held_now.iter().any(|(owner, held)| {
             held.as_deref() == Some(task_id) || owner.starts_with(&resume::prefix(task_id))
         })
     };
     let mut problems = Vec::new();
+    let mut reasoned = false;
     for task_id in &list {
         if held_task(task_id) {
             continue;
@@ -383,22 +410,31 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
-        if !resume::due(store, task_id, &basis, TRIGGER)? {
+        let due = match resume::due(store, task_id, &basis, TRIGGER) {
+            Ok(due) => due,
+            Err(error) => return Err(fail(store, "check backoff", error)),
+        };
+        if !due {
             set_reason(store, "backoff");
+            reasoned = true;
             continue;
         }
-        let Some(name) = resume::reserve(
+        let reserved = match resume::reserve(
             store,
             task_id,
             &basis,
             TRIGGER,
             generation,
             &view["sessions"],
-        )?
-        else {
+        ) {
+            Ok(name) => name,
+            Err(error) => return Err(fail(store, "reserve a name", error)),
+        };
+        let Some(name) = reserved else {
             // Exhausted is quiet: the cap already bound this basis, and the
             // ledger shows the attempts as wasted.
             set_reason(store, "exhausted");
+            reasoned = true;
             continue;
         };
         // start() records the ledger row itself before any external request.
@@ -422,15 +458,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 break;
             }
             Err(error) => {
-                // An unreadable slot state counts as held: never refund past
-                // a failure the damage could have masked.
-                let held = slots::held_owners()
-                    .unwrap_or_else(|_| vec![name.clone()])
-                    .contains(&name);
-                // Pre-slot failure (no usable CLI, overlord down, no
-                // checkout): refund with backoff so a momentary outage is
-                // not a sunset. Held-slot failure keeps its reservation.
-                if !held {
+                // Only a pre-slot failure refunds with backoff. A refusal or an
+                // uncertain create keeps its reservation, so the two-attempt
+                // cap bounds it instead of retrying every few seconds forever.
+                if error.stage == super::StartStage::PreSlot {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
                 }
                 problems.push(format!("{task_id}: {error}"));
@@ -444,6 +475,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     }
     if !problems.is_empty() {
         return Err(format!("Seat loop needs attention: {}", problems.join("; ")).into());
+    }
+    if !reasoned {
+        // Every candidate already holds its slot and nothing above wrote a reason.
+        set_reason(store, "already_held");
     }
     Ok(Some(Duration::from_secs(2)))
 }

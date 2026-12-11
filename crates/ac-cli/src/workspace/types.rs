@@ -284,6 +284,7 @@ pub struct Retro {
 pub struct SeatStatus {
     pub enabled: bool,
     pub skip: Vec<String>,
+    pub version: u64,
     pub reason: Option<String>,
 }
 

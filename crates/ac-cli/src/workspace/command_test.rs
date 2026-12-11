@@ -731,12 +731,36 @@ mod settings;
 mod brief;
 #[path = "command_test/idle_offer_test.rs"]
 mod idle_offer_test;
-#[path = "command_test/provider.rs"]
-mod provider;
+#[cfg(unix)]
+#[rustfmt::skip]
+#[test]
+fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
+    let mut w = Workspace::new(); let old = w.show()["sessions"].clone();
+    let ok = |key: &str, actor: &str, command: serde_json::Value|  w.command(key, actor, command).output().unwrap().status.success();
+    for kind in ["muse", "opencode", "future-cli2"] {
+        let command = json!({"operation":"register","session":format!("{kind}-one"),"engine":kind,"provider_session":format!("native-{kind}-one"),"label":format!("{kind}-one")});
+        let first = w.apply(&format!("{kind}-one"), "commander", command.clone());
+        assert_eq!(first, w.apply(&format!("{kind}-one"), "commander", command));
+        assert!(!ok(&format!("{kind}-one"), "commander", json!({"operation":"register","session":format!("{kind}-one"),"engine":"changed","provider_session":"changed","label":format!("{kind}-one")})));
+    }
+    for (i, kind) in ["", "A", "a-", "a--b", "a/b", "한"].iter().enumerate() {
+        assert!(!ok(&format!("bad-{i}"), "commander", json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":format!("bad-{i}")})));
+    }
+    assert!(!ok("no-authority", "worker-a", json!({"operation":"register","session":"evil","engine":"muse","provider_session":"p","label":"bad"})));
+    w.stop();
+    w.start();
+    let sessions = w.show()["sessions"].as_array().unwrap().clone();
+    for row in old.as_array().unwrap() { assert!(sessions.contains(row)); }
+    for kind in ["muse", "opencode", "future-cli2"] { assert!(sessions.iter().any(|s| s["engine"] == kind)); }
+}
 #[path = "command_test/retro.rs"]
 mod retro;
+#[path = "command_test/seat_holds.rs"]
+mod seat_holds;
 #[path = "command_test/seat_loop.rs"]
 mod seat_loop;
+#[path = "command_test/seat_refusal.rs"]
+mod seat_refusal;
 #[path = "command_test/seat_tick_test.rs"]
 mod seat_tick_test;
 #[path = "command_test/wip.rs"]

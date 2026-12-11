@@ -60,7 +60,12 @@ impl Workspace {
             }
             if self.directory.path().join("seat-enabled").exists() {
                 server.env("AC_SEAT_KEY", self.credential("z-main"));
-                server.env("AC_SEAT_TARGET", "%1");
+                if self.directory.path().join("seat-target-bad").exists() {
+                    // The fake overlord answers target "bad" with a refusal.
+                    server.env("AC_SEAT_TARGET", "bad");
+                } else {
+                    server.env("AC_SEAT_TARGET", "%1");
+                }
                 server.env("AC_SLOTS", self.directory.path().join("slots"));
                 server.env("AC_SLOT_COUNT", "5");
                 server.env("HOME", self.directory.path());

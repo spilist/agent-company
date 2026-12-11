@@ -10,6 +10,8 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
             {"id": "wb-held", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
             {"id": "wb-asked", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
             {"id": "wb-routed", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
+            {"id": "wb-main", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
+            {"id": "wb-ended", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
         ]},
         "threads": [
             {"id": "th-ready", "target": {"kind": "task", "id": "wb-ready"}, "session": null, "hold_seconds": 0},
@@ -17,6 +19,12 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
             {"id": "th-held", "target": {"kind": "task", "id": "wb-held"}, "session": null, "hold_seconds": 30},
             {"id": "th-asked", "target": {"kind": "task", "id": "wb-asked"}, "session": null, "hold_seconds": 0},
             {"id": "th-routed", "target": {"kind": "task", "id": "wb-routed"}, "session": "someone", "hold_seconds": 0},
+            {"id": "th-main", "target": {"kind": "task", "id": "wb-main"}, "session": "main-1", "hold_seconds": 0},
+            {"id": "th-ended", "target": {"kind": "task", "id": "wb-ended"}, "session": "ghost-1", "hold_seconds": 0},
+        ],
+        "sessions": [
+            {"id": "someone"},
+            {"id": "main-1"},
         ],
         "questions": [
             {"current": true, "answer": null, "thread": "th-asked", "affects": []},
@@ -28,11 +36,17 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
                 {"task": "wb-held", "undecided": false},
                 {"task": "wb-asked", "undecided": false},
                 {"task": "wb-routed", "undecided": false},
+                {"task": "wb-main", "undecided": false},
+                {"task": "wb-ended", "undecided": false},
             ]},
         ],
     });
-    // Routing to main does not block a start.
-    assert_eq!(candidates(&view), vec!["wb-ready", "wb-routed"]);
+    // Routing to main, nobody, or an unregistered (ended) session does not block a start.
+    // Routing to a live someone does.
+    assert_eq!(
+        candidates(&view, "main-1"),
+        vec!["wb-ended", "wb-main", "wb-ready"]
+    );
 }
 
 #[test]

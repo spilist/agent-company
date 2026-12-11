@@ -259,6 +259,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         super::types::SeatStatus {
             enabled: status.enabled,
             skip: status.skip,
+            version: status.version,
             reason: status.reason,
         }
     };
