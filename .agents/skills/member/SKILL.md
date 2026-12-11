@@ -16,6 +16,7 @@ jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] 
 jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/show.json
 jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/show.json
 jq --arg t TASK '[.work_sources[]? | select(.task == $t)]' .worker/show.json
+AC workspace task-sources ENDPOINT KEY TASK | jq .nearest_captured_input
 jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(type == "string" and startswith("ac:thread:")) | ltrimstr("ac:thread:")] + [.interpretations[] | select(.kind == "work" and .object == $t) | .thread] | unique) as $origins | .comments[] | select(.actor == "commander" and (.thread as $thread | $origins | index($thread))) | {thread, id, body, source, amended}' .worker/show.json
 ```
 
