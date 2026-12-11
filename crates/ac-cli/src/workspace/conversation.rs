@@ -26,7 +26,7 @@ fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionV
         .optional()?;
     let current = answer.is_none()
         && superseded_by.is_none()
-        && threads::basis(db, &q.thread)? == q.response_basis;
+        && threads::premise_eq(&threads::basis(db, &q.thread)?, &q.response_basis);
     Ok(QuestionView {
         state: super::board::generated::asking(
             answer.is_some(),
@@ -92,8 +92,12 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     {
         let q = question(db, id, Some(&request.actor))?;
         facts.respondent = q.question.respondent == request.actor;
-        facts.proposal =
-            q.question.thread == *thread && q.current && q.question.response_basis == *basis;
+        facts.proposal = q.question.thread == *thread
+            && q.current
+            && threads::premise_eq(&q.question.response_basis, basis);
+        // The answer binds the question's prefix (clients send response_basis),
+        // so coverage growth alone does not reject it; premise drift still does.
+        facts.covered = threads::premise_eq(&threads::basis(db, thread)?, basis);
     }
     Ok(())
 }
