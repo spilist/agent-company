@@ -1,11 +1,13 @@
-//! Read-only task source lookup for workers (Rev2b, (나) scope).
+//! Read-only task source lookup for workers (Rev2c, (나) scope).
 //!
 //! The worker already reads `show`; this command resolves the task's opener
-//! session from `show` and reads that opener's last captured prompt from the
-//! prompt-hook store without walking the transcript.
+//! session from `show` and reads that opener's nearest captured prompt
+//! before the task opened from the prompt-hook store without walking the
+//! transcript. Distance alone never empties the result: the prompt is
+//! always shown with its skipped count, input time and relevance unknown.
 //! Fail-open: any missing link is `unknown` with a cause, never a fence.
 
-use super::{Result, client};
+use super::{Result, client, task_time};
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::{
@@ -91,9 +93,13 @@ pub(crate) fn resolve(view: &Value, task: &str) -> Value {
     })
 }
 
-/// Read the opener's last captured prompt from the prompt-hook store.
-/// `store` is the prompt-hook store path; `provider_session` is the opener's provider id.
-pub(crate) fn last_captured(store: &Path, provider_session: &str) -> Value {
+/// Read the opener's nearest captured prompt before the task opened.
+/// `store` is the prompt-hook store path; `provider_session` is the opener's
+/// provider id; `task_at` is the task-open time in unix seconds. The
+/// candidate is the latest human row with `at < task_at`; `skipped` counts
+/// the non-human rows between it and the task-open time. Distance never
+/// empties the result; relevance is always `unknown`.
+pub(crate) fn last_captured(store: &Path, provider_session: &str, task_at: i64) -> Value {
     let db = match Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(db) => db,
         Err(e) => {
@@ -107,8 +113,8 @@ pub(crate) fn last_captured(store: &Path, provider_session: &str) -> Value {
     };
     let _ = db.busy_timeout(Duration::from_secs(5));
     let latest_human: Option<(i64, String, Option<i64>, Option<String>)> = match db.query_row(
-        "SELECT id, text, at, checkout FROM input_event WHERE session = ?1 AND text NOT LIKE '<task-notification%' AND text NOT LIKE '%pasted_content%' ORDER BY id DESC LIMIT 1",
-        params![provider_session],
+        "SELECT id, text, at, checkout FROM input_event WHERE session = ?1 AND at < ?2 AND text NOT LIKE '<task-notification%' AND text NOT LIKE '%pasted_content%' ORDER BY at DESC, id DESC LIMIT 1",
+        params![provider_session, task_at],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     ) {
         Ok(v) => Some(v),
@@ -123,30 +129,36 @@ pub(crate) fn last_captured(store: &Path, provider_session: &str) -> Value {
         }
     };
     let Some((id, text, at, checkout)) = latest_human else {
-        return json!({
-            "provider_session": provider_session,
-            "state": "unknown",
-            "reason": "The prompt hook has not captured an input for the opener session",
-            "cause": "hook_absent",
-        });
+        let any: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM input_event WHERE session = ?1",
+                params![provider_session],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        return if any == 0 {
+            json!({
+                "provider_session": provider_session,
+                "state": "unknown",
+                "reason": "The prompt hook has not captured an input for the opener session",
+                "cause": "hook_absent",
+            })
+        } else {
+            json!({
+                "provider_session": provider_session,
+                "state": "unknown",
+                "reason": "No captured human input is recorded before the task opened",
+                "cause": "at_missing",
+            })
+        };
     };
     let skipped: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM input_event WHERE session = ?1 AND id > ?2",
-            params![provider_session, id],
+            "SELECT COUNT(*) FROM input_event WHERE session = ?1 AND at < ?2 AND id > ?3",
+            params![provider_session, task_at, id],
             |r| r.get(0),
         )
         .unwrap_or(0);
-    if skipped > 5 {
-        return json!({
-            "provider_session": provider_session,
-            "input_id": id,
-            "skipped": skipped,
-            "state": "unknown",
-            "reason": "The nearest human input is too far behind system rows",
-            "cause": "skipped_too_far",
-        });
-    }
     let Some(checkout) = checkout else {
         return json!({
             "provider_session": provider_session,
@@ -164,9 +176,10 @@ pub(crate) fn last_captured(store: &Path, provider_session: &str) -> Value {
         "input_at": at,
         "checkout": checkout,
         "skipped": skipped,
+        "relevance": "unknown",
         "state": "ready",
         "text": text,
-        "scope": "Only the nearest captured prompt for the opener session. System notifications are skipped with a count and never substituted beyond the limit.",
+        "scope": "Only the nearest captured prompt before the task opened. System notifications are skipped with a count; distance never empties the result and relevance stays unknown.",
     })
 }
 
@@ -182,16 +195,33 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         return Ok(resolved);
     }
     let provider = resolved["provider_session"].as_str().unwrap_or("");
+    let Some(opened) = task_time::task_unix(&view, task) else {
+        return Ok(json!({
+            "task": task,
+            "thread": resolved["thread"],
+            "session": resolved["session"],
+            "provider_session": provider,
+            "work_source": resolved["work_source"],
+            "nearest_captured_input": {
+                "provider_session": provider,
+                "state": "unknown",
+                "reason": "The task-open time is not recorded, so no captured prompt can be placed before it",
+                "cause": "task_time_missing",
+            },
+            "scope": "Show's work_sources (fenced) wins when verified. Otherwise the nearest captured prompt before the task opened, or unknown with a cause. End-to-end observation is what the worker sees.",
+        }));
+    };
     let store = input_store();
-    let captured = last_captured(&store, provider);
+    let captured = last_captured(&store, provider, opened);
     Ok(json!({
         "task": task,
         "thread": resolved["thread"],
         "session": resolved["session"],
         "provider_session": provider,
+        "task_at": opened,
         "work_source": resolved["work_source"],
         "nearest_captured_input": captured,
-        "scope": "Show's work_sources (fenced) wins when verified. Otherwise the nearest captured prompt above, or unknown with a cause. End-to-end observation is what the worker sees.",
+        "scope": "Show's work_sources (fenced) wins when verified. Otherwise the nearest captured prompt before the task opened, or unknown with a cause. End-to-end observation is what the worker sees.",
     }))
 }
 
@@ -232,7 +262,7 @@ mod tests {
             let out = Connection::open(&path).unwrap();
             out.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 100);
         assert_eq!(r["state"], "unknown");
         assert_eq!(r["cause"], "hook_absent");
     }
@@ -246,7 +276,7 @@ mod tests {
             db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','toggle icon','/repo',1)", []).unwrap();
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 100);
         assert_eq!(r["state"], "ready");
         assert_eq!(r["text"], "toggle icon");
     }
@@ -260,7 +290,7 @@ mod tests {
             db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','secret',NULL,1)", []).unwrap();
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 100);
         assert_eq!(r["state"], "unknown");
         assert_eq!(r["cause"], "checkout_missing");
     }
@@ -302,7 +332,7 @@ mod tests {
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','first','/repo',1)", []).unwrap();
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','second','/repo',2)", []).unwrap();
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 3);
         assert_eq!(r["text"], "second");
         let dir2 = tempfile::tempdir().unwrap();
         let path2 = dir2.path().join("inputs.sqlite3");
@@ -312,7 +342,7 @@ mod tests {
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','first','/repo',1)", []).unwrap();
             db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','latest',NULL,2)", []).unwrap();
         }
-        let r2 = last_captured(&path2, "prov-1");
+        let r2 = last_captured(&path2, "prov-1", 3);
         assert_eq!(r2["state"], "unknown");
         assert_eq!(r2["cause"], "checkout_missing");
     }
@@ -326,12 +356,12 @@ mod tests {
             db.execute_batch("CREATE TABLE other (id INTEGER);")
                 .unwrap();
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 100);
         assert_eq!(r["cause"], "read_error");
     }
 
     #[test]
-    fn system_rows_are_skipped_with_count_and_capped() {
+    fn system_rows_are_skipped_with_count_and_never_capped() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("inputs2.sqlite3");
         {
@@ -342,7 +372,7 @@ mod tests {
                 db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','<task-notification> x','/repo',2)", []).unwrap();
             }
         }
-        let r = last_captured(&path, "prov-1");
+        let r = last_captured(&path, "prov-1", 3);
         assert_eq!(r["state"], "ready");
         assert_eq!(r["skipped"], 3);
         let dir2 = tempfile::tempdir().unwrap();
@@ -355,9 +385,53 @@ mod tests {
                 db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','<task-notification> x','/repo',2)", []).unwrap();
             }
         }
-        let r2 = last_captured(&path2, "prov-1");
-        assert_eq!(r2["state"], "unknown");
-        assert_eq!(r2["cause"], "skipped_too_far");
+        let r2 = last_captured(&path2, "prov-1", 3);
+        assert_eq!(r2["state"], "ready");
+        assert_eq!(r2["text"], "human words");
+        assert_eq!(r2["relevance"], "unknown");
         assert_eq!(r2["skipped"], 6);
+    }
+
+    #[test]
+    fn post_task_human_is_ignored_and_same_second_is_excluded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inputs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+            db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','before task','/repo',10)", []).unwrap();
+            db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','same second','/repo',20)", []).unwrap();
+            db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','after task','/repo',30)", []).unwrap();
+        }
+        assert_eq!(last_captured(&path, "prov-1", 20)["text"], "before task");
+        assert_eq!(last_captured(&path, "prov-1", 30)["text"], "same second");
+        assert_eq!(last_captured(&path, "prov-1", 31)["text"], "after task");
+    }
+
+    #[test]
+    fn row_only_after_task_is_at_missing_not_hook_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inputs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+            db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','later words','/repo',50)", []).unwrap();
+        }
+        let r = last_captured(&path, "prov-1", 20);
+        assert_eq!(r["state"], "unknown");
+        assert_eq!(r["cause"], "at_missing");
+    }
+
+    #[test]
+    fn null_at_row_is_at_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inputs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+            db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t','legacy',NULL,NULL)", []).unwrap();
+        }
+        let r = last_captured(&path, "prov-1", 20);
+        assert_eq!(r["cause"], "at_missing");
     }
 }

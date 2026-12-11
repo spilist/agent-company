@@ -54,6 +54,7 @@ mod source_inventory;
 mod stats;
 mod store;
 mod task_sources;
+mod task_time;
 mod threads;
 #[cfg(unix)]
 mod types;
