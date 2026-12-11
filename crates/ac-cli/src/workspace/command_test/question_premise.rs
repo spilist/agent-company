@@ -72,3 +72,41 @@ fn a_question_binds_actor_origin_and_premise_without_invalidating_other_threads(
         .unwrap();
     assert_eq!(revised["current"], true);
 }
+
+#[test]
+fn an_amendment_keeps_the_question_current() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let q = w.apply("question", "worker-a", question(&w, &main, "commander"))["result"].clone();
+    w.apply(
+        "note",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"First wording."}),
+    );
+    w.apply(
+        "fix",
+        "worker-a",
+        json!({"operation":"amend","thread":main,"comment":"note","body":"Fixed wording."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    w.apply("answer", "commander", json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"}));
+    assert_eq!(w.show()["questions"][0]["state"], "answered");
+}
+
+#[test]
+fn a_task_move_makes_the_question_stale() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply("question", "worker-a", question(&w, &task, "commander"));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let expected = thread(&w, &task)["basis"]["task"]["expected"].clone();
+    w.apply(
+        "take",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":expected}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    assert_eq!(thread(&w, &task)["status"]["state"], "question_stale");
+    assert_eq!(w.show()["decisions"], json!([]));
+}
