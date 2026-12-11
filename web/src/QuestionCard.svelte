@@ -9,6 +9,7 @@
   let composing = $state('');
   let draft = $state('');
   let answerInput = $state<AnswerInput>();
+  let mendInput = $state<AnswerInput>();
   let images = $state<ImageRef[]>([]);
   let uploading = $state(false);
   let problem = $state('');
@@ -30,12 +31,14 @@
     await respond(body);
   }
   async function respondOpinionOnly() {
+    answerInput?.flush();
     const opinion = answer.trim();
     const sent = images.map(i => i.id);
     if (!opinion && !sent.length) return;
     if (await send({ operation: 'comment', thread: question.thread, body: opinion, images: sent.length ? sent : undefined })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
   }
   async function requestMend() {
+    mendInput?.flush();
     if (!mendReason.trim()) return;
     if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
   }
@@ -90,7 +93,7 @@
       <div class="mend"><button type="button" disabled={disabled} onclick={() => mendOpen = true}>Redo this decision instead</button></div>
     {:else if mendOpen}
       <form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(); }}>
-        <AnswerInput bind:value={mendReason} label="Why should this be redone?" rows={2} />
+        <AnswerInput bind:this={mendInput!} bind:value={mendReason} label="Why should this be redone?" rows={2} />
         <div class="actions"><button type="submit" disabled={disabled || !mendReason.trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = false}>Cancel</button></div>
       </form>
     {/if}

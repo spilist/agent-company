@@ -163,7 +163,7 @@ A missing or malformed basis, changed bytes, a same-time ambiguity that does not
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
 Each conversation carries its `status`: a `state`, a `label`, whether it `needs_me` and whether it `also_needs_me`, which is needing the reader without holding a question for them.
 `decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
-A question is listed exactly while it is unanswered, not superseded, not being redone, current (subject unchanged, see above), asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
+A question is listed exactly while it is unanswered, not superseded, current (subject unchanged, see above), asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
 A conversation holds a decision when one of the listed questions is in it, and its `needs_me` and `status` read that.
 A conversation with a stale question reads `question_stale` with `needs_me` true and is listed beside the decisions as `also_needs_me` to main only.
 Lean proves that what needs the reader is such a conversation or one that `also_needs_me`, never both.
