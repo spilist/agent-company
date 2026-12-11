@@ -48,6 +48,28 @@ fn head_matches(reviewed: &str, expected: &str) -> bool {
     reviewed.eq_ignore_ascii_case(expected)
 }
 
+fn reviewed_base_of(body: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    let prefix = "base:";
+    let at = lower.find(prefix)?;
+    let rest = &body[at + prefix.len()..];
+    let rest = rest
+        .strip_prefix(|c: char| c.is_whitespace())
+        .unwrap_or(rest);
+    let mut hex = String::new();
+    for c in rest.chars() {
+        if c.is_ascii_hexdigit() {
+            hex.push(c);
+        } else {
+            break;
+        }
+    }
+    if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(hex.to_ascii_lowercase())
+}
+
 fn negated_context(body: &str, at: usize) -> bool {
     let start = at.saturating_sub(20);
     let before = &body[start..at].to_ascii_lowercase();
@@ -138,16 +160,18 @@ pub fn author_matches(author: &str, pr_author: &str) -> bool {
 /// Parse the external review verdict for `expected_head` from ordered comments.
 ///
 /// Returns ("pass"|"blocker"|"unknown", human detail). Unknown covers: no
-/// matching review yet, gh fetch/shape failure, or ambiguous format. Pass
-/// covers: no blocker on the reviewed head, or every blocker discharged by a
-/// post-review "External answered:" from the PR author. Blocker covers:
-/// blocker lines remain and no author answer follows.
+/// matching review yet, gh fetch/shape failure, Draft (no Ready), or base
+/// Mismatch. Pass covers: no blocker on the reviewed head, or every blocker
+/// discharged by a post-review "External answered:" from the PR author.
+/// Blocker covers: blocker lines remain and no author answer follows.
 ///
 /// The caller must combine this with the internal reviewer verdict (either
 /// blocker → blocker, either unknown → unknown, both pass → pass) and must
-/// never cache unknown.
+/// never cache unknown. `expected_base` when present must match `Base:` in the
+/// review; a different base is a different decision and is unknown.
 pub fn external_verdict(
     expected_head: &str,
+    expected_base: Option<&str>,
     comments: &[Comment],
     pr_author: &str,
 ) -> (String, String) {
@@ -175,6 +199,15 @@ pub fn external_verdict(
         );
     };
     let review_body = &comments[idx].body;
+    if let Some(want_base) = expected_base
+        && let Some(got_base) = reviewed_base_of(review_body)
+        && !got_base.eq_ignore_ascii_case(want_base)
+    {
+        return (
+            "unknown".into(),
+            format!("외부 검토 없음: head {want_short}의 Base가 다름 (대기)"),
+        );
+    }
     let (blockers, samples) = count_blockers(review_body);
     if blockers == 0 {
         return (
@@ -274,10 +307,11 @@ mod tests {
 
     #[test]
     fn no_review_is_unknown() {
-        let (v, _) = external_verdict(HEAD, &[], "spilist");
+        let (v, _) = external_verdict(HEAD, None, &[], "spilist");
         assert_eq!(v, "unknown");
         let (v2, _) = external_verdict(
             HEAD,
+            None,
             &[c(&review(OTHER, "No blocker."), "spilist")],
             "spilist",
         );
@@ -287,7 +321,7 @@ mod tests {
     #[test]
     fn blocker_without_answer_is_blocker() {
         let body = review(HEAD, "- **Blocker: something is wrong.** details");
-        let (v, d) = external_verdict(HEAD, &[c(&body, "spilist")], "spilist");
+        let (v, d) = external_verdict(HEAD, None, &[c(&body, "spilist")], "spilist");
         assert_eq!(v, "blocker");
         assert!(d.contains("Blocker 1"));
     }
@@ -295,7 +329,7 @@ mod tests {
     #[test]
     fn blocker_negation_is_not_counted() {
         let body = review(HEAD, "No blocker remains.\n- **Blocker: none found**");
-        let (v, _) = external_verdict(HEAD, &[c(&body, "spilist")], "spilist");
+        let (v, _) = external_verdict(HEAD, None, &[c(&body, "spilist")], "spilist");
         assert_eq!(v, "pass");
     }
 
@@ -306,7 +340,7 @@ mod tests {
             c(&body, "spilist"),
             c("External answered: fixed by commit below", "spilist"),
         ];
-        let (v, _) = external_verdict(HEAD, &comments, "spilist");
+        let (v, _) = external_verdict(HEAD, None, &comments, "spilist");
         assert_eq!(v, "pass");
     }
 
@@ -318,29 +352,29 @@ mod tests {
             c("External answered: early", "spilist"),
             c(&body, "spilist"),
         ];
-        let (v, _) = external_verdict(HEAD, &comments, "spilist");
+        let (v, _) = external_verdict(HEAD, None, &comments, "spilist");
         assert_eq!(v, "blocker");
         // Other author does not discharge.
         let comments = vec![c(&body, "spilist"), c("External answered: fixed", "other")];
-        let (v2, _) = external_verdict(HEAD, &comments, "spilist");
+        let (v2, _) = external_verdict(HEAD, None, &comments, "spilist");
         assert_eq!(v2, "blocker");
         // Empty answer does not discharge.
         let comments = vec![c(&body, "spilist"), c("External answered: .", "spilist")];
-        let (v3, _) = external_verdict(HEAD, &comments, "spilist");
+        let (v3, _) = external_verdict(HEAD, None, &comments, "spilist");
         assert_eq!(v3, "blocker");
     }
 
     #[test]
     fn draft_without_ready_never_gates() {
         let body = format!("Independent review\nReviewed head: {HEAD}\n\n- **Blocker: x** bad");
-        let (v, _) = external_verdict(HEAD, &[c(&body, "spilist")], "spilist");
+        let (v, _) = external_verdict(HEAD, None, &[c(&body, "spilist")], "spilist");
         assert_eq!(v, "unknown");
     }
 
     #[test]
     fn short_head_is_not_exact() {
         let body = "Independent review\nReviewed head: 1111111\n\nNo blocker.".to_string();
-        let (v, _) = external_verdict(HEAD, &[c(&body, "spilist")], "spilist");
+        let (v, _) = external_verdict(HEAD, None, &[c(&body, "spilist")], "spilist");
         assert_eq!(v, "unknown");
     }
 

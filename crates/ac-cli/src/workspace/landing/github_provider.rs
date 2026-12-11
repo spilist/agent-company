@@ -518,7 +518,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 || config.rejected(&work)?;
             let internal = config.reviewer(&work, Some(base));
             let pr_author = remote["user"]["login"].as_str().unwrap_or("").to_owned();
-            let external = gh.external_review_for(pr_number, head, &pr_author);
+            let external = gh.external_review_for(pr_number, head, base, &pr_author);
             let (review, review_detail) = super::external::combine(internal, external);
             let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,"tested_head":head,"tested_base":base,"tested_merge":tested_merge,"ci":ci,"conflict":conflict,"merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged),"main_ci":main_ci,"main_head":main_head,"run_id":run_id,"failed_jobs":failed_jobs,"already_failing":already,"review":review,"review_detail":review_detail});
             // After a successful install, release the retained checkout promptly.
@@ -573,7 +573,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             }
             let internal = config.reviewer(&work, Some(base));
             let pr_author = remote["user"]["login"].as_str().unwrap_or("");
-            let external = gh.external_review_for(number, head, pr_author);
+            let external = gh.external_review_for(number, head, base, pr_author);
             if super::external::combine(internal, external).0 != "pass" {
                 return Err("Review changed before merge; re-observe".into());
             }

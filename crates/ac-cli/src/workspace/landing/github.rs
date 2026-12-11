@@ -97,20 +97,21 @@ impl GitHub<'_> {
         Ok(all)
     }
 
-    /// External verdict for one exact head, read from issue comments.
+    /// External verdict for one exact head and base, read from issue comments.
     /// Errors are "unknown" (never a pass) with a sanitized detail. `unknown`
     /// is never cached by the caller so it can arrive on a later pass.
     pub fn external_review_for(
         &self,
         number: u64,
         head: &str,
+        base: &str,
         pr_author: &str,
     ) -> (String, String) {
         let want_short = head.get(..7).unwrap_or(head);
         match self.issue_comments(number) {
             Ok(items) => {
                 let comments = super::external::comments_from_api(&items);
-                super::external::external_verdict(head, &comments, pr_author)
+                super::external::external_verdict(head, Some(base), &comments, pr_author)
             }
             Err(_) => (
                 "unknown".into(),
