@@ -66,6 +66,7 @@ pub fn run(
     body: &str,
     options: &[String],
     grounds: Option<&str>,
+    evidence_html: Option<&str>,
     images: &[String],
     image_files: &[String],
 ) -> Result<()> {
@@ -99,6 +100,9 @@ pub fn run(
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":supersedes});
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
+        }
+        if let Some(evidence_html) = evidence_html {
+            command["evidence_html"] = serde_json::json!(evidence_html);
         }
         if !image_ids.is_empty() {
             command["images"] = serde_json::json!(image_ids);

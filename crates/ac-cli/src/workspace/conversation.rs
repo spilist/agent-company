@@ -37,7 +37,8 @@ pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Resul
             viewer == Some(q.respondent.as_str()),
         ),
         body_html: wiki::verbatim(&q.body),
-        grounds_html: wiki::markdown(&q.grounds).replace("<a href=", "<a target=\"_blank\" href="),
+        grounds_html: wiki::markdown(&q.grounds.replace('<', "&lt;").replace('>', "&gt;"))
+            .replace("<a href=", "<a target=\"_blank\" href="),
         question: q,
         answer,
         superseded_by,
@@ -103,7 +104,6 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
         facts.previous = same_subject;
         facts.proposal = q.question.thread == *thread
             && q.current
-            && !q.question.mending
             && threads::premise_eq(&q.question.response_basis, basis)
             && threads::subject_same(db, thread, basis)?;
     }
@@ -185,6 +185,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             supersedes,
             grounds,
             images,
+            evidence_html,
         } => {
             nonblank(body, "Question")?;
             operations::validate_consumer(db, respondent)?;
@@ -203,8 +204,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             }
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
+            let evidence_text = evidence_html.clone().unwrap_or_default();
             if grounds_text.len() > 65536 {
                 return Err("Question grounds must contain at most 65536 bytes".into());
+            }
+            if evidence_text.len() > 262144 {
+                return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
             // An open question with the same thread, text, respondent, options and evidence is one decision.
@@ -224,6 +229,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         && existing.question.options == *options
                         && existing.question.grounds == grounds_text
                         && existing.question.images == image_ids
+                        && existing.question.evidence_html == evidence_text
                     {
                         let doc: Question = journal::store::load(
                             db,
@@ -249,6 +255,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 recorded_at: at.into(),
                 grounds: grounds_text,
                 images: image_ids,
+                evidence_html: evidence_text,
                 mending: false,
             };
             let doc = serde_json::to_value(q)?;

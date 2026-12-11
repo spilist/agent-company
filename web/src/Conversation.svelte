@@ -34,7 +34,9 @@
     else if (pressed(e) !== 'nothing') { e.preventDefault(); void amend(body); }
   }
   // The conversation opens at its latest message and follows a message that arrives, so a send is seen to land.
-  $effect(() => { if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
+  // A decision address (?decision=) owns the scroll instead: the page scrolls to the decision's first
+  // line, so this welcome stays quiet while the address stands.
+  $effect(() => { if (new URLSearchParams(location.search).has('decision')) return; if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
   {#if !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
