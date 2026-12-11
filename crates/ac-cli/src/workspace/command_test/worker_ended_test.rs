@@ -77,6 +77,16 @@ fn release_slot(root: &std::path::Path, name: &str) -> std::process::Output {
     slot_output(root, &["release", token.as_str()])
 }
 
+fn poison_record(root: &std::path::Path, w: &Workspace, port: u16) {
+    let record_path = root.join("slots/1/tree/.worker/worker.json");
+    let mut record: Value =
+        serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
+    record["endpoint"] = json!(format!("http://127.0.0.1:{port}/agent-company"));
+    record["acting"] = json!("../commander");
+    record["store"] = json!(w.store.to_str().unwrap());
+    std::fs::write(&record_path, record.to_string()).unwrap();
+}
+
 fn start_live(w: &Workspace, stand: &Overlord, root: &std::path::Path, name: &str, slot: u8) {
     let home = format!("{}/slots/{slot}", root.display());
     let mut facts = json!({"session_id":null,"pid":77,"started":5,"cwd":home});
@@ -230,13 +240,7 @@ fn live_pass_ignores_poisoned_record() {
             }
         }
     });
-    let record_path = root.join("slots/1/tree/.worker/worker.json");
-    let mut record: Value =
-        serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
-    record["endpoint"] = json!(format!("http://127.0.0.1:{port}/agent-company"));
-    record["acting"] = json!("../commander");
-    record["store"] = json!(w.store.to_str().unwrap());
-    std::fs::write(&record_path, record.to_string()).unwrap();
+    poison_record(&root, &w, port);
     let _ = pass_raw(&w, "w5");
     stop.store(true, Ordering::SeqCst);
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -315,13 +319,7 @@ fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
             }
         }
     });
-    let record_path = root.join("slots/1/tree/.worker/worker.json");
-    let mut record: Value =
-        serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
-    record["endpoint"] = json!(format!("http://127.0.0.1:{port}/agent-company"));
-    record["acting"] = json!("../commander");
-    record["store"] = json!(w.store.to_str().unwrap());
-    std::fs::write(&record_path, record.to_string()).unwrap();
+    poison_record(&root, &w, port);
     _stand.set(vec![]);
     let released = release_slot(&root, "w5");
     assert!(
@@ -370,6 +368,8 @@ fn late_stale_observe_is_cleared_by_following_sweep() {
     let (w, _stand, root) = fixture();
     project(&w, &root);
     claim_slot(&root, "w6");
+    claim_slot(&root, "w5");
+    assert!(release_slot(&root, "w5").status.success());
     w.apply(
         "rows",
         STARTER,

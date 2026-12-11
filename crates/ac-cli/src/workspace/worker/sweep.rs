@@ -20,7 +20,9 @@ fn tag(prefix: &str) -> String {
 
 /// Removes every own worker row whose worker no longer holds a slot. Best effort: the whole
 /// sweep is bounded by one budget so a slow board cannot delay the caller's own release, and
-/// the board stays the record of what is left for the next pass.
+/// the board stays the record of what is left for the next pass. Only rows for names this
+/// inventory has recorded as claimed are removed, so a readable but unrelated inventory
+/// never retracts another inventory's live worker.
 pub fn sweep_ended(endpoint: &str, starter: &Path) {
     const TIMEOUT: u64 = 8;
     let started = std::time::Instant::now();
@@ -33,7 +35,7 @@ pub fn sweep_ended(endpoint: &str, starter: &Path) {
     let Ok(view) = client::json_call_timed(endpoint, starter, "state", None, TIMEOUT) else {
         return;
     };
-    let Ok(held) = slots::held_owners() else {
+    let Ok((seen, held)) = slots::owners() else {
         return;
     };
     let conditions = view
@@ -60,6 +62,9 @@ pub fn sweep_ended(endpoint: &str, starter: &Path) {
             continue;
         };
         if held.iter().any(|owner| owner == name) {
+            continue;
+        }
+        if !seen.iter().any(|owner| owner == name) {
             continue;
         }
         by_name.entry(name).or_default().insert(subject);

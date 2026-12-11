@@ -54,6 +54,11 @@ struct Slot {
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
+    /// Owners this inventory has recorded as claimed. A sweep only retracts
+    /// board rows for names shown here, so a readable but unrelated inventory
+    /// can never retract another root's live worker.
+    #[serde(default)]
+    seen: Vec<String>,
 }
 
 fn root() -> Result<PathBuf> {
@@ -285,6 +290,9 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         slot.holder = Some(Holder {
             owner: owner.into(),
         });
+        if !state.seen.iter().any(|name| name == owner) {
+            state.seen.push(owner.to_owned());
+        }
         Ok(json!({
             "slot": number,
             "token": format!("{number}.{}", slot.generation),
@@ -358,7 +366,7 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
-pub(crate) fn held_owners() -> Result<Vec<String>> {
+fn read_state() -> Result<State> {
     let root = root()?;
     let bytes = match fs::read(root.join("state.json")) {
         Ok(bytes) => bytes,
@@ -371,12 +379,29 @@ pub(crate) fn held_owners() -> Result<Vec<String>> {
         }
         Err(error) => return Err(error.into()),
     };
-    let state: State = serde_json::from_slice(&bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) fn held_owners() -> Result<Vec<String>> {
+    let state = read_state()?;
     Ok(state
         .slots
         .iter()
         .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
         .collect())
+}
+
+/// One read of the inventory: the owners it has recorded as claimed and the
+/// owners currently holding. A sweep retracts only recorded names that no
+/// longer hold, so one inventory never retracts another inventory's worker.
+pub(crate) fn owners() -> Result<(Vec<String>, Vec<String>)> {
+    let state = read_state()?;
+    let held = state
+        .slots
+        .iter()
+        .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
+        .collect();
+    Ok((state.seen, held))
 }
 
 pub(crate) fn list() -> Result<Value> {
