@@ -17,6 +17,8 @@ mod promise_tests;
 mod push_delivery;
 #[path = "push_events.rs"]
 mod push_events;
+#[path = "question_premise.rs"]
+mod question_premise;
 fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
@@ -182,7 +184,7 @@ fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_route
 }
 
 #[test]
-fn a_question_binds_actor_origin_and_exact_prefix_without_invalidating_other_threads() {
+fn a_question_binds_actor_origin_and_premise_without_invalidating_other_threads() {
     let w = Workspace::new();
     let main = start(&w);
     let q = w.apply("question", "worker-a", question(&w, &main, "worker-b"))["result"].clone();
@@ -213,13 +215,47 @@ fn a_question_binds_actor_origin_and_exact_prefix_without_invalidating_other_thr
         "commander",
         json!({"operation":"comment","thread":main,"body":"Wait, there is a new constraint."}),
     );
-    w.reject("stale-answer","commander",json!({"operation":"answer","thread":main,"question":"next-question","basis":q["response_basis"],"body":"Whole first use"}));
-    let mut repaired = question(&w, &main, "commander");
-    repaired["supersedes"] = json!("next-question");
+    // New input alone does not stale the question: the answer still binds.
+    w.apply(
+        "premise-answer",
+        "commander",
+        json!({"operation":"answer","thread":main,"question":"next-question","basis":q["response_basis"],"body":"Whole first use"}),
+    );
+    let view = w.show();
+    assert_eq!(view["questions"][1]["state"], "answered");
+    let (_, task) = create_work(&w, &main);
+    let q2 = w.apply(
+        "third-question",
+        "worker-a",
+        question(&w, &task, "commander"),
+    )["result"]
+        .clone();
+    w.apply(
+        "require-revise",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
+    );
+    assert_eq!(w.show()["questions"][2]["state"], "stale");
+    w.reject("stale-answer-old","commander",json!({"operation":"answer","thread":task,"question":"third-question","basis":q2["response_basis"],"body":"Whole first use"}));
+    w.reject("stale-answer-fresh","commander",json!({"operation":"answer","thread":task,"question":"third-question","basis":thread(&w,&task)["basis"],"body":"Whole first use"}));
+    let mut repaired = question(&w, &task, "commander");
+    repaired["supersedes"] = json!("third-question");
     w.apply("revised-question", "worker-a", repaired);
     let view = w.show();
-    assert_eq!(view["questions"][1]["superseded_by"], "revised-question");
-    assert_eq!(view["questions"][2]["current"], true);
+    let third = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "third-question")
+        .unwrap();
+    assert_eq!(third["superseded_by"], "revised-question");
+    let revised = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "revised-question")
+        .unwrap();
+    assert_eq!(revised["current"], true);
 }
 
 #[test]
@@ -427,10 +463,9 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     w.apply(
         "later",
         "commander",
-        json!({"operation":"comment","thread":main,"body":"The choice has changed."}),
+        json!({"operation":"comment","thread":main,"body":"Here is my opinion."}),
     );
-    assert_eq!(w.show()["questions"][0]["state"], "stale");
-    assert_eq!(thread(&w, &main)["status"]["state"], "question_stale");
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
     w.apply("revoke","commander",json!({"operation":"revoke_commission","commission":"commission","reason":"The standing receiver is gone."}));
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");

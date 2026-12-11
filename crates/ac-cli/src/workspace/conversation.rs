@@ -26,7 +26,8 @@ fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionV
         .optional()?;
     let current = answer.is_none()
         && superseded_by.is_none()
-        && threads::basis(db, &q.thread)? == q.response_basis;
+        && threads::premise_eq(&threads::basis(db, &q.thread)?, &q.response_basis)
+        && threads::subject_same(db, &q.thread, &q.response_basis)?;
     Ok(QuestionView {
         state: super::board::generated::asking(
             answer.is_some(),
@@ -92,8 +93,18 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     {
         let q = question(db, id, Some(&request.actor))?;
         facts.respondent = q.question.respondent == request.actor;
-        facts.proposal =
-            q.question.thread == *thread && q.current && q.question.response_basis == *basis;
+        // Answer accepts old (response_basis) and fresh bases while the subject
+        // holds; drift rejects both. For answer, basis, covered and previous
+        // all read subject equality — covered is not an exact prefix check.
+        let same_subject = threads::premise_eq(&threads::basis(db, thread)?, basis)
+            && threads::subject_same(db, thread, basis)?;
+        facts.basis = same_subject;
+        facts.covered = same_subject;
+        facts.previous = same_subject;
+        facts.proposal = q.question.thread == *thread
+            && q.current
+            && threads::premise_eq(&q.question.response_basis, basis)
+            && threads::subject_same(db, thread, basis)?;
     }
     Ok(())
 }

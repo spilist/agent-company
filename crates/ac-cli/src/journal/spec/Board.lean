@@ -311,7 +311,7 @@ structure Thread where
   asked : Bool
   /-- The viewer is the consumer named by the conversation's task. -/
   consumer : Bool
-  /-- An open question's context changed after it was asked. -/
+  /-- An open question's subject changed after it was asked, so it must be asked again. -/
   outdated : Bool
   framed : Bool
   /-- The latest interpretation is still current. -/
@@ -340,8 +340,8 @@ def assessing (t : Thread) : Bool := t.phase == some .reported && t.consumer
 
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
-  else if assessing t then .yourAssessment
   else if t.outdated then .questionStale
+  else if assessing t then .yourAssessment
   else if t.framed && !t.current then .newInput
   else if t.published && !t.verified then .knowledgeStale
   else match t.phase.filter finished with
@@ -357,10 +357,10 @@ def status (t : Thread) : Status :=
 
 /-- Whether the conversation is counted among those that need the viewer. -/
 def needsMe (t : Thread) : Bool :=
-  t.asked || (t.commander && t.framed && t.raised == .commander) || assessing t
+  t.asked || t.outdated || (t.commander && t.framed && t.raised == .commander) || assessing t
 
-/-- What needs the viewer without a question: an assessment that is theirs to give, or an
-interpretation that asks the commander to look. -/
+/-- What needs the viewer without a question: a stale question that must be asked again,
+an assessment that is theirs to give, or an interpretation that asks the commander to look. -/
 def alsoNeedsMe (t : Thread) : Bool := !t.asked && needsMe t
 
 theorem what_needs_the_viewer_is_a_decision_or_listed_beside_the_decisions (t : Thread) :
@@ -374,7 +374,7 @@ theorem a_decision_asked_of_the_viewer_comes_first (t : Thread) (asked : t.asked
     status t = .yourDecision := by simp [status, asked]
 
 theorem what_is_called_the_viewers_needs_the_viewer (t : Thread)
-    (named : status t = .yourDecision ∨ status t = .yourAssessment ∨ status t = .yourAttention) :
+    (named : status t = .yourDecision ∨ status t = .questionStale ∨ status t = .yourAssessment ∨ status t = .yourAttention) :
     needsMe t = true := by
   unfold status at named
   unfold needsMe

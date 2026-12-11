@@ -33,11 +33,21 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(decisions(&w), listed);
 
     w.apply(
-        "changed",
+        "opinion",
         "commander",
-        json!({"operation":"comment","thread":task,"body":"The premise changed."}),
+        json!({"operation":"comment","thread":task,"body":"Here is my opinion."}),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    assert_eq!(decisions(&w), listed);
+    w.apply(
+        "require-revise",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
     );
     assert_eq!(w.show()["questions"][0]["state"], "stale");
+    assert_eq!(thread(&w, &task)["status"]["state"], "question_stale");
+    assert_eq!(thread(&w, &task)["status"]["needs_me"], true);
+    assert_eq!(thread(&w, &task)["status"]["also_needs_me"], true);
     assert_eq!(decisions(&w), json!([listed[1]]));
     let mut again = question(&w, &task, "commander");
     again["supersedes"] = json!("first");

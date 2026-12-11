@@ -80,8 +80,8 @@ pub fn start(db: &Connection, root: &Path, command: &Command) -> Option<Before> 
             return None;
         }
     }
-    // A Comment only appends one message. Coverage count can only increase, so it
-    // cannot make an existing question current or create a decision.
+    // A Comment only appends one message and never changes a question's premise,
+    // so it cannot make an existing question current or create a decision.
     if matches!(command, Command::Comment { .. }) {
         return Some(Before {
             decisions: HashSet::new(),

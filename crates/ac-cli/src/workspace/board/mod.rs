@@ -247,7 +247,9 @@ pub fn threads(
                 asked: decided.contains(&thread.id),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
-                outdated: asks(Asking::Stale),
+                outdated: asks(Asking::Stale)
+                    && task.map(|t| t.state.phase)
+                        != Some(crate::journal::generated::Phase::Cancelled),
                 framed: frame.is_some(),
                 current: interpretation.as_ref().is_some_and(|i| i.current),
                 raised: frame.map_or(Attention::None, |f| f.attention),
