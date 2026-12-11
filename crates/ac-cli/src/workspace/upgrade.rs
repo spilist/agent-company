@@ -13,10 +13,13 @@ pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_D
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
-the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
+the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then times one `show()` on the production store and appends `{rev, at, ms}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock) as the installed state-build line, and only then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
-Write-once evidence, append-only source containers, releases and earlier backups are not copied. If a unit
+Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.
+A state-build measurement failure is printed and never fails the install.
+The disposable `ac workspace look` capture excludes evidence, so its photographs show `unknown` for the state-build line;
+the live board (`ac workspace look ENDPOINT KEY` and the page) reads the series from the production store.
 Run it with the newly built executable; `make upgrade` builds and runs it.
 It also syncs the registered muse extension files from the installed revision when run from
 a checkout; extension.json changes need a manual overlord reload (see `ac workspace init --check`).";
@@ -202,6 +205,11 @@ pub fn run(args: &[&str]) -> Result<()> {
         store.join("reply-hook-installed"),
         b"reply hook installed\n",
     )?;
+    // Mark this install attempt unmeasured before the new build serves, so the
+    // first live request cannot show the previous result as current.
+    if let Err(error) = super::perf::mark_pending(store, revision) {
+        eprintln!("perf pending skipped: {error}");
+    }
     if !all("start")? {
         return Err("The user units could not be started; a restart will be retried".into());
     }
@@ -231,6 +239,8 @@ pub fn run(args: &[&str]) -> Result<()> {
         )
         .into());
     }
+    // One installed state-build measurement per successful install, before GC.
+    super::perf::measure_and_append(store, revision);
     for old in entries(&releases)? {
         if old != release && Some(old.as_path()) != previous.as_deref() {
             fs::remove_dir_all(old)?;

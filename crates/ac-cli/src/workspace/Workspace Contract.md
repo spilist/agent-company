@@ -29,6 +29,7 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
+`ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
 
 The server binds to loopback and serves built assets only under `/agent-company`.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.

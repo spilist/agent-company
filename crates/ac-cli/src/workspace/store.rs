@@ -350,6 +350,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief = super::brief::project(&tx, &journal)?;
     let push_devices = super::push::devices::count_readonly(root);
+    let perf = super::perf::status(root);
     Ok(View {
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
@@ -386,6 +387,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         seat,
         main_brief,
         push_devices,
+        perf,
     })
 }
 
@@ -396,6 +398,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
+    let perf = serde_json::to_string(&super::perf::status(root))?;
     let devices = format!("{:?}", super::push::devices::count_readonly(root));
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
@@ -411,7 +414,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{devices}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{devices}{files:?}")
             .as_bytes(),
     ))
 }
