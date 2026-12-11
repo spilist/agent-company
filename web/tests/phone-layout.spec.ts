@@ -71,7 +71,7 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
   for (const [w, h] of [[390, 844], [844, 390]] as const) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, colorScheme: 'light' });
     await context.addInitScript(() => {
-      const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 });
+      const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 });
       Object.defineProperty(window, 'visualViewport', { value: view });
       const native = window.matchMedia.bind(window);
       window.matchMedia = (query: string) => query === '(display-mode: standalone)' ? { matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false } : native(query);
@@ -86,6 +86,7 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
       const room = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
       expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
       await page.evaluate(() => window.scrollTo(0, 400));
+      await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(500);
       const afterScript = await y();
       expect(afterScript, 'scripted scroll sticks in the installed PWA').toBeGreaterThanOrEqual(300);
@@ -104,9 +105,12 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
       await page.evaluate(() => window.scrollTo(0, 0));
       await f.zoom(page); await open(page, 'Alpha plan');
       await page.evaluate(() => window.scrollTo(0, 400));
+      await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(400);
       const baseline = await y();
+      expect(baseline, 'the board is scrolled before the field is focused').toBeGreaterThanOrEqual(300);
       await message(page).focus();
+      await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(700);
       const afterFocus = await y();
       expect(Math.abs(afterFocus - baseline), 'focusing the message keeps the board place').toBeLessThanOrEqual(10);
