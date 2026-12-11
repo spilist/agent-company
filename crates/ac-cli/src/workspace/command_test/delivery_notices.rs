@@ -353,8 +353,8 @@ fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
         )
         .unwrap();
     assert!(
-        body.len() <= 65536,
-        "the notice body fits the byte limit: {} bytes",
+        body.len() <= 8192,
+        "the notice body fits the excerpt cap: {} bytes",
         body.len()
     );
     let reports = w.show()["journal"]["tasks"][0]["reports"].clone();
