@@ -56,6 +56,7 @@ pub fn ask_retro(
         recorded_at: at.into(),
         grounds: String::new(),
         images: vec![],
+        evidence_html: String::new(),
         mending: false,
     };
     let doc = serde_json::to_value(&q)?;

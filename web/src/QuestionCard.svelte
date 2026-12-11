@@ -3,7 +3,7 @@
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, question, send, disabled, visit, upload, loadImage }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let { data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
   let composing = $state('');
@@ -18,11 +18,22 @@
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || (question.images?.length ?? 0) > 0; loaded = true; });
+  let evidence = $state('');
+  let evidenceLoading = $state(false);
+  let evidenceFailed = $state(false);
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_present || (question.images?.length ?? 0) > 0; loaded = true; });
+  function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
+  $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
     if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, images: sent.length ? sent : undefined })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
+    else {
+      const fresh = data.questions.find(q => q.id === question.id);
+      problem = fresh?.state === 'mending' ? 'This question is being redone; open the conversation to see the new question.'
+        : fresh?.state === 'stale' ? 'This question\'s premise changed; open the conversation and wait for the new question.'
+        : 'The workspace refused it; read the current conversation before trying again.';
+    }
   }
   async function respondWithSelection(option: string) {
     answerInput?.flush();
@@ -63,14 +74,20 @@
 <section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
-  {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>
-  {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>
+  {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
+  {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
-  {#if question.grounds_html || (question.images?.length ?? 0)}
+  {#if question.grounds_html || question.evidence_present || (question.images?.length ?? 0)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
       <div class="grounds">
+        {#if question.evidence_present}
+          {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
+          {:else if evidenceLoading}<p class="muted">Loading evidence…</p>
+          {:else if evidenceFailed}<p class="muted">Evidence unavailable. <button type="button" onclick={fetchEvidence}>Retry</button></p>
+          {:else}<p class="muted">Loading evidence…</p>{/if}
+        {/if}
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
         {#each question.images ?? [] as id (id)}
           {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
@@ -109,6 +126,7 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
+  .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: 10px; }
   .grounds-pic { display: block; width: 100%; margin-top: 10px; }
   .mend { margin-top: 10px; }
   .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
