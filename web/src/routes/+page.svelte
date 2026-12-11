@@ -11,6 +11,7 @@
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
   import Decisions from '../Decisions.svelte';
+  import PushBanner from '../PushBanner.svelte';
   import Links from '../Links.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
@@ -356,12 +357,14 @@
       {:else if !zoomedBoard}
         <Retro {data} {open} />
         {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />{/if}
+        <PushBanner {data} companyInfo={() => showCompany = true} />
         {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
         {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
         {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
         <Promises {data} {open} />
         <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
       {:else}
+        <PushBanner {data} companyInfo={() => showCompany = true} />
         <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>

@@ -299,6 +299,48 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         idle_offer,
         retro: super::retro::view(&tx)?,
         main_brief,
+        push: push_reach(&tx, root),
+    })
+}
+
+/// Dispatch-eligible decision devices plus workspace counters, best effort.
+/// The registry lives in another file than the workspace transaction, so a read
+/// failure degrades to `None` and never fails `show`.
+pub(super) fn push_reach(tx: &Connection, root: &Path) -> Option<PushReach> {
+    let devices = super::push::devices::all_readonly(root).ok()?;
+    let seq: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(sequence),0) FROM workspace_push_outbox",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    // A new event would be sequenced `seq + 1`; reach answers whether that
+    // event, not a past one, would be eligible.
+    let next = seq + 1;
+    let eligible = devices
+        .iter()
+        .filter(|(_, d)| {
+            d.route != super::push::devices::Route::Off
+                && d.endpoint.is_some()
+                && d.decisions
+                && next > d.decision_after
+        })
+        .count();
+    let metrics: (i64, i64, i64, i64) = tx
+        .query_row(
+            "SELECT rejected,dropped,uncertain_expired,capture_failed FROM workspace_push_metrics WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap_or((0, 0, 0, 0));
+    Some(PushReach {
+        devices: devices.len(),
+        eligible_decisions: eligible,
+        rejected: metrics.0,
+        dropped: metrics.1,
+        uncertain_expired: metrics.2,
+        capture_failed: metrics.3,
     })
 }
 

@@ -64,6 +64,91 @@ fn reply_command_uses_the_single_live_thread_route_without_environment() {
 }
 
 #[test]
+fn ask_command_creates_a_level_zero_decision_in_one_line_like_reply() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.apply("intent", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this journey.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
+    w.apply("bind-a", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Reconstruct outstanding responsibilities","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered."}]}));
+    let send = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args([
+                "workspace",
+                "ask",
+                &thread,
+                "Which boundary should this cover?",
+            ])
+            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+            .env("AC_REPLY_KEY", "ask-replay")
+            .output()
+            .unwrap()
+    };
+    success(send());
+    success(send()); // identical retry confirms the landed ask instead of duplicating it
+    let state = w.show();
+    assert_eq!(
+        state["questions"].as_array().unwrap().len(),
+        1,
+        "ask writes one question record: {state}",
+    );
+    assert_eq!(
+        state["decisions"].as_array().unwrap().len(),
+        1,
+        "the decision is the level-0 decision: {state}",
+    );
+}
+
+#[test]
+fn ask_without_manage_is_refused_identically_to_a_direct_question() {
+    let w = Workspace::new();
+    w.open();
+    w.apply(
+        "register-c",
+        "commander",
+        json!({"operation":"register","session":"tester-c","engine":"plain","provider_session":"fixture-tester-c","label":"tester-c"}),
+    );
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("tester-c")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let reply = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "workspace",
+            "reply",
+            &thread,
+            "A plain reply needs no manage.",
+        ])
+        .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+        .env("AC_SESSION_CREDENTIAL", w.credential("tester-c"))
+        .env("AC_REPLY_KEY", "reply-c")
+        .output()
+        .unwrap();
+    assert!(reply.status.success(), "participant comment still works");
+    let ask = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "workspace",
+            "ask",
+            &thread,
+            "Which boundary should this cover?",
+        ])
+        .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+        .env("AC_SESSION_CREDENTIAL", w.credential("tester-c"))
+        .env("AC_REPLY_KEY", "ask-c")
+        .output()
+        .unwrap();
+    assert!(!ask.status.success(), "ask inherits the question guards");
+    assert!(w.show()["questions"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn resolve_command_replays_the_exact_observed_message_version() {
     let w = Workspace::new();
     w.open();

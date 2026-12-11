@@ -72,6 +72,8 @@ Dropped because ac's repository would then be the company, and every cross-repos
 | Route switches and sends are ordered; an old-route send cannot begin after the switch commits | TLA+ | | The bounded one-device, one-event model explores switching, crashes and uncertain handoffs; tests cover the implementation boundary. |
 | Enrollment, subscription, sending and opening the post-it | Handwritten | Browser subscriptions, push services and cross-service HTTP are outside the model. | Test authorization, origin and nonce checks, enrollment expiry, switching, uncertain responses and click navigation with both routes. |
 | Reading a repository's checkout on this host from a per-host list and reading its areas file | Handwritten | Files and the host are outside the model. | One process test with two repositories in a fixture store. |
+| Whether the next decision event reaches a phone on `show`, as a read-only point-in-time count that degrades to unknown, never failing `show` | Handwritten | The registry is a second file outside the workspace transaction and lock. | Broken registry shows unknown; zero devices shows the level-0 banner. |
+| The daily retro's ask is written as a controller question record without the `manage` guard, paired to its comment id | Handwritten | The controller already writes comments directly; the basis is read at write time. | Retro tick yields one commander question; capture itself is covered by the push tests. |
 
 ## Recommendation
 
@@ -109,6 +111,8 @@ The push service may accept a request while its response is lost, so exactly-onc
 The overlord route uses a local send API and service worker restricted to an authorized ac post-it address. The ac route has its own push subscription, sender and service worker. The external send API and enrollment bridge are changes to overlord and need an upstream pull request. The ac page provides a standalone web-app manifest and instructs iPhone and iPad users to add it to the Home Screen, open it there and allow notifications. Whether the overlord enrollment popup works in that installed context needs a phone check. The existing per-daemon endpoint-keyed subscriptions do not by themselves identify the same physical device across origins.
 
 ac's title shows `(N) Agent Company` when N items need the commander's attention, following overlord's `(N) Overlord`; its favicon retains the shared visual family. The count must use the server's commander-facing attention semantics rather than inferring unread comments from browser state.
+
+What each side sends (2026-12-11, `ws-work-decision-reach-20261211`): overlord sends what its daemon observes about sessions (needs_you, error, idle, bell) to its own per-daemon VAPID subscriptions. ac sends what its company records say (a question beginning to wait for the commander, a new session comment on an unfinished post-it) to the device's selected ac route. A decision notification is therefore ac's, and sending it through the overlord route means ac calls overlord's local send so overlord's worker delivers it; overlord never decides that an ac decision exists. Main asks by `ac workspace ask THREAD TEXT` (or a `question` record), which is the same level-0 decision; the daily retro's ask is written as that decision too, and a session comment with no later question is listed as "no decision record" without reading its words. When no device can receive a decision, level 0 shows a one-tap banner to the notification settings instead of staying silent.
 
 ### Questions for the commander
 

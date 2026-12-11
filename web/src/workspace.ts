@@ -58,6 +58,8 @@ export interface Workspace {
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
+  /** Whether a decision notification would reach a phone; null when the registry could not be read. */
+  push?: { devices: number; eligible_decisions: number; rejected: number; dropped: number; uncertain_expired: number; capture_failed: number } | null;
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }

@@ -98,6 +98,15 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         latest["next_proposal"],
         goals.lines().nth(1).unwrap().to_owned()
     );
+    // The periodic ask is a level-0 decision, not prose.
+    let questions = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["thread"] == thread.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(questions.len(), 1, "retro asks one decision: {view}");
+    assert_eq!(questions[0]["respondent"], json!("commander"));
 
     // Only one retro posts for the period, drawn first on its board.
     std::thread::sleep(Duration::from_secs(6));

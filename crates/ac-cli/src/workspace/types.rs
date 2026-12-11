@@ -290,6 +290,19 @@ pub struct Wip {
     pub full: bool,
 }
 
+/// `eligible_decisions` counts devices that a *next* decision event would be
+/// eligible for (dispatch predicate with the next sequence). `None` means the
+/// registry could not be read, which must never fail `show` (see `store::push_reach`).
+#[derive(Debug, Serialize)]
+pub struct PushReach {
+    pub devices: usize,
+    pub eligible_decisions: usize,
+    pub rejected: i64,
+    pub dropped: i64,
+    pub uncertain_expired: i64,
+    pub capture_failed: i64,
+}
+
 #[derive(Serialize)]
 pub struct View {
     pub schema: &'static str,
@@ -338,4 +351,6 @@ pub struct View {
     /// The returning main's one-place briefing: valid, superseded and uncertain
     /// commander instructions, with open work, promises and waiting reports.
     pub main_brief: super::brief::Brief,
+    /// Whether a decision notification would reach a phone; null when unknown.
+    pub push: Option<PushReach>,
 }

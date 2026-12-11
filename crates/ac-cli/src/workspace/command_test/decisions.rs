@@ -52,6 +52,29 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(standing(&main)["needs_me"], false);
 }
 
+#[test]
+fn show_reports_push_reach_without_failing_on_a_broken_registry() {
+    let w = Workspace::new();
+    let push = w.show()["push"].clone();
+    assert_eq!(
+        push,
+        json!({"devices":0,"eligible_decisions":0,"rejected":0,"dropped":0,"uncertain_expired":0,"capture_failed":0}),
+        "no device means no reach: {push}",
+    );
+    // An enabled decision device makes a new decision reachable even before any event.
+    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL, decision_after INTEGER NOT NULL DEFAULT 0, comment_after INTEGER NOT NULL DEFAULT 0); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    let push = w.show()["push"].clone();
+    assert_eq!(push["eligible_decisions"], 1, "one eligible device: {push}",);
+    // A corrupt registry degrades to unknown instead of failing show. Downstream capture only counts capture_failed.
+    fs::write(w.store.join("push-devices.sqlite3"), b"not a database").unwrap();
+    assert_eq!(
+        w.show()["push"],
+        json!(null),
+        "broken registry is unknown, not a board failure",
+    );
+}
+
 fn show_as(w: &Workspace, actor: &str) -> Value {
     super::super::success(
         std::process::Command::new(env!("CARGO_BIN_EXE_ac"))

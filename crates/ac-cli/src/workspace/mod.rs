@@ -104,6 +104,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace reply THREAD TEXT
+       ac workspace ask THREAD TEXT
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
@@ -121,9 +122,10 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
-reply and resolve use the controller's current per-thread route, or the environment variables
+reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
-Set AC_REPLY_KEY to the printed request key to retry an uncertain reply with the same text.
+ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
+Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
@@ -234,7 +236,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
-        ["reply", thread, body] | ["resolve", thread, _, _, body] => {
+        ["reply", thread, body] | ["ask", thread, body] | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
             let key = match std::env::var("AC_REPLY_KEY") {
@@ -250,23 +252,91 @@ pub fn run(args: &[String]) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             crate::journal::store::validate_key(&key)?;
-            let command = match args.as_slice() {
+            let ask_basis = || -> Result<serde_json::Value> {
+                let view = client::call(&endpoint, Path::new(&credential), "state", None)?;
+                view["threads"]
+                    .as_array()
+                    .and_then(|threads| {
+                        threads
+                            .iter()
+                            .find(|t| t["id"] == *thread)
+                            .map(|t| t["basis"].clone())
+                    })
+                    .ok_or_else(|| format!("Conversation {thread} not found").into())
+            };
+            let mut command = match args.as_slice() {
                 ["reply", _, _] => {
                     serde_json::json!({"operation":"comment", "thread":thread, "body":body})
+                }
+                ["ask", _, _] => {
+                    serde_json::json!({"operation":"question", "thread":thread, "basis": ask_basis()?, "body":body, "options":[], "respondent":"commander", "affects":[], "supersedes":null})
                 }
                 ["resolve", _, source, digest, _] => {
                     serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
                 }
                 _ => unreachable!(),
             };
+            let is_ask = matches!(args.as_slice(), ["ask", _, _]);
             let request = serde_json::json!({"key": key, "command": command});
-            let receipt = client::json_call(
+            let mut receipt = client::json_call(
                 &endpoint,
                 Path::new(&credential),
                 "commands",
                 Some(&request),
-            )
-            .map_err(|error| {
+            );
+            if is_ask && let Err(error) = &receipt {
+                // `question.id == request.key`, so confirmation is by key, not
+                // by thread+body which two different asks could share.
+                let ask_landed = || -> bool {
+                    client::call(&endpoint, Path::new(&credential), "state", None)
+                        .ok()
+                        .and_then(|view| {
+                            view["questions"].as_array().and_then(|questions| {
+                                questions
+                                    .iter()
+                                    .find(|q| q["id"] == key)
+                                    .map(|q| q["id"].clone())
+                            })
+                        })
+                        .is_some()
+                };
+                if error
+                    .to_string()
+                    .contains("already identifies different input")
+                    && ask_landed()
+                {
+                    // The ask landed under this key, but its basis has since
+                    // moved, so an identical retry would be different bytes.
+                    // The original ask is confirmed from the board instead of
+                    // duplicating it.
+                    print(
+                        &serde_json::json!({"key": key, "operation": "question", "thread": thread, "question": key}),
+                    )?;
+                    return Ok(());
+                }
+                if error.to_string().to_ascii_lowercase().contains("basis") {
+                    command = serde_json::json!({"operation":"question", "thread":thread, "basis": ask_basis()?, "body":body, "options":[], "respondent":"commander", "affects":[], "supersedes":null});
+                    let retry = serde_json::json!({"key": key, "command": command});
+                    receipt = client::json_call(
+                        &endpoint,
+                        Path::new(&credential),
+                        "commands",
+                        Some(&retry),
+                    );
+                    if let Err(retry_error) = &receipt
+                        && retry_error
+                            .to_string()
+                            .contains("already identifies different input")
+                        && ask_landed()
+                    {
+                        print(
+                            &serde_json::json!({"key": key, "operation": "question", "thread": thread, "question": key}),
+                        )?;
+                        return Ok(());
+                    }
+                }
+            }
+            let receipt = receipt.map_err(|error| {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
             print(&receipt).map_err(|error| {

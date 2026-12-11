@@ -1,8 +1,8 @@
 use super::{
     Result,
     board::generated::retro_due,
-    operations,
-    types::{Command, Request, Target},
+    operations, threads,
+    types::{Command, Question, Request, Target},
 };
 use crate::journal::types::Task;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -390,6 +390,36 @@ fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Resul
     Ok(())
 }
 
+/// The retro's "decide together" ask is a level-0 decision, not prose. Unlike
+/// the `Question` command path, this writes without the `manage` guard and
+/// without the option/consumer checks; the body is internally built above, so
+/// those checks would only restate construction, and the basis is the current
+/// one read at write time. The id is the paired comment's id, as in the normal
+/// path, and a duplicate is an error (not IGNORE): `due()` already prevents a
+/// second tick, so a duplicate means the basis moved under a retry.
+fn ask(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    let basis = threads::basis(db, thread)?;
+    let question = Question {
+        id: key.into(),
+        thread: thread.into(),
+        actor: "controller".into(),
+        basis: basis.clone(),
+        response_basis: basis,
+        body: body.into(),
+        options: vec![],
+        respondent: "commander".into(),
+        affects: vec![],
+        supersedes: None,
+        recorded_at: at.into(),
+    };
+    let doc = serde_json::to_value(question)?;
+    db.execute(
+        "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,NULL,?3)",
+        params![key, thread, doc.to_string()],
+    )?;
+    Ok(())
+}
+
 /// The controller's one periodic check: every `period_hours` after the last
 /// window end, or at the scheduled KST time for the first retro, write one
 /// retro post-it on the board. Nothing is written unless it is due.
@@ -455,8 +485,22 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(&tx, &thread, None)?;
+    // Capture like a workspace command would, but isolated: a capture failure
+    // must not lose the retro post, mirroring `outbox::finish`.
+    let push_before = super::push::outbox::before(&tx, root).ok();
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
     post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
+    ask(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
+    if let Some(before) = push_before {
+        let _ = tx.execute_batch("SAVEPOINT retro_push_capture");
+        match super::push::outbox::after(&tx, root, before, &id, &at) {
+            Ok(()) => {}
+            Err(_) => {
+                let _ = tx.execute_batch("ROLLBACK TO retro_push_capture");
+            }
+        }
+        let _ = tx.execute_batch("RELEASE retro_push_capture");
+    }
     tx.execute(
         "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, proposal, at],

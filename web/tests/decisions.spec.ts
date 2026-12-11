@@ -40,7 +40,20 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await shots('none', 0);
 
+    // No enabled device means the banner, not silence, and prose without a decision record is listed too.
+    await page.getByRole('link', { name: 'Company', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Notifications are off' })).toContainText('Decision notifications are off for this phone.');
+    await page.getByRole('button', { name: 'Enable notifications' }).click();
+    await expect(page.getByText('Choose how this device receives Agent Company notifications.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'Could someone decide the scope here?' });
+    await expect(region(page).locator('[data-gap]')).toHaveCount(1);
+    await expect(region(page).locator('[data-gap]')).toContainText('No decision record');
+    await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'General progress note.' });
+    await expect(region(page).locator('[data-gap]')).toHaveCount(1); // newest per thread, so notes cannot bury an ask
+
     const one = await ask(first, 'Which scope is reserved for this observation?', ['Installation only', 'Whole first use']);
+    await expect(region(page).locator('[data-gap]')).toHaveCount(0);
     const card = cards(page).first();
     await expect(card.getByText('Which scope is reserved for this observation?', { exact: true })).toBeVisible();
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);

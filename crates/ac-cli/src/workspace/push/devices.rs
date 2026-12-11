@@ -195,6 +195,22 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
     Ok(())
 }
 
+/// Read-only listing for projections such as `show`: never creates the file,
+/// never migrates the schema, never takes the dispatch lock. A missing file
+/// means no devices, not an error.
+pub fn all_readonly(root: &Path) -> Result<Vec<(String, Device)>> {
+    let path = root.join("push-devices.sqlite3");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let db =
+        rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut stmt =
+        db.prepare("SELECT id,route,endpoint,decisions,comments,decision_after,comment_after FROM devices ORDER BY id")?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, read(row, 1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// All configured devices; dispatch must re-check a device when serializing with a switch.
 pub fn all(root: &Path) -> Result<Vec<(String, Device)>> {
     let db = open(root)?;
@@ -253,6 +269,21 @@ mod tests {
         assert_eq!(get(dir.path(), "device_1234567890").unwrap(), Some(one));
         remove(dir.path(), "device_1234567890").unwrap();
         put(dir.path(), "device_9999999999", &device(Route::Off, None)).unwrap();
+    }
+
+    #[test]
+    fn readonly_listing_never_creates_the_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(all_readonly(dir.path()).unwrap(), Vec::new());
+        assert!(!dir.path().join("push-devices.sqlite3").exists());
+        let ac = device(Route::Ac, Some("https://push.example/ac"));
+        put(dir.path(), "device_1234567890", &ac).unwrap();
+        assert_eq!(
+            all_readonly(dir.path()).unwrap(),
+            vec![("device_1234567890".to_owned(), ac)]
+        );
+        std::fs::write(dir.path().join("push-devices.sqlite3"), b"not a database").unwrap();
+        assert!(all_readonly(dir.path()).is_err());
     }
 
     #[test]
