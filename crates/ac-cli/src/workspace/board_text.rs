@@ -1,15 +1,18 @@
 //! `ac workspace look ENDPOINT KEY`: the human level-0 board as a short text.
 //!
-//! One line per item, each naming the command that opens that part in
-//! `ac workspace show` (progressive disclosure). Every number comes from the
-//! same `View` the human page draws from. Unknown stays unknown and never
-//! fails the board.
+//! The header prints the full `ac workspace show ENDPOINT KEY | jq '...'` once;
+//! each section summary ends with its quoted jq filter only (`'...'`), and item
+//! lines under a summary are the part that drill opens (progressive
+//! disclosure). Every number comes from the same `View` the human page draws
+//! from. Unknown stays unknown and never fails the board.
 //!
 //! What it carries (same source as the human level-0 page): decisions with
 //! per-item respondent and waited, owed counts, goals, conditions, waiting
-//! tasks, held work, active sessions, unclosed rows (terminal tasks whose
-//! pane the overlord shows as one certain match), unknown rows (terminal
-//! and bound, no pane shown), push devices, live panes, terminal openings.
+//! tasks, held work, active sessions (workers and main split), unclosed rows
+//! (terminal tasks, main excluded, whose pane the overlord shows as one
+//! certain match, with window id), unknown rows (terminal and bound, main
+//! excluded, no pane shown, one count line), push devices, live panes,
+//! terminal openings.
 //!
 //! What it omits and where: question and owed bodies (`.questions`,
 //! `.owed_replies`), boards, threads, comments, delivery, promises,
@@ -18,9 +21,10 @@
 
 use serde_json::Value;
 
-/// The drill-down command for `jq_filter` against `ac workspace show`.
-fn drill(endpoint: &str, credential: &str, jq_filter: &str) -> String {
-    format!("ac workspace show {endpoint} {credential} | jq '{jq_filter}'")
+/// The line-specific drill fragment: quoted jq filter only. The common
+/// `ac workspace show ENDPOINT KEY | jq` is printed once in the header.
+fn drill(jq_filter: &str) -> String {
+    format!("'{jq_filter}'")
 }
 
 fn text(value: &Value) -> String {
@@ -35,12 +39,10 @@ fn len(value: &Value) -> usize {
     array(value).len()
 }
 
-/// One `jq` drill per item, capped, with the counting line.
+/// Item lines under a summary, capped. The summary carries the drill.
 fn item_lines(
     lines: &mut Vec<String>,
     items: &[Value],
-    endpoint: &str,
-    credential: &str,
     jq_filter: &str,
     cap: usize,
     label: fn(&Value) -> String,
@@ -49,45 +51,29 @@ fn item_lines(
         if shown >= cap {
             break;
         }
-        let mut line = label(item);
-        line.push(' ');
-        line.push_str(&drill(endpoint, credential, jq_filter));
-        lines.push(line);
+        lines.push(label(item));
     }
     if items.len() > cap {
         lines.push(format!(
             "... {} more {}",
             items.len() - cap,
-            drill(endpoint, credential, jq_filter)
+            drill(jq_filter)
         ));
     }
 }
 
-/// Waiting time in the Decisions page shape (owner: Decisions.svelte).
-fn waited(since: &Value, observed: &Value) -> String {
-    let stamps = (
-        super::stats::seconds(since.as_str().unwrap_or("")),
-        super::stats::seconds(observed.as_str().unwrap_or("")),
-    );
-    let (Some(at), Some(at_now)) = stamps else {
-        return "기록 없음".to_owned();
-    };
-    let minutes = (at_now - at).max(0) / 60;
-    let days = minutes / 1440;
-    let hours = (minutes / 60) % 24;
-    if days != 0 {
-        format!("{days}d {hours}h")
-    } else if hours != 0 {
-        format!("{}h {}m", hours, minutes % 60)
-    } else {
-        format!("{minutes}m")
-    }
-}
+use super::board_time::waited;
 
 const TEXT_CAP: usize = 12;
 
 /// Terminal phases as generated from Lean (`journal/generated.rs` `Phase`).
 const TERMINAL: [&str; 2] = ["accepted", "cancelled"];
+
+const ACTIVE_JQ: &str = "[.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid) | not))";
+const UNCLOSED_JQ: &str = ".main_brief.main_session as $m | .panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m) and (.id as $th | $panes | has($th)))";
+const UNKNOWN_JQ: &str = ".main_brief.main_session as $m | .panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m) and (.id as $th | $panes | has($th) | not))";
+const UNKNOWN_NOPANES_JQ: &str = ".main_brief.main_session as $m | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m))";
+const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories";
 
 /// A thread bound to a task (the only threads that become item lines).
 fn bound_task(thread: &Value) -> bool {
@@ -110,12 +96,14 @@ fn sessions_of(rows: &[Value]) -> usize {
 
 /// Build the level-0 short text from one fetched `View` snapshot.
 pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec<String> {
-    let mut lines = vec![format!(
-        "situation board viewer {} observed_at {} {}",
-        text(&view["actor"]),
-        text(&view["idle_offer"]["observed_at"]),
-        drill(endpoint, credential, ".idle_offer")
-    )];
+    let mut lines = vec![
+        format!(
+            "situation board viewer {} observed_at {}",
+            text(&view["actor"]),
+            text(&view["idle_offer"]["observed_at"])
+        ),
+        format!("show: ac workspace show {endpoint} {credential} | jq '...'"),
+    ];
 
     // `decisions` is viewer-scoped, so raw question states ride beside it:
     // zero decisions with open questions is lawfully possible and visible.
@@ -138,7 +126,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         current.len(),
         yours,
         waiting,
-        drill(endpoint, credential, ".decisions")
+        drill(".decisions")
     ));
     // Per open question: respondent and waited. Never state-filtered, so a
     // worker key still sees the commander-owed question. Oldest first.
@@ -160,8 +148,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     item_lines(
         &mut lines,
         &open_questions,
-        endpoint,
-        credential,
         ".questions[] | select(.current)",
         TEXT_CAP,
         |q| {
@@ -177,7 +163,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     lines.push(format!(
         "owed replies {} {}",
         len(&view["owed_replies"]),
-        drill(endpoint, credential, ".owed_replies")
+        drill(".owed_replies")
     ));
     // Non-question attention: the page's `also` list beside decisions.
     let also: Vec<Value> = array(&view["threads"])
@@ -188,17 +174,11 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     lines.push(format!(
         "needs me also {} {}",
         also.len(),
-        drill(
-            endpoint,
-            credential,
-            ".threads[] | select(.status.also_needs_me)"
-        )
+        drill(".threads[] | select(.status.also_needs_me)")
     ));
     item_lines(
         &mut lines,
         &also,
-        endpoint,
-        credential,
         ".threads[] | select(.status.also_needs_me)",
         TEXT_CAP,
         |t| {
@@ -221,13 +201,11 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         "goals open {} closed {} {}",
         open.len(),
         goals.len() - open.len(),
-        drill(endpoint, credential, ".goals")
+        drill(".goals")
     ));
     item_lines(
         &mut lines,
         &open.iter().map(|v| (*v).clone()).collect::<Vec<_>>(),
-        endpoint,
-        credential,
         ".goals[] | select(.closed != true)",
         TEXT_CAP,
         |goal| {
@@ -265,17 +243,11 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         attention,
         unknown,
         ok,
-        drill(
-            endpoint,
-            credential,
-            ".conditions | map(select(.level != \"ok\"))"
-        )
+        drill(".conditions | map(select(.level != \"ok\"))")
     ));
     item_lines(
         &mut lines,
         &open_conditions,
-        endpoint,
-        credential,
         ".conditions[] | select(.level != \"ok\")",
         TEXT_CAP,
         |c| {
@@ -300,20 +272,27 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         "blocked waiting_tasks {} held {} {}",
         waiting_tasks.len(),
         held,
-        drill(
-            endpoint,
-            credential,
-            ".journal.tasks | map(select(.state.phase == \"waiting\"))"
-        )
+        drill(".journal.tasks | map(select(.state.phase == \"waiting\"))")
     ));
     item_lines(
         &mut lines,
         &waiting_tasks,
-        endpoint,
-        credential,
         ".journal.tasks[] | select(.state.phase == \"waiting\")",
         TEXT_CAP,
-        |t| format!("waiting {} {}", text(&t["id"]), text(&t["state"]["phase"])),
+        |t| {
+            let id = text(&t["id"]);
+            let title = t["revisions"]
+                .as_array()
+                .and_then(|revs| revs.last())
+                .and_then(|rev| rev["title"].as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id);
+            if title == id {
+                format!("waiting {id}")
+            } else {
+                format!("waiting {id} {title}")
+            }
+        },
     );
 
     // Who does what: bound threads whose task has not accepted/cancelled.
@@ -338,46 +317,47 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         })
         .cloned()
         .collect();
-    let active_sessions = sessions_of(&active);
+    // Main is the lifecycle owner; null fails closed as 기록 없음 below.
+    let main_session = view["main_brief"]["main_session"]
+        .as_str()
+        .map(str::to_owned);
+    let worker_active: Vec<Value> = active
+        .iter()
+        .filter(|t| t["session"].as_str() != main_session.as_deref())
+        .cloned()
+        .collect();
+    let main_active: Vec<Value> = active
+        .iter()
+        .filter(|t| t["session"].as_str() == main_session.as_deref())
+        .cloned()
+        .collect();
     let registered = view["sessions"]
         .as_array()
         .map_or("기록 없음".to_owned(), |sessions| {
             sessions.len().to_string()
         });
     lines.push(format!(
-        "sessions active {} threads {} sessions (bound, non-terminal task) registered {} {}",
-        active.len(),
-        active_sessions,
+        "active workers {} threads {} sessions, main {} threads {} sessions registered {} {}",
+        worker_active.len(),
+        sessions_of(&worker_active),
+        main_active.len(),
+        sessions_of(&main_active),
         registered,
-        drill(endpoint, credential, "{sessions: .sessions, active: [([.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid) | not)))]}")
+        drill(ACTIVE_JQ)
     ));
-    item_lines(
-        &mut lines,
-        &active,
-        endpoint,
-        credential,
-        "[.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid) | not))",
-        TEXT_CAP,
-        |thread| {
-            format!(
-                "thread {} session {} {}",
-                text(&thread["id"]),
-                text(&thread["session"]),
-                text(&thread["status"]["label"])
-            )
-        },
-    );
+    item_lines(&mut lines, &active, ACTIVE_JQ, TEXT_CAP, |thread| {
+        format!(
+            "thread {} session {} {}",
+            text(&thread["id"]),
+            text(&thread["session"]),
+            text(&thread["status"]["label"])
+        )
+    });
 
     // Push devices and overlord panes ride in the snapshot; missing stays unknown.
     match view["push_devices"].as_u64() {
-        Some(count) => lines.push(format!(
-            "push devices {count} {}",
-            drill(endpoint, credential, ".push_devices")
-        )),
-        None => lines.push(format!(
-            "push devices 기록 없음 {}",
-            drill(endpoint, credential, ".push_devices")
-        )),
+        Some(count) => lines.push(format!("push devices {count} {}", drill(".push_devices"))),
+        None => lines.push(format!("push devices 기록 없음 {}", drill(".push_devices"))),
     }
     let panes_map = view["panes"].as_object();
     let openings = view["terminal_openings"]
@@ -385,24 +365,38 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         .map_or("기록 없음".to_owned(), |openings| {
             openings.len().to_string()
         });
+    // Unclosed means: terminal task, bound, pane shown, NOT main. Main's own
+    // window (%87 live while main lives) is not a window to close, so main's
+    // 82 old threads never count. Null main fails closed as 기록 없음.
+    let main_known = main_session.is_some();
     match panes_map {
         // No map: observation is missing, never a claim of zero.
         None => {
             lines.push(format!(
                 "sessions unclosed 기록 없음 (panes not observed) {}",
-                drill(endpoint, credential, ".panes")
+                drill(".panes")
             ));
             let not_shown = threads
                 .iter()
-                .filter(|thread| terminal_bound(&phases, thread))
+                .filter(|thread| {
+                    terminal_bound(&phases, thread)
+                        && thread["session"].as_str() != main_session.as_deref()
+                })
                 .count();
-            lines.push(format!(
-                "sessions unknown {not_shown} threads (terminal task, pane not observed) {}",
-                drill(endpoint, credential, "[.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)))")
-            ));
+            if main_known {
+                lines.push(format!(
+                    "sessions unknown {not_shown} threads (terminal task, pane not observed, main excluded) {}",
+                    drill(UNKNOWN_NOPANES_JQ)
+                ));
+            } else {
+                lines.push(format!(
+                    "sessions unknown 기록 없음 (main unknown) {}",
+                    drill(".main_brief.main_session")
+                ));
+            }
             lines.push(format!(
                 "panes 기록 없음 terminal_openings {openings} {}",
-                drill(endpoint, credential, "{panes, terminal_openings}")
+                drill("{panes, terminal_openings}")
             ));
         }
         Some(map) => {
@@ -420,11 +414,14 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 }
                 set.len()
             };
+            // Exclude main (lifecycle owner). Main's window is alive because
+            // main is alive; counting it would report 82 instead of 0/1.
             let unclosed: Vec<Value> = threads
                 .iter()
                 .filter(|thread| {
                     terminal_bound(&phases, thread)
                         && panes.contains(thread["id"].as_str().unwrap_or(""))
+                        && thread["session"].as_str() != main_session.as_deref()
                 })
                 .cloned()
                 .collect();
@@ -433,64 +430,68 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 .filter(|thread| {
                     terminal_bound(&phases, thread)
                         && !panes.contains(thread["id"].as_str().unwrap_or(""))
+                        && thread["session"].as_str() != main_session.as_deref()
                 })
                 .cloned()
                 .collect();
-            lines.push(format!(
-                "sessions unclosed {} threads {} sessions pane {} (terminal task, pane live) {}",
-                unclosed.len(),
-                sessions_of(&unclosed),
-                shown_of(&unclosed),
-                drill(endpoint, credential, ".panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.id as $th | $panes | has($th)))")
-            ));
-            item_lines(
-                &mut lines,
-                &unclosed,
-                endpoint,
-                credential,
-                ".panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.id as $th | $panes | has($th)))",
-                TEXT_CAP,
-                |thread| {
-                    format!(
-                        "unclosed {} session {} {}",
+            if main_known {
+                lines.push(format!(
+                    "sessions unclosed {} threads {} sessions pane {} (terminal task, pane live, main excluded) {}",
+                    unclosed.len(),
+                    sessions_of(&unclosed),
+                    shown_of(&unclosed),
+                    drill(UNCLOSED_JQ)
+                ));
+                for (shown, thread) in unclosed.iter().enumerate() {
+                    if shown >= TEXT_CAP {
+                        break;
+                    }
+                    let thread_id = thread["id"].as_str().unwrap_or("");
+                    let pane = map
+                        .get(thread_id)
+                        .and_then(|v| v["pane"].as_str())
+                        .unwrap_or("기록 없음");
+                    lines.push(format!(
+                        "unclosed {} session {} {} {}",
                         text(&thread["target"]["id"]),
                         text(&thread["session"]),
-                        text(&thread["id"])
-                    )
-                },
-            );
-            lines.push(format!(
-                "sessions unknown {} threads (terminal task, pane not shown) {}",
-                unknown.len(),
-                drill(endpoint, credential, ".panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.id as $th | $panes | has($th) | not))")
-            ));
-            item_lines(
-                &mut lines,
-                &unknown,
-                endpoint,
-                credential,
-                ".panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.id as $th | $panes | has($th) | not))",
-                TEXT_CAP,
-                |thread| {
-                    format!(
-                        "unknown {} session {} {}",
-                        text(&thread["target"]["id"]),
-                        text(&thread["session"]),
-                        text(&thread["id"])
-                    )
-                },
-            );
+                        text(&thread["id"]),
+                        pane
+                    ));
+                }
+                if unclosed.len() > TEXT_CAP {
+                    lines.push(format!(
+                        "... {} more {}",
+                        unclosed.len() - TEXT_CAP,
+                        drill(UNCLOSED_JQ)
+                    ));
+                }
+                lines.push(format!(
+                    "sessions unknown {} threads (terminal task, pane not shown, main excluded) {}",
+                    unknown.len(),
+                    drill(UNKNOWN_JQ)
+                ));
+            } else {
+                lines.push(format!(
+                    "sessions unclosed 기록 없음 (main unknown) {}",
+                    drill(".main_brief.main_session")
+                ));
+                lines.push(format!(
+                    "sessions unknown 기록 없음 (main unknown) {}",
+                    drill(".main_brief.main_session")
+                ));
+            }
             let panes_line = format!("{} live ({} thread keys)", shown.len(), map.len());
             lines.push(format!(
                 "panes {panes_line} terminal_openings {openings} {}",
-                drill(endpoint, credential, "{panes, terminal_openings}")
+                drill("{panes, terminal_openings}")
             ));
         }
     }
 
     lines.push(format!(
         "omitted: bodies, boards, threads, comments, delivery, promises, main brief, retro, stats, schedules, wiki, links, charts {}",
-        drill(endpoint, credential, ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories")
+        drill(OMITTED_JQ)
     ));
     lines
 }

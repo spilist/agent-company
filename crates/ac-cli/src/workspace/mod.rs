@@ -4,6 +4,7 @@ mod board;
 mod board_text;
 #[cfg(test)]
 mod board_text_tests;
+mod board_time;
 mod brief;
 mod client;
 mod conversation;
@@ -134,8 +135,8 @@ A request made with the administration key names `acting` and adds that session'
 Retry identical keys and input after an uncertain response.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
-The text look prints the human level-0 board as a short text: one line per item with
-the command that opens that part in show, drawn from the same snapshot as the page.
+The text look prints the human level-0 board as a short text: the header gives
+the show command once, each summary gives its jq filter, drawn from the same snapshot as the page.
 A store directory as the first argument photographs the installed build instead.
 A condition's `occurrence` is open while it needs attention or stays unknown, and `waiting` says
 no owner was told. `occurrences` counts those begun in the last seven days and where each was told.
@@ -295,8 +296,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 .and_then(|s| s["slots"].as_array())
                 .map(|slots| slots.iter().filter(|s| s["owner"].is_null()).count());
             let mut lines = board_text::board_lines(&view, endpoint, credential);
-            let offer_drill =
-                format!("ac workspace show {endpoint} {credential} | jq '.idle_offer'");
+            let offer_drill = "'.idle_offer'";
             match free {
                 Some(count) => {
                     lines.push(format!("empty slots {count} (ac slot list, this machine)"))

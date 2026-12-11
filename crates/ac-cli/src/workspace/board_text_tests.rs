@@ -5,6 +5,7 @@ fn fixture() -> Value {
     json!({
         "actor": "main",
         "idle_offer": {"observed_at": "2026-12-11T00:00:00Z", "held": [], "goals": []},
+        "main_brief": {"main_session": "s1"},
         "decisions": [],
         "questions": [
             {"id": "q1", "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": "2026-12-10T23:01:00Z"},
@@ -36,7 +37,7 @@ fn fixture() -> Value {
 }
 
 #[test]
-fn zero_decisions_with_open_questions_stays_visible_with_drill_commands() {
+fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
     let all = lines.join("\n");
     assert!(all.contains("decisions 0 questions current 1"));
@@ -47,22 +48,32 @@ fn zero_decisions_with_open_questions_stays_visible_with_drill_commands() {
     assert!(all.contains("push devices 0"));
     assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
     assert!(all.contains("blocked waiting_tasks 1 held 0"));
+    assert!(all.contains("waiting task1"));
+    assert!(!all.contains("waiting task1 waiting"));
     assert!(all.contains("goal m1 Open goal met 2 work 1"));
     assert!(!all.contains("m2"));
+    // t1 (s1, main) and t2 (s2, worker) are both non-terminal active.
     assert!(
-        all.contains(
-            "sessions active 2 threads 2 sessions (bound, non-terminal task) registered 0"
-        )
+        all.contains("active workers 1 threads 1 sessions, main 1 threads 1 sessions registered 0")
     );
     assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
     assert!(all.contains("sessions unknown 0 threads"));
+    assert!(!all.contains("unknown task"));
     assert!(all.contains("panes 0 live (2 thread keys) terminal_openings 1"));
     assert!(lines.last().unwrap().starts_with("omitted:"));
+    // Header prints the full show command once.
+    assert!(lines[0].starts_with("situation board viewer"));
+    assert!(lines[1].starts_with("show: ac workspace show "));
+    assert!(lines[1].contains("| jq '...'"));
+    // Only the header carries the full command; summaries carry the quoted filter.
     assert!(
-        lines[1..]
+        lines[2..]
             .iter()
-            .all(|line| line.contains("ac workspace show"))
+            .filter(|line| line.contains("ac workspace show"))
+            .count()
+            == 0
     );
+    assert!(lines[2].contains("'.decisions'"));
 }
 
 #[test]
@@ -76,9 +87,22 @@ fn missing_optional_fields_print_as_unknown() {
     let all = lines.join("\n");
     assert!(all.contains("push devices 기록 없음"));
     assert!(all.contains("sessions unclosed 기록 없음 (panes not observed)"));
-    assert!(all.contains("sessions unknown 0 threads (terminal task, pane not observed)"));
+    assert!(
+        all.contains(
+            "sessions unknown 0 threads (terminal task, pane not observed, main excluded)"
+        )
+    );
     assert!(all.contains("panes 기록 없음 terminal_openings 기록 없음"));
     assert!(all.contains("registered 기록 없음"));
+}
+
+#[test]
+fn null_main_session_fails_closed_not_zero() {
+    let mut view = fixture();
+    view["main_brief"]["main_session"] = Value::Null;
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("sessions unclosed 기록 없음 (main unknown)"));
+    assert!(all.contains("sessions unknown 기록 없음 (main unknown)"));
 }
 
 #[test]
@@ -97,23 +121,51 @@ fn accepted_threads_are_not_active_sessions() {
     // t2 points at task9 (unknown phase) and stays active; make it point at accepted task2.
     view["threads"][1]["target"]["id"] = Value::String("task2".into());
     let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("sessions active 1 threads 1 sessions"));
+    // Only t1 (main, waiting task1) stays active.
+    assert!(all.contains("active workers 0 threads 0 sessions, main 1 threads 1 sessions"));
     // No pane key for t2: terminal and bound but not shown, never "closed".
+    // t2 is worker s2, so it lands in unknown (one count line, no item lines).
     assert!(all.contains("sessions unclosed 0 threads"));
     assert!(all.contains("sessions unknown 1 threads"));
-    assert!(all.contains("unknown task2 session s2 t2"));
+    assert!(!all.contains("unknown task2 session s2 t2"));
 }
 
 #[test]
-fn terminal_with_live_pane_is_unclosed() {
+fn terminal_with_live_pane_is_unclosed_with_window_id() {
     let mut view = fixture();
     view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
     view["threads"][1]["target"]["id"] = Value::String("task2".into());
     view["panes"] = json!({"t2": {"host": "h", "pane": "%9"}, "tx": {"host": "h", "pane": "%7"}});
     let all = board_lines(&view, "E", "K").join("\n");
     assert!(all.contains("sessions unclosed 1 threads 1 sessions pane 1"));
-    assert!(all.contains("unclosed task2 session s2 t2"));
+    assert!(all.contains("unclosed task2 session s2 t2 %9"));
     assert!(all.contains("sessions unknown 0 threads"));
+}
+
+#[test]
+fn main_window_is_never_unclosed() {
+    // t1 is main (s1) on terminal task1 with a live pane: excluded.
+    // t2 is worker (s2) on terminal task2 with a live pane: counted.
+    let mut view = fixture();
+    view["journal"]["tasks"][0]["state"]["phase"] = Value::String("accepted".into());
+    view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
+    view["threads"][1]["target"]["id"] = Value::String("task2".into());
+    view["panes"] = json!({
+        "t1": {"host": "h", "pane": "%87"},
+        "t2": {"host": "h", "pane": "%9"}
+    });
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("sessions unclosed 1 threads 1 sessions pane 1"));
+    assert!(all.contains("unclosed task2 session s2 t2 %9"));
+    assert!(!all.contains("unclosed task1 session s1 t1"));
+}
+
+#[test]
+fn waiting_line_shows_revision_title() {
+    let mut view = fixture();
+    view["journal"]["tasks"][0]["revisions"] = json!([{"title": "My waiting title"}]);
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("waiting task1 My waiting title"));
 }
 
 #[test]
