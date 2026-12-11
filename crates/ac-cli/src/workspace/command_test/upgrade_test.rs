@@ -100,6 +100,14 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         "{}",
         String::from_utf8_lossy(&init.stdout)
     );
+    assert!(
+        String::from_utf8_lossy(&init.stdout)
+            .contains(&format!("restore: cp {}.bak", settings.display()))
+    );
+    assert_eq!(
+        std::fs::read_to_string(format!("{}.bak", settings.display())).unwrap(),
+        upgraded
+    );
     let after_init = std::fs::read_to_string(&settings).unwrap();
     assert!(after_init.contains(&format!("ASSETS={}", current.join("workspace").display())));
     assert!(after_init.contains(&format!(
@@ -194,7 +202,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
     let healed = std::fs::read_to_string(&settings).unwrap();
     assert!(healed.contains(&format!(
-        "ASSETS={}",
+        "\nASSETS={}",
         converged_current.join("workspace").display()
     )));
     assert!(healed.contains(&format!(

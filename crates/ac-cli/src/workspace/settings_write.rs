@@ -1,6 +1,6 @@
 //! Line-preserving write for `ac workspace init`: known keys are updated in
-//! place, lines init does not know stay verbatim, and the file before the
-//! write is copied beside it as `FILE.bak` so it can be restored.
+//! place, lines init does not know keep their text and order, and the file
+//! before the write is copied beside it as `FILE.bak` so it can be restored.
 
 use super::Result;
 use std::{
@@ -27,10 +27,10 @@ fn known_key(line: &str) -> Option<String> {
 }
 
 /// Merge `updates` into the existing text line by line. Known-key lines are
-/// replaced as a whole (suffix comments go, output uses LF); every other
-/// line stays verbatim. Known keys missing from the file are appended in
-/// `order`. The new-or-empty case (canonical full render) is chosen by the
-/// caller in `write_file`.
+/// replaced as a whole (suffix comments go); every other line keeps its text
+/// and order. Output uses LF. Known keys missing from the file are appended
+/// in `order`. The new-or-empty case (canonical full render) is chosen by
+/// the caller in `write_file`.
 pub(super) fn merged_text(
     existing: &str,
     order: &[&str],

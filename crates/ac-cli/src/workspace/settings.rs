@@ -20,8 +20,8 @@ coding CLIs and account; the machine name, store, assets, bind and overlord
 addresses take their defaults and can be overridden with flags. All else
 (AC_ORIGIN, ENDPOINT, peer origin, allowed-login line) is derived and stored
 beside them, so changing one input changes every derived value. Lines init
-does not know stay in the file verbatim, and the file before the write is
-copied beside it as FILE.bak for restore. init never changes a real account,
+does not know keep their text and order in the file, and the file before the
+write is copied beside it as FILE.bak for restore. init never changes a real account,
 touches another machine, edits systemd units, or installs anything; for
 overlord and other machines it prints the apply text.
 
