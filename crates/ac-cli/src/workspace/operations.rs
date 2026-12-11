@@ -303,8 +303,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 Some(_) => gate.clone(),
                 None => Some(crate::journal::Gate {
                     status: crate::journal::GateStatus::NotRun,
-                    observation: "no gate supplied; nothing ran make verify; recorded not_run"
-                        .into(),
+                    observation: "gate result not supplied; execution unknown".into(),
                 }),
             };
             let result = run(

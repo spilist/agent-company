@@ -392,3 +392,86 @@ fn shortened_title_only_and_reverted_revisions_each_post_fresh() {
     assert_eq!(fourth["result"]["verdict"]["older_revision"], false);
     assert_eq!(verdict_count(&w), 4, "A->B->A posts fresh");
 }
+
+#[test]
+fn ordinary_comment_quoting_verdict_does_not_change_dedupe() {
+    // Between two takes, an ordinary comment quoting a *different* digest
+    // must not make the old query think “not already recorded” and re-post.
+    // The old query without actor filter saw the ordinary quote as latest
+    // prefix and concluded already=false, posting a duplicate.
+    let w = rejected_setup("ord", None);
+    free_task(&w, "ord-free1");
+    let _first = retake(&w, "ord-take2", "worker-b");
+    assert_eq!(verdict_count(&w), 1);
+    // Ordinary discussion with the same preamble but a fake digest.
+    w.apply(
+        "ord-quote",
+        "worker-a",
+        json!({"operation":"comment","thread":"ws-request-task","body":"Previous verdict on ws-request-task: reject from ws-ord-report1 (digest deadbeef) — quoted"}),
+    );
+    free_task(&w, "ord-free2");
+    let second = retake(&w, "ord-take3", "worker-a");
+    assert!(
+        !second["result"]["verdict"].is_null(),
+        "every take still carries the verdict"
+    );
+    assert_eq!(
+        verdict_count(&w),
+        1,
+        "ordinary quote with other digest between takes does not cause a duplicate"
+    );
+
+    // Before the first take, an ordinary quote carrying the *real* future
+    // digest must not be taken as already recorded. The old query without
+    // actor filter would see latest prefix matching identity and suppress.
+    let w2 = Workspace::new();
+    w2.open();
+    let pickup = w2.apply(
+        "ord2-pickup",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w2.basis()}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+    w2.apply("ord2-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w2.basis(),"sortie":sortie,"summary":"First.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w2.apply("ord2-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w2.basis(),"report":"ws-ord2-report","verdict":"reject","summary":"Needs verdict.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
+    // Compute the real future digest the way deliver_verdict does.
+    let show = w2.show();
+    let task_doc = &show["journal"]["tasks"][0];
+    let revision = &task_doc["revisions"][task_doc["revisions"].as_array().unwrap().len() - 1];
+    let cur_req = revision["requirements"].as_str().unwrap().to_owned();
+    let cur_title = revision["title"].as_str().unwrap().to_owned();
+    let cur_cons = revision["consumer"].as_str().unwrap().to_owned();
+    let report_id = task_doc["assessments"][task_doc["assessments"].as_array().unwrap().len() - 1]
+        ["report"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let older = false;
+    let digest = {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(&serde_json::json!([
+            report_id, cur_req, cur_title, cur_cons, older
+        ]))
+        .unwrap();
+        let mut h = Sha256::new();
+        h.update(&bytes);
+        let out = h.finalize();
+        out.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+    };
+    let identity = format!(
+        "Previous verdict on ws-request-task: reject from {} (digest {})",
+        report_id, digest
+    );
+    w2.apply(
+        "ord2-quote",
+        "worker-b",
+        json!({"operation":"comment","thread":"ws-request-task","body":identity}),
+    );
+    free_task(&w2, "ord2-free");
+    let _take = retake(&w2, "ord2-take2", "worker-a");
+    assert_eq!(
+        verdict_count(&w2),
+        1,
+        "ordinary quote with real digest before first take does not count as a controller verdict"
+    );
+}

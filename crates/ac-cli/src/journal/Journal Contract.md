@@ -99,7 +99,7 @@ Submit a report with observations and references that the consumer can inspect:
 ```
 
 A report may also carry `commit`, the full lowercase 40- or 64-character Git object ID of the delivered commit. The journal preserves it with the report; older reports and reports without a commit remain valid but do not identify a commit for automated integration.
-A workspace report may also carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`; the gate is stored in `workspace_report_gates` beside the report, never in the journal document, so the pre-change binary still opens the store. An omitted gate is stored as `not_run` with an observation stating that no gate was supplied and that nothing ran `make verify`, and a `gate` with a blank observation or any other malformed shape is refused with the shape; `wait` rows carry no gate row.
+A workspace report may also carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`; the gate is stored in `workspace_report_gates` beside the report, never in the journal document, so the pre-change binary still opens the store. An omitted gate is stored as `not_run` with observation “gate result not supplied; execution unknown”, and a `gate` with a blank observation or any other malformed shape is refused with the shape; `wait` rows carry no gate row.
 
 The named consumer records its own assessment of the delivered result:
 

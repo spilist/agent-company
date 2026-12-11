@@ -390,7 +390,7 @@ fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
         view["journal"]["tasks"][0]["reports"][0]["gate"]["observation"]
             .as_str()
             .unwrap()
-            .contains("no gate supplied")
+            .contains("gate result not supplied; execution unknown")
     );
 }
 

@@ -59,13 +59,15 @@ pub fn deliver_verdict(
             a.consumer,
             a.evidence.len()
         );
-        // Skip only when the latest note for this rejection already
-        // carries this exact identity; matching an older note is the
-        // A->B->A staleness hole, so it never skips.
+        // Skip only when the latest controller verdict already
+        // carries this exact identity. Restricting to controller
+        // records prevents ordinary discussion quoting a verdict from
+        // looking like an already-recorded one, and also prevents an
+        // ordinary prefix quote from hiding a fresh note.
         let prefix = format!("Previous verdict on {task}: reject from {} ", a.report);
         let latest: Option<String> = db
             .query_row(
-                "SELECT body FROM workspace_comments WHERE thread = ?1 AND substr(body, 1, length(?2)) = ?2 ORDER BY sequence DESC LIMIT 1",
+                "SELECT body FROM workspace_comments WHERE thread = ?1 AND actor = 'controller' AND substr(body, 1, length(?2)) = ?2 ORDER BY sequence DESC LIMIT 1",
                 rusqlite::params![task, prefix],
                 |row| row.get(0),
             )
