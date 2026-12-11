@@ -408,6 +408,12 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
 pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
     let mut places = HashMap::<String, u64>::new();
     for comment in comments {
+        let is_notice =
+            comment.source_kind == "report_notice" || comment.source_kind == "wait_notice";
+        if is_notice {
+            comment.mark = generated::Mark::Covered;
+            continue;
+        }
         let adopted = wiki
             .publications
             .iter()

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, amendments, images, store, threads},
+    workspace::{Result, amendments, generated as ws_generated, images, store, threads},
 };
 use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
@@ -15,7 +15,7 @@ const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM 
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
-const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND not_own(c.actor, ?2) AND selected(COALESCE((SELECT session=?2 FROM workspace_threads WHERE id=c.thread),0), EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2 WHERE a.id=c.id AND EXISTS(SELECT 1 FROM workspace_requests b JOIN workspace_commissions former ON former.id=json_extract(b.request,'$.command.commission') AND former.role='main' WHERE json_extract(b.request,'$.command.operation')='bind' AND json_extract(b.request,'$.command.session')=json_extract(q.document,'$.actor') AND b.sequence=(SELECT MAX(b2.sequence) FROM workspace_requests b2 WHERE json_extract(b2.request,'$.command.operation')='bind' AND json_extract(b2.request,'$.command.commission')=former.id AND b2.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)) AND NOT EXISTS(SELECT 1 FROM workspace_requests revoked WHERE json_extract(revoked.request,'$.command.operation')='revoke_commission' AND json_extract(revoked.request,'$.command.commission')=former.id AND revoked.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)))), EXISTS(SELECT 1 FROM workspace_returns x JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2 WHERE x.thread=c.thread AND c.sequence<=x.through_sequence AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id)))) AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
+const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND not_own(c.actor, ?2) AND selected(COALESCE((SELECT session=?2 FROM workspace_threads WHERE id=c.thread),0), EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2 WHERE a.id=c.id AND EXISTS(SELECT 1 FROM workspace_requests b JOIN workspace_commissions former ON former.id=json_extract(b.request,'$.command.commission') AND former.role='main' WHERE json_extract(b.request,'$.command.operation')='bind' AND json_extract(b.request,'$.command.session')=json_extract(q.document,'$.actor') AND b.sequence=(SELECT MAX(b2.sequence) FROM workspace_requests b2 WHERE json_extract(b2.request,'$.command.operation')='bind' AND json_extract(b2.request,'$.command.commission')=former.id AND b2.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)) AND NOT EXISTS(SELECT 1 FROM workspace_requests revoked WHERE json_extract(revoked.request,'$.command.operation')='revoke_commission' AND json_extract(revoked.request,'$.command.commission')=former.id AND revoked.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)))), EXISTS(SELECT 1 FROM workspace_returns x JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2 WHERE x.thread=c.thread AND c.sequence<=x.through_sequence AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))), worker_authored(session_actor(c.actor, EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), COALESCE(json_extract(c.source,'$.record.main'), CASE WHEN EXISTS(SELECT 1 FROM workspace_requests b JOIN workspace_commissions former ON former.id=json_extract(b.request,'$.command.commission') WHERE json_extract(b.request,'$.command.operation')='bind' AND json_extract(b.request,'$.command.session')=c.actor AND former.role='main' AND b.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id) AND NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE json_extract(r.request,'$.command.operation')='revoke_commission' AND json_extract(r.request,'$.command.commission')=former.id AND r.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id))) THEN 1 ELSE 0 END), COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')), notice_pending(COALESCE(json_extract(c.source,'$.kind'),'message'), EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2), EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id))) AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -29,19 +29,11 @@ struct Waiting {
 fn rules(db: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
-    db.create_scalar_function("selected", 3, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
-        Ok(generated::recipient_eligible(
-            c.get::<bool>(0)?,
-            c.get::<bool>(1)?,
-            c.get::<bool>(2)?,
-        ))
-    })?;
-    db.create_scalar_function("not_own", 2, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
-        Ok(generated::not_own(
-            &c.get::<String>(0)?,
-            &c.get::<String>(1)?,
-        ))
-    })?;
+    #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("notice_pending",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::notice_pending(&c.get::<String>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("selected",5,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::selected_for(c.get::<bool>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?,c.get::<bool>(3)?,c.get::<bool>(4)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("not_own",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::not_own(&c.get::<String>(0)?,&c.get::<String>(1)?)))?;
     db.create_scalar_function(
         "outstanding",
         2,

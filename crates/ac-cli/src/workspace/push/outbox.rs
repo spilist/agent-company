@@ -210,7 +210,7 @@ pub fn after(
         )?;
         new_questions.insert(decision.question);
     }
-    let comments: Vec<(String, String, String)> = db.prepare("SELECT c.id,c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.sequence>?1 AND c.actor NOT IN ('commander','controller') ORDER BY c.sequence")?
+    let comments: Vec<(String, String, String)> = db.prepare("SELECT c.id,c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.sequence>?1 AND c.actor NOT IN ('commander','controller') AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice') ORDER BY c.sequence")?
         .query_map([prior.comment_sequence], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let goals = board::goals(&journal, &all, &questions);
@@ -263,7 +263,7 @@ pub fn after(
 /// about completion still use the same generated rule as the full capture path.
 fn comment(db: &Connection, request_key: &str, at: &str) -> Result<()> {
     let row: Option<(String, String)> = db.query_row(
-        "SELECT c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.id=?1 AND c.actor NOT IN ('commander','controller')",
+        "SELECT c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.id=?1 AND c.actor NOT IN ('commander','controller') AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')",
         [request_key], |r| Ok((r.get(0)?,r.get(1)?)),
     ).optional()?;
     let Some((thread, body)) = row else {

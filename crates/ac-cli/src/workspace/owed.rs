@@ -24,7 +24,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
             [&thread.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         ).optional()?;
         if let Some((message_order, comment, digest, body, recorded_at)) = latest {
-            let reply_order: i64 = db.query_row("SELECT COALESCE(MAX(r.sequence),0) FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND c.actor=?2", params![thread.id, session], |r| r.get(0))?;
+            let reply_order: i64 = db.query_row("SELECT COALESCE(MAX(r.sequence),0) FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND c.actor=?2 AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')", params![thread.id, session], |r| r.get(0))?;
             let resolution_order: i64 = db.query_row("SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved' AND o.reference=?3 AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4", params![thread.id, comment, session, digest], |r| r.get(0))?;
             if generated::reply_owed(
                 true,

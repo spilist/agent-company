@@ -8,14 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "amend.rs"]
-mod amend;
-#[path = "nudge.rs"]
-mod nudge;
-#[path = "worker.rs"]
-mod worker;
-#[path = "worker_alert.rs"]
-mod worker_alert;
+#[path="amend.rs"] #[rustfmt::skip] mod amend;
+#[path="delivery_noise.rs"] #[rustfmt::skip] mod delivery_noise;
+#[path="delivery_notices.rs"] #[rustfmt::skip] mod delivery_notices;
+#[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
+#[path="nudge.rs"] #[rustfmt::skip] mod nudge;
+#[path="worker.rs"] #[rustfmt::skip] mod worker;
+#[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert;
 
 #[derive(Default)]
 struct Stand {
