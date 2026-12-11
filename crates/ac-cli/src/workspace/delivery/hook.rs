@@ -191,7 +191,7 @@ fn safe_command(event: &Value) -> bool {
         (
             Some("ac"),
             Some("workspace"),
-            Some("reply" | "resolve" | "show")
+            Some("reply" | "ask" | "resolve" | "show")
         )
     )
 }
@@ -336,13 +336,14 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .iter()
             .map(|item| {
                 format!(
-                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON)",
+                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
                     item["thread"].as_str().unwrap_or("?"),
                     item["body"].as_str().unwrap_or(""),
                     item["thread"].as_str().unwrap_or("?"),
                     item["thread"].as_str().unwrap_or("?"),
                     item["comment"].as_str().unwrap_or("?"),
-                    item["digest"].as_str().unwrap_or("?")
+                    item["digest"].as_str().unwrap_or("?"),
+                    item["thread"].as_str().unwrap_or("?")
                 )
             })
             .collect::<Vec<_>>()
@@ -406,6 +407,7 @@ mod reply_hook_tests {
     fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {
         for command in [
             "ac workspace reply t 'hello'",
+            "ac workspace ask t 'decide?'",
             "ac workspace resolve t why",
             "ac workspace show",
         ] {

@@ -112,6 +112,7 @@ Images are authenticated, content-addressed stored bytes linked to the preserved
 `interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
 Neither operation erases previous interpretations or manufactures human acceptance.
 `question` appends an assistant proposal with a named respondent and alternatives; `answer` binds its exact subject and current message prefix.
+The same thread and text with the same respondent and alternatives while a question is still open posts one decision, and a repeated request key with the same content replays the original receipt with its basis left out of the comparison, while a new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, while new input in its own thread does.
 

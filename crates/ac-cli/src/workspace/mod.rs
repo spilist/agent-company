@@ -1,4 +1,5 @@
 mod amendments;
+mod ask_command;
 mod authority;
 mod board;
 mod board_text;
@@ -111,6 +112,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace reply THREAD TEXT
+       ac workspace ask THREAD TEXT [--option TEXT]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
@@ -129,9 +131,10 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
-reply and resolve use the controller's current per-thread route, or the environment variables
+reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
-Set AC_REPLY_KEY to the printed request key to retry an uncertain reply with the same text.
+ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
+Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
@@ -244,6 +247,26 @@ pub fn run(args: &[String]) -> Result<()> {
                 "commands",
                 Some(&request),
             )?)?;
+        }
+        ["ask", thread, body, tail @ ..] => {
+            let thread_str = *thread;
+            let body_str = *body;
+            let mut options: Vec<String> = Vec::new();
+            let mut i = 0;
+            while i < tail.len() {
+                if tail[i] != "--option" || i + 1 >= tail.len() {
+                    return Err(format!("Unknown ask argument: {}", tail[i]).into());
+                }
+                options.push(tail[i + 1].to_string());
+                i += 2;
+            }
+            if options.len() > 8 {
+                return Err("Keep a question to at most eight alternatives; written answers are always available".into());
+            }
+            ask_command::run(thread_str, body_str, &options)?;
+        }
+        ["ask", ..] => {
+            return Err(HELP.into());
         }
         ["reply", thread, body] | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;

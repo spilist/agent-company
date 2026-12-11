@@ -104,7 +104,7 @@ pub fn transaction<'a>(
     Ok(transaction)
 }
 
-const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
+pub(crate) const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
 
 pub fn replay<T: serde::de::DeserializeOwned>(
     connection: &rusqlite::Connection,

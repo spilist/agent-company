@@ -177,6 +177,31 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
+            // An open question with the same thread, text, respondent and options is one decision.
+            if supersedes.is_none() {
+                let mut stmt = db.prepare(
+                    "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
+                )?;
+                let ids: Vec<String> = stmt
+                    .query_map([thread], |r| r.get::<_, String>(0))?
+                    .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
+                    .collect::<Result<Vec<_>>>()?;
+                for id in &ids {
+                    let existing = question(db, id, None)?;
+                    if existing.current
+                        && existing.question.body == *body
+                        && existing.question.respondent == *respondent
+                        && existing.question.options == *options
+                    {
+                        let doc: Question = journal::store::load(
+                            db,
+                            "SELECT document FROM workspace_questions WHERE id=?1",
+                            id,
+                        )?;
+                        return Ok(serde_json::to_value(doc)?);
+                    }
+                }
+            }
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {
                 id: request.key.clone(),
@@ -354,5 +379,64 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
             return Err("Related responsibilities must have distinct stable identities".into());
         }
     }
+    Ok(())
+}
+
+/// The latest unanswered, unsuperseded, current retro decision, if any.
+pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
+    let mut stmt = db.prepare("SELECT id FROM workspace_questions ORDER BY sequence")?;
+    let ids: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
+        .collect::<Result<Vec<_>>>()?;
+    let mut latest = None;
+    for id in ids {
+        let view = question(db, &id, None)?;
+        if view.current && view.question.actor == "controller" {
+            latest = Some(id);
+        }
+    }
+    Ok(latest)
+}
+
+/// Retro insertion owned by retro::tick (actor `controller`, retro- keys, no manage guard).
+/// Callers pass the open retro question from open_retro_question; supersedes may cross retro threads.
+pub fn ask_retro(
+    db: &Connection,
+    key: &str,
+    thread: &str,
+    body: &str,
+    supersedes: Option<&str>,
+    at: &str,
+) -> Result<()> {
+    use operations::nonblank;
+    nonblank(body, "Question")?;
+    operations::validate_consumer(db, "commander")?;
+    validate_links(db, &[])?;
+    if let Some(id) = supersedes {
+        let old = question(db, id, None)?;
+        if old.superseded_by.is_some() {
+            return Err("Replace only an unsuperseded question in this conversation".into());
+        }
+    }
+    let basis = threads::basis(db, thread)?;
+    let q = Question {
+        id: key.into(),
+        thread: thread.into(),
+        actor: "controller".into(),
+        basis: basis.clone(),
+        response_basis: basis,
+        body: body.into(),
+        options: vec![],
+        respondent: "commander".into(),
+        affects: vec![],
+        supersedes: supersedes.map(str::to_string),
+        recorded_at: at.into(),
+    };
+    let doc = serde_json::to_value(&q)?;
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
+        params![q.id, q.thread, q.supersedes, doc.to_string()],
+    )?;
     Ok(())
 }

@@ -238,7 +238,9 @@ pub(super) fn claim(
         let fact = "The commander posted this on the workspace page at";
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
-    let reply = format!("\nReply on the page: ac workspace reply {thread} 'TEXT'\n");
+    let reply = format!(
+        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
+    );
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(
@@ -287,7 +289,6 @@ pub(super) fn claim(
     fs::File::open(root)?.sync_all()?;
     Ok(Some((id, text)))
 }
-
 /// The number of the text `session` is recorded as holding of a message, if any.
 pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
     use rusqlite::OptionalExtension;
@@ -379,7 +380,6 @@ fn read_host(base: String, name: String) -> HostRead {
         },
     }
 }
-
 /// The controller's own host first, then each peer overlord lists over the tailnet.
 fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
     let Some(base) = base else {

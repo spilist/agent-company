@@ -1,7 +1,7 @@
 use super::{
     Result,
     board::generated::retro_due,
-    operations,
+    conversation, operations, push,
     types::{Command, Request, Target},
 };
 use crate::journal::types::Task;
@@ -455,8 +455,31 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(&tx, &thread, None)?;
+    let prior = conversation::open_retro_question(&tx)?;
+    let push_before = push::outbox::start(
+        &tx,
+        root,
+        &Command::Question {
+            thread: thread.clone(),
+            basis: super::threads::basis(&tx, &thread)?,
+            body: goals.clone(),
+            options: vec![],
+            respondent: "commander".into(),
+            affects: vec![],
+            supersedes: prior.clone(),
+        },
+    );
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
     post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
+    conversation::ask_retro(
+        &tx,
+        &format!("{id}-goals"),
+        &thread,
+        &goals,
+        prior.as_deref(),
+        &at,
+    )?;
+    push::outbox::finish(&tx, root, push_before, &format!("{id}-goals"), &at);
     tx.execute(
         "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, proposal, at],

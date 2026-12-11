@@ -50,8 +50,8 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         }
         let thread = reply.thread.replace('\'', "'\\''");
         let line = format!(
-            "- {}: ac workspace reply '{}' 'TEXT'\n",
-            reply.thread, thread
+            "- {}: ac workspace reply '{}' 'TEXT'; to ask a decision use ac workspace ask '{}' 'TEXT' (ask needs manage)\n",
+            reply.thread, thread, thread
         );
         if text.len() + line.len() > usize::try_from(generated::limit())? {
             continue;

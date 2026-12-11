@@ -40,12 +40,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     let encoded = serde_json::to_string(request)?;
-    if let Some(receipt) = storage::replay(
-        &tx,
-        "SELECT request, receipt FROM workspace_requests WHERE key = ?1",
-        &request.key,
-        &encoded,
-    )? {
+    if let Some(receipt) = replay(&tx, &request.key, &encoded)? {
         drop(tx);
         if matches!(request.command, Command::Publish { .. }) {
             wiki::finish(root, &request.key)?;
@@ -84,6 +79,40 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         wiki::finish(root, &request.key)?;
     }
     Ok(receipt)
+}
+
+fn replay(db: &Connection, key: &str, encoded: &str) -> Result<Option<Value>> {
+    use rusqlite::OptionalExtension;
+    let previous: Option<(String, String)> = db
+        .query_row(
+            "SELECT request, receipt FROM workspace_requests WHERE key = ?1",
+            [key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((old, receipt)) = previous else {
+        return Ok(None);
+    };
+    if old == encoded || same_question(&old, encoded) {
+        return Ok(Some(serde_json::from_str(&receipt)?));
+    }
+    Err(crate::storage::DIFFERENT_INPUT.into())
+}
+
+fn same_question(old: &str, encoded: &str) -> bool {
+    let normalized = |text: &str| -> Option<Value> {
+        let mut view: Value = serde_json::from_str(text).ok()?;
+        let command = view.get_mut("command")?;
+        if command["operation"].as_str() != Some("question") {
+            return None;
+        }
+        command.as_object_mut().map(|fields| fields.remove("basis"));
+        Some(view)
+    };
+    match (normalized(old), normalized(encoded)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
