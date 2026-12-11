@@ -21,6 +21,16 @@ pub fn json_call(
     acting_call(endpoint, credential, None, route, request)
 }
 
+pub fn json_call_timed(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    request: Option<&Value>,
+    seconds: u64,
+) -> Result<Value> {
+    acting_call_timed(endpoint, credential, None, route, request, seconds)
+}
+
 pub fn acting_call(
     endpoint: &str,
     credential: &Path,
@@ -28,7 +38,18 @@ pub fn acting_call(
     route: &str,
     request: Option<&Value>,
 ) -> Result<Value> {
-    let (agent, url, authorization) = connection(endpoint, credential, route, 30)?;
+    acting_call_timed(endpoint, credential, acting, route, request, 30)
+}
+
+fn acting_call_timed(
+    endpoint: &str,
+    credential: &Path,
+    acting: Option<&Path>,
+    route: &str,
+    request: Option<&Value>,
+    seconds: u64,
+) -> Result<Value> {
+    let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
     let response = match request {

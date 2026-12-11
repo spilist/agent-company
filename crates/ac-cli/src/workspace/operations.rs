@@ -233,6 +233,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => super::repositories::register(db, request, slug, remote, reason, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
+        Command::Retract { .. } => super::readings::retract(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment { .. } => super::promises::comment(db, request, at),
         Command::Partition { .. } => super::partition::execute(db, request, at),
