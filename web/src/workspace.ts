@@ -43,6 +43,7 @@ export interface Stats {
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
+  perf?: { level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   schedules?: Schedule[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[] };
   terminal_openings?: TerminalOpening[];

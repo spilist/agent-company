@@ -365,4 +365,6 @@ pub struct View {
     /// The registered notification device count, or unknown when the device
     /// store is unreadable. A read never creates the file.
     pub push_devices: Option<u64>,
+    /// Installed state-build timing (one metric, live board only).
+    pub perf: super::perf::Perf,
 }

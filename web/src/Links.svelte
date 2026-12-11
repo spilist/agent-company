@@ -10,6 +10,7 @@
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
   const stats = $derived(data.stats);
+  const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 ${seconds % 60}초` : `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds % 3600 / 60)}분`;
@@ -52,6 +53,13 @@
       {/if}
       <h3>Tokens</h3>
       <p class="muted">기록 없음: the journal keeps no per-sortie token record, so token efficiency is not shown and not estimated.</p>
+    {/if}
+    <h3>State build</h3>
+    <p class="muted">Installed state-build time, live from evidence/perf-series.jsonl. Above 1.5x the previous install is a regression.</p>
+    {#if perf}
+      <p class="item"><span>state-build {perf.level}</span><span>{perf.summary}</span></p>
+    {:else}
+      <p class="muted">no record</p>
     {/if}
     <h3>Code growth</h3>
     <p class="muted">Weekly handwritten additions from git, {SNAPSHOT.date} snapshot.</p>
