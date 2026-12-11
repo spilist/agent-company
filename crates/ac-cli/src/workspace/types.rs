@@ -164,6 +164,8 @@ pub struct Question {
     pub grounds: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub evidence_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mending: bool,
 }

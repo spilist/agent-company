@@ -65,3 +65,52 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
   } finally { await phone.close(); await f.close(); }
 });
+
+// An evidence page shows inside the decision, sealed from the workspace,
+// and its address opens at the first line even after new messages arrive.
+test('an evidence page shows inside the decision, sealed, and its address opens at the first line', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  try {
+    await f.start();
+    await f.connect(page);
+    const first = await f.say(page, 'Show the evidence page?');
+    await f.enroll(); await f.frame(first);
+    const source = f.show().comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Evidence', intent: 'Decide from the shown page.', source, reason: 'Interpret the original request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Evidence work', requirements: 'The commander judges the evidence.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const evidence_html = '<!doctype html><html><body><h1>Evidence title</h1><script>window.__p=1;try{localStorage.setItem("x","y")}catch(e){window.__blocked=1}</script></body></html>';
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is this evidence enough?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html });
+    const question = (asked as { key: string }).key;
+    const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
+    await page.goto(`${f.origin}${address}?decision=${question}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    const card = pane.locator(`[data-decision-target="${question}"]`);
+    const frame = card.locator('iframe.evidence-frame');
+    await expect(frame).toBeVisible();
+    expect(await frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(await frame.getAttribute('srcdoc')).toContain('Evidence title');
+    await expect(frame.contentFrame()!.getByText('Evidence title', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => Object.keys(window).filter(k => k.startsWith('__p')))).toEqual([]);
+    // The address opens at the first line, not the conversation bottom.
+    const firstLineTop = await card.evaluate(el => el.getBoundingClientRect().top);
+    expect(firstLineTop).toBeGreaterThanOrEqual(-50);
+    expect(firstLineTop).toBeLessThan(400);
+    await page.screenshot({ path: info.outputPath('decision-evidence-390x844.png') });
+    // With Markdown grounds as well, level 0 still names the evidence page.
+    const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
+    const bothId = (both as { key: string }).key;
+    await page.goto(`${f.origin}/agent-company/`);
+    const list = page.locator(`[data-decision="${bothId}"]`);
+    await expect(list.getByText(/an evidence page/)).toBeVisible();
+    await page.goto(`${f.origin}${address}?decision=${question}`);
+    // A message arriving afterwards does not pull the view back to the bottom.
+    await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });
+    await page.waitForTimeout(3200);
+    const afterTop = await card.evaluate(el => el.getBoundingClientRect().top);
+    expect(afterTop).toBeGreaterThanOrEqual(-50);
+    expect(afterTop).toBeLessThan(400);
+  } finally { await phone.close(); await f.close(); }
+});

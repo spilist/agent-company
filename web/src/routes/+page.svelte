@@ -38,7 +38,9 @@
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
-  $effect(() => { updateFavicon((data?.decisions?.length ?? 0) > 0); });
+  // A redoing card stays on the list but needs no decision, so it carries neither the dot nor the count.
+  const waiting = $derived((data?.decisions ?? []).filter(d => data?.questions.find(q => q.id === d.question)?.state !== 'mending').length);
+  $effect(() => { updateFavicon(waiting > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => wide = query.matches; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
@@ -89,7 +91,7 @@
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
-  const attentionCount = $derived((data?.decisions?.length ?? 0) + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
+  const attentionCount = $derived(waiting + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
