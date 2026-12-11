@@ -49,22 +49,41 @@ pub fn deliver_verdict(
             req = cur_req,
             cons = cur_cons,
         );
-        let key = format!("ws-{}-verdict", request.key);
-        let synthetic = Request {
-            key: key.clone(),
-            actor: "controller".into(),
-            acting: None,
-            command: Command::Comment {
-                thread: task.to_owned(),
-                body: body.clone(),
-                images: None,
-                in_reply_to: None,
-                outcome: None,
-                reason: None,
-                report: None,
-            },
-        };
-        append_comment(db, &synthetic, task, &body, at)?;
+        // One verdict comment per (task, report) with the current text: a
+        // re-take of the same verdict whose requirements, title and consumer
+        // the thread already carries skips the insert, while a revise between
+        // takes posts a fresh comment with the current text. (The task
+        // revision number itself bumps on each take, so content, not the
+        // number, is the identity.) The take result below always carries it.
+        let posted: i64 = db.query_row(
+            "SELECT count(*) FROM workspace_comments WHERE thread = ?1 AND instr(body, ?2) = 1 AND instr(body, ?3) > 0 AND instr(body, ?4) > 0 AND instr(body, ?5) > 0",
+            rusqlite::params![
+                task,
+                format!("Previous verdict on {task}: reject from {report} — ", report = a.report),
+                cur_req,
+                cur_title,
+                cur_cons,
+            ],
+            |row| row.get(0),
+        )?;
+        if posted == 0 {
+            let key = format!("ws-{}-verdict", request.key);
+            let synthetic = Request {
+                key: key.clone(),
+                actor: "controller".into(),
+                acting: None,
+                command: Command::Comment {
+                    thread: task.to_owned(),
+                    body: body.clone(),
+                    images: None,
+                    in_reply_to: None,
+                    outcome: None,
+                    reason: None,
+                    report: None,
+                },
+            };
+            append_comment(db, &synthetic, task, &body, at)?;
+        }
         if let Some(obj) = result.as_object_mut() {
             obj.insert(
                 "verdict".to_string(),
@@ -72,7 +91,7 @@ pub fn deliver_verdict(
                     "verdict": a.verdict,
                     "summary": a.summary,
                     "report": a.report,
-                    "consumer": a.consumer,
+                    "verdict_consumer": a.consumer,
                     "evidence": a.evidence,
                     "basis": a.basis,
                     "recorded_at": a.recorded_at,

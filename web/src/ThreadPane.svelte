@@ -46,7 +46,7 @@
             <article class="report-card" aria-label={`Report: ${card.id}`}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
               <p class="prose">{card.summary}</p>
-              <p class="gate">gate: {card.gate ? card.gate.status : 'absent'}{card.gate ? ` — ${card.gate.observation}` : ''}</p>
+              {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
@@ -78,6 +78,7 @@
   .report-card { border: 1px solid var(--line-strong); background: var(--row); padding: 10px; margin: 0 0 10px; }
   .report-card .eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); margin: 0 0 6px; }
   .report-card .prose { font-size: var(--fs-body); margin: 0 0 6px; }.report-card .evidence { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: 4px 0; }
+  .report-card .gate { font-size: var(--fs-ui); margin: 4px 0; }.report-card .gate.fail { color: var(--need); font-weight: 700; }
   .report-card .commit { font-size: var(--fs-ui); color: var(--fg-muted); margin: 4px 0; }
   .report-card .preview { font-size: var(--fs-ui); margin: 6px 0; }.report-card .preview a { text-decoration: underline; }.report-card .preview.failed { color: var(--need); font-weight: 600; }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: 6px; margin: 6px 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }

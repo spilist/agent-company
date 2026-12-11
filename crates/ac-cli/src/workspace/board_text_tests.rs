@@ -201,18 +201,38 @@ fn question_cap_keeps_oldest_and_shows_tailnet() {
 }
 
 #[test]
-fn gate_line_counts_pass_fail_not_run_and_absent() {
+fn gate_line_counts_and_names_latest_delivered_per_task() {
     let mut view = fixture();
     view["journal"]["tasks"] = json!([
         {"id": "task1", "state": {"phase": "reported"}, "reports": [
-            {"id": "r1", "gate": {"status": "pass", "observation": "make verify passed"}},
-            {"id": "r2", "gate": {"status": "fail", "observation": "make verify failed"}}
+            {"id": "r1", "outcome": "delivered", "gate": {"status": "pass", "observation": "make verify passed"}},
+            {"id": "r2", "outcome": "delivered", "gate": {"status": "fail", "observation": "make verify failed"}},
+            {"id": "r2w", "outcome": "waiting", "gate": null}
         ]},
         {"id": "task2", "state": {"phase": "reported"}, "reports": [
-            {"id": "r3", "gate": {"status": "not_run", "observation": "make verify not_run because build tools are absent"}},
-            {"id": "r4", "gate": null}
+            {"id": "r3", "outcome": "delivered", "gate": {"status": "not_run", "observation": "no gate"}},
+            {"id": "r4", "outcome": "delivered", "gate": null}
+        ]},
+        {"id": "task3", "state": {"phase": "accepted"}, "reports": [
+            {"id": "r5", "outcome": "delivered", "gate": {"status": "fail", "observation": "old accepted failure"}}
+        ]},
+        {"id": "task4", "state": {"phase": "ready"}, "reports": []},
+        {"id": "task5", "state": {"phase": "reported"}, "reports": [
+            {"id": "r6", "outcome": "delivered", "gate": {"status": "not_run", "observation": "no gate"}}
         ]}
     ]);
     let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("gate pass 1 fail 1 not_run 1 absent 1"));
+    // task1: newest delivered is the fail; the wait row does not overwrite it.
+    // task2: newest delivered has no gate row, so absent. task3 is terminal.
+    // task4 has no delivered report, so it is uncounted rather than absent.
+    assert!(
+        all.contains("gate pass 0 fail 1 not_run 1 absent 1"),
+        "{all}"
+    );
+    assert!(all.contains("gate_fail task1 r2"), "{all}");
+    assert!(all.contains("gate_not_run task5 r6"), "{all}");
+    assert!(
+        !all.contains("r5"),
+        "accepted history must not surface: {all}"
+    );
 }

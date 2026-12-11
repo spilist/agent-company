@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "report_gate_test.rs"]
+mod report_gate_test;
+
 #[test]
 fn report_records_full_commit_identity_and_rejects_abbreviations() {
     let w = Workspace::new();
@@ -387,46 +390,8 @@ fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
         view["journal"]["tasks"][0]["reports"][0]["gate"]["observation"]
             .as_str()
             .unwrap()
-            .contains("older client")
+            .contains("no gate supplied")
     );
-}
-
-#[test]
-fn gate_each_status_is_stored_and_fail_still_assesses() {
-    for (status, obs) in [
-        ("pass", "make verify passed"),
-        ("fail", "make verify failed at docs check"),
-        (
-            "not_run",
-            "make verify not_run because build tools are absent",
-        ),
-    ] {
-        let w = Workspace::new();
-        w.open();
-        let pickup = w.apply(
-            &format!("pickup-{status}"),
-            "worker-a",
-            json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-        );
-        let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-        w.apply(&format!("report-{status}"), "worker-a", json!({"operation":"report","gate":{"status":status,"observation":obs},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":format!("Gate {status}."),"evidence":[{"reference":"make verify","observation":obs.to_owned()}]}));
-        let view = w.show();
-        let gate = &view["journal"]["tasks"][0]["reports"][0]["gate"];
-        assert_eq!(gate["status"], status);
-        assert_eq!(gate["observation"], obs);
-        w.apply(&format!("assess-{status}"), "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":format!("ws-report-{status}"),"verdict":"reject","summary":"Consumer sees the badge.","evidence":[{"reference":"consumer","observation":"Saw gate."}]}));
-        assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
-    }
-    let w = Workspace::new();
-    w.open();
-    let pickup = w.apply(
-        "pickup-wait",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
-    assert!(w.show()["journal"]["tasks"][0]["reports"][0]["gate"].is_null());
 }
 
 #[test]

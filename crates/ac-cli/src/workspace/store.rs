@@ -136,19 +136,27 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = super::amendments::later(&tx, &revision.source)?;
     }
+    // A store written before the gate table existed and never rewritten
+    // has no table and no gate rows, so it enriches nothing. Every other
+    // read failure is a real error and fails the show.
     let mut gates: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
-    if let Ok(mut stmt) = tx.prepare("SELECT report,status,observation FROM workspace_report_gates")
-        && let Ok(rows) = stmt.query_map([], |row| {
+    let has_table = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspace_report_gates'")?
+        .exists([])?;
+    if has_table {
+        let mut stmt =
+            tx.prepare("SELECT report,status,observation FROM workspace_report_gates")?;
+        let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
             ))
-        })
-    {
-        for row in rows.flatten() {
-            gates.insert(row.0, (row.1, row.2));
+        })?;
+        for row in rows {
+            let (report, status, observation) = row?;
+            gates.insert(report, (status, observation));
         }
     }
     for task in &mut journal.tasks {
