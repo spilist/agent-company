@@ -38,6 +38,22 @@ class ObservationTest(unittest.TestCase):
             self.assertFalse(observe.input_clear(screen), hint)
             screen["cursor"] = {"x": 2, "y": 0}
 
+    def test_refused_pane_row_is_clear(self):
+        screen = {"cursor": {"x": 2, "y": 0}, "text": "\x1b[0m\x1b[39m\x1b[49m❯ ctrl+alt(option)+b sends the selected task to the background queue"}
+        self.assertTrue(observe.input_clear(screen))
+        screen["text"] = "❯ Paste an image with ctrl+v — file paths and URLs work too"
+        self.assertTrue(observe.input_clear(screen))
+
+    def test_drafts_are_not_clear(self):
+        screen = {"cursor": {"x": 2, "y": 0}, "text": "❯ press v to dictate instead of typing"}
+        self.assertFalse(observe.input_clear(screen))
+        screen["text"] = "❯ b sends the selected task to the background queue"
+        self.assertFalse(observe.input_clear(screen))
+        screen["text"] = "❯ Press Alt+V to dictate instead of typing (but first drop the staging database)"
+        self.assertFalse(observe.input_clear(screen))
+        screen["text"] = "❯ Send to background with flowchart"
+        self.assertFalse(observe.input_clear(screen))
+
 
 if __name__ == "__main__":
     unittest.main()
