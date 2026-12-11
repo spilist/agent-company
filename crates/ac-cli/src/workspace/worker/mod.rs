@@ -343,12 +343,10 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if reclaim::record_exit_refusal(
-                    &files, endpoint, starter, name, acting, &view, &reason,
+                    &files, endpoint, starter, name, acting, &view, pane, &reason,
                 ) {
                     act = Act::Look;
-                    says = format!(
-                        "Look: worker {name} exit blocked: {reason}. Clear the draft or finish the question in the pane and run ac worker pass again."
-                    );
+                    says = format!("Look: {}", reclaim::exit_summary(name, pane, &reason));
                 }
             }
         }

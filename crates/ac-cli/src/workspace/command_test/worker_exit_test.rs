@@ -76,6 +76,16 @@ fn has_condition(w: &Workspace, subject: &str) -> bool {
     })
 }
 
+fn condition(w: &Workspace, subject: &str) -> Value {
+    w.show()["conditions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["subject"] == json!(subject))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
 #[test]
 fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     let (w, stand, root) = fixture();
@@ -83,7 +93,7 @@ fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     let home = slot.clone();
     let files = format!("{home}/tree/.worker");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
-    stand.answers(Some((409, "overlord: agent input is not clear")));
+    stand.answers(Some((409, "agent input is not clear")));
     let first = pass_raw(&w);
     assert_eq!(
         first["act"],
@@ -104,11 +114,18 @@ fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     assert_eq!(
         third["act"],
         json!("look"),
-        "third refusal stops typing and shows once"
+        "third refusal keeps trying and shows once"
     );
     assert!(
         has_condition(&w, "Worker w5 exit blocked"),
         "board shows the block once"
+    );
+    assert!(
+        condition(&w, "Worker w5 exit blocked")["summary"]
+            .as_str()
+            .is_some_and(|s| s.contains("%5") && s.contains("Clear the draft in pane %5")),
+        "board names the pane and the action for this refusal: {}",
+        condition(&w, "Worker w5 exit blocked")
     );
     let fourth = pass_raw(&w);
     assert_eq!(fourth["act"], json!("look"));
@@ -133,12 +150,16 @@ fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     );
     // The reason-change reset: a different refusal starts the count again.
     std::fs::remove_file(format!("{files}/exit")).unwrap();
-    stand.answers(Some((409, "overlord: agent state is unknown")));
+    stand.answers(Some((409, "agent state is unknown")));
     let changed = pass_raw(&w);
     assert_eq!(
         changed["act"],
         json!("exit"),
         "reason change retries silently again"
+    );
+    assert!(
+        !has_condition(&w, "Worker w5 exit blocked"),
+        "a new reason clears the old row until its own bound"
     );
     stand.answers(None);
     let retry = pass_raw(&w);
@@ -278,4 +299,85 @@ fn a_live_agent_in_the_slot_directory_blocks_release() {
         !std::path::Path::new(&files).exists(),
         "worker record removed on release"
     );
+}
+
+#[test]
+fn same_block_after_clear_shows_again_and_refreshes() {
+    let (w, stand, root) = fixture();
+    let slot = format!("{}/slots/1", root.display());
+    let home = slot.clone();
+    let files = format!("{home}/tree/.worker");
+    let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
+    let subject = "Worker w5 exit blocked";
+    stand.answers(Some((409, "agent input is not clear")));
+    let _ = pass_raw(&w);
+    let _ = pass_raw(&w);
+    assert_eq!(pass_raw(&w)["act"], json!("look"));
+    let first_seen = condition(&w, subject)["observed_at"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    assert!(!first_seen.is_empty(), "blocked row carries observed_at");
+    let fourth = pass_raw(&w);
+    assert_eq!(fourth["act"], json!("look"));
+    let refreshed = condition(&w, subject)["observed_at"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    assert!(
+        refreshed > first_seen,
+        "a repeat pass refreshes observed_at instead of replaying"
+    );
+    stand.answers(None);
+    assert_eq!(pass_raw(&w)["act"], json!("exit"));
+    assert!(
+        !has_condition(&w, subject),
+        "success clears the blocked row"
+    );
+    // The same block after a clear must show again. With a digest key the
+    // second publish would replay and the row would stay missing.
+    std::fs::remove_file(format!("{files}/exit")).unwrap();
+    stand.answers(Some((409, "agent input is not clear")));
+    let _ = pass_raw(&w);
+    let _ = pass_raw(&w);
+    assert_eq!(pass_raw(&w)["act"], json!("look"));
+    assert!(
+        has_condition(&w, subject),
+        "the same block after a clear shows again"
+    );
+    // Flapping X then Y then X resets the count each time and re-shows.
+    let _ = std::fs::remove_file(format!("{files}/exit"));
+    stand.answers(Some((409, "agent state is unknown")));
+    assert_eq!(pass_raw(&w)["act"], json!("exit"));
+    assert!(
+        !has_condition(&w, subject),
+        "a new reason clears the old row"
+    );
+    let _ = pass_raw(&w);
+    assert_eq!(pass_raw(&w)["act"], json!("look"));
+    assert!(
+        condition(&w, subject)["summary"]
+            .as_str()
+            .is_some_and(|s| s.contains("Wait for overlord to report the state of pane %5")),
+        "the new reason shows its own action"
+    );
+    let _ = std::fs::remove_file(format!("{files}/exit"));
+    stand.answers(Some((409, "agent input is not clear")));
+    assert_eq!(pass_raw(&w)["act"], json!("exit"));
+    assert!(
+        !has_condition(&w, subject),
+        "flapping back clears the row until its bound"
+    );
+    let _ = pass_raw(&w);
+    assert_eq!(pass_raw(&w)["act"], json!("look"));
+    assert!(
+        condition(&w, subject)["summary"]
+            .as_str()
+            .is_some_and(|s| s.contains("Clear the draft in pane %5")),
+        "flapping back shows the first reason again"
+    );
+    stand.answers(None);
+    assert_eq!(pass_raw(&w)["act"], json!("exit"));
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
 }
