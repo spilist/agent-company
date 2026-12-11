@@ -103,7 +103,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
     await changed.getByRole('link', { name: 'open the conversation', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${secondTask}$`));
-    await expect(page.getByText(/must be asked again/)).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText(/must be asked again/)).toBeVisible();
     await expect(changed).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).filter({ hasText: 'Which scope is reserved for this observation?' }).getByRole('button', { name: 'Installation only', exact: true }).click();

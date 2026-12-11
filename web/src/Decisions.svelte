@@ -56,7 +56,7 @@
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
-      {#if question.body_html}<button type="button" class="body-toggle" aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
+      {#if question.body_html}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
       {#if question.grounds_html || (question.images?.length ?? 0)}<p class="grounds-note">This decision has grounds: read them in the conversation before you answer.</p>{/if}
       <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice; alone it stays in the conversation." value={opinionOf(question)} oninput={e => writeOpinion(question, (e.target as HTMLTextAreaElement).value)} rows={2} {disabled}></textarea>
       <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}<button class="opinion-only" disabled={disabled || !opinionOf(question).trim()} onclick={() => void opinionOnly(question, place)}>Opinion only</button></div>
@@ -92,7 +92,7 @@
   .body-html.clamped { max-height: 4.5em; overflow: hidden; }
   .body-html :global(p) { margin: 8px 0; }
   .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .body-toggle { font-size: var(--fs-ui); padding: 10px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .body-toggle { font-size: var(--fs-ui); padding: 10px 12px; min-height: 44px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
   .grounds-note { margin: 0; font-size: var(--fs-ui); color: var(--dim); }
   .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
