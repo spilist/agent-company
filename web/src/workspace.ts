@@ -39,6 +39,7 @@ export interface Stats {
   gaps: { task: string; from_report: string; to_sortie: string; seconds: number | null }[];
   totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: number; wait_gaps: number };
   tokens: string | null;
+  perf?: { count: number; latest_at: string | null; latest: { at: string; source: string; board_open_ms: number | null; key_ms: number | null; comment_ms: number | null; verify_s: number | null; ci_queue_s: number | null; ci_run_s: number | null; ci_n: number | null; ci_ids: number[] } | null; prev_n: number; prev_medians: { board_open_ms: number | null; key_ms: number | null; comment_ms: number | null; verify_s: number | null; ci_queue_s: number | null; ci_run_s: number | null } | null; note: string } | null;
 }
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];

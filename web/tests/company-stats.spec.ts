@@ -45,6 +45,8 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await expect(index).toContainText('Waiting for main');
 		await expect(index).toContainText(waiting);
 		await expect(index).toContainText('기록 없음');
+		await expect(index).toContainText('Performance trend');
+		await expect(index).toContainText('수집 중');
 		await expect(index).toContainText('CI per pull request');
 		await expect(index).toContainText('PR #129');
 		await expect(index).toContainText('Code growth');
@@ -71,4 +73,35 @@ test('company index shows worker statistics from journal records at 1280px', asy
 
 test('company index shows worker statistics from journal records at 390px', async ({ browser }) => {
 	await checkIndex(browser, 390, 664, '390');
+});
+
+test('company index shows performance trend with previous medians at 390px', async ({ browser }) => {
+	const context = await browser.newContext({ viewport: { width: 390, height: 664 } });
+	const page = await context.newPage();
+	const f = new Fixture();
+	await f.start();
+	try {
+		await f.connect(page);
+		await f.say(page);
+		await f.enroll();
+		// Seed evidence: 2 prev-day samples + 1 latest, so prev medians compute.
+		const { mkdirSync, writeFileSync } = await import('node:fs');
+		const now = Date.now();
+		const rows = [
+			{ at: new Date(now - 30 * 3600 * 1000).toISOString(), source: 'installed-build look', board_open_ms: 1000, key_ms: 100, comment_ms: 200, verify_s: 100, ci_run_s: 400, ci_n: 10, ci_ids: [1] },
+			{ at: new Date(now - 28 * 3600 * 1000).toISOString(), source: 'installed-build look', board_open_ms: 1200, key_ms: 120, comment_ms: 220, verify_s: 110, ci_run_s: 420, ci_n: 10, ci_ids: [2] },
+			{ at: new Date(now - 2 * 3600 * 1000).toISOString(), source: 'installed-build look', board_open_ms: 1100, key_ms: 110, comment_ms: 210, verify_s: 105, ci_run_s: 410, ci_n: 10, ci_ids: [3] },
+		];
+		mkdirSync(join(f.store, 'evidence'), { recursive: true });
+		writeFileSync(join(f.store, 'evidence', 'perf-series.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+		const index = await openIndex(page);
+		await expect(index).toContainText('Performance trend');
+		await expect(index).toContainText('Board open');
+		await expect(index).toContainText('1100ms');
+		await expect(index).toContainText('prev 1100ms');
+		await expect(index).toContainText('runs 3');
+		const overflow = await index.evaluate(node => node.scrollWidth - node.clientWidth);
+		expect(overflow).toBeLessThanOrEqual(0);
+		await context.close();
+	} finally { await f.close(); }
 });

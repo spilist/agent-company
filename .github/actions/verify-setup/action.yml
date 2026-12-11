@@ -29,8 +29,10 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: lean
       with:
-        path: crates/ac-cli/src/**/spec/.lake
-        key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('crates/ac-cli/src/**/spec/*.lean', 'crates/ac-cli/src/**/spec/lakefile.toml', 'crates/ac-cli/src/**/spec/lakefile.lean', 'crates/ac-cli/src/**/spec/lake-manifest.json') }}
+        path: |
+          crates/ac-cli/src/**/spec/.lake
+          crates/ac-cli/spec/.lake
+        key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('crates/ac-cli/src/**/spec/*.lean', 'crates/ac-cli/src/**/spec/lakefile.toml', 'crates/ac-cli/src/**/spec/lakefile.lean', 'crates/ac-cli/src/**/spec/lake-manifest.json', 'crates/ac-cli/spec/*.lean', 'crates/ac-cli/spec/lakefile.toml') }}
         restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-
     - if: inputs.node == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -53,5 +55,7 @@ runs:
       if: github.event_name == 'push' && inputs.lean == 'true' && steps.lean.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        path: crates/ac-cli/src/**/spec/.lake
+        path: |
+          crates/ac-cli/src/**/spec/.lake
+          crates/ac-cli/spec/.lake
         key: ${{ steps.lean.outputs.cache-primary-key }}

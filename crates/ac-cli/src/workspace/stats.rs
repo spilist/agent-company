@@ -2,6 +2,9 @@
 //! how each of them ended, and how long a waiting task waited for the next worker.
 //!
 //! Definitions, so every number on the company index can be checked against a record:
+//! performance trend is read live from the store's evidence series at request time.
+//! The record lives in `STORE/evidence/perf-series.jsonl`, outside the checkout and
+//! never tracked, so it cannot dirty the work tree or conflict between branches.
 //! a sortie's claim time is `sorties[].recorded_at`; a sortie has no end time of its
 //! own, so its reported time is the latest linked report's `recorded_at` and its
 //! seconds are that minus the claim time. A sortie without any linked report has no
@@ -109,6 +112,9 @@ pub struct Stats {
     pub totals: Totals,
     /// No per-sortie token record exists in the journal; the page shows `기록 없음`.
     pub tokens: Option<String>,
+    /// Live performance trend from STORE/evidence/perf-series.jsonl; None when the
+    /// series is absent or unreadable from project() alone (store show fills it).
+    pub perf: Option<crate::workspace::perf::Perf>,
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
@@ -233,6 +239,7 @@ pub fn project(journal: &Journal) -> Stats {
         tasks,
         gaps,
         tokens: None,
+        perf: None,
     }
 }
 

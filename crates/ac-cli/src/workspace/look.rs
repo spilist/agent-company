@@ -46,6 +46,17 @@ pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
+        if name.to_string_lossy() == "evidence" {
+            // The perf trend must be visible in the disposable capture, but the
+            // whole evidence dir stays uncopied; copy only the series read-only.
+            let series = entry.path().join("perf-series.jsonl");
+            if series.is_file() {
+                let dest = to.join("evidence").join("perf-series.jsonl");
+                fs::create_dir_all(dest.parent().expect("evidence dir"))?;
+                fs::copy(&series, &dest)?;
+            }
+            continue;
+        }
         if UNCOPIED.contains(&name.to_string_lossy().as_ref()) {
             continue;
         }

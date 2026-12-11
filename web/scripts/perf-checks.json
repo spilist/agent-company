@@ -1,0 +1,13 @@
+{
+  "every_seconds": 60,
+  "valid_seconds": 600,
+  "unknown_seconds": 900,
+  "settle_seconds": 300,
+  "checks": [
+    {
+      "subject": "performance trend",
+      "command": ["node", "/ABSOLUTE/PATH/TO/CHECKOUT/web/scripts/perf-trend.mjs", "--check", "--series", "/ABSOLUTE/STORE/evidence/perf-series.jsonl"],
+      "owner": "main"
+    }
+  ]
+}

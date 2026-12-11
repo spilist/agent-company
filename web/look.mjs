@@ -8,6 +8,7 @@
 // Machine-checkable product rules (Standing Decisions: no duplicate information,
 // squares only, numbers carry sources) are evaluated per screen and listed.
 import { chromium } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -158,6 +159,53 @@ async function openScreen(page, screen) {
   await page.evaluate(() => scrollTo(0, 0));
 }
 
+async function perfProbes(page) {
+  const out = { board_open_ms: null, key_ms: null, comment_ms: null };
+  // Board open: root load to whiteboard region visible.
+  try {
+    const start = Date.now();
+    await page.goto(`${origin}${root}`);
+    await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).waitFor({ state: 'visible', timeout: 10_000 });
+    out.board_open_ms = Date.now() - start;
+  } catch { out.board_open_ms = null; }
+  // Key input visible: one keystroke into the composer, measured to value shown.
+  try {
+    const form = page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
+    if (!(await form.isVisible())) {
+      const openButton = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
+      if (await openButton.isVisible()) await openButton.click();
+    }
+    if (await form.isVisible()) {
+      const input = form.getByRole('textbox', { name: 'New post-it', exact: true });
+      const start = Date.now();
+      await input.fill('');
+      await page.keyboard.press('x');
+      await page.waitForFunction(() => [...document.querySelectorAll('input, textarea')].some(el => el.value === 'x'), { timeout: 5_000 });
+      out.key_ms = Date.now() - start;
+    }
+  } catch { out.key_ms = null; }
+  // Comment delivered: nonce comment via API, poll state until nonce appears.
+  try {
+    const nonce = `perf-nonce-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const start = Date.now();
+    const reply = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+    const stateNow = await reply.json();
+    const thread = stateNow.boards?.list?.[0]?.threads?.[0] ?? stateNow.threads?.[0]?.id;
+    if (thread) {
+      await fetch(`${origin}/agent-company/api/comment`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ thread, body: nonce }) });
+      let delivered = false;
+      for (let i = 0; i < 20 && !delivered; i++) {
+        await new Promise(done => setTimeout(done, 250));
+        const next = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+        const json = await next.json();
+        delivered = JSON.stringify(json).includes(nonce);
+      }
+      if (delivered) out.comment_ms = Date.now() - start;
+    }
+  } catch { out.comment_ms = null; }
+  return out;
+}
+
 async function main() {
   await mkdir(outdir, { recursive: true });
   const data = await state();
@@ -189,6 +237,37 @@ async function main() {
     await browser.close();
   }
   const failed = report.screens.flatMap(s => s.rules.filter(r => !r.pass).map(r => `${s.screen} ${s.size}: ${r.rule} (${r.actual})`));
+  // Perf probes on the installed build, hands-free. One probe miss leaves only
+  // that number unknown and never fails the capture.
+  let perf = { board_open_ms: null, key_ms: null, comment_ms: null, source: 'installed-build look' };
+  try {
+    const probeBrowser = await chromium.launch();
+    const context = await probeBrowser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    await page.goto(`${origin}${root}`);
+    await page.getByLabel('Access key', { exact: true }).fill(token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    perf = { ...(await perfProbes(page)), source: 'installed-build look' };
+    await context.close();
+    await probeBrowser.close();
+  } catch { /* perf stays unknown */ }
+  await writeFile(join(outdir, 'perf.json'), JSON.stringify(perf, null, 2));
+  // Fold into the production series when an absolute host path is given.
+  const series = process.env.AC_PERF_SERIES;
+  if (series && series.startsWith('/')) {
+    try {
+      execFileSync('node', [join(process.cwd(), '..', 'scripts', 'perf-trend.mjs'), '--series', series, '--perf-json', join(outdir, 'perf.json')], { encoding: 'utf8', timeout: 35_000 });
+    } catch (error) {
+      const out = String(error.stdout ?? '') + String(error.stderr ?? '');
+      if (out.includes('perf regression:')) {
+        console.log(out.trim());
+      } else if (out.includes('perf collector skipped')) {
+        console.log('perf fold skipped: another writer');
+      } else {
+        console.log(`perf fold skipped: ${out.trim() || error.message}`);
+      }
+    }
+  }
   await writeFile(join(outdir, 'rules.json'), JSON.stringify(report, null, 2));
   const sections = report.screens.map(s => [`## ${s.screen} ${s.size}`, ...s.rules.map(r => `- ${r.pass ? 'pass' : 'FAIL'} ${r.rule}: ${r.actual}`)]);
   await writeFile(join(outdir, 'rules.md'), ['# Look rules', '', ...sections.flat()].join('\n') + '\n');

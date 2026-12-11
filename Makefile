@@ -145,6 +145,24 @@ formal:
 	cd $(DUTY_SPEC_DIR) && lake build
 	cd $(SCHEDULE_SPEC_DIR) && lake build
 
+# Parallel formal: the eight specs all require the shared Translate library,
+# so running them fully parallel races on its build directory. Build the
+# shared library once first, then the eight specs at once.
+formal-parallel: formal-shared-first
+	@set -e; \
+	cd $(SPEC_DIR) && lake build & p1=$$!; \
+	cd $(CONVERSATION_SPEC_DIR) && lake build & p2=$$!; \
+	cd $(ISSUE_SPEC_DIR) && lake build & p3=$$!; \
+	cd $(COMPANY_SPEC_DIR) && lake build & p4=$$!; \
+	cd $(JOURNAL_SPEC_DIR) && lake build & p5=$$!; \
+	cd $(SLOT_SPEC_DIR) && lake build & p6=$$!; \
+	cd $(DUTY_SPEC_DIR) && lake build & p7=$$!; \
+	cd $(SCHEDULE_SPEC_DIR) && lake build & p8=$$!; \
+	for p in $$p1 $$p2 $$p3 $$p4 $$p5 $$p6 $$p7 $$p8; do wait $$p; done
+
+formal-shared-first:
+	cd crates/ac-cli/spec && lake build
+
 generate: formal
 	$(DOCSPEC) generate
 	$(CONVERSATIONSPEC) generate
@@ -230,8 +248,9 @@ test: .tools/lib/tla2tools.jar
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
 verify:
+	@mkdir -p target; printf '{"at":"%s","start_unix":%s}\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$(date +%s)" > target/.perf-verify-start.json
 	@echo "== Doctor =="; time $(MAKE) doctor
-	@echo "== Lean =="; time $(MAKE) formal
+	@echo "== Lean =="; time $(MAKE) formal-parallel
 	@echo "== Hooks and cargo build =="; time $(MAKE) hook-test context-hook-build
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated
@@ -252,3 +271,4 @@ verify:
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural
 	@echo "== Web verification =="; time $(MAKE) web-verify
+	@mkdir -p target; start=$$(python3 -c "import json; print(json.load(open('target/.perf-verify-start.json'))['start_unix'])" 2>/dev/null || echo 0); now=$$(date +%s); wall=$$((now - start)); end=$$(date -u +%Y-%m-%dT%H:%M:%SZ); printf '{"at":"%s","wall_s":%s,"verify_wall_s":%s}\n' "$$end" "$$wall" "$$wall" > target/perf-verify.json; echo "verify wall $${wall}s -> target/perf-verify.json"

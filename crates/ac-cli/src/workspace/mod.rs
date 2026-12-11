@@ -37,6 +37,7 @@ pub mod look;
 mod operations;
 mod owed;
 mod partition;
+mod perf;
 mod promise_generated;
 mod promise_outcomes;
 mod promises;
