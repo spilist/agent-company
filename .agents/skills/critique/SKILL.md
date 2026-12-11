@@ -17,6 +17,14 @@ At the shipment boundary, check the change against that table: a handwritten rul
 Choose perspectives that can provide different evidence, such as intent and first-use behavior versus state ownership and failure ordering.
 Do not use diff size, labels or a universal phase checklist as a substitute for choosing the consequential boundary.
 
+## Evidence-led mode
+
+When the input contains an observed failure, a false-green finding, a repeated symptom or a report, do not debate the repair before the report is verified.
+Use [adversarial-evidence-review](references/adversarial-evidence-review.md):
+preserve each claim's expected behavior and smallest disconfirming stimulus, then type it `reproduced`, `disconfirmed`, `unproven` or `not-applicable`.
+A claim that can be run is run, not read; what cannot be run is not a pass. Only `reproduced` or `disconfirmed` with an observed final-consumer output is evidence; anything else is `unproven`, a non-claim that cannot support approval.
+Stimuli run in a claimed slot with a temporary `HOME` and sandboxed `PATH` (see the reference), by the parent, never by the read-only reviewer; hand reproduced and repeated findings to `debug`.
+
 ## Obtain fresh evidence
 
 Delegate two bounded read-only reviews to separate fresh contexts with the pending artifact and relevant source material.
