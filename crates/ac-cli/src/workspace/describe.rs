@@ -33,7 +33,7 @@ pub fn describe(names: &[&str]) -> Result<Value> {
             "attention": "Use owner, main, commander or none for the frame's attention owner; this does not grant authority.",
             "mission": "For a new interpretation set mission and mission_revision to null. For work, copy the existing mission ID and its latest revisions entry's revision.",
             "session": "Use a registered workspace session ID. Null follows main for new conversations/work; it does not identify a provider UUID.",
-            "readings": "For observe: the reporting identity's whole current set, an array of {subject, level, summary}. level is ok, attention or unknown; subject and summary are one line each and summary may be empty. A subject left out is removed. Readings are listed under conditions in show and inbox, start no turn and grant no authority.",
+            "readings": "For observe: the reporting identity's whole current set, an array of {subject, level, summary}. level is ok, attention or unknown; subject and summary are one line each and summary may be empty. A subject left out is removed. Readings are listed under conditions in show and inbox, start no turn and grant no authority. For retract: an array of subjects to remove from the reporting identity's own set; only those subjects are removed and the rest keep their time and level.",
             "receipts": "Successful interpret/work returns result.object. take/report returns result.key (the sortie/report identity). A receipt is not consumer acceptance.",
             "advanced": "Composite review/adoption objects follow the colocated wiki contract. describe exposes generated command fields and guards, not a complete JSON Schema or a substitute for current authority checks."
         }

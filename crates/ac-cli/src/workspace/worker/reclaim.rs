@@ -63,16 +63,19 @@ fn fresh(endpoint: &str, starter: &Path) -> Result<Value> {
     client::json_call(endpoint, starter, "state", None)
 }
 
+/// The three board subjects that name one worker, by suffix; builders and the sweep share them.
+pub const SUFFIXES: [&str; 3] = [" ownerless change", " exit blocked", " live agent in slot"];
+
 pub fn subject(name: &str) -> String {
-    format!("Worker {name} ownerless change")
+    format!("Worker {name}{}", SUFFIXES[0])
 }
 
 pub fn exit_subject(name: &str) -> String {
-    format!("Worker {name} exit blocked")
+    format!("Worker {name}{}", SUFFIXES[1])
 }
 
 pub fn live_subject(name: &str) -> String {
-    format!("Worker {name} live agent in slot")
+    format!("Worker {name}{}", SUFFIXES[2])
 }
 
 pub fn show_ownerless(
@@ -149,14 +152,16 @@ fn clear(
     if !fresh::has_row(view, acting, &subject) {
         return Ok(());
     }
-    let latest = fresh(endpoint, starter)?;
-    if !fresh::has_row(&latest, acting, &subject) {
-        return Ok(());
-    }
-    let list = readings(&latest, acting, &subject, false, None);
-    publish(endpoint, starter, name, prefix, list)
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tag = format!("{}-{}-{}-{}", prefix, std::process::id(), nanos, seq);
+    let request = json!({"key": format!("{name}-{tag}"), "command": {"operation": "retract", "subjects": [subject]}});
+    client::json_call_timed(endpoint, starter, "commands", Some(&request), 8)?;
+    Ok(())
 }
-
 pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
     let mut bare = reason;
     while let Some(rest) = bare.strip_prefix("overlord: ") {
