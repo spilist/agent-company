@@ -13,11 +13,21 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
         return Ok(());
     };
     let mut db = super::seat::reserved_db(store)?;
-    let last: Option<String> = db
-        .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
-            r.get(0)
-        })
-        .optional()?;
+    let last: Option<String> = match db
+        .query_row(
+            "SELECT value FROM seat_state WHERE key='skip_pending'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?
+    {
+        Some(value) => Some(value),
+        None => db
+            .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
+                r.get(0)
+            })
+            .optional()?,
+    };
     let prev: std::collections::HashMap<String, bool> = last
         .as_deref()
         .map(|s| serde_json::from_str(s).unwrap_or_default())
@@ -50,17 +60,31 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     for name in &want {
         next.entry(name.clone()).or_insert(true);
     }
+    // Stage every saved enabled value before the rename and promote `next`
+    // after, so a failure on either side keeps the values for the retry.
+    let mut staged = next.clone();
+    for (name, prior) in &prev {
+        if !want.contains(name) {
+            staged.insert(name.clone(), *prior);
+        }
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "INSERT INTO seat_state(key,value) VALUES('skip_pending',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [serde_json::to_string(&staged)?],
+    )?;
+    tx.commit()?;
+    if changed {
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_string(&entries)?)?;
+        fs::rename(&tmp, &path)?;
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO seat_state(key,value) VALUES('skip',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         [serde_json::to_string(&next)?],
     )?;
+    tx.execute("DELETE FROM seat_state WHERE key='skip_pending'", [])?;
     tx.commit()?;
-    if !changed {
-        return Ok(());
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string(&entries)?)?;
-    fs::rename(&tmp, &path)?;
     Ok(())
 }

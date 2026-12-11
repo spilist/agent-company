@@ -1,4 +1,10 @@
-use super::{Result, client, generated, resume, seat_settings, seat_skip::apply_skip, start};
+use super::{
+    Result, client, generated, resume,
+    seat_backoff::{seat_backoff_set, seat_cooldown},
+    seat_settings,
+    seat_skip::apply_skip,
+    start,
+};
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -110,7 +116,7 @@ fn read_db(store: &Path) -> Option<Connection> {
     Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
 }
 
-fn read_state(store: &Path, key: &str) -> Option<String> {
+pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
     read_db(store)?
         .query_row("SELECT value FROM seat_state WHERE key=?1", [key], |r| {
             r.get(0)
@@ -129,61 +135,6 @@ fn set_reason(store: &Path, reason: &str) {
         tx.commit()?;
         Ok(())
     })();
-}
-
-fn state_set(store: &Path, key: &str, value: &str) {
-    if let Ok(db) = reserved_db(store) {
-        let _ = db.execute(
-            "INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            rusqlite::params![key, value],
-        );
-    }
-}
-fn state_get(store: &Path, key: &str) -> Option<String> {
-    read_state(store, key)
-}
-
-fn backoff_delay(failures: u64) -> i64 {
-    match failures {
-        1 => 8,
-        2 => 60,
-        3 => 300,
-        _ => 900,
-    }
-}
-
-fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<i64> {
-    let value: Value =
-        serde_json::from_str(state_get(store, &format!("backoff:{task}")).as_deref()?).ok()?;
-    let deadline = value["deadline"].as_i64()?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs() as i64;
-    (value["basis"].as_str() == Some(basis) && deadline > now).then_some(deadline)
-}
-
-fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
-    let key = format!("backoff:{task}");
-    let failures = state_get(store, &key)
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .filter(|value| value["basis"].as_str() == Some(basis))
-        .and_then(|value| value["failures"].as_u64())
-        .unwrap_or(0)
-        .saturating_add(1)
-        .min(4);
-    let deadline = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|since| since.as_secs() as i64 + backoff_delay(failures));
-    if let Some(deadline) = deadline {
-        state_set(
-            store,
-            &key,
-            &serde_json::json!({"basis": basis, "deadline": deadline, "failures": failures})
-                .to_string(),
-        );
-    }
 }
 
 fn resume_preflight(store: &Path, main: &str) -> Option<String> {
@@ -422,12 +373,23 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             Err(error) => return Err(fail(store, "check backoff", error)),
         };
         if !due {
-            set_reason(store, "backoff");
-            reasoned = true;
+            if !reasoned {
+                set_reason(
+                    store,
+                    &resume::backoff_reason(store, task_id, &basis, TRIGGER),
+                );
+                reasoned = true;
+            }
             continue;
         }
-        if seat_cooldown(store, task_id, &basis).is_some() {
-            reasoned = true;
+        if let Some(deadline) = seat_cooldown(store, task_id, &basis) {
+            if !reasoned {
+                set_reason(
+                    store,
+                    &format!("cooldown until {}", resume::until_text(deadline)),
+                );
+                reasoned = true;
+            }
             continue;
         }
         let reserved = match resume::reserve(
@@ -442,8 +404,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             Err(error) => return Err(fail(store, "reserve a name", error)),
         };
         let Some(name) = reserved else {
-            set_reason(store, "exhausted");
-            reasoned = true;
+            if !reasoned {
+                set_reason(store, "exhausted");
+                reasoned = true;
+            }
             continue;
         };
         match start(
@@ -461,7 +425,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         ) {
             Ok(_) => {
                 set_reason(store, &format!("starting {task_id}"));
-                break;
+                return Ok(Some(Duration::from_secs(2)));
             }
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {

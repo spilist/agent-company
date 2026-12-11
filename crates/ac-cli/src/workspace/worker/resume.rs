@@ -1,7 +1,7 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, client, generated, pass, start, sweep};
 use crate::{slots, storage};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
     fs,
@@ -65,6 +65,37 @@ pub(crate) fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Resu
             u64::try_from(deadline)?,
         ))
     })
+}
+
+pub(crate) fn due_deadline(
+    store: &Path,
+    task: &str,
+    report: &str,
+    trigger: &str,
+) -> Result<Option<i64>> {
+    let db = attempts_db(store)?;
+    let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+    match row {
+        Some((deadline, now)) if deadline > now => Ok(Some(deadline)),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) fn until_text(deadline: i64) -> String {
+    Connection::open_in_memory()
+        .and_then(|db| {
+            db.query_row("SELECT datetime(?1,'unixepoch')", [deadline], |r| {
+                r.get::<_, String>(0)
+            })
+        })
+        .unwrap_or_else(|_| deadline.to_string())
+}
+
+pub(crate) fn backoff_reason(store: &Path, task: &str, report: &str, trigger: &str) -> String {
+    match due_deadline(store, task, report, trigger) {
+        Ok(Some(deadline)) => format!("backoff until {}", until_text(deadline)),
+        _ => "backoff".to_owned(),
+    }
 }
 
 /// Only a definite failure with no held slot can refund the reservation. Record a bounded
@@ -355,5 +386,34 @@ mod tests {
             reserve(dir.path(), task, "report", "new-message", 1, &sessions).unwrap(),
             Some(format!("{prefix}12"))
         );
+    }
+
+    #[test]
+    fn backoff_reason_names_the_deadline_and_until_text_renders_utc() {
+        assert_eq!(until_text(0), "1970-01-01 00:00:00");
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            backoff_reason(dir.path(), "sample-task", "report", "message"),
+            "backoff"
+        );
+        assert!(
+            due_deadline(dir.path(), "sample-task", "report", "message")
+                .unwrap()
+                .is_none()
+        );
+        let prefix = prefix("sample-task");
+        let sessions = json!([{"id": format!("{prefix}9")}]);
+        let name = reserve(dir.path(), "sample-task", "report", "message", 1, &sessions)
+            .unwrap()
+            .unwrap();
+        failed_before_window(dir.path(), "sample-task", "report", "message", &name).unwrap();
+        assert!(!due(dir.path(), "sample-task", "report", "message").unwrap());
+        assert!(
+            due_deadline(dir.path(), "sample-task", "report", "message")
+                .unwrap()
+                .is_some()
+        );
+        let reason = backoff_reason(dir.path(), "sample-task", "report", "message");
+        assert!(reason.starts_with("backoff until "), "{reason}");
     }
 }
