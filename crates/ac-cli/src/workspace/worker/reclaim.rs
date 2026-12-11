@@ -1,3 +1,4 @@
+pub use super::exit_summary::exit_summary;
 use super::{Result, client, fresh, slots};
 use serde_json::{Value, json};
 use std::path::Path as StdPath;
@@ -66,6 +67,41 @@ fn fresh(endpoint: &str, starter: &Path) -> Result<Value> {
 /// The three board subjects that name one worker, by suffix; builders and the sweep share them.
 pub const SUFFIXES: [&str; 3] = [" ownerless change", " exit blocked", " live agent in slot"];
 
+/// The claim stamp on a worker board row's summary. A row is only ours when
+/// its summary ends with ` claim:{inventory}:{slot}.{generation}` for the
+/// exact slot claim that emitted it; the sweep compares that stamp.
+pub fn stamp(inventory: &str, token: &str) -> String {
+    format!(" claim:{inventory}:{token}")
+}
+
+/// The summary as it stands on the board: the stamp at the end, the base
+/// counted to fit the 300-character limit. Without a stamp the summary is
+/// the bare text, which the sweep then never retracts.
+fn fit(summary: &str, stamp: Option<&str>) -> String {
+    let Some(stamp) = stamp else {
+        return summary.to_owned();
+    };
+    let keep = 300usize.saturating_sub(stamp.chars().count());
+    let mut base: String = summary.chars().take(keep).collect();
+    base.push_str(stamp);
+    base
+}
+
+/// The trailing stamp of a summary, if any: `(inventory, slot, generation)`.
+/// Only the exact trailing suffix counts, so marker-like text inside a
+/// changed file's path never proves the row's claim.
+pub fn stamped(summary: &str) -> Option<(String, usize, u64)> {
+    let rest = summary.rsplit_once(" claim:").map(|(_, tail)| tail)?;
+    let (inventory, token) = rest.split_once(':')?;
+    let (slot, generation) = token.split_once('.')?;
+    let slot: usize = slot.parse().ok()?;
+    let generation: u64 = generation.parse().ok()?;
+    if slot == 0 || inventory.is_empty() {
+        return None;
+    }
+    Some((inventory.to_owned(), slot, generation))
+}
+
 pub fn subject(name: &str) -> String {
     format!("Worker {name}{}", SUFFIXES[0])
 }
@@ -78,6 +114,7 @@ pub fn live_subject(name: &str) -> String {
     format!("Worker {name}{}", SUFFIXES[2])
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_ownerless(
     endpoint: &str,
     starter: &Path,
@@ -85,6 +122,7 @@ pub fn show_ownerless(
     acting: Option<&str>,
     view: &Value,
     tree: &Path,
+    token: &str,
 ) -> Result<()> {
     let changes = slots::uncommitted(tree)?;
     let first = changes.lines().next().unwrap_or("").trim();
@@ -98,6 +136,7 @@ pub fn show_ownerless(
         subject(name),
         "ownerless",
         summary,
+        token,
     )
 }
 
@@ -129,7 +168,14 @@ fn show(
     subject: String,
     prefix: &str,
     summary: String,
+    token: &str,
 ) -> Result<()> {
+    let inventory = slots::inventory()?;
+    let row_stamp = inventory
+        .as_deref()
+        .filter(|_| !token.is_empty())
+        .map(|inventory| stamp(inventory, token));
+    let summary = fit(&summary, row_stamp.as_deref());
     if fresh::fresh_row(view, acting, &subject, &summary) {
         return Ok(());
     }
@@ -162,55 +208,8 @@ fn clear(
     client::json_call_timed(endpoint, starter, "commands", Some(&request), 8)?;
     Ok(())
 }
-pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
-    let mut bare = reason;
-    while let Some(rest) = bare.strip_prefix("overlord: ") {
-        bare = rest;
-    }
-    let shown: String = reason.chars().take(60).collect();
-    let action = match bare {
-        "pane does not run an agent" => {
-            "Ask the pane owner to close the pane or confirm session registration.".to_owned()
-        }
-        "agent state is unknown" => format!(
-            "Wait for overlord to report the state of pane {pane}, then run ac worker pass."
-        ),
-        "agent state is a guess" => format!(
-            "Wait for overlord to report the exact state of pane {pane}, then run ac worker pass."
-        ),
-        "agent is not idle" => {
-            format!("Wait for the agent in pane {pane} to be idle, then run ac worker pass.")
-        }
-        "agent waits for an answer" => {
-            format!("Answer the question in pane {pane}, then run ac worker pass.")
-        }
-        "agent input is not clear" => format!(
-            "Input in pane {pane} is not confirmed empty. Ask the pane owner to check, then run ac worker pass."
-        ),
-        "agent does not report whether its input is clear" => format!(
-            "Check the input in pane {pane} and ask the pane owner whether it holds a draft, then run ac worker pass."
-        ),
-        "pane is in a tmux mode" => {
-            format!("Exit tmux mode in pane {pane}, then run ac worker pass.")
-        }
-        "pane does not run the expected session" => format!(
-            "Ask the pane owner to check that pane {pane} runs this session, then run ac worker pass."
-        ),
-        "exit not typed" => {
-            format!("Ask the pane owner to close pane {pane} or confirm session registration.")
-        }
-        _ => format!(
-            "Ask the pane owner to check pane {pane} ({shown}), then run ac worker pass. Do not type into the pane."
-        ),
-    };
-    let summary = format!("Worker {name} exit blocked in pane {pane}: {shown}. {action}");
-    if summary.chars().count() <= 300 {
-        summary
-    } else {
-        summary.chars().take(300).collect()
-    }
-}
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_exit_blocked(
     endpoint: &str,
     starter: &Path,
@@ -219,6 +218,7 @@ pub fn show_exit_blocked(
     view: &Value,
     pane: &str,
     reason: &str,
+    token: &str,
 ) -> Result<()> {
     let summary = exit_summary(name, pane, reason);
     show(
@@ -230,6 +230,7 @@ pub fn show_exit_blocked(
         exit_subject(name),
         "exit-blocked",
         summary,
+        token,
     )
 }
 
@@ -251,6 +252,7 @@ pub fn clear_exit_blocked(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn show_live_agent(
     endpoint: &str,
     starter: &Path,
@@ -259,6 +261,7 @@ pub fn show_live_agent(
     view: &Value,
     pane: &str,
     agent: &str,
+    token: &str,
 ) -> Result<()> {
     let summary = format!(
         "Worker {name} live agent in slot: pane {pane} still runs {agent}. Ask the pane owner to finish or exit, then run ac worker pass."
@@ -272,6 +275,7 @@ pub fn show_live_agent(
         live_subject(name),
         "live-agent",
         summary,
+        token,
     )
 }
 
@@ -364,6 +368,7 @@ pub(super) fn record_exit_refusal(
     view: &Value,
     pane: &str,
     reason: &str,
+    token: &str,
 ) -> bool {
     let counter_file = files.join("exit-refusals");
     let previous: Value = fs::read_to_string(&counter_file)
@@ -382,7 +387,7 @@ pub(super) fn record_exit_refusal(
         serde_json::to_string(&json!({"reason": reason, "count": count})).unwrap_or_default(),
     );
     if count >= 3 {
-        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason);
+        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
         return true;
     }
     false
@@ -430,71 +435,21 @@ pub(super) fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::exit_summary;
-
-    fn shown(reason: &str) -> String {
-        exit_summary("w5", "%5", reason)
-    }
-
     #[test]
-    fn each_reason_names_the_pane_and_its_action() {
-        let cases = [
-            (
-                "overlord: agent input is not clear",
-                "Input in pane %5 is not confirmed empty",
-            ),
-            (
-                "overlord: agent waits for an answer",
-                "Answer the question in pane %5",
-            ),
-            (
-                "overlord: agent is not idle",
-                "Wait for the agent in pane %5 to be idle",
-            ),
-            (
-                "overlord: agent state is unknown",
-                "Wait for overlord to report the state of pane %5",
-            ),
-            (
-                "overlord: agent state is a guess",
-                "Wait for overlord to report the exact state of pane %5",
-            ),
-            (
-                "overlord: agent does not report whether its input is clear",
-                "ask the pane owner whether it holds a draft",
-            ),
-            (
-                "overlord: pane is in a tmux mode",
-                "Exit tmux mode in pane %5",
-            ),
-            (
-                "overlord: pane does not run the expected session",
-                "Ask the pane owner to check that pane %5 runs this session",
-            ),
-            (
-                "overlord: pane does not run an agent",
-                "Ask the pane owner to close the pane or confirm session registration",
-            ),
-            (
-                "exit not typed",
-                "Ask the pane owner to close pane %5 or confirm session registration",
-            ),
-        ];
-        for (reason, action) in cases {
-            let summary = shown(reason);
-            assert!(summary.contains("%5"), "{reason}: {summary}");
-            assert!(summary.contains(action), "{reason}: {summary}");
-            assert!(summary.chars().count() <= 300, "{reason}: {summary}");
-        }
-    }
-
-    #[test]
-    fn a_new_reason_falls_back_and_a_long_one_is_truncated() {
-        let summary = shown("overlord: some new tmux failure");
-        assert!(summary.contains("%5"));
-        assert!(summary.contains("Ask the pane owner to check pane %5"));
-        assert!(summary.contains("Do not type into the pane"));
-        let long = shown(&format!("overlord: {}", "x".repeat(500)));
-        assert!(long.chars().count() <= 300, "{}", long.chars().count());
+    fn the_stamp_round_trips_and_fit_stays_at_300() {
+        use super::{fit, stamp, stamped};
+        assert_eq!(stamp("ab12", "2.7"), " claim:ab12:2.7");
+        assert_eq!(
+            stamped("blocked claim:ab12:2.7"),
+            Some(("ab12".to_owned(), 2, 7))
+        );
+        assert_eq!(stamped("blocked"), None);
+        let long = "x".repeat(400);
+        let fitted = fit(&long, Some(" claim:ab12:2.7"));
+        assert_eq!(fitted.chars().count(), 300, "{fitted}");
+        assert_eq!(stamped(&fitted), Some(("ab12".to_owned(), 2, 7)));
+        // Marker-like text inside the base never counts as the stamp.
+        assert_eq!(stamped("left behind claim:ab12:2.7 later"), None);
+        assert_eq!(fit("plain", None), "plain");
     }
 }

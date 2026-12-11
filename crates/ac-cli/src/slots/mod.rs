@@ -54,11 +54,10 @@ struct Slot {
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
-    /// Owners this inventory has recorded as claimed. A sweep only retracts
-    /// board rows for names shown here, so a readable but unrelated inventory
-    /// can never retract another root's live worker.
+    /// This inventory's identity, stamped on every worker board row. One
+    /// random value per slot root; `None` is a legacy file.
     #[serde(default)]
-    seen: Vec<String>,
+    inventory: Option<String>,
 }
 
 fn root() -> Result<PathBuf> {
@@ -147,6 +146,12 @@ fn save(root: &Path, state: &State) -> Result<()> {
     fs::rename(staged, root.join("state.json"))?;
     Ok(())
 }
+fn new_inventory() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "Cannot make a slot inventory identity")?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     fs::create_dir_all(root)?;
     let lock = fs::File::create(root.join("lock"))?;
@@ -166,9 +171,13 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     if state.slots.len() < count {
         state.slots.resize_with(count, Slot::default);
     }
-    let result = act(&mut state)?;
+    // One inventory identity per slot root, fixed at the first write.
+    if state.inventory.is_none() {
+        state.inventory = Some(new_inventory()?);
+    }
+    let result = act(&mut state);
     save(root, &state)?;
-    Ok(result)
+    result
 }
 
 pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
@@ -290,9 +299,6 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         slot.holder = Some(Holder {
             owner: owner.into(),
         });
-        if !state.seen.iter().any(|name| name == owner) {
-            state.seen.push(owner.to_owned());
-        }
         Ok(json!({
             "slot": number,
             "token": format!("{number}.{}", slot.generation),
@@ -391,17 +397,28 @@ pub(crate) fn held_owners() -> Result<Vec<String>> {
         .collect())
 }
 
-/// One read of the inventory: the owners it has recorded as claimed and the
-/// owners currently holding. A sweep retracts only recorded names that no
-/// longer hold, so one inventory never retracts another inventory's worker.
-pub(crate) fn owners() -> Result<(Vec<String>, Vec<String>)> {
+/// The inventory identity stamped on rows emitted from this root.
+pub(crate) fn inventory() -> Result<Option<String>> {
+    Ok(read_state()?.inventory)
+}
+
+/// One slot as a sweep sees it: number, generation and holder.
+pub(crate) struct SlotSnapshot {
+    pub number: usize,
+    pub generation: u64,
+    pub holder: Option<String>,
+}
+
+/// One read of the inventory: identity plus slots, for the sweep.
+pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
     let state = read_state()?;
-    let held = state
-        .slots
-        .iter()
-        .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
-        .collect();
-    Ok((state.seen, held))
+    let map = |(index, slot): (usize, &Slot)| SlotSnapshot {
+        number: index + 1,
+        generation: slot.generation,
+        holder: slot.holder.as_ref().map(|h| h.owner.clone()),
+    };
+    let slots = state.slots.iter().enumerate().map(map).collect();
+    Ok((state.inventory, slots))
 }
 
 pub(crate) fn list() -> Result<Value> {

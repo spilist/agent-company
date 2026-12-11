@@ -77,6 +77,30 @@ fn release_slot(root: &std::path::Path, name: &str) -> std::process::Output {
     slot_output(root, &["release", token.as_str()])
 }
 
+fn marker_for(root: &std::path::Path, token: &str) -> String {
+    super::worker_roots_test::marker_for(root.join("slots").as_path(), token)
+}
+
+fn poisoned() -> (u16, Arc<AtomicUsize>, Arc<AtomicBool>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (seen, stopped) = (hits.clone(), stop.clone());
+    std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        while !stopped.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok(_) => {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+    });
+    (port, hits, stop)
+}
+
 fn poison_record(root: &std::path::Path, w: &Workspace, port: u16) {
     let record_path = root.join("slots/1/tree/.worker/worker.json");
     let mut record: Value =
@@ -101,14 +125,16 @@ fn start_live(w: &Workspace, stand: &Overlord, root: &std::path::Path, name: &st
     assert!(slot_token(root, name).contains('.'));
 }
 
-fn seed_rows(w: &Workspace) {
+fn seed_rows(w: &Workspace, root: &std::path::Path) {
+    let m5 = marker_for(root, slot_token(root, "w5").as_str());
+    let m6 = marker_for(root, slot_token(root, "w6").as_str());
     w.apply(
         "rows",
         STARTER,
         json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":"left behind"},
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":"blocked"},
-            {"subject":"Worker w6 ownerless change","level":"attention","summary":"sibling"},
+            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("left behind{m5}")},
+            {"subject":"Worker w5 exit blocked","level":"attention","summary":format!("blocked{m5}")},
+            {"subject":"Worker w6 ownerless change","level":"attention","summary":format!("sibling{m6}")},
             {"subject":"Heartbeat","level":"attention","summary":"kept"}
         ]}),
     );
@@ -223,23 +249,7 @@ fn live_pass_ignores_poisoned_record() {
     let (w, _stand, root) = fixture();
     project(&w, &root);
     start_live(&w, &_stand, &root, "w5", 1);
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let stop = Arc::new(AtomicBool::new(false));
-    let seen = hits.clone();
-    let stopped = stop.clone();
-    std::thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
-        while !stopped.load(Ordering::SeqCst) {
-            match listener.accept() {
-                Ok(_) => {
-                    seen.fetch_add(1, Ordering::SeqCst);
-                }
-                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
-            }
-        }
-    });
+    let (port, hits, stop) = poisoned();
     poison_record(&root, &w, port);
     let _ = pass_raw(&w, "w5");
     stop.store(true, Ordering::SeqCst);
@@ -287,7 +297,7 @@ fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
     project(&w, &root);
     start_live(&w, &_stand, &root, "w5", 1);
     let _w6 = claim_slot(&root, "w6");
-    seed_rows(&w);
+    seed_rows(&w, &root);
     assert!(
         has(&w, STARTER, "Worker w5 ownerless change")
             && has(&w, STARTER, "Worker w6 ownerless change")
@@ -302,23 +312,7 @@ fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
 
     // Hand-close: pane gone, slot released by hand. Even a poisoned worker record pointing
     // the slot tree elsewhere sees nothing, because release does no network.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let stop = Arc::new(AtomicBool::new(false));
-    let seen = hits.clone();
-    let stopped = stop.clone();
-    std::thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
-        while !stopped.load(Ordering::SeqCst) {
-            match listener.accept() {
-                Ok(_) => {
-                    seen.fetch_add(1, Ordering::SeqCst);
-                }
-                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
-            }
-        }
-    });
+    let (port, hits, stop) = poisoned();
     poison_record(&root, &w, port);
     _stand.set(vec![]);
     let released = release_slot(&root, "w5");
@@ -368,13 +362,14 @@ fn late_stale_observe_is_cleared_by_following_sweep() {
     let (w, _stand, root) = fixture();
     project(&w, &root);
     claim_slot(&root, "w6");
-    claim_slot(&root, "w5");
+    let w5_token = claim_slot(&root, "w5");
+    let mark = marker_for(&root, w5_token.as_str());
     assert!(release_slot(&root, "w5").status.success());
     w.apply(
         "rows",
         STARTER,
         json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":"stale show"}
+            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("stale show{mark}")}
         ]}),
     );
     let _ = pass_raw(&w, "w6");
@@ -384,7 +379,7 @@ fn late_stale_observe_is_cleared_by_following_sweep() {
         "late",
         STARTER,
         json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":"stale show"}
+            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("stale show{mark}")}
         ]}),
     );
     assert!(has(&w, STARTER, "Worker w5 ownerless change"));
@@ -400,11 +395,12 @@ fn reused_slot_worker_record_survives_old_pass() {
     let (w, _stand, root) = fixture();
     project(&w, &root);
     start_live(&w, &_stand, &root, "w5", 1);
+    let mark = marker_for(&root, slot_token(&root, "w5").as_str());
     w.apply(
         "rows",
         STARTER,
         json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":"blocked"}
+            {"subject":"Worker w5 exit blocked","level":"attention","summary":format!("blocked{mark}")}
         ]}),
     );
     let released = release_slot(&root, "w5");
@@ -437,7 +433,7 @@ fn idle_tick_with_zero_holders_still_retracts_via_server_timer() {
     let (mut w, _stand, root) = fixture();
     project(&w, &root);
     claim_slot(&root, "w5");
-    seed_rows(&w);
+    seed_rows(&w, &root);
     assert!(has(&w, STARTER, "Worker w5 ownerless change"));
     let released = release_slot(&root, "w5");
     assert!(released.status.success());
@@ -472,7 +468,7 @@ fn missing_slot_inventory_never_retracts_verified_empty_does() {
     let (mut w, _stand, root) = fixture();
     project(&w, &root);
     claim_slot(&root, "w5");
-    seed_rows(&w);
+    seed_rows(&w, &root);
     assert!(has(&w, STARTER, "Worker w5 ownerless change"));
     assert!(release_slot(&root, "w5").status.success());
     w.apply(

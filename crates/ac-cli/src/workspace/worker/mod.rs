@@ -58,6 +58,7 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
