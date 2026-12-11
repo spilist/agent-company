@@ -11,6 +11,6 @@ export function inputStatus(data: Workspace, thread: Thread, messageId?: string 
   return { message, label: state === 'seen' ? `${inputLabels.seen} ${actorName(data, thread.session)}` : state === 'waiting' && receiver ? waiting(receiver) : state === 'sent' ? sent(attempt, inputLabels.sent) : inputLabels[state] };
 }
 
-export const sent = (attempt: DeliveryAttempt | undefined, label: string) => attempt?.hook ? `${handed} ${new Date(attempt.sent_at).toLocaleString()}` : waiting({ label, detail: attempt?.problem ?? '' });
+export const sent = (attempt: DeliveryAttempt | undefined, label: string) => attempt?.hook ? `${handed} ${new Date(attempt.sent_at).toLocaleString()}` : attempt?.problem?.startsWith('Not delivered: ') ? attempt.problem : waiting({ label, detail: attempt?.problem ?? '' });
 export const waiting = (receiver: { label: string; detail: string }) => receiver.detail ? `${receiver.label} · ${receiver.detail}` : receiver.label;
 export const written = inputLabels[inputState(false, false, false, false, false)];

@@ -33,6 +33,11 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await check('Delivered; not yet seen · overlord answered 500');
     await pane.getByText('Delivery', { exact: true }).click();
     await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivered; not seen · overlord answered 500 attempt');
+    attempt.problem = 'Not delivered: the refusal could not be taken back (database is locked)';
+    await check('Not delivered: the refusal could not be taken back (database is locked)');
+    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Not delivered: the refusal could not be taken back (database is locked) attempt');
+    const status = (await note.getByLabel('Latest input delivery').textContent()) ?? '';
+    expect(status.trim()).toBe('Latest message: Not delivered: the refusal could not be taken back (database is locked)');
     attempt.seen_at = new Date().toISOString();
     await check('Seen by fixture-codex');
     observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
