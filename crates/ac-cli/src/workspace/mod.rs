@@ -64,6 +64,7 @@ mod threads;
 #[cfg(unix)]
 mod types;
 mod upgrade;
+mod verdict_delivery;
 mod watch;
 mod wiki;
 mod wip;

@@ -5,12 +5,14 @@ export interface TaskRevision {
   revision: number; mission_revision: number; title: string; requirements: string;
   consumer: string; authority: string; reason: string; actor: string; recorded_at: string;
 }
+export interface Gate { status: 'pass' | 'fail' | 'not_run'; observation: string }
 export interface Report {
   id: string; sortie: string; basis: Basis; actor: string;
   outcome: 'delivered' | 'waiting' | 'uncertain'; summary: string;
   resume_when: string | null; evidence: Evidence[]; recorded_at: string;
   /** The commit the report was made at, when the worker recorded one. */
   commit: string | null;
+  gate?: Gate | null;
 }
 export interface Assessment {
   id: string; report: string; basis: Basis; consumer: string; verdict: 'accept' | 'reject';

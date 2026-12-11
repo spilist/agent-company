@@ -199,3 +199,20 @@ fn question_cap_keeps_oldest_and_shows_tailnet() {
     ));
     assert!(all.contains("... 2 more"));
 }
+
+#[test]
+fn gate_line_counts_pass_fail_not_run_and_absent() {
+    let mut view = fixture();
+    view["journal"]["tasks"] = json!([
+        {"id": "task1", "state": {"phase": "reported"}, "reports": [
+            {"id": "r1", "gate": {"status": "pass", "observation": "make verify passed"}},
+            {"id": "r2", "gate": {"status": "fail", "observation": "make verify failed"}}
+        ]},
+        {"id": "task2", "state": {"phase": "reported"}, "reports": [
+            {"id": "r3", "gate": {"status": "not_run", "observation": "make verify not_run because build tools are absent"}},
+            {"id": "r4", "gate": null}
+        ]}
+    ]);
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("gate pass 1 fail 1 not_run 1 absent 1"));
+}

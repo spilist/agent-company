@@ -8,7 +8,9 @@ pub(crate) mod types;
 pub(crate) use operations::evidence;
 use std::{fs, io::Write, path::Path};
 pub use store::{apply, show};
-pub use types::{Command, Evidence, Expected, Journal, Receipt, Request, Source, Verdict};
+pub use types::{
+    Command, Evidence, Expected, Gate, GateStatus, Journal, Receipt, Request, Source, Verdict,
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

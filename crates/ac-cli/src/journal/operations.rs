@@ -123,6 +123,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 resume_when: None,
                 evidence: evidence.clone(),
                 commit: commit.clone(),
+                gate: None,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -152,6 +153,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 resume_when: Some(resume_when.clone()),
                 evidence: vec![],
                 commit: commit.clone(),
+                gate: None,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

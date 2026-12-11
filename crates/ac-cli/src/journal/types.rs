@@ -141,7 +141,7 @@ pub struct MissionRevision {
     pub amended: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Task {
     pub id: String,
     pub mission: String,
@@ -170,7 +170,7 @@ pub struct TaskRevision {
     pub recorded_at: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Sortie {
     pub id: String,
     pub owner: String,
@@ -178,7 +178,21 @@ pub struct Sortie {
     pub recorded_at: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GateStatus {
+    Pass,
+    Fail,
+    NotRun,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Gate {
+    pub status: GateStatus,
+    pub observation: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Report {
     pub id: String,
     pub sortie: String,
@@ -190,6 +204,8 @@ pub struct Report {
     pub evidence: Vec<Evidence>,
     #[serde(default)]
     pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<Gate>,
     pub recorded_at: String,
 }
 
@@ -201,7 +217,7 @@ pub enum Outcome {
     Uncertain,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Assessment {
     pub id: String,
     pub report: String,

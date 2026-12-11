@@ -130,6 +130,35 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = super::amendments::later(&tx, &revision.source)?;
     }
+    let mut gates: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    if let Ok(mut stmt) = tx.prepare("SELECT report,status,observation FROM workspace_report_gates")
+        && let Ok(rows) = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+    {
+        for row in rows.flatten() {
+            gates.insert(row.0, (row.1, row.2));
+        }
+    }
+    for task in &mut journal.tasks {
+        for report in &mut task.reports {
+            if let Some((status, observation)) = gates.get(&report.id) {
+                report.gate = Some(journal::Gate {
+                    status: match status.as_str() {
+                        "pass" => journal::GateStatus::Pass,
+                        "fail" => journal::GateStatus::Fail,
+                        _ => journal::GateStatus::NotRun,
+                    },
+                    observation: observation.clone(),
+                });
+            }
+        }
+    }
     let sessions = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
