@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, amendments, images, store, threads},
+    workspace::{Result, images, store, threads},
 };
 use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
@@ -18,6 +18,7 @@ const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_a
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND not_own(c.actor, ?2) AND selected(COALESCE((SELECT session=?2 FROM workspace_threads WHERE id=c.thread),0), EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2 WHERE a.id=c.id AND EXISTS(SELECT 1 FROM workspace_requests b JOIN workspace_commissions former ON former.id=json_extract(b.request,'$.command.commission') AND former.role='main' WHERE json_extract(b.request,'$.command.operation')='bind' AND json_extract(b.request,'$.command.session')=json_extract(q.document,'$.actor') AND b.sequence=(SELECT MAX(b2.sequence) FROM workspace_requests b2 WHERE json_extract(b2.request,'$.command.operation')='bind' AND json_extract(b2.request,'$.command.commission')=former.id AND b2.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)) AND NOT EXISTS(SELECT 1 FROM workspace_requests revoked WHERE json_extract(revoked.request,'$.command.operation')='revoke_commission' AND json_extract(revoked.request,'$.command.commission')=former.id AND revoked.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)))), EXISTS(SELECT 1 FROM workspace_returns x JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2 WHERE x.thread=c.thread AND c.sequence<=x.through_sequence AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id)))) AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+mod undo;
 
 struct Waiting {
     hold: u64,
@@ -302,31 +303,6 @@ pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>
     Ok(held.map(u64::try_from).transpose()?)
 }
 
-fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
-    let tx = db.transaction()?;
-    let refused: Delivery = journal::store::load(
-        &tx,
-        "SELECT document FROM workspace_deliveries WHERE id=?1",
-        id,
-    )?;
-    for message in &refused.messages {
-        let gave = amendments::version(&tx, &message.id, &message.digest)?;
-        let now = held(&tx, session, &message.id)?;
-        match generated::restored(now, gave, message.corrects) {
-            Some(holds) => tx.execute(
-                "UPDATE workspace_acknowledgements SET amendment=?3 WHERE session=?1 AND comment=?2",
-                params![session, message.id, i64::try_from(holds)?],
-            )?,
-            None => tx.execute(
-                "DELETE FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
-                params![session, message.id],
-            )?,
-        };
-    }
-    tx.execute("DELETE FROM workspace_deliveries WHERE id=?1", [id])?;
-    Ok(tx.commit()?)
-}
-
 fn note(db: &Connection, session: &str, receiver: Receiver, detail: String) -> Result<()> {
     let previous: Vec<Observation> = journal::store::query(
         db,
@@ -563,10 +539,20 @@ fn serve(
             &text,
         ) {
             Ok(None) => {}
-            Ok(Some(refusal)) => {
-                undo(db, &session.id, &id)?;
-                detail = refusal;
-            }
+            Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
+                Ok(()) => {
+                    detail = refusal;
+                }
+                Err(error) => {
+                    eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
+                    if let Err(record) = db.execute(
+                        "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",
+                        params![id, undo::undo_failed_problem(&error)],
+                    ) {
+                        eprintln!("ac: the failed take-back of {id} was not recorded: {record:#}");
+                    }
+                }
+            },
             Err(error) => {
                 db.execute(
                     "UPDATE workspace_deliveries SET problem=?2 WHERE id=?1",

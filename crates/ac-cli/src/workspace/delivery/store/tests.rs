@@ -1,3 +1,4 @@
+use super::undo::undo_failed_problem;
 use super::{Attempt, Delivery, Unread, WATCHED, unseen};
 use rusqlite::Connection;
 use serde_json::json;
@@ -55,6 +56,19 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
         "UPDATE workspace_deliveries SET document=json_set(document,'$.hook',json('true'))";
     db.execute(handed, []).unwrap();
     assert_eq!(watched(), 0, "a handed attempt is not watched");
+}
+
+#[test]
+fn an_undone_refusal_is_worded_not_delivered_without_a_delivered_prefix() {
+    let problem = undo_failed_problem("database is locked");
+    assert!(
+        problem.starts_with("Not delivered: "),
+        "words stay outside Delivered"
+    );
+    assert_eq!(
+        problem,
+        "Not delivered: the refusal could not be taken back (database is locked)"
+    );
 }
 
 #[test]
