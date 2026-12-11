@@ -348,6 +348,41 @@ pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
     (count && last) && digest
 }
 
+/// Slim tool receipt: bounded registration without report fences.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn tool_observation_allowed(current_main: bool, bound: bool, valid: bool, room: bool) -> bool {
+    ((current_main && bound) && valid) && room
+}
+
+/// Replay must keep payload and stay open.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn tool_observation_replay_allowed(same_payload: bool, is_open: bool) -> bool {
+    same_payload && is_open
+}
+
+/// Claim needs a live open invocation bound to the main.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn tool_claim_allowed(live: bool, is_open: bool, current_main: bool, bound: bool, unbound: bool, room: bool) -> bool {
+    ((((live && is_open) && current_main) && bound) && unbound) && room
+}
+
+/// Source access: commander, main, assignee or consumer.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn tool_source_access(commander: bool, main: bool, assignee: bool, consumer: bool) -> bool {
+    ((commander || main) || assignee) || consumer
+}
+
+/// Full access is commander or main only.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn tool_source_full_access(commander: bool, main: bool) -> bool {
+    commander || main
+}
+
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
 /// readable address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -643,6 +678,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "tool_observation_allowed" => tool_observation_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "tool_observation_replay_allowed" => tool_observation_replay_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "tool_claim_allowed" => tool_claim_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "tool_source_access" => tool_source_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "tool_source_full_access" => tool_source_full_access(Case::read(&args[0]), Case::read(&args[1])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })

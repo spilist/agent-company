@@ -1,5 +1,6 @@
 pub mod account;
 mod claude;
+pub mod claude_lineage;
 mod codex;
 mod trust;
 

@@ -373,7 +373,29 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
                 ));
             }
+            // Fail-open tool receipt: register Bash and carry token when controller reachable.
+            if event["tool_name"] == "Bash" {
+                if let Some(transcript) = hook.transcript.as_deref() {
+                    // Best effort: unreachable stays unknown, never deny.
+                    let credential_path = Path::new(credential);
+                    if let Some(out) =
+                        crate::workspace::tool_hook::try_register(endpoint, credential_path, &hook.session, transcript, event)
+                    {
+                        return Some(out);
+                    }
+                    // Try close is not needed pre-tool; fail-open leaves no token.
+                }
+            }
             return Some(String::new());
+        }
+        if hook.moment == ac_agents::Moment::Boundary {
+            // Best-effort close after the tool completes; fail-open never blocks.
+            // Boundary is PostToolBatch in this agent, i.e. after a tool batch.
+            if event["tool_name"] == "Bash" || event.get("tool_use_id").is_some() {
+                let credential_path = Path::new(credential);
+                crate::workspace::tool_hook::try_close(endpoint, credential_path, &hook.session, event);
+            }
+            // Fall through to hook-claims handling for message delivery.
         }
         let (http, url, key) =
             client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;

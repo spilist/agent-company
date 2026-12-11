@@ -430,6 +430,29 @@ def historicalSourceKnown (count last digest : Bool) : Bool := count && last && 
 theorem historical_source_wrong_digest_unknown (count last : Bool) :
     historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
 
+/-- Slim tool receipt: bounded registration without report fences. -/
+def toolObservationAllowed (currentMain bound valid room : Bool) : Bool :=
+  currentMain && bound && valid && room
+
+/-- Replay must keep payload and stay open. -/
+def toolObservationReplayAllowed (samePayload isOpen : Bool) : Bool := samePayload && isOpen
+
+/-- Claim needs a live open invocation bound to the main. -/
+def toolClaimAllowed (live isOpen currentMain bound unbound room : Bool) : Bool :=
+  live && isOpen && currentMain && bound && unbound && room
+
+theorem tool_claim_needs_live_open (currentMain bound unbound room : Bool) :
+    toolClaimAllowed false true currentMain bound unbound room = false := by simp [toolClaimAllowed]
+
+/-- Source access: commander, main, assignee or consumer. -/
+def toolSourceAccess (commander main assignee consumer : Bool) : Bool :=
+  commander || main || assignee || consumer
+
+/-- Full access is commander or main only. -/
+def toolSourceFullAccess (commander main : Bool) : Bool := commander || main
+
+theorem unrestricted_needs_commander_or_main : toolSourceFullAccess false false = false := by decide
+
 rust_module rules where
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
@@ -457,6 +480,11 @@ rust_module rules where
   emit_fn partitionComplete
   emit_fn partitionDestination
   emit_fn historicalSourceKnown
+  emit_fn toolObservationAllowed
+  emit_fn toolObservationReplayAllowed
+  emit_fn toolClaimAllowed
+  emit_fn toolSourceAccess
+  emit_fn toolSourceFullAccess
   emit_type Source
   emit_type Identity
   emit_fn identity

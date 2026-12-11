@@ -34,7 +34,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     for table in [
         "workspace_returns",
@@ -145,7 +145,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            26
+            27
         );
         for table in [
             "missions",
@@ -231,7 +231,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -250,7 +250,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -269,7 +269,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row(
@@ -291,7 +291,7 @@ fn schema21_upgrade_anchors_comments_to_reports() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     for column in ["report", "report_commit"] {
         let found: i64 = db
@@ -315,7 +315,7 @@ fn schema24_upgrade_adds_wiki_dismissals() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_wiki_dismissals", [], |r| {
@@ -335,7 +335,7 @@ fn schema25_upgrade_adds_promise_outcomes() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        26
+        27
     );
     for column in [
         "outcome_kind",
@@ -352,5 +352,49 @@ fn schema25_upgrade_adds_promise_outcomes() {
             .unwrap();
         assert_eq!(found, 1, "{column}");
     }
+    assert_eq!(w.show()["promises"], json!([]));
+}
+
+#[test]
+fn schema27_upgrade_adds_tool_receipts_and_preserves_rows() {
+    let mut w = migrate_fixture("DROP TABLE workspace_tool_receipts; PRAGMA user_version=26;");
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        27
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM workspace_tool_receipts", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(db);
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "INSERT INTO workspace_tool_receipts(token,actor,provider_session,tool_id,transcript,command_digest,expires_at,closed) VALUES('token-27','commander','session-27','tool-27','{}','digest-27',1893456000,0)",
+        [],
+    )
+    .unwrap();
+    db.execute_batch("PRAGMA user_version=26;").unwrap();
+    drop(db);
+    w.start();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        27
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM workspace_tool_receipts WHERE token='token-27'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     assert_eq!(w.show()["promises"], json!([]));
 }

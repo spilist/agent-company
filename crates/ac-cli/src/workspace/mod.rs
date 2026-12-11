@@ -49,10 +49,13 @@ mod retro;
 mod schedule;
 mod server;
 mod settings;
+mod source_delivery;
 mod source_inventory;
 mod stats;
 mod store;
 mod threads;
+pub mod tool_hook;
+pub mod tool_receipts;
 #[cfg(unix)]
 mod types;
 mod upgrade;
@@ -225,13 +228,16 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
+            let is_open = matches!(request.command, types::Command::Open { .. });
+            let tool = if is_open { std::env::var("AC_WORK_SOURCE_RECEIPT").ok() } else { None };
             let request = serde_json::to_value(request)?;
-            print(&client::acting_call(
+            print(&client::acting_call_with_tool(
                 endpoint,
                 Path::new(credential),
                 acting.first().map(Path::new),
                 "commands",
                 Some(&request),
+                tool.as_deref(),
             )?)?;
         }
         ["reply", thread, body] | ["resolve", thread, _, _, body] => {
