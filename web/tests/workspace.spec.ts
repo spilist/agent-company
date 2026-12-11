@@ -407,6 +407,10 @@ test('An open conversation links to the pane of its receiver in overlord with th
     const link = pane.getByRole('link', { name: 'Open the terminal' });
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
     await expect(link).not.toHaveAttribute('target');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pane.locator('.owner').evaluate(el => { el.firstChild!.textContent = 'With main · A very long receiver name and checkout location (tmux pane) · '; });
+    const reachable = await link.evaluate(el => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight && document.elementFromPoint(x, y) === el; });
+    expect(reachable, 'a long receiver cannot clip the terminal link').toBe(true);
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show terminal sessions' })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);
