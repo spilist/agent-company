@@ -139,7 +139,7 @@ A missing or malformed basis, changed bytes, a same-time ambiguity that does not
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
 Each conversation carries its `status`: a `state`, a `label`, whether it `needs_me` and whether it `also_needs_me`, which is needing the reader without holding a question for them.
 `decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
-A question is listed exactly while it is unanswered, not superseded, current, asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
+A question is listed exactly while it is unanswered, not superseded, not being redone, current, asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
 A conversation holds a decision when one of the listed questions is in it, and its `needs_me` and `status` read that; Lean proves that what needs the reader is such a conversation or one that `also_needs_me`, never both.
 `state` is one of `your_decision`, `your_assessment`, `question_stale`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`.
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
@@ -167,7 +167,7 @@ A goal is `untouched` while all its work is ready and none is undecided, and the
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
 The page folds closed goals into one count except those with undecided work, which stay listed.
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
-Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
+Each question carries its `state` for the viewer: `answered`, `superseded`, `mending`, `stale`, `waiting` or `yours`, where `mending` means the respondent asked for a redo and holds the question out of `decisions`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
 Each delivery attempt carries its `label` and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.
 Each proposal carries its `status` and `critique_status`, and each adopted conclusion its `status`; [Publication.lean](<../journal/spec/Publication.lean>) holds them.

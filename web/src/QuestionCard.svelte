@@ -48,7 +48,7 @@
 <section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
-  {:else if question.state === 'mending'}<p class="stale" role="status">Main is redoing this decision.</p>
+  {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>
   {:else if question.state === 'stale'}<p class="stale" role="status">New input changed this question's context. Continue the conversation while its owner updates the choice.</p>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {:else}

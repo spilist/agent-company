@@ -22,21 +22,23 @@
     return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
   }
   function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
-  let opinions = $state<Record<string, string>>({});
+  let opinions = $state<Record<string, string | undefined>>({});
+  function opinionOf(question: Question) { return opinions[question.id] ?? localStorage.getItem(`ac.answer.${question.id}`) ?? ''; }
+  function writeOpinion(question: Question, value: string) { opinions = { ...opinions, [question.id]: value }; localStorage.setItem(`ac.answer.${question.id}`, value); }
   async function choose(question: Question, option: string, place: number) {
     changed = null;
-    const opinion = (opinions[question.id] ?? '').trim();
+    const opinion = opinionOf(question).trim();
     const body = opinion ? `${option}\n\n${opinion}` : option;
     const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body });
-    if (sent) opinions = { ...opinions, [question.id]: '' };
+    if (sent) writeOpinion(question, '');
     if (!sent && !data.decisions?.some(d => d.question === question.id)) changed = { thread: question.thread, place };
   }
   async function opinionOnly(question: Question, place: number) {
     changed = null;
-    const opinion = (opinions[question.id] ?? '').trim();
+    const opinion = opinionOf(question).trim();
     if (!opinion) return;
     const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: opinion });
-    if (sent) opinions = { ...opinions, [question.id]: '' };
+    if (sent) writeOpinion(question, '');
     if (!sent && !data.decisions?.some(d => d.question === question.id)) changed = { thread: question.thread, place };
   }
 </script>
@@ -54,9 +56,9 @@
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       <p class="prose ask">{question.body}</p>
       {#if question.grounds_html || (question.images?.length ?? 0)}<p class="grounds-note">This decision has grounds: read them in the conversation before you answer.</p>{/if}
-      <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice." value={opinions[question.id] ?? ''} oninput={e => opinions = { ...opinions, [question.id]: (e.target as HTMLTextAreaElement).value }} rows={2} {disabled}></textarea>
-      <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}<button class="opinion-only" {disabled} onclick={() => void opinionOnly(question, place)}>Opinion only</button></div>
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread) || 'Read grounds large'} ↗</a></p>
+      <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice." value={opinionOf(question)} oninput={e => writeOpinion(question, (e.target as HTMLTextAreaElement).value)} rows={2} {disabled}></textarea>
+      <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}<button class="opinion-only" disabled={disabled || !opinionOf(question).trim()} onclick={() => void opinionOnly(question, place)}>Opinion only</button></div>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => open(thread.id))}>{question.grounds_html || (question.images?.length ?? 0) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}

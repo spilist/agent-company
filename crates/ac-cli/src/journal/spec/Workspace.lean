@@ -429,13 +429,6 @@ def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) :
 /-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
 def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
 
-/-- A question's grounds stay within the comment limits: its text fits the stored comment cap
-and its images fit the answer image cap. -/
-def groundsWithin (len images : Nat) : Bool := len ≤ 65536 && images ≤ 8
-
-theorem grounds_stay_within_exactly_at_the_caps (len images : Nat) :
-    groundsWithin len images = true ↔ len ≤ 65536 ∧ images ≤ 8 := by simp [groundsWithin]
-
 theorem historical_source_wrong_digest_unknown (count last : Bool) :
     historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
 
