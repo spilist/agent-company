@@ -3,33 +3,19 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(super) enum StartStage {
-    PreSlot,
-    Refused,
-    Held,
-}
-
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(super) struct StartFailure {
     pub message: String,
-    pub stage: StartStage,
 }
 
 impl StartFailure {
     fn pre(message: String) -> Self {
-        Self {
-            message,
-            stage: StartStage::PreSlot,
-        }
+        Self { message }
     }
 
     fn held<E: std::fmt::Display>(error: E) -> Self {
         Self {
             message: error.to_string(),
-            stage: StartStage::Held,
         }
     }
 }
@@ -264,10 +250,7 @@ fn start(
                 seat::forget_requested(&store, name);
             }
             return Err(StartFailure {
-                message: format!(
-                    "No window was created; the slot is released: nothing listens at overlord: {error}"
-                ),
-                stage: StartStage::PreSlot,
+                message: format!("No window was created; the slot is released: {error}"),
             });
         }
         Err(overlord::CreateError::Refused(error)) => {
@@ -278,13 +261,11 @@ fn start(
             }
             return Err(StartFailure {
                 message: format!("No window was created; the slot is released: {error}"),
-                stage: StartStage::Refused,
             });
         }
         Err(overlord::CreateError::Uncertain(error)) => {
             return Err(StartFailure {
                 message: format!("Window creation is uncertain; the slot stays held: {error}"),
-                stage: StartStage::Held,
             });
         }
     };
@@ -302,8 +283,14 @@ fn start(
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
     save(&record).map_err(StartFailure::held)?;
-    if is_seat {
-        seat::confirm_start(&store, name).map_err(StartFailure::held)?;
+    if is_seat && let Err(error) = seat::confirm_start(&store, name) {
+        if resume::held()
+            .map(|held| held.iter().all(|(owner, _)| owner != name))
+            .unwrap_or(false)
+        {
+            seat::forget_requested(&store, name);
+        }
+        return Err(StartFailure::held(error));
     }
     let line = format!("{ac} worker enter {name}");
     if let Some(refusal) =
