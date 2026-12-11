@@ -177,6 +177,35 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
+            // Same thread + same text + same respondent + same options while a
+            // question is still open (unanswered, unsuperseded, current) is one
+            // decision: return it instead of appending a second comment and
+            // row. After an answer or supersession a fresh key creates a new
+            // decision.
+            {
+                let mut stmt = db.prepare(
+                    "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
+                )?;
+                let ids: Vec<String> = stmt
+                    .query_map([thread], |r| r.get::<_, String>(0))?
+                    .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
+                    .collect::<Result<Vec<_>>>()?;
+                for id in &ids {
+                    let existing = question(db, id, None)?;
+                    if existing.current
+                        && existing.question.body == *body
+                        && existing.question.respondent == *respondent
+                        && existing.question.options == *options
+                    {
+                        let doc: Question = journal::store::load(
+                            db,
+                            "SELECT document FROM workspace_questions WHERE id=?1",
+                            id,
+                        )?;
+                        return Ok(serde_json::to_value(doc)?);
+                    }
+                }
+            }
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {
                 id: request.key.clone(),
@@ -191,9 +220,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 supersedes: supersedes.clone(),
                 recorded_at: at.into(),
             };
-            let doc = serde_json::to_value(q)?;
-            db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,supersedes,doc.to_string()])?;
-            Ok(doc)
+            insert_question(db, &q)?;
+            Ok(serde_json::to_value(q)?)
         }
         Command::Answer {
             thread,
@@ -346,6 +374,58 @@ fn require_destination(
     Ok(())
 }
 
+/// Shared question insertion used by both the authenticated `question`
+/// command and the controller's retro `ask_retro` bypass. The retro bypass
+/// is owned by `retro::tick` (actor `controller`); the two paths share
+/// validation so retro cannot diverge from the guard's meaning.
+pub fn insert_question(db: &Connection, q: &Question) -> Result<()> {
+    use operations::nonblank;
+    nonblank(&q.body, "Question")?;
+    operations::validate_consumer(db, &q.respondent)?;
+    if q.options.len() > 8 {
+        return Err(
+            "Keep a question to at most eight alternatives; written answers are always available"
+                .into(),
+        );
+    }
+    for option in &q.options {
+        nonblank(option, "Alternative")?;
+    }
+    validate_links(db, &q.affects)?;
+    if let Some(id) = &q.supersedes {
+        let old = question(db, id, None)?;
+        if old.question.thread != q.thread || old.superseded_by.is_some() {
+            return Err("Replace only an unsuperseded question in this conversation".into());
+        }
+    }
+    let doc = serde_json::to_value(q)?;
+    db.execute(
+        "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
+        params![q.id, q.thread, q.supersedes, doc.to_string()],
+    )?;
+    Ok(())
+}
+
+pub fn ask_retro(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    // Controller bypass owned by retro tick: no manage guard, direct
+    // current basis, shared insert_question validation.
+    let basis = threads::basis(db, thread)?;
+    let question = Question {
+        id: key.into(),
+        thread: thread.into(),
+        actor: "controller".into(),
+        basis: basis.clone(),
+        response_basis: basis,
+        body: body.into(),
+        options: vec![],
+        respondent: "commander".into(),
+        affects: vec![],
+        supersedes: None,
+        recorded_at: at.into(),
+    };
+    insert_question(db, &question)
+}
+
 fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
     let mut identities = std::collections::BTreeSet::new();
     for target in links {
@@ -355,4 +435,45 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether an unanswered, unsuperseded, current retro decision already waits.
+/// Owned by retro tick pile guard.
+pub fn has_open_retro(db: &Connection) -> Result<bool> {
+    let mut stmt = db.prepare("SELECT id,thread FROM workspace_questions ORDER BY sequence")?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
+        .collect::<Result<Vec<_>>>()?;
+    for (qid, _thread) in rows {
+        let q: Question = journal::store::load(
+            db,
+            "SELECT document FROM workspace_questions WHERE id=?1",
+            &qid,
+        )?;
+        if q.actor != "controller" {
+            continue;
+        }
+        let answered: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE question=?1)",
+                [&qid],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let superseded: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_questions WHERE supersedes=?1)",
+                [&qid],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if answered || superseded {
+            continue;
+        }
+        if threads::basis(db, &q.thread)? == q.response_basis {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

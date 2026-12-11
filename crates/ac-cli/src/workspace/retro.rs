@@ -1,7 +1,7 @@
 use super::{
     Result,
     board::generated::retro_due,
-    operations,
+    conversation, operations,
     types::{Command, Request, Target},
 };
 use crate::journal::types::Task;
@@ -457,6 +457,12 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     super::threads::initial_route(&tx, &thread, None)?;
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
     post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
+    // Periodic ask is a level-0 decision, not prose. Controller bypass owned
+    // by this tick; shared insert_question validation is used. Pile guard
+    // is in conversation::has_open_retro.
+    if !conversation::has_open_retro(&tx)? {
+        conversation::ask_retro(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
+    }
     tx.execute(
         "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, proposal, at],
