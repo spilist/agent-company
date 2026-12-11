@@ -1,0 +1,241 @@
+use super::{Result, client, credentials, trust_alert};
+use crate::{slots, workspace::delivery::overlord};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+use super::generated::{Act, Facts};
+use super::reclaim::{base, conversation, held, named, source};
+
+pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
+    let (token, tree, files, record) = held(name)?;
+    let (base, admin) = (base()?, store.join("administration.key"));
+    let starter = Path::new(starter);
+    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
+    let (status, marked) = (mark("status"), mark("exit").is_some());
+    let child = mark("agent").filter(|_| status.is_none());
+    let ours = |p: &&overlord::Pane| {
+        let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
+        json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
+    };
+    let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
+    let panes = overlord::sessions(&base)?;
+    let pane = panes.iter().find(ours);
+    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
+    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
+    let view = client::json_call(endpoint, starter, "state", None)?;
+    let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
+    let task = named(&view["journal"]["tasks"], "id", &record["task"]);
+    let did =
+        |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
+    let assigned = view["threads"].as_array().is_some_and(|threads| {
+        threads.iter().any(|thread| {
+            thread["session"] == json!(name)
+                && thread["target"] == json!({"kind":"task","id":record["task"]})
+        })
+    });
+    let alive = agent.is_some();
+    let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let facts = Facts {
+        gone: pane.is_none(),
+        matching: pane.as_ref().is_some_and(here),
+        marked,
+        registered: credentials::path(store, Some(name))?.exists() && grant.is_some(),
+        certain: certain.is_some(),
+        exited: status.is_some(),
+        taken: did("sorties", "owner"),
+        reported: did("reports", "actor"),
+        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        dirty,
+        assigned,
+        alive,
+    };
+    let standing = super::generated::stand(&facts);
+    let mut act = super::generated::standing_act(standing);
+    let mut says = super::generated::standing_says(standing);
+    let acting = fs::read_to_string(starter)?;
+    let acting = acting.split_once(':').map(|(session, _)| session);
+    let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
+        let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
+        let proof = acting.map(|_| starter);
+        client::acting_call(endpoint, by, proof, "commands", Some(&request))
+    };
+    let apply = |key: &str, command: Value| send(&admin, key, acting, command);
+    let return_threads = || -> Result<()> {
+        for thread in view["threads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|thread| thread["session"] == name)
+        {
+            let thread_id = thread["id"]
+                .as_str()
+                .ok_or("Conversation has no identity")?;
+            let generation = thread["generation"]
+                .as_u64()
+                .ok_or("Conversation has no generation")?;
+            let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
+            let digest = crate::storage::digest(thread_id.as_bytes());
+            let sent = send(
+                starter,
+                &format!("return-{}-{generation}", &digest[..16]),
+                None,
+                command,
+            );
+            // A later assignment already moved the route; the dead worker's slot still releases.
+            if let Err(error) = sent {
+                if error.to_string().contains("Conversation route changed") {
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    };
+    if super::generated::trust_alert(&facts, child.is_some(), true) {
+        let agent = record["agent"].as_str().and_then(ac_agents::agent);
+        let detected = record["pane"]
+            .as_str()
+            .and_then(|p| overlord::screen(&base, p).ok())
+            .is_some_and(|screen| agent.is_some_and(|a| a.trust_prompt(&screen)));
+        if super::generated::trust_alert(&facts, child.is_some(), detected) {
+            trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
+        }
+    }
+    if act != Act::Exit && files.join("exit-refusals").exists() {
+        let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+        let _ = fs::remove_file(files.join("exit-refusals"));
+    }
+    if standing == super::generated::Standing::LeftWork {
+        let _ = super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
+    }
+    let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
+    match (act, record["pane"].as_str(), certain) {
+        (Act::Register, _, Some(session)) => {
+            let thread = conversation(&view, &record["task"], name)?;
+            apply(
+                "register",
+                json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
+            )?;
+            let scope = json!({"kind":"target","key":format!("task:{}", record["task"].as_str().unwrap_or_default())});
+            apply(
+                "grant",
+                json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
+            )?;
+            if thread["session"] != json!(name) {
+                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
+                send(starter, "assign", None, assign)?;
+            }
+            credentials::key(store, Some(name))?;
+        }
+        (Act::Exit, Some(pane), _) => {
+            let agent = record["agent"].as_str().unwrap_or_default();
+            let exit = if agent == "muse" {
+                "/exit"
+            } else if agent == "opencode" {
+                "exit"
+            } else {
+                ac_agents::agent(agent)
+                    .ok_or("AGENT is not a known agent")?
+                    .exit()
+            };
+            let session = named(&view["sessions"], "id", &json!(name));
+            let session = session.and_then(|session| session["provider_session"].as_str());
+            let mut refusal: Option<String> = None;
+            let refused = match (&status, session) {
+                (None, Some(session)) => {
+                    let refused =
+                        overlord::keys(&base, pane, Some(session), &format!("{id}-exit"), exit)?;
+                    typed = json!(refused.as_deref().unwrap_or(exit));
+                    if let Some(reason) = refused {
+                        refusal = Some(reason);
+                    }
+                    refusal.is_some()
+                }
+                _ => status.is_none(),
+            };
+            if !refused {
+                super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
+                fs::write(files.join("exit"), "")?;
+            } else {
+                let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
+                if super::reclaim::record_exit_refusal(
+                    &files, endpoint, starter, name, acting, &view, pane, &reason,
+                ) {
+                    act = Act::Look;
+                    says = format!(
+                        "Look: {}",
+                        super::reclaim::exit_summary(name, pane, &reason)
+                    );
+                }
+            }
+        }
+        (Act::Close, Some(pane), _) => {
+            if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
+                return Err("The pane changed; nothing was closed".into());
+            }
+            return_threads()?;
+            overlord::close(&base, pane)?;
+        }
+        (Act::Release, ..) => {
+            let live = super::reclaim::live_in_slot(
+                &base,
+                record["cwd"].as_str().unwrap_or_default(),
+                &tree.display().to_string(),
+            )?;
+            if let Some((pane_id, agent_name)) = live {
+                let _ = super::reclaim::show_live_agent(
+                    endpoint,
+                    starter,
+                    name,
+                    acting,
+                    &view,
+                    &pane_id,
+                    &agent_name,
+                );
+                act = Act::Look;
+                says = format!(
+                    "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
+                );
+            } else {
+                return_threads()?;
+                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
+                    apply(
+                        "revoke",
+                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
+                    )?;
+                }
+                let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
+                let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+                let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
+                // Return a dead, taken, unreported task to ready, keeping its reports.
+                let phase = task.map(|task| task["state"]["phase"].as_str());
+                if facts.taken
+                    && !facts.reported
+                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
+                    && let Some(task) = task
+                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
+                    && let Some(revision) = task["revisions"]
+                        .as_array()
+                        .and_then(|revisions| revisions.last())
+                {
+                    super::reclaim::return_to_ready(
+                        endpoint, starter, name, task, thread, revision,
+                    )?;
+                }
+                if let Some(pane_id) = record["pane"].as_str()
+                    && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                {
+                    overlord::close(&base, pane_id)?;
+                }
+                let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                slots::release(&token, false)?;
+                let _ = fs::remove_dir_all(&files);
+            }
+        }
+        _ => {}
+    }
+    Ok(
+        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
+    )
+}

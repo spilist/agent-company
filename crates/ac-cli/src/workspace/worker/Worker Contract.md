@@ -66,9 +66,13 @@ A worker's CLI is always started in its no-ask mode, and what cannot be undone i
 So the start passes `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, or `opencode --auto --prompt "Read the file PROMPT and do what it says."` in the slot tree, and the guard that went away is the Codex sandbox: a Codex worker could write only inside its slot directory and the Git directories a commit needs, and now can write wherever the user can; Claude Code no longer denies what settings do not allow. A worker ends with `/exit` for Muse, `exit` for OpenCode, and `/exit` for Codex and Claude Code.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
+## Decided (seat loop)
+
+A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off or more than two reports await assessment. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
+
 ## Open
 
-The timer, the offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
+The offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
 
 ## Muse observation installation
 

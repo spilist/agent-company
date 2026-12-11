@@ -35,9 +35,9 @@ export interface TerminalOpening { key: string; thread: string; actor: string; r
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface Stats {
   observed_at: string;
-  tasks: { task: string; title: string; sorties: { sortie: string; owner: string; claimed_at: string; reports: string[]; ended_by: string | null; reported_at: string | null; seconds: number | null }[]; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: string[] }[];
+  tasks: { task: string; title: string; sorties: { sortie: string; owner: string; claimed_at: string; reports: string[]; ended_by: string | null; reported_at: string | null; seconds: number | null }[]; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: string[] }[];
   gaps: { task: string; from_report: string; to_sortie: string; seconds: number | null }[];
-  totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; partial_reports: number; wait_gaps: number };
+  totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: number; wait_gaps: number };
   tokens: string | null;
 }
 export interface Workspace {
@@ -56,6 +56,7 @@ export interface Workspace {
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
+  seat?: { enabled: boolean; skip: string[]; version: number; reason: string | null };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }

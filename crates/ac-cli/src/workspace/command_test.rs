@@ -373,7 +373,6 @@ impl Workspace {
 
 #[path = "command_test/report_test.rs"]
 mod report_test;
-
 #[test]
 fn reassignment_and_requirement_changes_fence_old_pickups_and_reports() {
     let w = Workspace::new();
@@ -412,7 +411,6 @@ fn reassignment_and_requirement_changes_fence_old_pickups_and_reports() {
     );
     assert_eq!(inbox["journal"]["tasks"].as_array().unwrap().len(), 0);
 }
-
 #[test]
 fn competing_processes_share_one_claim_and_lost_receipts_replay_without_mutation() {
     let w = Workspace::new();
@@ -455,7 +453,6 @@ fn competing_processes_share_one_claim_and_lost_receipts_replay_without_mutation
         json!({"operation":"comment","thread":"ws-request-task","body":"Changed payload"}),
     );
 }
-
 #[test]
 fn failed_workspace_receipt_rolls_back_native_source_mission_task_and_assignment() {
     let w = Workspace::new();
@@ -499,7 +496,6 @@ impl Workspace {
         json!({"operation":"publish","thread":"ws-request-task","proposal":proposal,"digest":self.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
     }
 }
-
 #[test]
 fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work() {
     let w = Workspace::new();
@@ -565,7 +561,6 @@ fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work()
     w.apply("reopen", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Reconsider","requirements":"New evidence","consumer":"commander","reason":"The operating condition changed."}));
     assert_eq!(w.show()["wiki"]["publications"][0]["current"], false);
 }
-
 #[test]
 fn competing_publications_have_one_successor_and_stale_proposals_are_rejected() {
     let w = Workspace::new();
@@ -604,7 +599,6 @@ fn competing_publications_have_one_successor_and_stale_proposals_are_rejected() 
         ),
     );
 }
-
 #[test]
 fn conflicting_files_and_directory_symlinks_are_preserved_without_adoption() {
     let w = Workspace::new();
@@ -650,7 +644,6 @@ fn conflicting_files_and_directory_symlinks_are_preserved_without_adoption() {
         assert_eq!(std::fs::read_dir(outside).unwrap().count(), 0);
     }
 }
-
 #[test]
 fn pending_publication_cannot_adopt_after_mission_changes() {
     let mut w = Workspace::new();
@@ -731,10 +724,6 @@ mod settings;
 mod brief;
 #[path = "command_test/idle_offer_test.rs"]
 mod idle_offer_test;
-#[path = "command_test/retro.rs"]
-mod retro;
-#[path = "command_test/wip.rs"]
-mod wip;
 #[cfg(unix)]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
@@ -764,7 +753,18 @@ fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
         assert!(sessions.iter().any(|s| s["engine"] == kind));
     }
 }
-
+#[path = "command_test/retro.rs"]
+mod retro;
+#[path = "command_test/seat_holds.rs"]
+mod seat_holds;
+#[path = "command_test/seat_loop.rs"]
+mod seat_loop;
+#[path = "command_test/seat_refusal.rs"]
+mod seat_refusal;
+#[path = "command_test/seat_tick_test.rs"]
+mod seat_tick_test;
+#[path = "command_test/wip.rs"]
+mod wip;
 #[test]
 fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
     let w = Workspace::new();

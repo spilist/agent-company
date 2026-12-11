@@ -165,3 +165,122 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
         "check names the missing file: {stdout}"
     );
 }
+
+#[test]
+fn init_check_ignores_a_machine_without_the_seat_loop() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("workspace.env");
+    let file = file.to_str().unwrap().to_owned();
+    let (ok, stdout) = run(&[
+        "workspace",
+        "init",
+        &file,
+        "--machine",
+        "vinc",
+        "--tailnet",
+        "tailaaa.ts.net",
+        "--login",
+        "a@x",
+        "--main",
+        "main",
+        "--store",
+        directory.path().join("store").to_str().unwrap(),
+        "--assets",
+        directory.path().join("assets").to_str().unwrap(),
+        "--bind",
+        "127.0.0.1:4817",
+        "--overlord",
+        "http://127.0.0.1:9",
+        "--cli",
+        "codex",
+        "--account",
+        "codex2",
+    ]);
+    assert!(ok, "init writes the file: {stdout}");
+    let (_, stdout) = run(&["workspace", "init", &file, "--check"]);
+    assert!(
+        !stdout.contains("seat loop") && !stdout.contains("AC_SEAT"),
+        "a machine that does not want the loop passes: {stdout}"
+    );
+    let written = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{written}AC_SEAT_KEY=/tmp/nomodifier\n")).unwrap();
+    let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
+    assert!(!ok, "partial seat values fail: {stdout}");
+    for key in [
+        "AC_SEAT_TARGET",
+        "AC_WORKER_RESUME_KEY",
+        "AC_WORKER_RESUME_TARGET",
+    ] {
+        assert!(stdout.contains(key), "check names {key}: {stdout}");
+    }
+}
+
+#[test]
+fn init_preserves_handwritten_values_across_rewrites() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("workspace.env");
+    let file = file.to_str().unwrap().to_owned();
+    let (ok, _) = run(&[
+        "workspace",
+        "init",
+        &file,
+        "--machine",
+        "vinc",
+        "--tailnet",
+        "tailaaa.ts.net",
+        "--login",
+        "a@x",
+        "--main",
+        "main",
+        "--store",
+        directory.path().join("store").to_str().unwrap(),
+        "--assets",
+        directory.path().join("assets").to_str().unwrap(),
+        "--bind",
+        "127.0.0.1:4817",
+        "--overlord",
+        "http://127.0.0.1:9",
+        "--cli",
+        "codex",
+        "--account",
+        "codex2",
+    ]);
+    assert!(ok);
+    std::fs::write(
+        &file,
+        format!(
+            "{}\nAC_SEAT_KEY=/tmp/seat.key\nAC_SEAT_TARGET=%1\n",
+            std::fs::read_to_string(&file).unwrap()
+        ),
+    )
+    .unwrap();
+    let (ok, _) = run(&[
+        "workspace",
+        "init",
+        &file,
+        "--machine",
+        "vinc",
+        "--tailnet",
+        "tailccc.ts.net",
+        "--login",
+        "a@x",
+        "--main",
+        "main",
+        "--store",
+        directory.path().join("store").to_str().unwrap(),
+        "--assets",
+        directory.path().join("assets").to_str().unwrap(),
+        "--bind",
+        "127.0.0.1:4817",
+        "--overlord",
+        "http://127.0.0.1:9",
+        "--cli",
+        "codex",
+        "--account",
+        "codex2",
+    ]);
+    assert!(ok);
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("AC_SEAT_KEY=/tmp/seat.key"), "{written}");
+    assert!(written.contains("AC_SEAT_TARGET=%1"), "{written}");
+}

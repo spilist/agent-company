@@ -58,6 +58,22 @@ impl Workspace {
                     self.directory.path().join("agents.json"),
                 );
             }
+            if self.directory.path().join("seat-enabled").exists() {
+                server.env("AC_SEAT_KEY", self.credential("z-main"));
+                if self.directory.path().join("seat-target-bad").exists() {
+                    server.env("AC_SEAT_TARGET", "bad");
+                } else {
+                    server.env("AC_SEAT_TARGET", "%1");
+                }
+                server.env("AC_SLOTS", self.directory.path().join("slots"));
+                server.env("AC_SLOT_COUNT", "5");
+                server.env("HOME", self.directory.path());
+                server.env("CODEX_HOME", self.directory.path().join("codex-home"));
+                server.env(
+                    "AC_WORKER_AGENTS",
+                    self.directory.path().join("agents.json"),
+                );
+            }
             if self.directory.path().join("repair-provider").exists() {
                 server.env(
                     "AC_LANDING_PROVIDER",
