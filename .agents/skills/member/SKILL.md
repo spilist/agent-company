@@ -12,7 +12,7 @@ Read the [standing decisions](<../../../docs/Standing Decisions.md>) before plan
 
 ```sh
 AC workspace show ENDPOINT KEY > .worker/show.json
-AC workspace look ENDPOINT KEY # the human level-0 board (text); read before work and again before reporting; screen work: view installed captures (ac workspace look STORE DIR, photographs) before reporting
+AC workspace look ENDPOINT KEY # the human level-0 board (text); read before work and again before reporting; screen work: view installed captures (ac workspace look STORE DIR, photographs, phone 390 and desktop widths) before reporting
 jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer})' .worker/show.json
 jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/show.json
 jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/show.json
