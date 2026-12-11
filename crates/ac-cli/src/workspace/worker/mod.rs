@@ -225,8 +225,31 @@ fn start(
             .as_array()
             .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
     {
+        // Marker mirrors verdict_delivery from the same stored basis.
+        let revisions = t["revisions"].as_array();
+        let current = revisions.and_then(|revisions| revisions.last());
+        let basis_revision = a["basis"]["revision"].as_u64();
+        let older = match (
+            revisions.and_then(|revisions| {
+                revisions
+                    .iter()
+                    .find(|revision| revision["revision"].as_u64() == basis_revision)
+            }),
+            current,
+        ) {
+            (Some(old), Some(current)) => {
+                old["requirements"] != current["requirements"]
+                    || old["consumer"] != current["consumer"]
+            }
+            _ => true,
+        };
+        let marker = if older {
+            " This verdict is for an older revision of the requirements."
+        } else {
+            ""
+        };
         prompt.push_str(&format!(
-            "Previous verdict on {task}: reject from {} — {}. Read it before planning.\n",
+            "Previous verdict on {task}: reject from {} — {}.{marker} Read it before planning.\n",
             a["report"].as_str().unwrap_or(""),
             a["summary"].as_str().unwrap_or("")
         ));
