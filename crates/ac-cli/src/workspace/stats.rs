@@ -11,16 +11,6 @@
 //! report's time, shown only for a waiting report followed by another sortie of the
 //! same task. A partial report is a delivered report whose summary text marks itself
 //! partial, incomplete or unmet (`부분`, `미완`, `미충족`); the marker is the rule,
-//! not a judgement. A wasted session started but left nothing: either its
-//! sortie has no report (`without_report`) or it never took the task at all
-//! (a start in the worker ledger whose owner has no sortie on the task). A
-//! session that took and reported is not wasted, even without a commit.
-//! A still-running sortie is not counted until it ends; neither is a start
-//! that still holds its slot. Only confirmed starts count as waste: a crash
-//! between the window and its confirm leaves an invisible start. There is no
-//! per-sortie token record in the
-//! journal, so tokens are always
-//! `null` and the page shows `기록 없음`.
 
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;
@@ -85,8 +75,6 @@ pub struct TaskStats {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
-    /// Wasted sessions: ended sorties with no report plus starts that ended
-    /// without taking the task.
     pub wasted: u64,
     /// Delivered reports whose summary marks itself partial, by report id.
     pub partial_reports: Vec<String>,
@@ -108,8 +96,6 @@ pub struct Totals {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
-    /// Wasted sessions: ended sorties with no report plus starts that ended
-    /// without taking the task.
     pub wasted: u64,
     pub partial_reports: u64,
     pub wait_gaps: u64,
@@ -126,8 +112,6 @@ pub struct Stats {
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
-/// `starts` is the worker start ledger `(task, session name)`; a start with no
-/// sortie on its task never took it and counts as wasted.
 pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
         .tasks
@@ -202,8 +186,6 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
                 waiting,
                 uncertain,
                 without_report,
-                // Wasted counts only ended sorties: a still-running sortie has
-                // no report yet by definition, not by waste.
                 wasted: task
                     .sorties
                     .iter()
@@ -421,8 +403,6 @@ mod tests {
             )],
             entries: vec![],
         };
-        // take-1 (owner "worker") never reported; take-2 reported; "ghost"
-        // started on task-a but took nothing.
         let starts = vec![
             ("task-a".to_owned(), "worker".to_owned()),
             ("task-a".to_owned(), "ghost".to_owned()),
@@ -440,7 +420,6 @@ mod tests {
             vec![("take-1", 0), ("take-2", 10)],
             vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
         );
-        // take-1 is the live sortie: no report yet, but not wasted.
         ended.current_sortie = Some("take-1".to_owned());
         let journal = Journal {
             schema: "ac.journal.v1",

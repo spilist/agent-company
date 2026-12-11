@@ -199,8 +199,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     let Some(main) = super::super::lifecycle::main_session(&db)? else {
         return Ok(Some(Duration::from_secs(2)));
     };
-    // Follow the main rotation like the seat tick: a stale env default
-    // resolves to the store copy (<store>/credentials/<main>.key).
     let key = super::seat::seat_credential(store, key, &main)
         .ok_or("Worker resume credential must belong to the currently bound main; mint it with ac workspace key STORE and run it again")?;
     let view = client::json_call(endpoint, &key, "state", None)?;
@@ -301,9 +299,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             ) {
                 Ok(_) => break,
                 Err(error) => {
-                    // Only a pre-slot failure can refund. A refusal or an
-                    // uncertain create keeps its reservation, so the two-attempt
-                    // cap bounds it.
                     if error.stage == super::StartStage::PreSlot {
                         failed_before_window(store, id, report, trigger, &name)?;
                     }

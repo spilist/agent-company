@@ -61,7 +61,6 @@ impl Workspace {
             if self.directory.path().join("seat-enabled").exists() {
                 server.env("AC_SEAT_KEY", self.credential("z-main"));
                 if self.directory.path().join("seat-target-bad").exists() {
-                    // The fake overlord answers target "bad" with a refusal.
                     server.env("AC_SEAT_TARGET", "bad");
                 } else {
                     server.env("AC_SEAT_TARGET", "%1");

@@ -51,7 +51,6 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    // Main owns management of returned conversations.
     w.apply(
         "starter",
         "commander",
@@ -93,8 +92,6 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
         "commander",
         json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion","session":null}),
     );
-    // Shell pane the controller starts windows into. The stand answers every
-    // create with pane %5, so the shell must be %5 in the claimed slot.
     stand.set(vec![pane(
         "%5",
         "shell",
@@ -102,7 +99,6 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
         "running",
         json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
     )]);
-    // Seat is off: nothing starts.
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(
         stand.posts(201).is_empty(),
@@ -115,11 +111,8 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     );
     let (_created, record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], Value::Null);
-    // The window stays single while the worker is on its way in.
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(stand.posts(201).len(), 1, "one window only");
-    // The started worker follows the member flow to a report; main only ever
-    // lent a credential and bound a pane target.
     let entered = super::delivery::worker_helpers::worker_entry(&stand);
     let entry_name = entered["text"]
         .as_str()
@@ -211,7 +204,6 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
             .status
             .success()
     );
-    // A goal exists but no open task: the loop must stay idle.
     w.apply(
         "request",
         "commander",
@@ -282,9 +274,6 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     .unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    // Outage: rotation finds no usable CLI (the file parses, but the only CLI
-    // is disabled). A pre-slot failure must refund. (A missing file blocks
-    // even earlier on the skip mirror.)
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":false}])
@@ -336,7 +325,6 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     );
     std::thread::sleep(std::time::Duration::from_secs(7));
     assert!(stand.posts(201).is_empty(), "no window during the outage");
-    // Refunded: the reservation count is back to zero, not sunset at two.
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     let count: Option<i64> = db
         .query_row("SELECT count FROM attempts WHERE task=?1", [TASK], |r| {
@@ -344,7 +332,6 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         })
         .ok();
     assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
-    // The outage heals: the same task starts instead of staying sunset.
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
@@ -363,7 +350,6 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         !created["record"].as_str().unwrap().is_empty(),
         "same task starts after the outage heals"
     );
-    // Skip mirroring: skipping Codex flips its enabled flag in the file.
     w.apply(
         "seat-skip",
         "commander",

@@ -158,10 +158,6 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
-/// Why a window was not made. `Down` means nobody listened: nothing was made
-/// and a retry may serve. `Refused` means overlord answered: nothing was made,
-/// and retrying soon is still nothing. `Uncertain` means the ask may have made
-/// the window, so the slot must be treated as held.
 #[derive(Debug)]
 pub enum CreateError {
     Down(String),

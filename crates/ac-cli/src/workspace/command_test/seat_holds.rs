@@ -47,8 +47,6 @@ fn landing_waiting_reports_block_starts_at_the_tick() {
             .status
             .success()
     );
-    // Three distinct reported tasks with commits awaiting assessment: landing
-    // outranks a new start at the tick, so a ready fourth task must not start.
     let mut opened: Vec<String> = Vec::new();
     let mut source: Option<serde_json::Value> = None;
     for i in 1..=3 {
@@ -115,7 +113,6 @@ fn landing_waiting_reports_block_starts_at_the_tick() {
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
         );
     }
-    // One more ready task that must not start while landing holds.
     w.apply(
         "request-4",
         "commander",
@@ -181,7 +178,6 @@ fn full_slots_hold_the_start_at_the_tick() {
     .unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    // Occupancy: five hand claims fill the machine's five slots.
     for i in 0..5 {
         let owner = format!("filler-{i}");
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))

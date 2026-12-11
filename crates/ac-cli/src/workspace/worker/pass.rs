@@ -82,7 +82,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 None,
                 command,
             );
-            // A later assignment already moved the route; the dead worker's slot still releases.
             if let Err(error) = sent {
                 if error.to_string().contains("Conversation route changed") {
                     continue;
@@ -208,7 +207,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
-                // Return a dead, taken, unreported task to ready, keeping its reports.
                 let phase = task.map(|task| task["state"]["phase"].as_str());
                 if facts.taken
                     && !facts.reported

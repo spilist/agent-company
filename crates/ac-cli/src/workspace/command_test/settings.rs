@@ -197,13 +197,11 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
         "codex2",
     ]);
     assert!(ok, "init writes the file: {stdout}");
-    // No seat values: the check says nothing about the loop.
     let (_, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(
         !stdout.contains("seat loop") && !stdout.contains("AC_SEAT"),
         "a machine that does not want the loop passes: {stdout}"
     );
-    // Any seat value means the loop is wanted: the other three must be named.
     let written = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{written}AC_SEAT_KEY=/tmp/nomodifier\n")).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
@@ -256,7 +254,6 @@ fn init_preserves_handwritten_values_across_rewrites() {
         ),
     )
     .unwrap();
-    // Re-run init with a different tailnet: the seat lines must survive.
     let (ok, _) = run(&[
         "workspace",
         "init",

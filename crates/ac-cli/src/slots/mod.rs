@@ -322,9 +322,6 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
-/// Owners holding a slot, read without the slot lock, saving, or creating
-/// directories: the view path reads here so showing the page never blocks a
-/// claim or rewrites `state.json`. An unreadable state reads as empty.
 pub(crate) fn held_owners() -> Result<Vec<String>> {
     let root = root()?;
     let bytes = match fs::read(root.join("state.json")) {

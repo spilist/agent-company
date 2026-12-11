@@ -45,17 +45,12 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
     deadline <= now
 }
 
-/// A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-/// has no open predecessor question. No idle worker is required: a fresh mission with only
-/// ready work may still be picked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool) -> bool {
     (((ready && !taken) && !held) && !predecessor) && routed
 }
 
-/// What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
-/// nothing. Landing work awaiting assessment outranks a new start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SeatAct {
@@ -63,7 +58,6 @@ pub enum SeatAct {
     Start,
 }
 
-/// A start needs an enabled loop, no landing pending, a free slot and takeable work.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seat_act(enabled: bool, landing_pending: bool, free_slot: bool, has_work: bool) -> SeatAct {

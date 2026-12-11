@@ -93,8 +93,6 @@ fn a_refused_window_caps_instead_of_retrying_forever() {
         "commander",
         json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
-    // Two refused starts, then the cap quiets the basis instead of a third
-    // ask at the 8-second backoff forever.
     until("refused starts exhausted", || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
         let count: Option<i64> = db
@@ -112,7 +110,6 @@ fn a_refused_window_caps_instead_of_retrying_forever() {
         "exhausted",
         "the loop names its quiet state"
     );
-    // A refused window is not a wasted start.
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     let confirmed: i64 = db
         .query_row(
@@ -150,7 +147,6 @@ fn a_broken_skip_mirror_blocks_the_start() {
         json!({"tokens":{"account_id":"account-private"}}).to_string(),
     )
     .unwrap();
-    // Garbage in the rotation file: parsing fails on every enabled tick.
     std::fs::write(root.join("agents.json"), "{not json").unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
@@ -286,8 +282,6 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
         STARTER,
         json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
     );
-    // Rotation: a successor main is bound. The service env still points at the
-    // old key; the store copy (minted here) covers the tick.
     assert!(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "key"])
@@ -320,9 +314,6 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
         !created["record"].as_str().unwrap().is_empty(),
         "the tick followed the rotation and started"
     );
-    // The in-flight worker is still followed after the rotation: resume uses
-    // the same store fallback, so it passes the worker into its conversation
-    // and the worker takes and reports.
     let entered = super::delivery::worker_helpers::worker_entry(&stand);
     let entry_name = entered["text"]
         .as_str()

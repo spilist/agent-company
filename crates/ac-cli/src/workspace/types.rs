@@ -279,7 +279,6 @@ pub struct Retro {
     pub latest: Option<RetroLatest>,
 }
 
-/// The seat loop switch, its skipped CLIs, and what its last tick did.
 #[derive(Debug, Serialize)]
 pub struct SeatStatus {
     pub enabled: bool,
@@ -344,7 +343,6 @@ pub struct View {
     pub idle_offer: super::idle_offer::IdleOffer,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
-    /// The seat loop switch and its last tick, for the company index.
     pub seat: SeatStatus,
     /// The returning main's one-place briefing: valid, superseded and uncertain
     /// commander instructions, with open work, promises and waiting reports.
