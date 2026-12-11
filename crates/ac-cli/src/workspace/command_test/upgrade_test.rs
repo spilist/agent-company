@@ -1,3 +1,4 @@
+use super::settings::sandbox::Sandbox;
 use super::*;
 
 #[test]
@@ -40,6 +41,10 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let fake = root.join("systemctl");
     std::fs::write(&fake, format!("#!/bin/sh\necho \"$*\" >> {log}\ncase \"$2\" in\n  list-units) printf 'agent-company-workspace.service loaded active running x\\nagent-company-watch@a.service loaded active running y\\n' ;;\n  is-active) [ \"$4\" = agent-company-watch@a.service ] && [ \"$(grep -c 'is-active --quiet agent-company-watch' {log})\" -lt 2 ] && exit 3; [ -e {down} ] && exit 3 ;;\nesac\nexit 0\n", log = log.display(), down = root.join("down").display())).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = root.join("home");
+    let overlord = root.join("overlord");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&overlord).unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();
     let old_ac = bin.join("ac");
@@ -57,6 +62,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .env("AC_SYSTEMCTL", &fake)
             .env("PATH", &path)
+            .env("HOME", &home)
+            .env("OVERLORD_CONFIG_DIR", &overlord)
             .env("AC_UPGRADE_WAIT_SECONDS", "4")
             .args(["workspace", "upgrade"])
             .args([&store, &settings, &assets])
@@ -90,6 +97,9 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     // A real init after the upgrade must not resurrect the old release: the
     // two asset lines stay at the new release path and unknown lines stay.
     let init = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env("OVERLORD_CONFIG_DIR", &overlord)
         .args(["workspace", "init"])
         .arg(&settings)
         .args(["--tailnet", "tail2.ts.net"])
@@ -117,6 +127,9 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     assert!(after_init.contains("AC_REPOSITORY=keepme\n# keep me\n"));
     assert!(after_init.contains("AC_ORIGIN=https://host1.tail2.ts.net\n"));
     let init_check = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env("OVERLORD_CONFIG_DIR", &overlord)
         .args(["workspace", "init"])
         .arg(&settings)
         .args(["--check"])
@@ -209,4 +222,199 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         "AC_ASSETS={}",
         converged_current.join("workspace").display()
     )));
+}
+
+fn real_snapshot() -> Vec<Option<Vec<u8>>> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    [
+        ".config/overlord/extensions/muse/extension.json",
+        ".config/overlord/extensions/muse/observe.py",
+        ".config/overlord/extensions.json",
+        ".cargo/bin/ac",
+        ".cache/agent-company/slots/state.json",
+    ]
+    .iter()
+    .map(|rel| std::fs::read(std::path::Path::new(&home).join(rel)).ok())
+    .collect()
+}
+
+#[test]
+fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
+    use std::os::unix::fs::MetadataExt;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let rev = super::settings::sandbox::git_repo(root);
+    let repo = root.join("repo");
+    let store = root.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "page").unwrap();
+    let sandbox = Sandbox::open(root);
+    let overlord = root.join("overlord");
+    let installed = overlord.join("extensions/muse");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(
+        overlord.join("extensions.json"),
+        "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
+    )
+    .unwrap();
+    std::fs::write(installed.join("observe.py"), "old\n").unwrap();
+    std::fs::write(installed.join("extension.json"), "{}").unwrap();
+    std::fs::write(installed.join("custom.txt"), "keep\n").unwrap();
+    let settings = root.join("workspace.env");
+    std::fs::write(&settings, format!("MACHINE=host1\nTAILNET=tail1.ts.net\nSTORE={}\nASSETS=/old/workspace\nAC_REPOSITORY={}\n", store.display(), repo.display())).unwrap();
+    let before = real_snapshot();
+    let upgrade = || {
+        sandbox
+            .command()
+            .env("AC_SYSTEMCTL", "/bin/true")
+            .env("AC_UPGRADE_WAIT_SECONDS", "0")
+            .args(["workspace", "upgrade"])
+            .args([&store, &settings, &assets])
+            .arg(&rev)
+            .output()
+            .unwrap()
+    };
+    let done = upgrade();
+    let out = String::from_utf8_lossy(&done.stdout).into_owned();
+    assert!(
+        done.status.success(),
+        "upgrade installs: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(
+        out.contains("Synced extensions/muse"),
+        "reports the sync: {out}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("observe.py")).unwrap(),
+        "#!/usr/bin/env python3\nnew\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("extension.json")).unwrap(),
+        "{\"id\":\"muse\"}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("custom.txt")).unwrap(),
+        "keep\n"
+    );
+    assert_eq!(
+        std::fs::read(sandbox.bin().join("ac")).unwrap(),
+        std::fs::read(store.join("runtime/current/ac")).unwrap()
+    );
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(installed.join("observe.py"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+    assert!(
+        out.contains("/api/ext/reload"),
+        "names the reload step: {out}"
+    );
+    let verdict: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(store.join("extension-sync.json")).unwrap())
+            .unwrap();
+    assert_eq!(verdict["revision"], rev);
+    assert_eq!(verdict["result"], "changed");
+    assert_eq!(verdict["reload_needed"], true);
+    let json_ino = std::fs::metadata(installed.join("extension.json"))
+        .unwrap()
+        .ino();
+    let again = upgrade();
+    let out = String::from_utf8_lossy(&again.stdout).into_owned();
+    assert!(out.contains("already in sync"), "skips the rewrite: {out}");
+    assert_eq!(
+        std::fs::metadata(installed.join("extension.json"))
+            .unwrap()
+            .ino(),
+        json_ino
+    );
+    let verdict: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(store.join("extension-sync.json")).unwrap())
+            .unwrap();
+    assert_eq!(verdict["result"], "synced");
+    let empty = root.join("overlord-empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let skipped = sandbox
+        .command()
+        .env("AC_SYSTEMCTL", "/bin/true")
+        .env("AC_UPGRADE_WAIT_SECONDS", "0")
+        .env("OVERLORD_CONFIG_DIR", &empty)
+        .args(["workspace", "upgrade"])
+        .args([&store, &settings, &assets])
+        .arg(&rev)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&skipped.stdout).into_owned();
+    assert!(
+        out.contains("not registered"),
+        "skips an unregistered machine: {out}"
+    );
+    assert!(!empty.join("extensions/muse").exists());
+    assert_eq!(
+        real_snapshot(),
+        before,
+        "real installation files are untouched"
+    );
+}
+
+#[test]
+fn upgrade_refuses_a_symlinked_install_directory_and_says_how_to_fix_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let rev = super::settings::sandbox::git_repo(root);
+    let repo = root.join("repo");
+    let store = root.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "page").unwrap();
+    let sandbox = Sandbox::open(root);
+    let overlord = root.join("overlord");
+    std::fs::create_dir_all(overlord.join("extensions")).unwrap();
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("observe.py"), "outside\n").unwrap();
+    std::os::unix::fs::symlink(&outside, overlord.join("extensions/muse")).unwrap();
+    std::fs::write(
+        overlord.join("extensions.json"),
+        "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
+    )
+    .unwrap();
+    let settings = root.join("workspace.env");
+    std::fs::write(&settings, format!("MACHINE=host1\nTAILNET=tail1.ts.net\nSTORE={}\nASSETS=/old/workspace\nAC_REPOSITORY={}\n", store.display(), repo.display())).unwrap();
+    let done = sandbox
+        .command()
+        .env("AC_SYSTEMCTL", "/bin/true")
+        .env("AC_UPGRADE_WAIT_SECONDS", "0")
+        .args(["workspace", "upgrade"])
+        .args([&store, &settings, &assets])
+        .arg(&rev)
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "a skipped extension still installs: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let out = String::from_utf8_lossy(&done.stdout).into_owned();
+    assert!(
+        out.contains("is a symlink") && out.contains("remove it"),
+        "names the manual repair, not a retry: {out}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("observe.py")).unwrap(),
+        "outside\n"
+    );
+    let verdict: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(store.join("extension-sync.json")).unwrap())
+            .unwrap();
+    assert_eq!(verdict["result"], "failed");
 }

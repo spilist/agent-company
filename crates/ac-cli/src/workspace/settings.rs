@@ -28,7 +28,7 @@ overlord and other machines it prints the apply text.
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
 inputs and compares the inputs with `tailscale status --json` and the loopback
-overlord's peer list when they answer.";
+overlord's peer list when they answer, and compares the installed overlord Muse extension with the AC_REPOSITORY at the installed revision when set.";
 
 /// One input field: (key in the file, flag, prompt). One row per field.
 const FIELDS: &[(&str, &str, &str)] = &[
@@ -124,7 +124,7 @@ fn derive(inputs: &BTreeMap<String, String>) -> Vec<(&'static str, String)> {
     out
 }
 
-fn parse(text: &str) -> BTreeMap<String, String> {
+pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
     text.lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -246,7 +246,6 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
     }
     Ok((file, flags))
 }
-
 fn tailscale_fact() -> Option<serde_json::Value> {
     let output = std::process::Command::new("tailscale")
         .args(["status", "--json"])
@@ -342,6 +341,7 @@ pub(super) fn check(path: &Path) -> usize {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
     problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
+    problems.extend(super::extension::check_problems(&all, path));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
         && peers.is_empty()

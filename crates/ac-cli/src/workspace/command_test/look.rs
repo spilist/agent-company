@@ -28,6 +28,9 @@ fn digest(root: &Path) -> Vec<(String, String)> {
 
 fn look(store: &Path, out: Option<&Path>) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    let sandbox = tempfile::tempdir().unwrap();
+    command.env("HOME", sandbox.path());
+    command.env("AC_SLOTS", sandbox.path().join("slots"));
     command.args(["workspace", "look"]).arg(store);
     if let Some(out) = out {
         command.arg(out);
