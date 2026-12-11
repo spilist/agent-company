@@ -1,6 +1,6 @@
 //! Machine-local settings: one file per machine, written by `ac workspace init`.
 
-use super::Result;
+use super::{Result, settings_write};
 use std::{
     collections::BTreeMap,
     fs,
@@ -19,9 +19,11 @@ commander's Tailscale login, the workspace host name, and this machine's usable
 coding CLIs and account; the machine name, store, assets, bind and overlord
 addresses take their defaults and can be overridden with flags. All else
 (AC_ORIGIN, ENDPOINT, peer origin, allowed-login line) is derived and stored
-beside them, so changing one input changes every derived value. init never
-changes a real account, touches another machine, edits systemd units, or
-installs anything; for overlord and other machines it prints the apply text.
+beside them, so changing one input changes every derived value. Lines init
+does not know stay in the file verbatim, and the file before the write is
+copied beside it as FILE.bak for restore. init never changes a real account,
+touches another machine, edits systemd units, or installs anything; for
+overlord and other machines it prints the apply text.
 
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
@@ -168,15 +170,11 @@ fn render(all: &BTreeMap<String, String>) -> String {
     out
 }
 
-fn write_file(path: &Path, all: &BTreeMap<String, String>) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut temporary = path.to_path_buf();
-    temporary.set_extension("env.tmp");
-    fs::write(&temporary, render(all))?;
-    fs::rename(&temporary, path)?;
-    Ok(())
+fn write_file(path: &Path, all: &BTreeMap<String, String>) -> Result<Option<PathBuf>> {
+    let mut order: Vec<&str> = FIELDS.iter().map(|(key, _, _)| *key).collect();
+    order.extend(derive(&inputs_of(all)).iter().map(|(key, _)| *key));
+    let existing = fs::read_to_string(path).unwrap_or_default();
+    settings_write::write_file(path, &existing, &order, all, &render(all))
 }
 
 fn apply_text(file: &Path, inputs: &BTreeMap<String, String>) -> String {
@@ -370,6 +368,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     for (key, value) in &flags.values {
         all.insert(key.clone(), value.clone());
     }
+    settings_write::seed_inputs(&mut all);
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     for (key, flag, prompt) in FIELDS {
@@ -394,7 +393,14 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     for (key, value) in derive(&inputs) {
         all.insert(key.to_owned(), value);
     }
-    write_file(&path, &all)?;
+    if let Some(backup) = write_file(&path, &all)? {
+        println!(
+            "Backup: {} (restore: cp {} {})",
+            backup.display(),
+            backup.display(),
+            path.display()
+        );
+    }
     println!("{}", apply_text(&path, &inputs));
     Ok(())
 }
