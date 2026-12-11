@@ -59,7 +59,10 @@ pub(crate) fn forget_requested(store: &Path, name: &str) {
 }
 
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
-    let held_now: Vec<String> = slots::held_owners().ok().unwrap_or_default();
+    let held_now = match slots::held_owners() {
+        Ok(held) => held,
+        Err(_) => return Vec::new(),
+    };
     let Some(db) = read_db(store) else {
         return Vec::new();
     };

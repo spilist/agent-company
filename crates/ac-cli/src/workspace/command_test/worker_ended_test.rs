@@ -431,3 +431,70 @@ fn reused_slot_worker_record_survives_old_pass() {
         "ended rows are swept"
     );
 }
+
+#[test]
+fn idle_tick_with_zero_holders_still_retracts_via_server_timer() {
+    let (mut w, _stand, root) = fixture();
+    project(&w, &root);
+    claim_slot(&root, "w5");
+    seed_rows(&w);
+    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
+    let released = release_slot(&root, "w5");
+    assert!(released.status.success());
+    assert!(has(&w, STARTER, "Worker w5 exit blocked"));
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    w.start();
+    let mut cleared = false;
+    for _ in 0..60 {
+        if !has(&w, STARTER, "Worker w5 ownerless change")
+            && !has(&w, STARTER, "Worker w5 exit blocked")
+        {
+            cleared = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(
+        cleared,
+        "idle timer should clear: {}",
+        w.show()["conditions"]
+    );
+    assert!(has(&w, STARTER, "Heartbeat"));
+    assert_eq!(
+        shown(&w, "worker-a", "Worker w5 ownerless change")["summary"],
+        json!("belongs to another reporter")
+    );
+}
+
+#[test]
+fn missing_slot_inventory_never_retracts_verified_empty_does() {
+    let (mut w, _stand, root) = fixture();
+    project(&w, &root);
+    claim_slot(&root, "w5");
+    seed_rows(&w);
+    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
+    assert!(release_slot(&root, "w5").status.success());
+    w.apply(
+        "rows2",
+        STARTER,
+        json!({"operation":"observe","valid_seconds":3600,"readings":[
+        {"subject":"Worker w5 ownerless change","level":"attention","summary":"left behind"},
+        {"subject":"Heartbeat","level":"attention","summary":"kept"}]}),
+    );
+    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
+    let state_path = root.join("slots/state.json");
+    assert!(state_path.exists());
+    std::fs::remove_file(&state_path).unwrap();
+    assert!(!state_path.exists());
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    w.start();
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert!(
+        has(&w, STARTER, "Worker w5 ownerless change"),
+        "missing is not proof: {}",
+        w.show()["conditions"]
+    );
+    assert!(has(&w, STARTER, "Heartbeat"));
+}
