@@ -33,10 +33,12 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     const source = f.show().comments[0].source;
     const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
     const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    await page.goto(`${f.origin}/agent-company/`);
     await expect(region(page)).toContainText('No decision is waiting for you.');
     await expect(page).toHaveTitle('Agent Company');
     expect((await region(page).boundingBox())!.height).toBeLessThan(60);
-    await expect(page.getByRole('navigation', { name: 'Whiteboards and decisions', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
+    await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await shots('none', 0);
 

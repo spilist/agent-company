@@ -3,7 +3,7 @@
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
   import { actorName, boardOf, addressOf, repositoryAddress, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, board, up, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; compose: (board: import('./workspace.ts').Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
+  let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
@@ -41,7 +41,7 @@
     <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  {#if drawn}<h2 class="primary">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
+  {#if drawn}<h2 class="primary">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
 </section>
 
 <style>

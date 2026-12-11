@@ -48,7 +48,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
     await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Seen by fixture-codex');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await check('Message receipt unknown');
     await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
     await page.reload();
@@ -94,7 +94,7 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
     });
     await oldRequest;
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('New saved input');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     const note = page.locator(`[data-thread="${thread}"]`).getByLabel('Latest input delivery');
     await expect(note).toContainText('Message saved; waiting for workspace update');
     releaseOld(); await newRequest;
@@ -118,7 +118,7 @@ test('lost response keeps the prior message status even after the new message ap
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Committed with lost receipt');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
@@ -135,7 +135,7 @@ test('an earlier actor response cannot erase another actor saved input', async (
     await page.evaluate(id => localStorage.setItem('ac.pending.actor.fixture-codex', JSON.stringify({ actor: 'fixture-codex', input: { key: 'other-actor-key', command: { operation: 'comment', thread: id, body: 'Saved by other actor' } }, draft: null })), thread);
     await page.route('**/api/commands', async route => { const response = await route.fetch(); started(); await gate; await route.fulfill({ response }); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('First actor input');
-    await page.getByRole('button', { name: 'Send', exact: true }).click(); await held;
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click(); await held;
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
@@ -162,7 +162,7 @@ test('long card title and waiting reason remain readable at both depths and widt
     await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('more than one pane runs');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Pending local input');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByRole('button', { name: 'Close conversation' }).click();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -185,7 +185,7 @@ test('a rejected submission clears pending and reports the rejection while the m
     await f.start(); await f.connect(page); await f.say(page, 'Existing message');
     await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Fixture rejected this input' } }), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the rejected draft');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('Fixture rejected this input')).toBeVisible();
     const kept = page.getByRole('group', { name: 'Written message', exact: true });
     await expect(kept).toContainText('Written; not sent');
@@ -209,7 +209,7 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await f.zoom(page, 'Completed earlier work', thread);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.locator('.status')).toHaveText('Work · Complete');
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
