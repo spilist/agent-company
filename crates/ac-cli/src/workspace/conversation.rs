@@ -36,7 +36,7 @@ pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Resul
             q.mending,
             viewer == Some(q.respondent.as_str()),
         ),
-        body_html: wiki::markdown(&q.body).replace("<a href=", "<a target=\"_blank\" href="),
+        body_html: wiki::verbatim(&q.body),
         grounds_html: wiki::markdown(&q.grounds).replace("<a href=", "<a target=\"_blank\" href="),
         question: q,
         answer,
@@ -207,7 +207,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question grounds must contain at most 65536 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            // An open question with the same thread, text, respondent and options is one decision.
+            // An open question with the same thread, text, respondent, options and evidence is one decision.
             if supersedes.is_none() {
                 let mut stmt = db.prepare(
                     "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
@@ -222,6 +222,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         && existing.question.body == *body
                         && existing.question.respondent == *respondent
                         && existing.question.options == *options
+                        && existing.question.grounds == grounds_text
+                        && existing.question.images == image_ids
                     {
                         let doc: Question = journal::store::load(
                             db,
@@ -251,6 +253,24 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,supersedes,doc.to_string()])?;
+            // The superseding question ends the redo: the old document keeps only its text history.
+            if let Some(id) = supersedes {
+                let mut old: Value = journal::store::load(
+                    db,
+                    "SELECT document FROM workspace_questions WHERE id=?1",
+                    id,
+                )?;
+                if old
+                    .get("mending")
+                    .is_some_and(|v| v.as_bool() == Some(true))
+                {
+                    old["mending"] = json!(false);
+                    db.execute(
+                        "UPDATE workspace_questions SET document=?1 WHERE id=?2",
+                        params![old.to_string(), id],
+                    )?;
+                }
+            }
             Ok(doc)
         }
         Command::Answer {
@@ -266,6 +286,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 if task.state.phase == crate::journal::generated::Phase::Cancelled {
                     return Err("This question's work was cancelled".into());
                 }
+            }
+            // Defense in depth: the authority check above can race a mend that
+            // landed since, so the answer arm itself refuses a redoing question.
+            let view = self::question(db, question, Some(&request.actor))?;
+            if view.question.mending || !view.current {
+                return Err(
+                    "This question is being redone or changed; open the conversation".into(),
+                );
             }
             operations::append_with_images(
                 db,

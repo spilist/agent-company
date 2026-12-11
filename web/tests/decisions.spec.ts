@@ -126,9 +126,10 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
     expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
     await expect(region(page)).toContainText('No decision is waiting for you.');
-    await expect(also).toHaveCount(2);
-    await expect(also.filter({ hasText: 'Question must be asked again' })).toHaveCount(1);
-    await expect(page).toHaveTitle('(2) Agent Company');
+    // A stale todo belongs to main, who re-asks: the commander sees no stale line.
+    await expect(also).toHaveCount(1);
+    await expect(also.filter({ hasText: 'Question must be asked again' })).toHaveCount(0);
+    await expect(page).toHaveTitle('(1) Agent Company');
   } finally { await phone.close(); await f.close(); }
 });
 

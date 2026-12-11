@@ -45,9 +45,17 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
         json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
     );
     assert_eq!(w.show()["questions"][0]["state"], "stale");
-    assert_eq!(thread(&w, &task)["status"]["state"], "question_stale");
-    assert_eq!(thread(&w, &task)["status"]["needs_me"], true);
-    assert_eq!(thread(&w, &task)["status"]["also_needs_me"], true);
+    // The stale todo belongs to main, who re-asks: the commander sees nothing stale.
+    assert_ne!(thread(&w, &task)["status"]["state"], "question_stale");
+    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
+    let main_stale = show_as(&w, "worker-a")["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["status"]
+        .clone();
+    assert_eq!(main_stale["state"], "question_stale");
     assert_eq!(decisions(&w), json!([listed[1]]));
     let mut again = question(&w, &task, "commander");
     again["supersedes"] = json!("first");

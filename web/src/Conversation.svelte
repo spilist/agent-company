@@ -49,6 +49,7 @@
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
           <div class="acts"><button type="submit" disabled={(!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
         </form>
+      {:else if message.amended}<p class="prose">{message.body}</p>
       {:else if question?.body_html}<div class="prose body-html">{@html question.body_html}</div>
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}

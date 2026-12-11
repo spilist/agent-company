@@ -113,7 +113,16 @@ pub fn run(
     };
     let hint = |error: Box<dyn std::error::Error>| -> Box<dyn std::error::Error> {
         let text = error.to_string();
-        if text.contains("uncertain") || text.contains("unknown outcome") {
+        let lower = text.to_ascii_lowercase();
+        // An old server that rejects --grounds (unknown field) is a certain
+        // refusal, never an uncertain outcome: do not send the reader retrying.
+        if lower.contains("unknown field") || lower.contains("unknown ask argument") {
+            return text.into();
+        }
+        if lower.contains("uncertain")
+            || lower.contains("outcome unknown")
+            || lower.contains("sync failed")
+        {
             format!("{text}; retry the same thread and text with AC_REPLY_KEY={key}").into()
         } else {
             text.into()

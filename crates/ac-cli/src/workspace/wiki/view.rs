@@ -32,6 +32,21 @@ fn raised_for(db: &Connection, proposal: &Proposal, threads: &[Thread]) -> Resul
     Ok(out)
 }
 
+/// The question text as written: angle brackets and other mark text stay literal.
+pub fn verbatim(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len() + 64);
+    for ch in text.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            _ => escaped.push(ch),
+        }
+    }
+    format!("<p>{}</p>", escaped.replace('\n', "<br>"))
+}
+
 pub fn markdown(body: &str) -> String {
     let parser = pulldown_cmark::Parser::new_ext(
         body,

@@ -5,6 +5,24 @@ fn decisions(w: &Workspace) -> Value {
     w.show()["decisions"].clone()
 }
 
+fn show_as_mending(w: &Workspace, actor: &str, thread: &str) -> Value {
+    let view = super::super::success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential(actor))
+            .output()
+            .unwrap(),
+    );
+    view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["status"]
+        .clone()
+}
+
 #[test]
 fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
     let w = Workspace::new();
@@ -60,8 +78,8 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
     assert_eq!(mending["state"], json!("mending"));
     assert_eq!(
         decisions(&w),
-        json!([]),
-        "a mending question leaves the decisions list"
+        json!([{"question":"grounded","thread":main,"goal":null,"repository":null}]),
+        "a mending question stays on the level-0 list with a redoing badge"
     );
     w.reject("answer-after-mend", "commander", json!({"operation":"answer","thread":main,"question":"grounded","basis":posted["response_basis"],"body":"Installation"}));
 
@@ -171,8 +189,71 @@ fn mending_a_stale_question_still_shows_stale() {
         json!({ "operation": "revise", "task": task, "expected": thread(&w, &task)["basis"]["task"]["expected"], "title": "Repair the observed journey", "requirements": "Changed criteria after the mend.", "consumer": "worker-b", "reason": "The requirements changed." }),
     );
     assert_eq!(w.show()["questions"][0]["state"], "mending");
-    assert_eq!(thread(&w, &task)["status"]["state"], "question_stale");
-    assert_eq!(thread(&w, &task)["status"]["needs_me"], true);
-    assert_eq!(thread(&w, &task)["status"]["also_needs_me"], true);
-    assert_eq!(decisions(&w), json!([]));
+    // The stale signal belongs to main, who re-asks; the commander sees the
+    // redoing card on level 0, not a stale todo beside it.
+    let main_stale = show_as_mending(&w, "worker-a", &task);
+    assert_eq!(main_stale["state"], "question_stale");
+    assert_eq!(main_stale["needs_me"], true);
+    assert_ne!(thread(&w, &task)["status"]["state"], "question_stale");
+    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
+    assert_eq!(
+        decisions(&w)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["question"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["asked"]
+    );
+}
+
+#[test]
+fn question_body_stays_verbatim_with_angle_brackets() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut ask = question(&w, &main, "commander");
+    ask["body"] = json!("Use Vec<T> or Option<T> here?");
+    w.apply("verbatim", "worker-a", ask);
+    let shown = w.show();
+    let viewed = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "verbatim")
+        .unwrap();
+    assert_eq!(viewed["body"], json!("Use Vec<T> or Option<T> here?"));
+    let html = viewed["body_html"].as_str().unwrap();
+    assert!(
+        html.contains("&lt;T&gt;") && html.contains("&lt;T&gt;"),
+        "verbatim angle brackets survive: {html}"
+    );
+    assert!(
+        !html.contains("<T>"),
+        "raw tag never reaches the page: {html}"
+    );
+}
+
+#[test]
+fn same_text_with_new_grounds_posts_a_new_decision() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut first = question(&w, &main, "commander");
+    first["grounds"] = json!("First evidence.");
+    w.apply("first-grounds", "worker-a", first);
+    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
+    let mut second = question(&w, &main, "commander");
+    second["grounds"] = json!("Second evidence.");
+    w.apply("second-grounds", "worker-a", second);
+    let shown = w.show();
+    let questions = shown["questions"].as_array().unwrap();
+    assert_eq!(
+        questions.len(),
+        2,
+        "new grounds must not be dropped: {shown}"
+    );
+    let grounds: Vec<_> = questions
+        .iter()
+        .map(|q| q["grounds"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(grounds.contains(&"Second evidence.".to_owned()));
 }

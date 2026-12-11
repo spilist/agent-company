@@ -106,7 +106,13 @@ fn same_question(old: &str, encoded: &str) -> bool {
         if command["operation"].as_str() != Some("question") {
             return None;
         }
-        command.as_object_mut().map(|fields| fields.remove("basis"));
+        // The key names the decision's own text and evidence, not the read-time
+        // basis or the throwaway choice of which stale question it replaces:
+        // a retry after the world moved must replay, never differ.
+        if let Some(fields) = command.as_object_mut() {
+            fields.remove("basis");
+            fields.remove("supersedes");
+        }
         Some(view)
     };
     match (normalized(old), normalized(encoded)) {

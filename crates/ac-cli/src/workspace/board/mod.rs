@@ -255,9 +255,9 @@ pub fn threads(
                 outdated: sources.questions.iter().any(|q| {
                     (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
                         && q.question.thread == thread.id
-                        && sources.actor.is_some_and(|actor| {
-                            q.question.respondent == actor || mains.iter().any(|m| m == actor)
-                        })
+                        && sources
+                            .actor
+                            .is_some_and(|actor| mains.iter().any(|m| m == actor))
                 }) && task.map(|t| t.state.phase)
                     != Some(crate::journal::generated::Phase::Cancelled),
                 framed: frame.is_some(),
@@ -317,6 +317,14 @@ fn works(journal: &Journal) -> Vec<generated::Work> {
     journal.tasks.iter().map(work).collect()
 }
 
+/// Whether a question is listed as a decision: open for the viewer, or being redone.
+/// A question being redone stays on the level-0 list with a redoing badge so it does not vanish
+/// behind a bare 'no decision' line, while the thread standing keeps reading the stale signal.
+fn listed(state: Asking, phase: Option<crate::journal::generated::Phase>) -> bool {
+    generated::decides(state, phase)
+        || (state == Asking::Mending && phase != Some(crate::journal::generated::Phase::Cancelled))
+}
+
 /// The questions waiting for the viewer, longest waiting first; `questions` are in asked order.
 pub fn decisions(
     journal: &Journal,
@@ -325,7 +333,16 @@ pub fn decisions(
 ) -> Vec<Decision> {
     let works = works(journal);
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    deciding(journal, threads, questions)
+    questions
+        .iter()
+        .filter_map(|q| {
+            let thread = threads.iter().find(|t| t.id == q.question.thread)?;
+            let work = match &thread.target {
+                Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
+                _ => None,
+            };
+            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+        })
         .map(|(asked, thread)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
             let mission = goal

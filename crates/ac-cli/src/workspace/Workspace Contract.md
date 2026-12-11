@@ -115,16 +115,22 @@ Neither operation erases previous interpretations or manufactures human acceptan
 `question` appends an assistant proposal with a named respondent and alternatives; `answer` binds its exact subject and the question's subject premise, so it is accepted while the subject holds even if new text arrived since.
 `question` accepts Markdown `grounds` and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees them with the same safe rendering as wiki conclusions, and a link in them opens apart from this page.
 The choice buttons send the chosen alternative first, then the opinion after a blank line; a written answer without an alternative is still accepted, and an opinion sent alone is a `comment`, and only `answer` closes the question.
-`request_mend` asks the asker, with a reason, to redo one open question; while it is redone the question holds its answers, leaves `decisions`, and reads `mending`. A new question with `supersedes` for it ends the redo and is asked like any decision.
+`request_mend` asks the asker, with a reason, to redo one open question.
+While it is redone the question holds its answers, stays on `decisions` with a redoing badge, and reads `mending`.
+A new question with `supersedes` for it ends the redo and is asked like any decision.
 One re-ask supersedes one stale or redone question at a time; a second waiting question needs its own superseding question.
 If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
-The same thread and text with the same respondent and alternatives while a question is still open posts one decision, and a repeated request key with the same content replays the original receipt with its basis left out of the comparison, while a new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
+The redoing card reads `mending` while the thread carries that stale signal.
+A thread may hold more than one open question; the same text without supersedes only deduplicates against a current question with the same evidence.
+The same thread and text with the same respondent, alternatives and evidence while a question is still open posts one decision.
+A repeated request key with the same content replays the original receipt with its basis and supersedes choice left out of the comparison.
+A new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.
 A question is current while its subject matches the one it was asked on: the same thread, the adopted head (`previous`), the mission revision (the task's expected mission revision or the mission thread's revision), and the task's requirement content (requirements and consumer at the revision the basis names; the title is display only and never carries scope, since requirements are always nonblank).
 Running state — comments, amendments, `assign` (which re-uploads identical content), `take`, `report`, `wait`, a `context` with the same target key, phase, generation, latest report, task revision number, and coverage — does not make it stale.
 A change in requirement content (`revise` with different requirements or consumer, or a mission-driven adoption), a mission revision, or a new adopted conclusion makes it stale (`stale` on the question, `question_stale` on the conversation, label `Question must be asked again`), and it leaves `decisions` until a new question supersedes it.
-A stale question still counts as undecided for its goal's conditions and reads `question_stale` with `needs_me` true, shown beside the decisions as `also_needs_me` to the respondent and to main.
+A stale question still counts as undecided for its goal's conditions and reads `question_stale` with `needs_me` true, shown beside the decisions as `also_needs_me` to main only.
 Cancellation is not stale visibility: a question on cancelled work simply leaves `decisions`.
 New text alone does not invalidate the answer — main writing "ignore these options" does not cancel the question, and the commander's pressed option is still accepted, so main who changes his mind must supersede.
 A notification goes out once per question inside the push eviction window (a superseding question is a new decision).
@@ -157,7 +163,7 @@ Each conversation carries its `status`: a `state`, a `label`, whether it `needs_
 `decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
 A question is listed exactly while it is unanswered, not superseded, not being redone, current (subject unchanged, see above), asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
 A conversation holds a decision when one of the listed questions is in it, and its `needs_me` and `status` read that.
-A conversation with a stale question reads `question_stale` with `needs_me` true and is listed beside the decisions as `also_needs_me` to the respondent and to main.
+A conversation with a stale question reads `question_stale` with `needs_me` true and is listed beside the decisions as `also_needs_me` to main only.
 Lean proves that what needs the reader is such a conversation or one that `also_needs_me`, never both.
 `state` is one of `your_decision`, `question_stale`, `your_assessment`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`. A reported task's stale question reads `question_stale` before `your_assessment`, so the commander is told to fix the question before judging the report.
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.

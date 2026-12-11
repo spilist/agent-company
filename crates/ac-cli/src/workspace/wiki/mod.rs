@@ -23,7 +23,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
-pub use view::{download, markdown, project};
+pub use view::{download, markdown, project, verbatim};
 
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db

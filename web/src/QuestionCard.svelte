@@ -24,6 +24,7 @@
     if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, images: sent.length ? sent : undefined })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
   }
   async function respondWithSelection(option: string) {
+    answerInput?.flush();
     const opinion = answer.trim();
     const body = opinion ? `${option}\n\n${opinion}` : option;
     await respond(body);
@@ -38,6 +39,16 @@
     if (!mendReason.trim()) return;
     if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
   }
+  const redoReason = $derived.by(() => {
+    if (!question.supersedes) return '';
+    const old = data.questions.find(q => q.id === question.supersedes);
+    const from = old?.recorded_at ?? '';
+    const reasons = data.comments
+      .filter(c => c.thread === question.thread && c.body.startsWith('Redo this decision: ') && (!from || c.recorded_at >= from))
+      .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+    const last = reasons.at(-1);
+    return last ? last.body.slice('Redo this decision: '.length) : '';
+  });
   async function attach(files: File[]) {
     uploading = true; problem = '';
     try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
@@ -59,13 +70,14 @@
       <div class="grounds">
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
         {#each question.images ?? [] as id (id)}
-          {#await loadImage(id)}<span class="muted">…</span>{:then url}<img class="grounds-pic" src={url} alt="Decision grounds" />{:catch}<span class="muted">Image unavailable</span>{/await}
+          {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
         {/each}
       </div>
     {/if}
   {/if}
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
+    {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
     <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
       <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} placeholder="Your opinion (optional) — a choice sends it with your choice; alone a Send answer closes the question" onpaste={paste}>
@@ -87,6 +99,7 @@
 </section>
 <style>
   input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+  .redone { margin: 4px 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: 10px; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .grounds { margin-top: 10px; padding: 12px 16px; background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
   .grounds-html :global(p) { margin: 8px 0; }

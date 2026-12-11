@@ -81,6 +81,42 @@ fn ask_deduped_key_after_answer_returns_original() {
 }
 
 #[test]
+fn ask_same_key_after_answer_replays_instead_of_differing() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    commissioned(&w);
+    assert!(
+        ask(
+            &w,
+            &thread,
+            "worker-a",
+            Some("k-stale-replay"),
+            &["Stale replay?"]
+        )
+        .status
+        .success()
+    );
+    fired(&w, &thread, "k-stale-replay");
+    // The same key with the same text must replay the landed receipt with
+    // exit 0, even though the stale question is gone and a fresh ask would
+    // pick a different supersedes target.
+    let out = ask(
+        &w,
+        &thread,
+        "worker-a",
+        Some("k-stale-replay"),
+        &["Stale replay?"],
+    );
+    assert!(
+        out.status.success(),
+        "same-key retry after answer replays: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn ask_keyed_retry_with_changed_options_is_refused() {
     let w = Workspace::new();
     w.open();
