@@ -11,7 +11,7 @@ use std::{
 pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION
 
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
-STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
+STORE, and sync the registered overlord Muse extension at REVISION from the AC_REPOSITORY checkout (best effort: a skipped sync still installs the release, and the check lines that follow name any remaining drift). It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
@@ -193,6 +193,29 @@ pub fn run(args: &[&str]) -> Result<()> {
         store.join("reply-hook-installed"),
         b"reply hook installed\n",
     )?;
+    let (lines, verdict) = super::extension::sync_for_upgrade(
+        &fs::read_to_string(settings).unwrap_or_default(),
+        revision,
+    );
+    for line in &lines {
+        println!("{line}");
+    }
+    let verdict_result = tempfile::NamedTempFile::new_in(store).and_then(|mut tmp| {
+        std::io::Write::write_all(
+            &mut tmp,
+            serde_json::to_string(&verdict)
+                .unwrap_or_default()
+                .as_bytes(),
+        )?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(store.join("extension-sync.json"))
+            .map_err(|error| error.error)
+            .map(|_| ())
+    });
+    match verdict_result {
+        Ok(()) => {}
+        Err(error) => println!("SKIPPED extension verdict: {error}."),
+    }
     if !all("start")? {
         return Err("The user units could not be started; a restart will be retried".into());
     }

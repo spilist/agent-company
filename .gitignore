@@ -1,6 +1,7 @@
 /target/
 /.tools
 **/.lake/
+**/__pycache__/
 /AGENTS.local.md
 /web/node_modules
 /web/build/

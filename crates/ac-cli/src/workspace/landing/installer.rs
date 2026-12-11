@@ -135,6 +135,11 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     if !unit.starts_with("ac-landing-") || !unit[11..].bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid installer unit".into());
     }
+    let extension = std::fs::read(store.join("extension-sync.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .filter(|value| value["revision"].as_str() == Some(commit))
+        .unwrap_or(serde_json::Value::Null);
     let mut command = Command::new(systemctl);
     command.args([
         "--user",
@@ -147,7 +152,7 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
         unit,
     ]);
     let Ok(bytes) = super::bounded(command, b"") else {
-        return Ok(serde_json::json!({"status":"unknown", "unit":unit}));
+        return Ok(serde_json::json!({"status":"unknown", "unit":unit, "extension":extension}));
     };
     let text = String::from_utf8(bytes)?;
     let field = |name: &str| text.lines().find_map(|line| line.strip_prefix(name));
@@ -166,7 +171,7 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     } else {
         "unknown"
     };
-    Ok(serde_json::json!({"status":status, "unit":unit, "commit":commit}))
+    Ok(serde_json::json!({"status":status, "unit":unit, "commit":commit, "extension":extension}))
 }
 
 #[cfg(test)]
@@ -197,6 +202,39 @@ mod tests {
         let start = std::time::Instant::now();
         assert_eq!(status(temp.path(), &runner).unwrap()["status"], "unknown");
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn status_names_the_extension_gap_without_blocking_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join("store");
+        fs::create_dir_all(&store).unwrap();
+        let commit = "a".repeat(40);
+        fs::write(
+            store.join("landing-install.json"),
+            serde_json::json!({"unit":"ac-landing-abc", "commit":commit, "report":"r", "checkout":"/x", "settings":"/y", "path":"/z"}).to_string(),
+        )
+        .unwrap();
+        let failing = temp.path().join("failing");
+        fs::write(&failing, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&failing, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(
+            store.join("extension-sync.json"),
+            serde_json::json!({"revision":commit, "result":"failed", "lines":["gap"]}).to_string(),
+        )
+        .unwrap();
+        let seen = status(&store, &temp.path().join("failing")).unwrap();
+        assert_eq!(seen["extension"]["result"], "failed");
+        fs::write(
+            store.join("extension-sync.json"),
+            serde_json::json!({"revision":"b".repeat(40), "result":"synced"}).to_string(),
+        )
+        .unwrap();
+        let gone = status(&store, &temp.path().join("failing")).unwrap();
+        assert_eq!(gone["extension"], serde_json::Value::Null);
+        fs::write(store.join("extension-sync.json"), "torn").unwrap();
+        let torn = status(&store, &temp.path().join("failing")).unwrap();
+        assert_eq!(torn["extension"], serde_json::Value::Null);
     }
 
     #[test]
