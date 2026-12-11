@@ -2,7 +2,7 @@
 //!
 //! These identities follow overlord's quota adapters. The raw account identifier stays in the
 //! CLI's configuration; only the same short digest that overlord exposes is recorded.
-use super::Result;
+use super::{Result, worker::worker};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -17,6 +17,10 @@ pub struct Binding {
     account: String,
     home: PathBuf,
     config: Option<PathBuf>,
+    #[serde(default)]
+    executable: Option<PathBuf>,
+    #[serde(default)]
+    path: Option<String>,
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -33,34 +37,40 @@ fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Op
 }
 
 fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<String> {
-    let path = match agent {
-        "codex" => config.unwrap_or(&home.join(".codex")).join("auth.json"),
-        "claude" => match config {
-            Some(dir) => dir.join(".claude.json"),
-            None => home.join(".claude.json"),
-        },
-        _ => return Err(format!("Cannot verify the logged-in account for {agent}").into()),
+    let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    let path = match config {
+        Some(dir) => dir.join(
+            Path::new(spec.profile)
+                .file_name()
+                .ok_or("Missing profile name")?,
+        ),
+        None => home.join(spec.profile),
     };
     let metadata =
         std::fs::metadata(&path).map_err(|_| "Cannot read the CLI account configuration")?;
     if metadata.len() > 1024 * 1024 {
         return Err("CLI account configuration exceeds 1 MiB".into());
     }
-    let value: Value = serde_json::from_slice(
-        &std::fs::read(&path).map_err(|_| "Cannot read the CLI account configuration")?,
-    )
-    .map_err(|_| "Cannot parse the CLI account configuration")?;
-    let native = match agent {
-        "codex" => value["tokens"]["account_id"]
-            .as_str()
-            .or_else(|| value["account_id"].as_str()),
-        "claude" => value["oauthAccount"]["accountUuid"].as_str(),
-        _ => None,
-    }
-    .filter(|s| !s.is_empty())
-    .ok_or("CLI account has no verifiable native identifier")?;
-    let digest = Sha256::digest(native.as_bytes());
-    let mut identity = format!("{agent}:");
+    let bytes = std::fs::read(&path).map_err(|_| "Cannot read the CLI account configuration")?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Cannot parse the CLI account configuration")?;
+    let digest = if spec.identity.is_empty() {
+        // Muse usage has no account id. Bind the local profile across probe and launch.
+        Sha256::digest(&bytes)
+    } else {
+        let native = value
+            .pointer(spec.identity)
+            .and_then(Value::as_str)
+            .or_else(|| {
+                (agent == "codex")
+                    .then(|| value["account_id"].as_str())
+                    .flatten()
+            })
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("CLI account has no verifiable native identifier")?;
+        Sha256::digest(native.as_bytes())
+    };
+    let mut identity = format!("{}:", spec.provider);
     for byte in &digest[..10] {
         use std::fmt::Write;
         write!(identity, "{byte:02x}")?;
@@ -70,23 +80,48 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
-    pub fn capture(agent: &str, account: &str) -> Result<Self> {
+    pub fn discover(agent: &str) -> Result<Self> {
+        use std::os::unix::fs::PermissionsExt;
         let home = nonempty_absolute(std::env::var_os("HOME"), "HOME")?
             .ok_or("HOME is required for automatic worker selection")?;
-        let variable = match agent {
-            "codex" => "CODEX_HOME",
-            "claude" => "CLAUDE_CONFIG_DIR",
-            _ => return Err(format!("Cannot verify the logged-in account for {agent}").into()),
+        let config = match agent {
+            "codex" => nonempty_absolute(std::env::var_os("CODEX_HOME"), "CODEX_HOME")?,
+            "claude" => {
+                nonempty_absolute(std::env::var_os("CLAUDE_CONFIG_DIR"), "CLAUDE_CONFIG_DIR")?
+            }
+            _ => None,
         };
-        let config = nonempty_absolute(std::env::var_os(variable), variable)?;
-        let binding = Self {
+        let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
+        let executable = std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(agent))
+            .find(|p| {
+                p.metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
+            .ok_or("Worker CLI is not installed")?;
+        Ok(Self {
+            account: read_identity(agent, &home, config.as_deref())?,
             agent: agent.into(),
-            account: account.into(),
             home,
             config,
-        };
-        binding.verify()?;
-        Ok(binding)
+            executable: Some(executable),
+            path: Some(path),
+        })
+    }
+
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+
+    pub fn command(&self, agent: &str) -> Result<Command> {
+        if self.agent != agent {
+            return Err("Worker CLI changed after selection".into());
+        }
+        let mut cmd = Command::new(self.executable.as_deref().unwrap_or(Path::new(agent)));
+        cmd.env_clear().current_dir(&self.home);
+        self.apply(&mut cmd);
+        Ok(cmd)
     }
 
     /// Re-read immediately before spawning: a login may have changed since selection.
@@ -104,6 +139,9 @@ impl Binding {
     /// Override the pane's HOME and provider directory after the usual environment allowlist.
     pub fn apply(&self, command: &mut Command) {
         command.env("HOME", &self.home);
+        if let Some(path) = &self.path {
+            command.env("PATH", path);
+        }
         let variable = match self.agent.as_str() {
             "codex" => "CODEX_HOME",
             "claude" => "CLAUDE_CONFIG_DIR",
@@ -141,6 +179,8 @@ mod tests {
             account: id.clone(),
             home: dir.path().into(),
             config: None,
+            executable: None,
+            path: None,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
         binding.verify().unwrap();
@@ -174,6 +214,8 @@ mod tests {
             account,
             home: dir.path().into(),
             config: Some(custom.clone()),
+            executable: None,
+            path: None,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(

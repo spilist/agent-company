@@ -47,11 +47,7 @@ pub(crate) fn settings(db: &Connection) -> Result<Settings> {
 
 pub(crate) fn agents_readable() -> super::Result<()> {
     let path = super::seat::agents_path()?;
-    let bytes = std::fs::read(&path)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    serde_json::from_slice::<serde_json::Value>(&bytes)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    Ok(())
+    super::rotation::configured(&path).map(|_| ())
 }
 
 const SEAT_KEYS: [&str; 4] = [
@@ -148,14 +144,14 @@ pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -
     }
     if let Err(error) = agents_readable() {
         problems.push(format!(
-            "UNREADABLE worker-agents.json for rotation: {error}. Fix: write it with `ac workspace init` values, see Install.md."
+            "UNREADABLE worker-agents.json for rotation: {error}. Fix the optional allowlist or remove its override to use automatic discovery, see Install.md."
         ));
     }
     problems
 }
 
 pub(crate) fn known_cli(name: &str) -> bool {
-    ac_agents::agent(name).is_some() || matches!(name, "muse" | "opencode")
+    ac_agents::worker::worker(name).is_some()
 }
 
 fn skip_keys(db: &Connection) -> Result<Vec<(String, i64)>> {

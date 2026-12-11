@@ -76,6 +76,7 @@ mod seat_backoff;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
+mod usage;
 
 const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
        ac worker pass STORE ENDPOINT KEY NAME
@@ -167,16 +168,11 @@ fn start(
         (None, None)
     };
     let agent = selected.as_deref().unwrap_or(requested);
-    if agent == "muse" {
-        if !overlord::muse_available(&base).unwrap_or(false) {
-            return Err("Refused: enable the Muse agent observation extension in overlord before starting a Muse worker; no slot was claimed".into());
-        }
-    } else if agent == "opencode" {
-        if !overlord::opencode_available(&base).unwrap_or(false) {
-            return Err("Refused: enable the OpenCode agent observation extension in overlord before starting an OpenCode worker; no slot was claimed".into());
-        }
-    } else {
-        ac_agents::agent(agent).ok_or("AGENT is not a known agent")?;
+    let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
+    if ac_agents::agent(agent).is_none()
+        && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
+    {
+        return Err(format!("Refused: enable the {agent} agent observation extension in overlord before starting a worker; no slot was claimed").into());
     }
     let slug = repository(&view, &json!(task))?;
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
@@ -258,7 +254,8 @@ fn start(
         ));
     }
     fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
-    let begun = begin(&json!(agent), &tree, &files).map_err(StartFailure::held)?;
+    let begun =
+        begin(&json!(agent), &tree, &files, binding.is_some()).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let request = format!(
         "acw-{:x}",
@@ -390,7 +387,12 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let start = begin(&record["agent"], &tree, &files)?;
+    let start = begin(
+        &record["agent"],
+        &tree,
+        &files,
+        !record["account_binding"].is_null(),
+    )?;
     std::env::set_current_dir(&start.cwd)?;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
@@ -408,7 +410,11 @@ fn enter(name: &str) -> Result<()> {
     write!(mark, "{}", std::process::id())?;
     let kept =
         |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
-    let mut command = std::process::Command::new(&start.argv[0]);
+    let mut command = match &binding {
+        Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
+        None => std::process::Command::new(&start.argv[0]),
+    };
+    command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if let Some(binding) = binding {

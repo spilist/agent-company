@@ -10,6 +10,16 @@ structure Candidate where
   available : Bool
   deriving Repr, DecidableEq
 
+def enabledForRotation (configured skipped : Bool) : Bool := configured && !skipped
+
+def refreshDue (elapsedSeconds : Nat) : Bool := 300 ≤ elapsedSeconds
+
+theorem skipped_never_enabled (configured : Bool) :
+    enabledForRotation configured true = false := by simp [enabledForRotation]
+
+theorem refresh_every_five_minutes :
+    refreshDue 299 = false ∧ refreshDue 300 = true := by decide
+
 /-- A candidate is eligible only if the operator enabled it, quota is known positive,
 and the observed login and launcher capability match. -/
 def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
@@ -61,6 +71,8 @@ theorem rotation_wraps_from_second_to_first (a b : String) (distinct : a ≠ b) 
 
 rust_module rules where
   emit_type Candidate
+  emit_fn enabledForRotation
+  emit_fn refreshDue
   emit_fn eligible
   emit_type Walk
   emit_fn finish

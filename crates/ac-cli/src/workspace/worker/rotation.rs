@@ -1,89 +1,42 @@
-//! Machine-local worker choices. A quota account id is an operator-supplied association with the
-//! login already used by the CLI; it is not a credential or an account-switching mechanism.
 use super::Result;
+use super::{overlord, rotation_generated, seat, seat_settings, usage};
+use ac_agents::{
+    account::Binding,
+    worker::{WORKERS, worker},
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
-    agent: String,
-    account: String,
-    enabled: bool,
+pub(super) struct Entry {
+    pub agent: String,
+    pub account: String,
+    pub enabled: bool,
 }
 
-fn config_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("AC_WORKER_AGENTS").filter(|v| !v.is_empty()) {
-        return Ok(path.into());
+pub(super) fn discovering(path: &Path) -> Result<bool> {
+    if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
+        return Ok(false);
     }
-    let home = std::env::var_os("HOME")
-        .ok_or("Set HOME or AC_WORKER_AGENTS for this machine's worker configuration")?;
-    Ok(Path::new(&home).join(".config/agent-company/worker-agents.json"))
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+        Ok(_) => Ok(false),
+    }
 }
 
-/// Returns a configured CLI with a positively observed quota. The cursor is serialized across
-/// concurrent starters, including cron and interactive callers sharing the same local store.
-pub(super) fn select(store: &Path, base: &str) -> Result<(String, ac_agents::account::Binding)> {
-    let mut bindings = HashMap::new();
-    let mut unbound = Vec::new();
-    let choice = choose_with(
-        store,
-        &config_path()?,
-        || super::overlord::quotas(base),
-        |entry| {
-            let found = ac_agents::account::Binding::capture(&entry.agent, &entry.account).ok();
-            match found {
-                Some(binding) => {
-                    bindings.insert(entry.agent.clone(), binding);
-                    true
-                }
-                None => {
-                    unbound.push(entry.agent.clone());
-                    false
-                }
-            }
-        },
-    );
-    let agent = choice.map_err(|error| {
-        if unbound.is_empty() {
-            error
-        } else {
-            format!(
-                "{error}; unable to verify login for: {}",
-                unbound.join(", ")
-            )
-            .into()
-        }
-    })?;
-    Ok((
-        agent.clone(),
-        bindings
-            .remove(&agent)
-            .ok_or("The selected account could not be bound")?,
-    ))
-}
-
-#[cfg(test)]
-fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
-    choose_with(store, path, || Ok(quotas.clone()), |_| true)
-}
-
-fn choose_with(
-    store: &Path,
-    path: &Path,
-    get_quotas: impl FnOnce() -> Result<Value>,
-    mut available: impl FnMut(&Entry) -> bool,
-) -> Result<String> {
-    let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
+    if discovering(path)? {
+        return Ok(None);
+    }
     let bytes = fs::read(path)
         .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
     if bytes.len() > 65536 {
@@ -105,7 +58,92 @@ fn choose_with(
             );
         }
     }
-    let quotas = get_quotas()?;
+    Ok(Some(entries))
+}
+
+pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
+    let path = seat::agents_path()?;
+    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+    let skip = seat_settings::settings(&db)?.skip;
+    let config = configured(&path)?;
+    let caps = overlord::capabilities(base)?;
+    let mut bindings = HashMap::new();
+    let mut accounts = overlord::quotas(base)
+        .ok()
+        .and_then(|mut q| q["accounts"].take().as_array().cloned())
+        .unwrap_or_default();
+    accounts.retain(|a| a["provider"] != "muse");
+    for spec in WORKERS {
+        if !overlord::observes(&caps, spec) || skip.iter().any(|s| s == spec.name) {
+            continue;
+        }
+        let Ok(binding) = Binding::discover(spec.name) else {
+            continue;
+        };
+        if config.as_ref().is_some_and(|entries| {
+            !entries
+                .iter()
+                .any(|e| e.agent == spec.name && e.enabled && e.account == binding.account())
+        }) {
+            continue;
+        }
+        if spec.name == "muse"
+            && let Some(sample) = usage::muse(&binding)
+        {
+            accounts.push(sample);
+        }
+        bindings.insert(spec.name, binding);
+    }
+    let snapshot = serde_json::json!({"accounts":accounts});
+    let skip = seat_settings::settings(&db)?.skip;
+    let choice = choose_with(
+        store,
+        &path,
+        &snapshot,
+        &skip,
+        |entry| {
+            bindings
+                .get(entry.agent.as_str())
+                .is_some_and(|b| b.account() == entry.account && b.verify().is_ok())
+        },
+        |agent| bindings.get(agent).map(|b| b.account().to_string()),
+    )?;
+    let binding = bindings
+        .remove(choice.as_str())
+        .ok_or("The selected account could not be bound")?;
+    Ok((choice, binding))
+}
+
+#[cfg(test)]
+fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
+    choose_with(store, path, quotas, &[], |_| true, |_| None)
+}
+
+fn choose_with(
+    store: &Path,
+    path: &Path,
+    quotas: &Value,
+    skip: &[String],
+    mut available: impl FnMut(&Entry) -> bool,
+    account: impl Fn(&str) -> Option<String>,
+) -> Result<String> {
+    let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut entries = configured(path)?.unwrap_or_else(|| {
+        WORKERS
+            .iter()
+            .map(|spec| Entry {
+                agent: spec.name.into(),
+                account: account(spec.name).unwrap_or_default(),
+                enabled: true,
+            })
+            .collect()
+    });
+    for entry in &mut entries {
+        entry.enabled =
+            rotation_generated::enabled_for_rotation(entry.enabled, skip.contains(&entry.agent));
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let accounts = quotas["accounts"]
         .as_array()
@@ -118,7 +156,7 @@ fn choose_with(
         let account = matching.next()?;
         if matching.next().is_some()
             || !account["error"].is_null()
-            || account["provider"].as_str() != Some(&entry.agent)
+            || account["provider"].as_str() != Some(worker(&entry.agent)?.provider)
         {
             return None;
         }
@@ -137,48 +175,42 @@ fn choose_with(
         }) {
             return None;
         }
-        let values: Option<Vec<f64>> = windows
-            .iter()
-            .map(|window| {
-                window["remaining"]
-                    .as_f64()
-                    .filter(|n| (0.0..=100.0).contains(n))
-            })
-            .collect();
-        Some(values?.iter().all(|n| *n > 0.0))
+        let mut positive = true;
+        for window in windows {
+            let remaining = window["remaining"]
+                .as_f64()
+                .filter(|n| (0.0..=100.0).contains(n))?;
+            positive &= remaining > 0.0;
+        }
+        Some(positive)
     };
-    let unknown = entries
-        .iter()
-        .filter(|e| e.enabled && observed(e).is_none())
-        .count();
-    let exhausted = entries
-        .iter()
-        .filter(|e| e.enabled && observed(e) == Some(false))
-        .count();
+    let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
-    let last: Option<(String, String)> = tx
-        .query_row(
-            "SELECT agent, account FROM cursor WHERE id = 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+    let last: Option<String> = tx
+        .query_row("SELECT agent FROM cursor WHERE id = 1", [], |row| {
+            row.get(0)
+        })
         .optional()?;
-    let last = last.and_then(|(agent, account)| {
-        entries
-            .iter()
-            .any(|entry| entry.agent == agent && entry.account == account)
-            .then_some(agent)
-    });
     let candidates: Vec<_> = entries
         .iter()
-        .map(|entry| super::rotation_generated::Candidate {
-            id: entry.agent.clone(),
-            enabled: entry.enabled,
-            available: super::rotation_generated::eligible(
-                entry.enabled,
-                observed(entry) == Some(true),
-                entry.enabled && observed(entry) == Some(true) && available(entry),
-            ),
+        .map(|entry| {
+            let quota = observed(entry);
+            if entry.enabled {
+                match quota {
+                    None => unknown += 1,
+                    Some(false) => exhausted += 1,
+                    Some(true) => (),
+                }
+            }
+            rotation_generated::Candidate {
+                id: entry.agent.clone(),
+                enabled: entry.enabled,
+                available: rotation_generated::eligible(
+                    entry.enabled,
+                    quota == Some(true),
+                    entry.enabled && quota == Some(true) && available(entry),
+                ),
+            }
         })
         .collect();
     let choice = super::rotation_generated::choose(&last, &candidates)

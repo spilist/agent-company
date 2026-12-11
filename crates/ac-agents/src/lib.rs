@@ -2,6 +2,7 @@ pub mod account;
 mod claude;
 mod codex;
 mod trust;
+pub mod worker;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

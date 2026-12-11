@@ -5,6 +5,9 @@ use std::{fs, path::Path};
 
 pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     let path = agents_path()?;
+    if super::rotation::discovering(&path)? {
+        return Ok(());
+    }
     let bytes = fs::read(&path)
         .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
     let mut entries: Value = serde_json::from_slice(&bytes)
@@ -57,9 +60,7 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
             entry["enabled"] = serde_json::json!(desired);
         }
     }
-    for name in &want {
-        next.entry(name.clone()).or_insert(true);
-    }
+
     // Stage every saved enabled value before the rename and promote `next`
     // after, so a failure on either side keeps the values for the retry.
     let mut staged = next.clone();
