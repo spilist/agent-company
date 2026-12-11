@@ -186,6 +186,26 @@ mod tests {
     }
 
     #[test]
+    fn dual_assets_lines_sync_to_one_release_path_in_place_or_appended() {
+        let updates = updates(&[
+            ("ASSETS", "/new/workspace"),
+            ("AC_ASSETS", "/new/workspace"),
+        ]);
+        let existing = "ASSETS=/old/workspace\nAC_REPOSITORY=keep\nAC_ASSETS=/old/workspace\n";
+        let merged = merged_text(existing, &["ASSETS", "AC_ASSETS"], &updates);
+        assert_eq!(
+            merged,
+            "ASSETS=/new/workspace\nAC_REPOSITORY=keep\nAC_ASSETS=/new/workspace\n"
+        );
+        let existing = "AC_ASSETS=/old/workspace\nAC_REPOSITORY=keep\n";
+        let merged = merged_text(existing, &["ASSETS", "AC_ASSETS"], &updates);
+        assert_eq!(
+            merged,
+            "AC_ASSETS=/new/workspace\nAC_REPOSITORY=keep\nASSETS=/new/workspace\n"
+        );
+    }
+
+    #[test]
     fn backup_path_appends_after_the_full_name() {
         assert_eq!(
             backup_path(Path::new("workspace.env")).to_str().unwrap(),

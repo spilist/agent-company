@@ -1,3 +1,4 @@
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 fn run(args: &[&str]) -> (bool, String) {
@@ -72,24 +73,26 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
 
     // A derived-only file keeps unknown lines, keeps its custom AC_ASSETS
     // instead of the default, and its pre-write bytes land in FILE.bak.
+    // The fixture is anonymized: no real login, home path or tailnet.
     let installed = directory.path().join("workspace.env");
     let installed = installed.to_str().unwrap().to_owned();
-    let original = "AC_STORE=/home/hwidong/.local/share/agent-company\nAC_BIND=127.0.0.1:4817\nAC_ORIGIN=https://ceal-dev-linux.tailb7cd23.ts.net\nAC_COMMANDER_LOGIN=bae.hwidong@corca.ai\nAC_OVERLORD=http://127.0.0.1:7378\nAC_OVERLORD_PAGE=https://ceal-dev-linux.tailb7cd23.ts.net:7377\nAC_REPOSITORY=/home/hwidong/codes/agent-company\nAC_SEAT_KEY=seat1\nAC_ASSETS=/custom/assets\n";
+    let original = "# keep me\nAC_STORE=/home/operator/.local/share/agent-company\nAC_BIND=127.0.0.1:4817\nAC_ORIGIN=https://host1.tail1234.ts.net\nAC_COMMANDER_LOGIN=operator@example.com\nAC_OVERLORD=http://127.0.0.1:7378\nAC_OVERLORD_PAGE=https://host1.tail1234.ts.net:7377\nAC_REPOSITORY=/home/operator/codes/agent-company\nAC_SEAT_KEY=seat1\nAC_ASSETS=/custom/assets\n";
     std::fs::write(&installed, original).unwrap();
+    std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (ok, stdout) = run(&[
         "workspace",
         "init",
         &installed,
         "--machine",
-        "ceal-dev-linux",
+        "host1",
         "--tailnet",
         "NEWTAILNET.ts.net",
         "--login",
-        "spilist@github",
+        "operator@example.com",
         "--main",
-        "ceal-dev-linux",
+        "host1",
         "--store",
-        "/home/hwidong/.local/share/agent-company",
+        "/home/operator/.local/share/agent-company",
         "--bind",
         "127.0.0.1:4817",
         "--overlord",
@@ -101,14 +104,25 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     ]);
     assert!(ok, "init keeps unknown lines: {stdout}");
     let kept = std::fs::read_to_string(&installed).unwrap();
-    assert!(kept.contains("AC_REPOSITORY=/home/hwidong/codes/agent-company"));
+    assert!(kept.contains("AC_REPOSITORY=/home/operator/codes/agent-company"));
     assert!(kept.contains("AC_SEAT_KEY=seat1"));
     assert!(kept.contains("AC_ASSETS=/custom/assets"));
-    let backup = std::fs::read_to_string(format!("{installed}.bak")).unwrap();
+    assert!(kept.starts_with("# keep me\n"));
+    assert!(kept.find("AC_REPOSITORY").unwrap() < kept.find("AC_SEAT_KEY").unwrap());
+    let backup_path = format!("{installed}.bak");
+    let backup = std::fs::read_to_string(&backup_path).unwrap();
     assert_eq!(backup, original);
+    assert_eq!(
+        std::fs::metadata(&backup_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
     assert!(
-        stdout.contains("Backup: "),
-        "backup path is printed: {stdout}"
+        stdout.contains(&format!("Backup: {backup_path} (restore: cp {backup_path}")),
+        "restore phrase is printed: {stdout}"
     );
 
     // A missing file is reported with its remedy, never silence.
