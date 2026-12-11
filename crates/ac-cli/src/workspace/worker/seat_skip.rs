@@ -113,12 +113,12 @@ mod tests {
         let install = |id: &str, enabled: bool| {
             fs::write(
                 &file,
-                serde_json::json!([{"agent":"codex","account":id,"enabled":enabled}]).to_string(),
+                serde_json::json!([{"agent":"fixture","account":id,"enabled":enabled}]).to_string(),
             )
             .unwrap();
         };
         install("a", true);
-        mirror(store.path(), &["codex".into()], &file).unwrap();
+        mirror(store.path(), &["fixture".into()], &file).unwrap();
         install("b", false);
         mirror(store.path(), &[], &file).unwrap();
         let entries: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
