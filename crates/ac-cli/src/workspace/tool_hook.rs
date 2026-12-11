@@ -66,8 +66,7 @@ pub fn try_close(endpoint: &str, credential: &Path, session: &str, event: &Value
     let Some(tool) = event["tool_use_id"].as_str() else {
         return;
     };
-    if let Ok((http, url, key)) =
-        client::connection(endpoint, credential, "tool-receipts/close", 2)
+    if let Ok((http, url, key)) = client::connection(endpoint, credential, "tool-receipts/close", 2)
     {
         let _ = http
             .post(&url)

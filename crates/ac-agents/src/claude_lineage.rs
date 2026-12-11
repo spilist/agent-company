@@ -39,7 +39,8 @@ pub fn snapshot(path: &Path) -> Result<Snapshot> {
     (&file).take(LIMIT + 1).read_to_end(&mut bytes)?;
     let after = file.metadata()?;
     let named = fs::metadata(path)?;
-    if !same_file(&before, &after) || !same_file(&before, &named)
+    if !same_file(&before, &after)
+        || !same_file(&before, &named)
         || bytes.len() as u64 != before.len()
     {
         return Err("Transcript changed while capturing it".into());
@@ -64,7 +65,10 @@ pub fn sources(records: &[Value], session: &str, tool_id: &str) -> Result<Vec<Ev
     let mut anchor: Option<&str> = None;
     for row in records {
         let Some(id) = row["uuid"].as_str() else {
-            if matches!(row["type"].as_str(), Some("user" | "assistant" | "attachment")) {
+            if matches!(
+                row["type"].as_str(),
+                Some("user" | "assistant" | "attachment")
+            ) {
                 return Err("Transcript message has no identity".into());
             }
             continue;
@@ -73,7 +77,10 @@ pub fn sources(records: &[Value], session: &str, tool_id: &str) -> Result<Vec<Ev
             return Err("Duplicate transcript event identity".into());
         }
         let matches = row["message"]["content"].as_array().map_or(0, |blocks| {
-            blocks.iter().filter(|b| b["type"] == "tool_use" && b["id"] == tool_id).count()
+            blocks
+                .iter()
+                .filter(|b| b["type"] == "tool_use" && b["id"] == tool_id)
+                .count()
         });
         if matches > 1 {
             return Err("Duplicate tool invocation within transcript event".into());
@@ -101,7 +108,10 @@ pub fn sources(records: &[Value], session: &str, tool_id: &str) -> Result<Vec<Ev
         if row["sessionId"].as_str() != Some(session) || row["isSidechain"] == true {
             return Err("Transcript ancestor is outside the main session".into());
         }
-        if let Some(event) = agent("claude").ok_or("Claude adapter unavailable")?.decode(row)?.event
+        if let Some(event) = agent("claude")
+            .ok_or("Claude adapter unavailable")?
+            .decode(row)?
+            .event
             && event.role == "user"
         {
             events.push(event);

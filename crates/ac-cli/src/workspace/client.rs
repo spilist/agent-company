@@ -52,7 +52,7 @@ pub fn acting_call_with_tool(
                 call = call.header("x-ac-tool-receipt", tool);
             }
             call.send_json(request)
-        },
+        }
         None => agent
             .get(&url)
             .header("authorization", &authorization)

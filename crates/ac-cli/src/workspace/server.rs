@@ -298,7 +298,10 @@ async fn command(
     headers: axum::http::HeaderMap,
     Json(input): Json<ClientRequest>,
 ) -> ApiResult {
-    let tool_receipt = headers.get("x-ac-tool-receipt").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let tool_receipt = headers
+        .get("x-ac-tool-receipt")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
         let is_open = matches!(input.command, super::types::Command::Open { .. });

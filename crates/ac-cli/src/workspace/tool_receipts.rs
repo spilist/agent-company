@@ -39,12 +39,17 @@ pub fn register(db: &Connection, actor: &str, obs: &Observation) -> Result<Value
         )
         .optional()?;
     if let Some((token, transcript, command, closed)) = existing {
-        if crate::workspace::generated::tool_observation_replay_allowed(transcript == obs.transcript && command == obs.command_digest, !closed) {
+        if crate::workspace::generated::tool_observation_replay_allowed(
+            transcript == obs.transcript && command == obs.command_digest,
+            !closed,
+        ) {
             return Ok(json!({"token": token}));
         }
         return Err("The tool invocation observation has changed or is closed".into());
     }
-    let count: i64 = db.query_row("SELECT count(*) FROM workspace_tool_receipts", [], |r| r.get(0))?;
+    let count: i64 = db.query_row("SELECT count(*) FROM workspace_tool_receipts", [], |r| {
+        r.get(0)
+    })?;
     if !generated::tool_observation_allowed(current, bound, valid, count < 4096) {
         return Err("Tool receipt capacity is full".into());
     }
@@ -78,7 +83,9 @@ pub fn claim(db: &Connection, actor: &str, token: &str, task: &str) -> Result<bo
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let (live, open, bound) = receipt.map_or((false, false, false), |(o, p, l, oo)| (l, oo, o == actor && p == session.provider_session));
+    let (live, open, bound) = receipt.map_or((false, false, false), |(o, p, l, oo)| {
+        (l, oo, o == actor && p == session.provider_session)
+    });
     let unbound: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1) AND NOT EXISTS(SELECT 1 FROM workspace_tool_claims WHERE task=?1)",
         [task],
@@ -90,8 +97,19 @@ pub fn claim(db: &Connection, actor: &str, token: &str, task: &str) -> Result<bo
         params![token, task],
         |r| r.get(0),
     )?;
-    let count: i64 = db.query_row("SELECT count(*) FROM workspace_tool_claims WHERE state='pending'", [], |r| r.get(0))?;
-    if !generated::tool_claim_allowed(live, open, current, bound, unbound && token_unused, count < 4096) {
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM workspace_tool_claims WHERE state='pending'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !generated::tool_claim_allowed(
+        live,
+        open,
+        current,
+        bound,
+        unbound && token_unused,
+        count < 4096,
+    ) {
         return Ok(false);
     }
     let changed = db.execute(

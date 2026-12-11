@@ -229,7 +229,11 @@ pub fn run(args: &[String]) -> Result<()> {
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
             let is_open = matches!(request.command, types::Command::Open { .. });
-            let tool = if is_open { std::env::var("AC_WORK_SOURCE_RECEIPT").ok() } else { None };
+            let tool = if is_open {
+                std::env::var("AC_WORK_SOURCE_RECEIPT").ok()
+            } else {
+                None
+            };
             let request = serde_json::to_value(request)?;
             print(&client::acting_call_with_tool(
                 endpoint,

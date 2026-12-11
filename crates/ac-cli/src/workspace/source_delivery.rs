@@ -26,16 +26,26 @@ pub fn nearest(root: &Path, actor: &str, task: &str) -> Result<serde_json::Value
         )
         .optional()?;
     let Some((session, tool, transcript, _digest)) = claim else {
-        return Ok(json!({"task": task, "state": "unknown", "reason": "No tool receipt was associated with this work"}));
+        return Ok(
+            json!({"task": task, "state": "unknown", "reason": "No tool receipt was associated with this work"}),
+        );
     };
     // Fail-open: transcript unreadable -> unknown
     let snapshot = match ac_agents::claude_lineage::snapshot(Path::new(&transcript)) {
         Ok(s) => s,
-        Err(_) => return Ok(json!({"task": task, "state": "unknown", "reason": "Transcript capture could not be verified"})),
+        Err(_) => {
+            return Ok(
+                json!({"task": task, "state": "unknown", "reason": "Transcript capture could not be verified"}),
+            );
+        }
     };
     let sources = match ac_agents::claude_lineage::sources(&snapshot.records, &session, &tool) {
         Ok(v) => v,
-        Err(_) => return Ok(json!({"task": task, "state": "unknown", "reason": "Lineage ambiguous or incomplete"})),
+        Err(_) => {
+            return Ok(
+                json!({"task": task, "state": "unknown", "reason": "Lineage ambiguous or incomplete"}),
+            );
+        }
     };
     // Nearest only: the last ancestor is the candidate; if it is not citable,
     // the answer is unknown. Never substitute an older input.
@@ -67,7 +77,9 @@ pub fn nearest(root: &Path, actor: &str, task: &str) -> Result<serde_json::Value
             "event": {"id": ev.id, "kind": ev.kind, "content": ev.content},
             "scope": "Only the nearest input before the tool invocation is returned."
         })),
-        None => Ok(json!({"task": task, "state": "unknown", "reason": "No verified human input before the tool invocation", "nearest_verified_input": null})),
+        None => Ok(
+            json!({"task": task, "state": "unknown", "reason": "No verified human input before the tool invocation", "nearest_verified_input": null}),
+        ),
     }
 }
 
@@ -82,7 +94,9 @@ fn is_participant(db: &Connection, actor: &str, task: &str) -> Result<bool> {
     let commander = actor == "commander";
     let main = super::lifecycle::main_session(db)?.as_deref() == Some(actor);
     let _full = generated::tool_source_full_access(commander, main);
-    Ok(generated::tool_source_access(commander, main, assignee, consumer))
+    Ok(generated::tool_source_access(
+        commander, main, assignee, consumer,
+    ))
 }
 
 /// Paged read for server endpoint; single page with nearest only.
