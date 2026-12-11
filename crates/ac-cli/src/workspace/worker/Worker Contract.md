@@ -35,6 +35,13 @@ They require Linux, and a missing, disabled or incomplete observer excludes its 
 | opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` passed on automatic starts |
 | agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
 
+When Pi and OpenCode use separate Go logins, install an Overlord daemon with [multi-account collection](https://github.com/corca-ai/overlord/pull/35).
+Updating ac alone leaves the running daemon unchanged.
+The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
+Each response belongs to its own account, including failures.
+An older daemon can report only Pi, leaving OpenCode ineligible.
+The existing Overlord cache limit is 32 accounts including extensions.
+
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
 For feed-backed workers use the exact quota ID from Overlord.

@@ -65,7 +65,15 @@ fi
         json!({"id":cli,"kind":"agent","builtin":builtin,"enabled":true,"missing_requires":[]}),
     ]);
     let id = format!("{provider}:1a40d318853e04e906f7");
-    stand.quotas(json!({"accounts":[{"id":id,"provider":provider,"updated_at":now,"windows":[{"remaining":70}]}]}));
+    let mut accounts = Vec::new();
+    if cli == "opencode" {
+        accounts.push(
+            json!({"id":"go:pi","provider":"go","updated_at":now,"windows":[{"remaining":0}]}),
+        );
+    }
+    accounts
+        .push(json!({"id":id,"provider":provider,"updated_at":now,"windows":[{"remaining":70}]}));
+    stand.quotas(json!({"accounts":accounts}));
 }
 
 pub(super) fn enter(root: &Path, cli: &str, name: &str) {

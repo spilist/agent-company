@@ -24,7 +24,14 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
 #[path = "seat_discovery.rs"]
 mod discovery;
 
+#[path = "go_profiles.rs"]
+mod go_profiles;
+
 fn pickup(cli: &str, discover: bool) {
+    pickup_with(cli, discover, |_, _| {});
+}
+
+fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace, &Overlord)) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -119,6 +126,7 @@ fn pickup(cli: &str, discover: bool) {
         stand.posts(201).is_empty(),
         "a disabled loop starts nothing"
     );
+    before_enable(&w, &stand);
     w.apply(
         "seat-on",
         "commander",

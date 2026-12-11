@@ -153,9 +153,13 @@ impl Workspace {
                     "PATH",
                     format!("{}:/usr/bin:/bin", root.join("bin").display()),
                 );
-            } else if root.join("agents.json").exists() && !root.join("builtin-landing").exists() {
+            } else if root.join("agents.json").exists() {
                 use std::os::unix::fs::PermissionsExt;
-                let bin = root.join("bin");
+                let bin = root.join(if root.join("builtin-landing").exists() {
+                    "builtin-bin"
+                } else {
+                    "bin"
+                });
                 std::fs::create_dir_all(&bin).unwrap();
                 if !bin.join("codex").exists() {
                     std::fs::write(bin.join("codex"), "#!/bin/sh\nexit 1\n").unwrap();

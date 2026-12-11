@@ -113,7 +113,7 @@ fn measure_worker_discovery() {
     for _ in 0..100_000 {
         periodic(&[]);
     }
-    let tick = repeated.elapsed() / 100_000;
+    let timer = repeated.elapsed() / 100_000;
     let feed = Instant::now();
     for _ in 0..20 {
         overlord::quotas(&base).unwrap();
@@ -129,5 +129,5 @@ fn measure_worker_discovery() {
     let login = login.elapsed() / 100;
     let binding = Binding::discover("muse").unwrap();
     assert!(muse(&binding).is_some());
-    println!("due={first:?} tick={tick:?} local_quota_and_caps={feed:?} all_profiles={login:?}");
+    println!("due={first:?} timer={timer:?} local_quota_and_caps={feed:?} all_profiles={login:?}");
 }
