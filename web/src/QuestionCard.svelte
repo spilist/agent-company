@@ -22,7 +22,8 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_present || (question.images?.length ?? 0) > 0; loaded = true; });
-  $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading) return; evidenceLoading = true; evidenceFailed = false; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); });
+  function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
+  $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
@@ -84,7 +85,7 @@
         {#if question.evidence_present}
           {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
           {:else if evidenceLoading}<p class="muted">Loading evidence…</p>
-          {:else if evidenceFailed}<p class="muted">Evidence unavailable. <button type="button" onclick={() => { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }}>Retry</button></p>
+          {:else if evidenceFailed}<p class="muted">Evidence unavailable. <button type="button" onclick={fetchEvidence}>Retry</button></p>
           {:else}<p class="muted">Loading evidence…</p>{/if}
         {/if}
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}

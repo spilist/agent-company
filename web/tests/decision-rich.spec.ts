@@ -85,16 +85,24 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is this evidence enough?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html });
     const question = (asked as { key: string }).key;
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
+    let reads = 0;
+    await page.route('**/evidence/**', route => { reads += 1; return reads === 1 ? route.fulfill({ status: 500, body: 'down' }) : route.continue(); });
     await page.goto(`${f.origin}${address}?decision=${question}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const card = pane.locator(`[data-decision-target="${question}"]`);
     const frame = card.locator('iframe.evidence-frame');
+    // A failed read waits for Retry: no second request until it is pressed.
+    await expect(card.getByText('Evidence unavailable.')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(reads).toBe(1);
+    await card.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(frame).toBeVisible();
     expect(await frame.getAttribute('sandbox')).toBe('');
     expect(await frame.getAttribute('srcdoc')).toContain('Evidence title');
     await expect(frame.contentFrame()!.getByText('Evidence title', { exact: true })).toBeVisible();
     await expect(frame.contentFrame()!.getByText('SCRIPT RAN', { exact: false })).toHaveCount(0);
     await expect(card.getByText('Static evidence page')).toBeVisible();
+    expect(reads).toBe(2);
     expect(await page.evaluate(() => Object.keys(window).filter(k => k.startsWith('__p')))).toEqual([]);
     // The address opens at the first line, not the conversation bottom.
     const firstLineTop = await card.evaluate(el => el.getBoundingClientRect().top);
