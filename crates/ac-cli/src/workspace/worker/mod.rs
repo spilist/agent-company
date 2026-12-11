@@ -58,10 +58,12 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
 mod reclaim;
+mod sweep;
 use launch::{KEPT, begin};
 use reclaim::{base, conversation, held, named, repository, source};
 mod pass;

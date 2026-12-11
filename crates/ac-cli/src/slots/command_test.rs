@@ -401,3 +401,70 @@ fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
         0
     );
 }
+
+#[test]
+fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
+    let fixture = Fixture::new();
+    let project = fixture.project();
+    // Track .worker in the repository.
+    fs::create_dir(project.join(".worker")).unwrap();
+    fs::write(project.join(".worker/tracked.txt"), "keep\n").unwrap();
+    git(&project, &["add", ".worker/tracked.txt"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--message", "Track worker"],
+    );
+    let output = fixture.run(&["claim", project.to_str().unwrap(), "refused worker"]);
+    assert_eq!(output.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("tracks .worker") || said.contains("would delete tracked"),
+        "{said}"
+    );
+    // A clean checkout with tracked content is not returned dirty: the tracked
+    // file is still there and the slot list shows no holder.
+    assert_eq!(
+        fs::read_to_string(project.join(".worker/tracked.txt")).unwrap(),
+        "keep\n"
+    );
+    let listed = fixture.ok(&["list"]);
+    assert!(
+        listed["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["owner"].is_null()),
+        "a refused claim holds no slot"
+    );
+}
+
+#[test]
+fn a_release_leaves_a_tracked_dot_worker_alone() {
+    let fixture = Fixture::new();
+    let first = fixture.claim("first worker");
+    let tree = path(&first["tree"]);
+    // Make the slot tree's .worker tracked in the tree's own history.
+    fs::create_dir(tree.join(".worker")).unwrap();
+    fs::write(tree.join(".worker/tracked.txt"), "keep\n").unwrap();
+    git(&tree, &["switch", "--quiet", "--create", "work/tracked"]);
+    git(&tree, &["add", ".worker/tracked.txt"]);
+    git(
+        &tree,
+        &["commit", "--quiet", "--message", "Track slot worker"],
+    );
+    git(&tree, &["switch", "--quiet", "--detach"]);
+    let token = first["token"].as_str().unwrap().to_owned();
+    let out = fixture.ok(&["release", &token]);
+    assert_eq!(out["released"], true);
+    // Release did not delete tracked content, so the tree is not made dirty
+    // by the release's cleanup.
+    assert_eq!(
+        fs::read_to_string(tree.join(".worker/tracked.txt")).unwrap(),
+        "keep\n"
+    );
+    let status = git(&tree, &["status", "--porcelain"]);
+    assert!(
+        status.is_empty(),
+        "tracked .worker should keep the tree clean, got: {status}"
+    );
+}

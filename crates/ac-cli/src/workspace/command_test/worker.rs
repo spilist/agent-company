@@ -478,9 +478,13 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
 
 #[path = "worker_dead_test.rs"]
 mod worker_dead_test;
+#[path = "worker_ended_test.rs"]
+mod worker_ended_test;
 #[path = "worker_exit_test.rs"]
 mod worker_exit_test;
 #[path = "worker_opencode_test.rs"]
 mod worker_opencode_test;
 #[path = "worker_resume_test.rs"]
 mod worker_resume_test;
+#[path = "worker_roots_test.rs"]
+mod worker_roots_test;
