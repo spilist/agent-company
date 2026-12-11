@@ -19,8 +19,9 @@
     const known = data.sessions.filter(s => text.includes(s.id) || text.includes(s.label)).sort((a, b) => text.indexOf(a.id) - text.indexOf(b.id));
     if (known[0]) return actorName(data, known[0].id);
     if (/\bmain\b|main이/.test(text)) {
-      const main = data.commissions.find(c => c.role === 'main' && !c.revoked_at)?.sessions[0];
-      if (main) return actorName(data, main);
+      // The active bound session, not the first enrolled one; without a bound session we do not guess.
+      const active = data.commissions.find(c => c.role === 'main' && !c.revoked_at)?.session;
+      if (active) return actorName(data, active);
     }
     return null;
   }
@@ -55,10 +56,10 @@
       if (repo && repositoryOf(data, placeOf(data, thread)) !== repo) continue;
       if (thread.target.kind === 'task' && workWaits.has(thread.target.id)) continue;
       if (decidedThreads.has(thread.id)) continue;
-      out.push({ key: `needs:${thread.id}`, kind: 'needs', who: thread.session ? actorName(data, thread.session) : 'Unassigned', what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) });
+      out.push({ key: `needs:${thread.id}`, kind: 'needs', who: actorName(data, data.actor), what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) });
     }
     for (const { goal, work, thread } of workWaits.values()) {
-      const who = work.phase === 'reported' ? actorName(data, work.judge) : (resumeWho(work.task) ?? (thread?.session ? actorName(data, thread.session) : 'Unassigned'));
+      const who = work.phase === 'reported' ? actorName(data, work.judge) : (resumeWho(work.task) ?? 'Unassigned');
       out.push({
         key: `work:${work.task}`, kind: 'work',
         who, what: work.title, body: null, waiting: null, why: work.standing,

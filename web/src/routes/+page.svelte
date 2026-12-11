@@ -385,6 +385,7 @@
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />
+          <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
         {/if}
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}

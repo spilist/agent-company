@@ -121,6 +121,28 @@ test('waiting lists only genuine waits with the person who can move them; runnin
   } finally { await f.close(); }
 });
 
+test('a main handoff moves the waiting row to the bound session', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    const goalId = f.show().goals[0].mission;
+    const thread0 = f.show().threads[0].id;
+    const waiting = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Waiting for main handoff', requirements: 'Handoff.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: take.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-codex');
+    // Bind the second enrolled session as main; the row follows the bound session.
+    const commission = f.show().commissions.find(c => c.role === 'main' && !c.revoked_at)!;
+    await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-claude');
+  } finally { await f.close(); }
+});
+
 test('a tall waiting list does not push Goals off the phone first screen', async ({ browser }) => {
   test.setTimeout(90000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
@@ -129,10 +151,15 @@ test('a tall waiting list does not push Goals off the phone first screen', async
   try {
     await f.start();
     await company(f, page);
-    // Five owed replies so the old order pushed Goals past the first screen.
+    // Five owed replies plus one genuine work wait so the old order pushed Goals past the first screen.
     for (let i = 0; i < 5; i++) {
       await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
     }
+    const goalId = f.show().goals[0].mission;
+    const thread0 = f.show().threads[0].id;
+    const reported = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Reported for tall order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const takeTall = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeTall.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
     await page.goto(`${f.origin}/agent-company/`);
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
