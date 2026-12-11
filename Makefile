@@ -145,30 +145,6 @@ formal:
 	cd $(DUTY_SPEC_DIR) && lake build
 	cd $(SCHEDULE_SPEC_DIR) && lake build
 
-# Parallel formal: the eight specs all require the shared Translate library,
-# so running them fully parallel races on its build directory. Build the
-# shared library once first, then the eight specs at once. On hosts with
-# fewer than 4 cores (hosted runners) parallel contention is slower than
-# serial, so fall back to serial there.
-formal-parallel: formal-shared-first
-	@if [ "$$(nproc 2>/dev/null || echo 2)" -lt 4 ]; then \
-		$(MAKE) formal; \
-	else \
-		set -e; \
-		cd $(SPEC_DIR) && lake build & p1=$$!; \
-		cd $(CONVERSATION_SPEC_DIR) && lake build & p2=$$!; \
-		cd $(ISSUE_SPEC_DIR) && lake build & p3=$$!; \
-		cd $(COMPANY_SPEC_DIR) && lake build & p4=$$!; \
-		cd $(JOURNAL_SPEC_DIR) && lake build & p5=$$!; \
-		cd $(SLOT_SPEC_DIR) && lake build & p6=$$!; \
-		cd $(DUTY_SPEC_DIR) && lake build & p7=$$!; \
-		cd $(SCHEDULE_SPEC_DIR) && lake build & p8=$$!; \
-		for p in $$p1 $$p2 $$p3 $$p4 $$p5 $$p6 $$p7 $$p8; do wait $$p; done; \
-	fi
-
-formal-shared-first:
-	cd crates/ac-cli/spec && lake build
-
 generate: formal
 	$(DOCSPEC) generate
 	$(CONVERSATIONSPEC) generate
@@ -256,7 +232,7 @@ test: .tools/lib/tla2tools.jar
 verify:
 	@mkdir -p target; printf '{"at":"%s","start_unix":%s}\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$(date +%s)" > target/.perf-verify-start.json
 	@echo "== Doctor =="; time $(MAKE) doctor
-	@echo "== Lean =="; time $(MAKE) formal-parallel
+	@echo "== Lean =="; time $(MAKE) formal
 	@echo "== Hooks and cargo build =="; time $(MAKE) hook-test context-hook-build
 	$(DOCSPEC) check-generated
 	$(CONVERSATIONSPEC) check-generated

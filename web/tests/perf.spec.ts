@@ -18,11 +18,11 @@ test('felt speeds are timed hands-free and recorded for the trend', async ({ pag
     const board_open_ms = Date.now() - boardStart;
     expect(board_open_ms).toBeGreaterThan(0);
 
-    // Key input visible: one keystroke into the composer, timed from before clear to value shown.
+    // Key input visible: one keystroke into the composer, timed from keypress to value shown.
     const form = await f.fresh(page);
     const input = form.getByRole('textbox', { name: 'New post-it', exact: true });
-    const keyStart = Date.now();
     await input.fill('');
+    const keyStart = Date.now();
     await page.keyboard.press('x');
     await expect(input).toHaveValue('x');
     const key_ms = Date.now() - keyStart;

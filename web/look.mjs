@@ -177,8 +177,8 @@ async function perfProbes(page) {
     }
     if (await form.isVisible()) {
       const input = form.getByRole('textbox', { name: 'New post-it', exact: true });
-      const start = Date.now();
       await input.fill('');
+      const start = Date.now();
       await page.keyboard.press('x');
       await page.waitForFunction(() => [...document.querySelectorAll('input, textarea')].some(el => el.value === 'x'), { timeout: 5_000 });
       out.key_ms = Date.now() - start;

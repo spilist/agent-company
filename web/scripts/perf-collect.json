@@ -1,6 +1,7 @@
 {
   "purpose": "Host collect fragment for the performance trend (worker ships, main installs). Twice daily, main installs with absolute paths. Primary writer of STORE/evidence/perf-series.jsonl; look fold is the second trigger.",
   "schedule": "twice daily (for example 09:00 and 21:00 KST), or on a systemd timer / launchd agent",
-  "command": ["node", "/ABSOLUTE/PATH/TO/CHECKOUT/web/scripts/perf-trend.mjs", "--series", "/ABSOLUTE/STORE/evidence/perf-series.jsonl", "--perf-json", "/ABSOLUTE/PATH/TO/CHECKOUT/target/perf-look.json", "--verify-json", "/ABSOLUTE/PATH/TO/CHECKOUT/target/perf-verify.json", "--spec-json", "/ABSOLUTE/PATH/TO/CHECKOUT/target/perf-spec.json", "--queue-json", "/ABSOLUTE/PATH/TO/CHECKOUT/web/src/company-stats.json"],
-  "notes": "Bounded 30s gh call, flock non-blocking (second writer skips). No --check here: watch check-only is web/scripts/perf-checks.json under 10 seconds with no network. CI uploads target/perf-spec.json as an artifact; the host downloads it before this collect step."
+  "command": ["node", "/ABSOLUTE/PATH/TO/CHECKOUT/web/scripts/perf-trend.mjs", "--series", "/ABSOLUTE/STORE/evidence/perf-series.jsonl", "--verify-json", "/ABSOLUTE/PATH/TO/CHECKOUT/target/perf-verify.json", "--spec-json", "/ABSOLUTE/PATH/TO/CHECKOUT/target/perf-spec.json", "--queue-json", "/ABSOLUTE/PATH/TO/CHECKOUT/web/src/company-stats.json"],
+  "before_collect": "gh run download <RUN_ID> -n perf-spec -D /ABSOLUTE/PATH/TO/CHECKOUT/target (CI uploads target/perf-spec.json as the perf-spec artifact; the host downloads it and passes --spec-json above).",
+  "notes": "Bounded 30s gh call, flock non-blocking (second writer skips). No --perf-json here: host collect has no look perf.json; the look fold passes its own --perf-json from the outdir. No --check here: watch check-only is web/scripts/perf-checks.json under 10 seconds with no network."
 }
