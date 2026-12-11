@@ -18,3 +18,20 @@ pub(super) async fn snapshot(
     })
     .await
 }
+
+pub(super) async fn quotas(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+) -> ApiResult {
+    if actor != "commander" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":"Only the commander can view terminals."})),
+        ));
+    }
+    blocking(move || {
+        let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
+        super::super::delivery::quotas(base)
+    })
+    .await
+}
