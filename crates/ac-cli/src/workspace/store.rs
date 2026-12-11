@@ -54,6 +54,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
+    operations::insert_report_or_wait_notice(&tx, request, &at);
     super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
@@ -173,7 +174,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let threads = super::threads::all(&tx, session)?;
     let mut comments = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source,report,report_commit FROM workspace_comments ORDER BY sequence",
+        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source,report,report_commit,COALESCE(json_extract(source,'$.kind'),'message') FROM workspace_comments ORDER BY sequence",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
@@ -191,6 +192,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                 },
                 acknowledged_by: vec![],
                 images: vec![],
+                source_kind: row.get(10)?,
                 report: row.get(8)?,
                 report_commit: row.get(9)?,
                 amended: None,

@@ -123,14 +123,13 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         "worker-a",
         json!({"operation":"comment","thread":task,"body":"A test comment"}),
     );
-    until(|| !stand.lock().unwrap().sends.is_empty());
-    let sent = stand.lock().unwrap().sends[0].clone();
-    assert_eq!(sent["body"], "A test comment");
+    // Worker progress never pushes; only decisions do.
+    std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
-        sent["endpoints"],
-        json!(["https://push.example.test/phone"])
+        stand.lock().unwrap().sends.len(),
+        0,
+        "worker comment does not push"
     );
-    assert!(sent["url"].as_str().unwrap().ends_with(&format!("/{task}")));
     settings(&w, "overlord", true, false);
     w.apply(
         "muted-comment",
@@ -143,11 +142,11 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         "worker-a",
         question(&w, &task, "commander"),
     );
-    until(|| stand.lock().unwrap().sends.len() >= 2);
+    until(|| !stand.lock().unwrap().sends.is_empty());
     let sent = stand.lock().unwrap().sends.clone();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 1);
     assert_eq!(
-        sent[1]["body"],
+        sent[0]["body"],
         "Which boundary should this observation cover?"
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -165,7 +164,7 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(
         stand.lock().unwrap().sends.len(),
-        2,
+        1,
         "uncertain handoff was resent after switch"
     );
 }

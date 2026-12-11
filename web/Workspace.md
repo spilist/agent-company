@@ -190,7 +190,7 @@ To remove a reporter's rows, stop it and apply `{"key": "clear-host-watch", "com
 
 A process registered with one of ac's reporter engines, `watch` or `systemd`, posts automated input with `comment` like any other identity; any other engine is an agent, whose input never waits.
 For automated input that may wait, give its conversation a hold with the `hold` operation, such as `{"operation": "hold", "thread": "CONVERSATION", "seconds": 600, "reason": "Informational events may wait"}`.
-Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything a person or an agent writes there is still delivered at once.
+Automated input then waits until its oldest message is that old and leaves as one batch of at most fifty, while anything the commander, the current main, an answer to the current main's question, or a report or wait notice to main is still delivered at once; worker comments are never typed and wait as conversation records.
 Create that conversation with `discuss` on the receiving session and state in its first comment what it is for; a typed text carries only the new messages and the number of earlier ones, which the receiver reads with `ac workspace show`.
 The conversation's `hold_seconds` in `ac workspace show` confirms the hold, pending input reports `due_at` while it waits on purpose, and the conversation's delivery panel on the page shows the same time.
 A hold is at most 86400 seconds, and `seconds` 0 removes it.

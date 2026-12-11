@@ -257,6 +257,8 @@ pub struct Comment {
     pub source: Source,
     pub acknowledged_by: Vec<String>,
     pub images: Vec<serde_json::Value>,
+    #[serde(skip)]
+    pub source_kind: String,
     /// The work report this message answers, when it was written on a report card.
     pub report: Option<String>,
     /// That report's commit as recorded when this message was written.
