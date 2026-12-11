@@ -294,6 +294,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             }
         },
     );
+    lines.push(super::board_time::gate_line(view));
 
     // Who does what: bound threads whose task has not accepted/cancelled.
     let threads = array(&view["threads"]);

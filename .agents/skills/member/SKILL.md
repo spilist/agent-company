@@ -13,7 +13,7 @@ Read the [standing decisions](<../../../docs/Standing Decisions.md>) before plan
 ```sh
 AC workspace show ENDPOINT KEY > .worker/show.json
 AC workspace look ENDPOINT KEY # the human level-0 board (text); read before work and again before reporting; screen work: view installed captures (ac workspace look STORE DIR, photographs, phone 390 and desktop widths) before reporting
-jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer}), (.assessments[-1] | {verdict, summary})' .worker/show.json
+jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer}), (.assessments[-1] | {verdict, summary}), (.reports[-1] | {gate})' .worker/show.json
 jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/show.json
 jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/show.json
 jq --arg t TASK '[.work_sources[]? | select(.task == $t)]' .worker/show.json
@@ -22,7 +22,7 @@ jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(ty
 ```
 
 - The numbered lines of `requirements` are the [completion conditions](<../../../docs/design/Goal Conditions.md>) and `consumer` judges them.
-- The last line is the consumer's latest verdict on earlier work for this task; a rejection's `summary` says what is still unmet and directs this sortie as the requirements do, so close each point it names or say on the thread why not.
+- The last line is the consumer's latest verdict on earlier work for this task; a rejection's `summary` says what is still unmet and directs this sortie as the requirements do, so close each point it names or say on the thread why not. The `gate` line is the last report's gate result; `pass`/`fail`/`not_run` is what the receiver sees at a glance in `show` and `look`.
 - The goal entry is what the task serves and how its sibling work stands; `.journal.missions[]` holds the cited `original` words in its last revision. A delegated `open` cites the creation grant or commission source, which may be older authority rather than the request for this task. Do not assume it is the request.
 - For conversation-first `work`, `work_sources` shows the complete commander events from its fenced creation basis only when the coverage digest was recovered; `unknown` or an absent entry means historical coverage is unknown. The final command separately reads the current commander messages in the originating conversation, including later messages and the original of an amendment where present; it does not establish what was present at creation. Read both beside the mission source before planning, and report missing historical coverage rather than treating it as empty. Image entries identify attachments; open the referenced attachments to inspect their contents. Neither lookup captures terminal input or finds sources not linked to the work.
 - What blocks: `.questions[]` with `current` true and `answer` null whose `thread` or `affects` names the task, `undecided` in the goal entry, and `.conditions[]` whose `level` is not `ok`.
@@ -47,7 +47,7 @@ When the task cannot be taken, comment why and stop.
 
 - Work in this checkout on a new branch; nothing outside its tree is yours to change.
 - Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing to an outside service, spending money), stop and raise it as a `comment` on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
-- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `make verify` once on the final candidate.
+- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `make verify` once on the final candidate. The `report` must carry `gate` with `status` `pass` when `make verify` ran to completion and passed, `fail` when it ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine checks presence and nonblank observation only and never proves the run, and the consumer may re-run `make verify` on `assess`.
 - How is yours to decide: your CLI's subagents for independent parts, or the [interactive-choice skill](../interactive-choice/SKILL.md) for interactive session or one-shot run per step.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
 - Read what a subagent returns before it enters your report; it is your result.
@@ -67,7 +67,7 @@ When the task cannot be taken, comment why and stop.
 
 1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
 2. Before reporting, have two fresh read-only reviewers [critique](../critique/SKILL.md) the diff and what you built, seen as the commander will see it (on a phone where the task concerns the page), beside his original words; record each verdict on the thread and fix what departs.
-3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, and a `summary` that names any condition left unmet.
+3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
 With nothing produced, do not report: after a take send `wait`, before one a `comment`, stating plainly that nothing was produced, why, and what was tried.

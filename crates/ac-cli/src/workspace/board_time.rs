@@ -22,3 +22,21 @@ pub(super) fn waited(since: &Value, observed: &Value) -> String {
         format!("{minutes}m")
     }
 }
+
+pub(super) fn gate_line(view: &Value) -> String {
+    let mut p = 0;
+    let mut f = 0;
+    let mut n = 0;
+    let mut a = 0;
+    for t in view["journal"]["tasks"].as_array().into_iter().flatten() {
+        for r in t["reports"].as_array().into_iter().flatten() {
+            match r["gate"]["status"].as_str() {
+                Some("pass") => p += 1,
+                Some("fail") => f += 1,
+                Some("not_run") => n += 1,
+                _ => a += 1,
+            }
+        }
+    }
+    format!("gate pass {p} fail {f} not_run {n} absent {a} '.journal.tasks[]'")
+}

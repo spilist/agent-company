@@ -269,7 +269,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {
-            let result = run(
+            let mut result = run(
                 "",
                 JournalCommand::Claim {
                     task: task.clone(),
@@ -279,6 +279,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if assigned.is_none() {
                 threads::route(db, task, Some(&request.actor))?;
             }
+            super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
             Ok(result)
         }
         Command::Report {
@@ -288,17 +289,41 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             summary,
             evidence,
             commit,
-        } => run(
-            "",
-            JournalCommand::Report {
-                task: task.clone(),
-                expected: *expected,
-                sortie: sortie.clone(),
-                summary: summary.clone(),
-                evidence: evidence.clone(),
-                commit: commit.clone(),
-            },
-        ),
+            gate,
+        } => {
+            let stored = match gate {
+                Some(g) if g.observation.trim().is_empty() => {
+                    return Err("Report gate needs a nonblank observation, for example {\"status\": \"pass\", \"observation\": \"make verify passed\"}, {\"status\": \"fail\", \"observation\": \"make verify failed at docs check\"}, or {\"status\": \"not_run\", \"observation\": \"make verify not_run because build tools are absent\"}. Omit gate to record not_run for an older client.".into());
+                }
+                Some(_) => gate.clone(),
+                None => Some(crate::journal::Gate {
+                    status: crate::journal::GateStatus::NotRun,
+                    observation: "make verify not_run: no gate supplied by older client".into(),
+                }),
+            };
+            let result = run(
+                "",
+                JournalCommand::Report {
+                    task: task.clone(),
+                    expected: *expected,
+                    sortie: sortie.clone(),
+                    summary: summary.clone(),
+                    evidence: evidence.clone(),
+                    commit: commit.clone(),
+                },
+            )?;
+            let g = stored.unwrap();
+            let status = match g.status {
+                crate::journal::GateStatus::Pass => "pass",
+                crate::journal::GateStatus::Fail => "fail",
+                crate::journal::GateStatus::NotRun => "not_run",
+            };
+            db.execute(
+                "INSERT INTO workspace_report_gates(report,status,observation,recorded_at) VALUES (?1,?2,?3,?4)",
+                params![format!("ws-{}", request.key), status, g.observation, at],
+            )?;
+            Ok(result)
+        }
         Command::Wait {
             task,
             expected,
