@@ -257,3 +257,99 @@ fn same_text_with_new_grounds_posts_a_new_decision() {
         .collect();
     assert!(grounds.contains(&"Second evidence.".to_owned()));
 }
+
+#[test]
+fn evidence_page_stays_verbatim_new_evidence_posts_new_decision_and_oversize_is_refused() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let page = "<!doctype html><html><body><canvas id=\"c\"></canvas><script>window.__p=1</script></body></html>";
+    let mut first = question(&w, &main, "commander");
+    first["evidence_html"] = json!(page);
+    w.apply("evidence-first", "worker-a", first);
+    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
+    let mut second = question(&w, &main, "commander");
+    second["evidence_html"] = json!("<!doctype html><html><body><p>second</p></body></html>");
+    w.apply("evidence-second", "worker-a", second);
+    let shown = w.show();
+    let questions = shown["questions"].as_array().unwrap();
+    assert_eq!(
+        questions.len(),
+        2,
+        "new evidence must not be dropped: {shown}"
+    );
+    // The state carries only the flag: accumulated evidence must not ride
+    // along in every read.
+    assert!(
+        questions
+            .iter()
+            .all(|q| q["evidence_present"] == json!(true) && q.get("evidence_html").is_none()),
+        "state carries flag only: {shown}"
+    );
+    let mut big = question(&w, &main, "commander");
+    big["evidence_html"] = json!(vec!["x"; 262145].into_iter().collect::<String>());
+    w.reject("evidence-big", "worker-a", big);
+    assert_eq!(
+        w.show()["questions"].as_array().unwrap().len(),
+        2,
+        "oversize evidence left no question"
+    );
+}
+
+#[test]
+fn grounds_angle_brackets_stay_literal() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut ask = question(&w, &main, "commander");
+    ask["grounds"] = json!("Use Vec<T> or Option<T> here?");
+    w.apply("grounds-verbatim", "worker-a", ask);
+    let shown = w.show();
+    let viewed = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "grounds-verbatim")
+        .unwrap();
+    assert_eq!(viewed["grounds"], json!("Use Vec<T> or Option<T> here?"));
+    let html = viewed["grounds_html"].as_str().unwrap();
+    assert!(
+        html.contains("&lt;T&gt;"),
+        "angle brackets stay literal: {html}"
+    );
+    assert!(
+        !html.contains("<T>"),
+        "raw tag never reaches the page: {html}"
+    );
+}
+
+#[test]
+fn grounds_code_keeps_original_brackets_while_prose_stays_literal() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut ask = question(&w, &main, "commander");
+    ask["grounds"] = json!(
+        "Use Vec<T> in prose.\n\nUse `Vec<T>` inline.\n\n```rust\nlet v: Vec<T> = vec![];\n```"
+    );
+    w.apply("grounds-code", "worker-a", ask);
+    let shown = w.show();
+    let viewed = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "grounds-code")
+        .unwrap();
+    let html = viewed["grounds_html"].as_str().unwrap();
+    // Both display Vec<T> as text; neither shows entity spellings.
+    // A pre-escaped code span would double-escape to &amp;lt;.
+    assert!(
+        !html.contains("&amp;lt;"),
+        "code must not show entity spellings: {html}"
+    );
+    assert!(
+        html.contains("<code>Vec&lt;T&gt;</code>"),
+        "inline code keeps original brackets: {html}"
+    );
+    assert!(
+        html.contains("Vec&lt;T&gt; in prose"),
+        "ground prose Vec<T> renders as text: {html}"
+    );
+}

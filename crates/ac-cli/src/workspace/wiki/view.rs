@@ -63,6 +63,44 @@ pub fn markdown(body: &str) -> String {
         .to_string()
 }
 
+/// Grounds Markdown: raw HTML in prose stays literal, code stays original.
+/// Only Html/InlineHtml events are escaped; Code/CodeBlock bodies arrive as
+/// Text, so they stay as written.
+pub fn markdown_grounds(body: &str) -> String {
+    fn escape_html(text: &str) -> String {
+        let mut escaped = String::with_capacity(text.len() + 16);
+        for ch in text.chars() {
+            match ch {
+                '&' => escaped.push_str("&amp;"),
+                '<' => escaped.push_str("&lt;"),
+                '>' => escaped.push_str("&gt;"),
+                '"' => escaped.push_str("&quot;"),
+                _ => escaped.push(ch),
+            }
+        }
+        escaped
+    }
+    let parser = pulldown_cmark::Parser::new_ext(
+        body,
+        pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
+    );
+    let mapped = parser.map(|event| match event {
+        pulldown_cmark::Event::Html(value) | pulldown_cmark::Event::InlineHtml(value) => {
+            pulldown_cmark::Event::Html(escape_html(&value).into())
+        }
+        other => other,
+    });
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, mapped);
+    ammonia::Builder::default()
+        .rm_tags(&["img"])
+        .url_relative(ammonia::UrlRelative::Deny)
+        .url_schemes(HashSet::from(["http", "https"]))
+        .link_rel(Some("noopener noreferrer"))
+        .clean(&html)
+        .to_string()
+}
+
 fn render(content: &str) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
     Ok(markdown(body))

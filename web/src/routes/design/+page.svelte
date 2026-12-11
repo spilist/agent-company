@@ -29,6 +29,7 @@
   const none = atlasOutbox([]);
   const upload = (): Promise<ImageRef> => Promise.reject(new Error('The specimen page keeps no image.'));
   const loadImage = () => Promise.reject(new Error('No image'));
+  const loadEvidence = () => Promise.reject(new Error('No evidence'));
   const send = () => Promise.resolve(false);
   const noop = () => {};
   const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -65,7 +66,7 @@
       <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}><Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} /></div>{/each}</div>
     </section>{/if}
     {#if visible('decision')}<section class="atlas-section" data-area="decision">{@render head('decision', 'Decision (Question) Card')}
-      <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} {upload} {loadImage} />{/each}</div>
+      <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} {upload} {loadImage} {loadEvidence} />{/each}</div>
     </section>{/if}
     {#if visible('goals')}<section class="atlas-section" data-area="goals">{@render head('goals', 'Whiteboards on Level 0 and a Goal Zoomed In')}
       <div class="frame"><Plots data={ATLAS} root={resolve('/')} repo="" enter={noop} company={noop} open={noop} zoom={noop} outbox={none} {upload} {loadImage} /></div>
@@ -75,7 +76,7 @@
       <div class="frame narrow" bind:this={conditions}><Conditions data={ATLAS} /></div>
     </section>{/if}
     {#if visible('conversation')}<section class="atlas-section" data-area="conversation">{@render head('conversation', 'Messages, Written Text & Input')}
-      <div class="phone-frame"><div class="phone-scroll"><Conversation data={ATLAS} thread={decision} {send} disabled={false} {upload} {loadImage} visit={noop} /></div><Composer context="thread.atlas-decision" thread="atlas-decision" target={decision.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" /></div>
+      <div class="phone-frame"><div class="phone-scroll"><Conversation data={ATLAS} thread={decision} {send} disabled={false} {upload} {loadImage} {loadEvidence} visit={noop} /></div><Composer context="thread.atlas-decision" thread="atlas-decision" target={decision.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" /></div>
     </section>{/if}
     {#if visible('controls')}<section class="atlas-section" data-area="controls">{@render head('controls', 'Buttons, Chips & Notices')}
       <div class="frame narrow controls">

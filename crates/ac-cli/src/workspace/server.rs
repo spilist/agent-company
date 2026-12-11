@@ -31,8 +31,8 @@ mod repo_files;
 mod sidebar;
 mod terminal;
 
-struct App {
-    root: PathBuf,
+pub(super) struct App {
+    pub(super) root: PathBuf,
     origin: String,
     commander_login: Option<String>,
     proxy_uid: u32,
@@ -47,12 +47,12 @@ struct App {
 }
 
 #[derive(Clone)]
-struct Actor(String);
+pub(super) struct Actor(pub(super) String);
 #[derive(Deserialize)]
 struct Selection {
     session: Option<String>,
 }
-type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
+pub(super) type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<()> {
     let address: SocketAddr = address.parse()?;
@@ -169,6 +169,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
+        .route("/evidence/{id}", get(super::evidence::read))
         .route("/wiki/{id}", get(document))
         .route(
             "/images",
@@ -437,7 +438,7 @@ async fn source_observation(
     }).await
 }
 
-async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
             (

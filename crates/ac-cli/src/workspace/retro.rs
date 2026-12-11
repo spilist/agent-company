@@ -469,6 +469,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             supersedes: prior.clone(),
             grounds: None,
             images: None,
+            evidence_html: None,
         },
     );
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
