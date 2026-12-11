@@ -130,3 +130,50 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
 }
+
+#[test]
+fn a_push_capture_failure_keeps_the_retro_post_and_counts_it() {
+    let mut w = Workspace::new();
+    w.apply(
+        "retro-early",
+        "commander",
+        json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
+    );
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value = CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'",
+        [],
+    )
+    .unwrap();
+    // Outbox capture then fails inside the retro tick; the post must survive
+    // and the failure must count like the command path counts it. A trigger
+    // aborts every insert deterministically; server startup only recreates
+    // the table when missing (IF NOT EXISTS), so this survives the restart.
+    db.execute(
+        "CREATE TRIGGER retro_capture_fail BEFORE INSERT ON workspace_push_outbox BEGIN SELECT RAISE(ABORT, 'test'); END",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    until(90, || !w.show()["retro"]["latest"].is_null());
+    let view = w.show();
+    let thread = view["retro"]["latest"]["thread"].as_str().unwrap();
+    let questions = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["thread"] == thread)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        questions.len(),
+        1,
+        "the decision survives the capture failure: {view}"
+    );
+    assert_eq!(
+        view["push"]["capture_failed"],
+        json!(1),
+        "the failure counts: {view}"
+    );
+}

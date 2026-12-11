@@ -50,7 +50,8 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(region(page).locator('[data-gap]')).toHaveCount(1);
     await expect(region(page).locator('[data-gap]')).toContainText('No decision record');
     await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'General progress note.' });
-    await expect(region(page).locator('[data-gap]')).toHaveCount(1); // newest per thread, so notes cannot bury an ask
+    await expect(region(page).locator('[data-gap]')).toHaveCount(2); // a later note does not bury the earlier ask
+    await expect(region(page).locator('[data-gap]').filter({ hasText: 'Could someone decide' })).toHaveCount(1);
 
     const one = await ask(first, 'Which scope is reserved for this observation?', ['Installation only', 'Whole first use']);
     await expect(region(page).locator('[data-gap]')).toHaveCount(0);

@@ -12,9 +12,15 @@
   }));
   const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || repositoryOf(data, placeOf(data, t)) === repository)));
   // Prose without a decision record: a session comment with no later commander question in the same thread,
-  // newest per thread only, so progress notes cannot bury an ask. Records only, never body text. The paired
+  // newest first, capped at five, so a later note cannot bury an ask. Records only, never body text. The paired
   // comment of a question (same id) is not prose; `>=` covers a question written in the same tick as its comment.
-  const gap = $derived(data.comments.filter(c => c.actor !== 'commander' && c.actor !== 'controller' && !data.questions.some(q => q.id === c.id) && !data.questions.some(q => q.thread === c.thread && q.respondent === 'commander' && Date.parse(q.recorded_at) >= Date.parse(c.recorded_at))).sort((a, b) => b.recorded_at.localeCompare(a.recorded_at)).filter((c, i, all) => all.findIndex(x => x.thread === c.thread) === i).slice(0, 5));
+  const gap = $derived(data.comments.filter(c => {
+    if (c.actor === 'commander' || c.actor === 'controller') return false;
+    if (data.questions.some(q => q.id === c.id)) return false;
+    if (data.questions.some(q => q.thread === c.thread && q.respondent === 'commander' && Date.parse(q.recorded_at) >= Date.parse(c.recorded_at))) return false;
+    if (repository) { const t = data.threads.find(t => t.id === c.thread); if (!t || repositoryOf(data, placeOf(data, t)) !== repository) return false; }
+    return true;
+  }).sort((a, b) => b.recorded_at.localeCompare(a.recorded_at)).slice(0, 5));
   const owed = $derived((data.owed_replies ?? []).flatMap(reply => {
     const thread = data.threads.find(t => t.id === reply.thread);
     return thread && (!repository || repositoryOf(data, placeOf(data, thread)) === repository) ? [{ reply, thread }] : [];

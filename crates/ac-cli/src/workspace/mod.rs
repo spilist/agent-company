@@ -285,8 +285,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             );
             if is_ask && let Err(error) = &receipt {
-                // `question.id == request.key`, so confirmation is by key, not
-                // by thread+body which two different asks could share.
+                // `question.id == request.key`, so confirmation is by key; the
+                // thread and body must also match, so reusing the key for
+                // different text never reports the earlier ask as success.
                 let ask_landed = || -> bool {
                     client::call(&endpoint, Path::new(&credential), "state", None)
                         .ok()
@@ -294,7 +295,11 @@ pub fn run(args: &[String]) -> Result<()> {
                             view["questions"].as_array().and_then(|questions| {
                                 questions
                                     .iter()
-                                    .find(|q| q["id"] == key)
+                                    .find(|q| {
+                                        q["id"] == key
+                                            && q["thread"] == *thread
+                                            && q["body"] == *body
+                                    })
                                     .map(|q| q["id"].clone())
                             })
                         })

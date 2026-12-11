@@ -455,8 +455,15 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(&tx, &thread, None)?;
-    // Isolated capture: a push failure must not lose the retro post.
-    let push_before = super::push::outbox::before(&tx, root).ok();
+    // Isolated capture: a push failure must not lose the retro post, but it
+    // still counts as a capture failure like the command path does.
+    let push_before = match super::push::outbox::before(&tx, root) {
+        Ok(before) => Some(before),
+        Err(_) => {
+            super::push::outbox::note_capture_failure(&tx);
+            None
+        }
+    };
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
     post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
     conversation::ask_retro(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
@@ -464,6 +471,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         let _ = tx.execute_batch("SAVEPOINT retro_push_capture");
         if super::push::outbox::after(&tx, root, before, &id, &at).is_err() {
             let _ = tx.execute_batch("ROLLBACK TO retro_push_capture");
+            super::push::outbox::note_capture_failure(&tx);
         }
         let _ = tx.execute_batch("RELEASE retro_push_capture");
     }

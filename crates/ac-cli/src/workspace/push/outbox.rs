@@ -98,6 +98,13 @@ pub fn start(db: &Connection, root: &Path, command: &Command) -> Option<Before> 
     }
 }
 
+/// Record one capture failure without failing the caller, as `finish` does.
+/// Direct writers beyond the command path (the controller retro) use this so a
+/// push failure stays visible in the same counter.
+pub fn note_capture_failure(db: &Connection) {
+    failure(db, &"capture");
+}
+
 /// Called after command execution, before committing its enclosing transaction. The savepoint
 /// encloses only notification capture, so a capture failure cannot undo the user's command.
 pub fn finish(db: &Connection, root: &Path, before: Option<Before>, request_key: &str, at: &str) {
