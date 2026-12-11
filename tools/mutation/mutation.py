@@ -498,7 +498,7 @@ def observe_request(survivors: list, unregistered: list, expected: int, attempte
         "key": "mutation-daily-observe",
         "command": {
             "operation": "observe",
-            "valid_seconds": 90000,
+            "valid_seconds": 86400,
             "readings": readings,
         },
     }
