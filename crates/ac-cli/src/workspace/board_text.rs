@@ -5,6 +5,24 @@
 //! number comes from the same `View` the human page draws from. Anything the
 //! snapshot does not carry prints as unknown; a missing optional field never
 //! fails the board.
+//!
+//! What the text carries (same source as the human level-0 page): decisions
+//! with per-question respondent and waited, owed reply counts, goal lines,
+//! standing conditions, waiting tasks and held work, active sessions,
+//! unclosed rows (a terminal task whose session's pane the overlord shows as
+//! one certain match), unknown rows (terminal and bound but no pane shown),
+//! push device count, live panes and terminal openings.
+//!
+//! What the text omits on purpose and where it still is: question bodies,
+//! options and grounds (in `.questions` and the thread); owed bodies (in
+//! `.owed_replies`); boards, threads and comments (in `.boards`, `.threads`,
+//! `.comments`); delivery receivers (in `.delivery`); promises, main brief,
+//! retro, stats, schedules, wiki, links and repository zoom (in their own
+//! `show` sections). Charts and images never ride in text; the installed
+//! capture (`ac workspace look STORE DIR`) owns those pixels.
+//!
+//! Unclosed has no human-page value to match; it is a CLI definition (rows,
+//! sessions and panes counted separately, never folded into one number).
 
 use serde_json::Value;
 
@@ -53,7 +71,49 @@ fn item_lines(
     }
 }
 
+/// Waiting time in the Decisions page shape. Owner: Decisions.svelte `waited`.
+/// Seconds use the existing `stats::seconds` RFC 3339 parser instead of a new
+/// hand-rolled date path (minute edges can differ by at most one minute).
+fn waited(since: &Value, observed: &Value) -> String {
+    match (since.as_str(), observed.as_str()) {
+        (Some(since), Some(now)) => {
+            match (super::stats::seconds(since), super::stats::seconds(now)) {
+                (Some(at), Some(at_now)) => {
+                    let minutes = (at_now - at).max(0) / 60;
+                    let days = minutes / 1440;
+                    let hours = (minutes / 60) % 24;
+                    if days != 0 {
+                        format!("{days}d {hours}h")
+                    } else if hours != 0 {
+                        format!("{}h {}m", hours, minutes % 60)
+                    } else {
+                        format!("{minutes}m")
+                    }
+                }
+                _ => "기록 없음".to_owned(),
+            }
+        }
+        _ => "기록 없음".to_owned(),
+    }
+}
+
 const TEXT_CAP: usize = 12;
+
+/// Terminal phases as generated from Lean (`journal/generated.rs` `Phase`).
+const TERMINAL: [&str; 2] = ["accepted", "cancelled"];
+
+/// A thread bound to a task (the only threads that become item lines).
+fn bound_task(thread: &Value) -> bool {
+    !thread["session"].is_null() && thread["target"]["kind"].as_str() == Some("task")
+}
+
+/// Distinct sessions among rows.
+fn sessions_of(rows: &[Value]) -> usize {
+    let mut names: Vec<&str> = rows.iter().filter_map(|t| t["session"].as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    names.len()
+}
 
 /// Build the level-0 short text from one fetched `View` snapshot.
 pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec<String> {
@@ -88,11 +148,77 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         waiting,
         drill(endpoint, credential, ".decisions")
     ));
+    // One line per open question: who must answer and how long waited.
+    // `questions` is never state-filtered, so a worker key still shows the
+    // commander-owed question. Oldest first so the cap keeps the survivors.
+    let observed = &view["idle_offer"]["observed_at"];
+    let mut open_questions: Vec<Value> = current
+        .iter()
+        .map(|q| {
+            let mut item = (*q).clone();
+            item["__waited"] = Value::String(waited(&q["recorded_at"], observed));
+            item
+        })
+        .collect();
+    open_questions.sort_by(|a, b| {
+        a["recorded_at"]
+            .as_str()
+            .unwrap_or("zzzz")
+            .cmp(b["recorded_at"].as_str().unwrap_or("zzzz"))
+    });
+    item_lines(
+        &mut lines,
+        &open_questions,
+        endpoint,
+        credential,
+        ".questions[] | select(.current)",
+        TEXT_CAP,
+        |q| {
+            format!(
+                "question {} respondent {} waited {}",
+                text(&q["id"]),
+                text(&q["respondent"]),
+                text(&q["__waited"])
+            )
+        },
+    );
     lines.push(format!(
         "owed replies {} {}",
         len(&view["owed_replies"]),
         drill(endpoint, credential, ".owed_replies")
     ));
+    // Non-question viewer attention: threads needing the viewer without a
+    // question (the page's `also` list beside decisions).
+    let also: Vec<Value> = array(&view["threads"])
+        .iter()
+        .filter(|t| t["status"]["also_needs_me"].as_bool() == Some(true))
+        .cloned()
+        .collect();
+    lines.push(format!(
+        "needs me also {} {}",
+        also.len(),
+        drill(
+            endpoint,
+            credential,
+            ".threads[] | select(.status.also_needs_me)"
+        )
+    ));
+    item_lines(
+        &mut lines,
+        &also,
+        endpoint,
+        credential,
+        ".threads[] | select(.status.also_needs_me)",
+        TEXT_CAP,
+        |t| {
+            format!(
+                "thread {} session {} {}",
+                text(&t["id"]),
+                text(&t["session"]),
+                text(&t["status"]["label"])
+            )
+        },
+    );
 
     // Goals and their conditions, one line per open goal.
     let goals = array(&view["goals"]);
@@ -215,25 +341,24 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     let active: Vec<Value> = threads
         .iter()
         .filter(|thread| {
-            if thread["session"].is_null() || thread["target"]["kind"].as_str() != Some("task") {
-                return false;
-            }
-            let task = thread["target"]["id"].as_str().unwrap_or("");
-            match phases.get(task) {
-                Some(phase) => *phase != "accepted" && *phase != "cancelled",
-                None => true,
-            }
+            bound_task(thread)
+                && match phases.get(thread["target"]["id"].as_str().unwrap_or("")) {
+                    Some(phase) => !TERMINAL.contains(phase),
+                    None => true,
+                }
         })
         .cloned()
         .collect();
+    let active_sessions = sessions_of(&active);
     let registered = view["sessions"]
         .as_array()
         .map_or("기록 없음".to_owned(), |sessions| {
             sessions.len().to_string()
         });
     lines.push(format!(
-        "sessions active {} (bound, non-terminal task) registered {} {}",
+        "sessions active {} threads {} sessions (bound, non-terminal task) registered {} {}",
         active.len(),
+        active_sessions,
         registered,
         drill(endpoint, credential, ".sessions")
     ));
@@ -266,101 +391,107 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             drill(endpoint, credential, ".push_devices")
         )),
     }
-    let panes = view["panes"]
-        .as_object()
-        .map_or("기록 없음".to_owned(), |panes| panes.len().to_string());
+    let panes_map = view["panes"].as_object();
     let openings = view["terminal_openings"]
         .as_array()
         .map_or("기록 없음".to_owned(), |openings| {
             openings.len().to_string()
         });
-    lines.push(format!(
-        "panes {panes} terminal_openings {openings} {}",
-        drill(endpoint, credential, "{panes, terminal_openings}")
-    ));
-
-    lines
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn fixture() -> Value {
-        json!({
-            "actor": "main",
-            "idle_offer": {"observed_at": "2026-12-11T00:00:00Z", "held": [], "goals": []},
-            "decisions": [],
-            "questions": [
-                {"id": "q1", "thread": "t1", "current": true, "state": "waiting"},
-                {"id": "q2", "thread": "t2", "current": false, "state": "stale"}
-            ],
-            "owed_replies": [{"comment": "c1", "thread": "t1", "session": "s1", "body": "x", "digest": "d", "recorded_at": "r"}],
-            "goals": [
-                {"mission": "m1", "title": "Open goal", "closed": false, "met": 2, "work": [{"task": "task1"}]},
-                {"mission": "m2", "title": "Done goal", "closed": true, "met": 1, "work": []}
-            ],
-            "conditions": [
-                {"subject": "db pool", "level": "attention", "since": "2026-12-10T00:00:00Z"},
-                {"subject": "cache", "level": "ok", "since": "2026-12-10T00:00:00Z"}
-            ],
-            "journal": {"tasks": [
-                {"id": "task1", "state": {"phase": "waiting"}},
-                {"id": "task2", "state": {"phase": "running"}}
-            ]},
-            "threads": [
-                {"id": "t1", "session": "s1", "target": {"kind": "task", "id": "task1"}, "status": {"label": "Waiting"}},
-                {"id": "t2", "session": "s2", "target": {"kind": "task", "id": "task9"}, "status": {"label": "Complete"}},
-                {"id": "t3", "session": "s3", "target": {"kind": "document", "id": "doc1"}, "status": {"label": "Conversation"}}
-            ],
-            "sessions": [],
-            "push_devices": 0,
-            "panes": {"a": {}, "b": {}},
-            "terminal_openings": [{}]
-        })
-    }
-
-    #[test]
-    fn zero_decisions_with_open_questions_stays_visible_with_drill_commands() {
-        let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
-        let all = lines.join("\n");
-        assert!(all.contains("decisions 0 questions current 1"));
-        assert!(all.contains("push devices 0"));
-        assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
-        assert!(all.contains("blocked waiting_tasks 1 held 0"));
-        assert!(all.contains("goal m1 Open goal met 2 work 1"));
-        assert!(!all.contains("m2"));
-        assert!(all.contains("sessions active 2 (bound, non-terminal task) registered 0"));
-        assert!(all.contains("panes 2 terminal_openings 1"));
-        assert!(
-            lines[1..]
+    match panes_map {
+        // No map at all: observation is missing (overlord unset, fetch
+        // failed, or the watch cache lapsed), never a claim of zero.
+        None => {
+            lines.push(format!(
+                "sessions unclosed 기록 없음 (panes not observed) {}",
+                drill(endpoint, credential, ".panes")
+            ));
+            lines.push(format!(
+                "panes 기록 없음 terminal_openings {openings} {}",
+                drill(endpoint, credential, "{panes, terminal_openings}")
+            ));
+        }
+        Some(map) => {
+            // Terminal and bound, split by whether the overlord shows one
+            // certain pane for the session. Never fold absent into closed.
+            let panes: std::collections::BTreeSet<&str> = map.keys().map(String::as_str).collect();
+            let shown: std::collections::BTreeSet<&str> =
+                map.values().filter_map(|v| v["pane"].as_str()).collect();
+            let terminal_bound = |thread: &Value| {
+                bound_task(thread)
+                    && matches!(
+                        phases.get(thread["target"]["id"].as_str().unwrap_or("")),
+                        Some(p) if TERMINAL.contains(p)
+                    )
+            };
+            let unclosed: Vec<Value> = threads
                 .iter()
-                .all(|line| line.contains("ac workspace show"))
-        );
+                .filter(|thread| {
+                    terminal_bound(thread) && panes.contains(thread["id"].as_str().unwrap_or(""))
+                })
+                .cloned()
+                .collect();
+            let unknown: Vec<Value> = threads
+                .iter()
+                .filter(|thread| {
+                    terminal_bound(thread) && !panes.contains(thread["id"].as_str().unwrap_or(""))
+                })
+                .cloned()
+                .collect();
+            lines.push(format!(
+                "sessions unclosed {} threads {} sessions pane {} (terminal task, pane live) {}",
+                unclosed.len(),
+                sessions_of(&unclosed),
+                shown.len(),
+                drill(endpoint, credential, ".panes")
+            ));
+            item_lines(
+                &mut lines,
+                &unclosed,
+                endpoint,
+                credential,
+                ".threads[] | select(.session and .target.kind == \"task\")",
+                TEXT_CAP,
+                |thread| {
+                    format!(
+                        "unclosed {} session {} {}",
+                        text(&thread["target"]["id"]),
+                        text(&thread["session"]),
+                        text(&thread["id"])
+                    )
+                },
+            );
+            lines.push(format!(
+                "sessions unclosed-unknown {} threads (terminal task, pane not shown) {}",
+                unknown.len(),
+                drill(endpoint, credential, ".panes")
+            ));
+            item_lines(
+                &mut lines,
+                &unknown,
+                endpoint,
+                credential,
+                ".threads[] | select(.session and .target.kind == \"task\")",
+                TEXT_CAP,
+                |thread| {
+                    format!(
+                        "unknown {} session {} {}",
+                        text(&thread["target"]["id"]),
+                        text(&thread["session"]),
+                        text(&thread["id"])
+                    )
+                },
+            );
+            let panes_line = format!("{} live ({} thread keys)", shown.len(), map.len());
+            lines.push(format!(
+                "panes {panes_line} terminal_openings {openings} {}",
+                drill(endpoint, credential, "{panes, terminal_openings}")
+            ));
+        }
     }
 
-    #[test]
-    fn missing_optional_fields_print_as_unknown() {
-        let mut view = fixture();
-        view["push_devices"] = Value::Null;
-        view["panes"] = Value::Null;
-        view["terminal_openings"] = Value::Null;
-        view["sessions"] = Value::Null;
-        let lines = board_lines(&view, "E", "K");
-        let all = lines.join("\n");
-        assert!(all.contains("push devices 기록 없음"));
-        assert!(all.contains("panes 기록 없음 terminal_openings 기록 없음"));
-        assert!(all.contains("registered 기록 없음"));
-    }
-
-    #[test]
-    fn accepted_threads_are_not_active_sessions() {
-        let mut view = fixture();
-        view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
-        // t2 points at task9 (unknown phase) and stays active; make it point at accepted task2.
-        view["threads"][1]["target"]["id"] = Value::String("task2".into());
-        let lines = board_lines(&view, "E", "K");
-        assert!(lines.join("\n").contains("sessions active 1"));
-    }
+    lines.push(format!(
+        "omitted: question bodies, owed bodies, boards, delivery, promises, charts {}",
+        drill(endpoint, credential, ".questions")
+    ));
+    lines
 }

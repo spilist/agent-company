@@ -1,0 +1,141 @@
+use super::board_text::board_lines;
+use serde_json::{Value, json};
+
+fn fixture() -> Value {
+    json!({
+        "actor": "main",
+        "idle_offer": {"observed_at": "2026-12-11T00:00:00Z", "held": [], "goals": []},
+        "decisions": [],
+        "questions": [
+            {"id": "q1", "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": "2026-12-10T23:01:00Z"},
+            {"id": "q2", "thread": "t2", "current": false, "state": "stale"}
+        ],
+        "owed_replies": [{"comment": "c1", "thread": "t1", "session": "s1", "body": "x", "digest": "d", "recorded_at": "r"}],
+        "goals": [
+            {"mission": "m1", "title": "Open goal", "closed": false, "met": 2, "work": [{"task": "task1"}]},
+            {"mission": "m2", "title": "Done goal", "closed": true, "met": 1, "work": []}
+        ],
+        "conditions": [
+            {"subject": "db pool", "level": "attention", "since": "2026-12-10T00:00:00Z"},
+            {"subject": "cache", "level": "ok", "since": "2026-12-10T00:00:00Z"}
+        ],
+        "journal": {"tasks": [
+            {"id": "task1", "state": {"phase": "waiting"}},
+            {"id": "task2", "state": {"phase": "running"}}
+        ]},
+        "threads": [
+            {"id": "t1", "session": "s1", "target": {"kind": "task", "id": "task1"}, "status": {"label": "Waiting"}},
+            {"id": "t2", "session": "s2", "target": {"kind": "task", "id": "task9"}, "status": {"label": "Complete"}},
+            {"id": "t3", "session": "s3", "target": {"kind": "document", "id": "doc1"}, "status": {"label": "Conversation"}}
+        ],
+        "sessions": [],
+        "push_devices": 0,
+        "panes": {"a": {}, "b": {}},
+        "terminal_openings": [{}]
+    })
+}
+
+#[test]
+fn zero_decisions_with_open_questions_stays_visible_with_drill_commands() {
+    let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
+    let all = lines.join("\n");
+    assert!(all.contains("decisions 0 questions current 1"));
+    assert!(all.contains("question q1 respondent commander waited 59m"));
+    assert!(!all.contains("question q2"));
+    assert!(all.contains("needs me also 0"));
+    assert!(all.contains("push devices 0"));
+    assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
+    assert!(all.contains("blocked waiting_tasks 1 held 0"));
+    assert!(all.contains("goal m1 Open goal met 2 work 1"));
+    assert!(!all.contains("m2"));
+    assert!(
+        all.contains(
+            "sessions active 2 threads 2 sessions (bound, non-terminal task) registered 0"
+        )
+    );
+    assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
+    assert!(all.contains("sessions unclosed-unknown 0 threads"));
+    assert!(all.contains("panes 0 live (2 thread keys) terminal_openings 1"));
+    assert!(lines.last().unwrap().starts_with("omitted:"));
+    assert!(
+        lines[1..]
+            .iter()
+            .all(|line| line.contains("ac workspace show"))
+    );
+}
+
+#[test]
+fn missing_optional_fields_print_as_unknown() {
+    let mut view = fixture();
+    view["push_devices"] = Value::Null;
+    view["panes"] = Value::Null;
+    view["terminal_openings"] = Value::Null;
+    view["sessions"] = Value::Null;
+    let lines = board_lines(&view, "E", "K");
+    let all = lines.join("\n");
+    assert!(all.contains("push devices 기록 없음"));
+    assert!(all.contains("sessions unclosed 기록 없음 (panes not observed)"));
+    assert!(all.contains("panes 기록 없음 terminal_openings 기록 없음"));
+    assert!(all.contains("registered 기록 없음"));
+}
+
+#[test]
+fn empty_panes_object_is_a_claim_of_zero() {
+    let mut view = fixture();
+    view["panes"] = json!({});
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
+    assert!(all.contains("panes 0 live (0 thread keys)"));
+}
+
+#[test]
+fn accepted_threads_are_not_active_sessions() {
+    let mut view = fixture();
+    view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
+    // t2 points at task9 (unknown phase) and stays active; make it point at accepted task2.
+    view["threads"][1]["target"]["id"] = Value::String("task2".into());
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("sessions active 1 threads 1 sessions"));
+    // No pane key for t2: terminal and bound but not shown, never "closed".
+    assert!(all.contains("sessions unclosed 0 threads"));
+    assert!(all.contains("sessions unclosed-unknown 1 threads"));
+    assert!(all.contains("unknown task2 session s2 t2"));
+}
+
+#[test]
+fn terminal_with_live_pane_is_unclosed() {
+    let mut view = fixture();
+    view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
+    view["threads"][1]["target"]["id"] = Value::String("task2".into());
+    view["panes"] = json!({"t2": {"host": "h", "pane": "%9"}});
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("sessions unclosed 1 threads 1 sessions pane 1"));
+    assert!(all.contains("unclosed task2 session s2 t2"));
+    assert!(all.contains("sessions unclosed-unknown 0 threads"));
+}
+
+#[test]
+fn future_and_missing_timestamps_have_fixed_waited() {
+    let mut view = fixture();
+    view["questions"][0]["recorded_at"] = Value::String("2026-12-12T00:00:00Z".into());
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("question q1 respondent commander waited 0m"));
+    let mut view = fixture();
+    view["questions"][0]["recorded_at"] = Value::Null;
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("question q1 respondent commander waited 기록 없음"));
+}
+
+#[test]
+fn question_cap_keeps_oldest_and_shows_tailnet() {
+    let mut view = fixture();
+    let tail = json!({"id": "question-tailnet-move-2-20261211", "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": "2026-12-01T00:00:00Z"});
+    let mut questions = vec![tail];
+    for i in 1..=13 {
+        questions.push(json!({"id": format!("qx{i}"), "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": format!("2026-12-10T01:{i:02}:00Z")}));
+    }
+    view["questions"] = Value::Array(questions);
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("question question-tailnet-move-2-20261211 respondent commander"));
+    assert!(all.contains("... 2 more"));
+}

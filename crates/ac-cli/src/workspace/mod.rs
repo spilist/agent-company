@@ -2,6 +2,8 @@ mod amendments;
 mod authority;
 mod board;
 mod board_text;
+#[cfg(test)]
+mod board_text_tests;
 mod brief;
 mod client;
 mod conversation;
