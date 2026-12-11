@@ -58,9 +58,10 @@ const TEXT_CAP: usize = 12;
 /// Build the level-0 short text from one fetched `View` snapshot.
 pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec<String> {
     let mut lines = vec![format!(
-        "situation board viewer {} observed_at {}",
+        "situation board viewer {} observed_at {} {}",
         text(&view["actor"]),
-        text(&view["idle_offer"]["observed_at"])
+        text(&view["idle_offer"]["observed_at"]),
+        drill(endpoint, credential, ".idle_offer")
     )];
 
     // Decisions and the questions behind them. `decisions` is viewer-scoped
@@ -221,10 +222,15 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         })
         .cloned()
         .collect();
+    let registered = view["sessions"]
+        .as_array()
+        .map_or("기록 없음".to_owned(), |sessions| {
+            sessions.len().to_string()
+        });
     lines.push(format!(
-        "sessions active {} registered {} {}",
+        "sessions active {} (bound, non-terminal task) registered {} {}",
         active.len(),
-        len(&view["sessions"]),
+        registered,
         drill(endpoint, credential, ".sessions")
     ));
     item_lines(
@@ -256,12 +262,16 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             drill(endpoint, credential, ".push_devices")
         )),
     }
-    let panes = view["panes"].as_object().map_or(0, |panes| panes.len());
-    let openings = len(&view["terminal_openings"]);
+    let panes = view["panes"]
+        .as_object()
+        .map_or("기록 없음".to_owned(), |panes| panes.len().to_string());
+    let openings = view["terminal_openings"]
+        .as_array()
+        .map_or("기록 없음".to_owned(), |openings| {
+            openings.len().to_string()
+        });
     lines.push(format!(
-        "panes {} terminal_openings {} {}",
-        panes,
-        openings,
+        "panes {panes} terminal_openings {openings} {}",
         drill(endpoint, credential, "{panes, terminal_openings}")
     ));
 
@@ -315,7 +325,7 @@ mod tests {
         assert!(all.contains("blocked waiting_tasks 1 held 0"));
         assert!(all.contains("goal m1 Open goal met 2 work 1"));
         assert!(!all.contains("m2"));
-        assert!(all.contains("sessions active 2 registered 0"));
+        assert!(all.contains("sessions active 2 (bound, non-terminal task) registered 기록 없음"));
         assert!(all.contains("panes 2 terminal_openings 1"));
         assert!(
             lines[1..]
@@ -329,10 +339,13 @@ mod tests {
         let mut view = fixture();
         view["push_devices"] = Value::Null;
         view["panes"] = Value::Null;
+        view["terminal_openings"] = Value::Null;
+        view["sessions"] = Value::Null;
         let lines = board_lines(&view, "E", "K");
         let all = lines.join("\n");
         assert!(all.contains("push devices 기록 없음"));
-        assert!(all.contains("panes 0 terminal_openings 1"));
+        assert!(all.contains("panes 기록 없음 terminal_openings 기록 없음"));
+        assert!(all.contains("registered 기록 없음"));
     }
 
     #[test]

@@ -197,6 +197,8 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
 
 /// The registered device count without side effects, or unknown when the device
 /// store is missing or unreadable. A read never creates the file or directory.
+/// No busy timeout on purpose: a locked device file stays unknown instead of
+/// waiting behind a writer.
 pub fn count_readonly(root: &Path) -> Option<u64> {
     let path = root.join("push-devices.sqlite3");
     if !path.is_file() {
