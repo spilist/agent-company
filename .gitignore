@@ -9,3 +9,4 @@
 /web/playwright-report/
 /web/.svelte-check/
 /web/.svelte-kit/
+__pycache__/

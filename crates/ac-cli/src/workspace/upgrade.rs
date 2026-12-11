@@ -17,7 +17,9 @@ the release, starts the same units and waits up to thirty seconds for them, or A
 release except this one and the one it replaced, and every such backup except the three newest.
 Write-once evidence, append-only source containers, releases and earlier backups are not copied. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.
-Run it with the newly built executable; `make upgrade` builds and runs it.";
+Run it with the newly built executable; `make upgrade` builds and runs it.
+It also syncs the registered muse extension files from the installed revision when run from
+a checkout; extension.json changes need a manual overlord reload (see `ac workspace init --check`).";
 
 /// What an upgrade never copies: write-once or append-only content, releases and earlier backups.
 const UNCOPIED: [&str; 4] = ["backups", "runtime", "evidence", "sources"];
@@ -170,16 +172,31 @@ pub fn run(args: &[&str]) -> Result<()> {
     if let Some(path) = path_ac {
         install_path_ac(&path, &release.join("ac"), &backup)?;
     }
+    let checkout = Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|s| s.starts_with('/'));
     let assets_dir = release.join("workspace").display().to_string();
-    let updates: BTreeMap<String, String> = [
+    let mut updates: BTreeMap<String, String> = [
         ("ASSETS".to_owned(), assets_dir.clone()),
         ("AC_ASSETS".to_owned(), assets_dir),
     ]
     .into_iter()
     .collect();
+    let existing = fs::read_to_string(settings)?;
+    if checkout.is_some()
+        && !existing
+            .lines()
+            .any(|l| l.trim().starts_with("AC_REPOSITORY="))
+    {
+        updates.insert("AC_REPOSITORY".to_owned(), checkout.clone().unwrap());
+    }
     let text = settings_write::merged_text(
-        &fs::read_to_string(settings)?,
-        &["ASSETS", "AC_ASSETS"],
+        &existing,
+        &["ASSETS", "AC_ASSETS", "AC_REPOSITORY"],
         &updates,
     );
     let rewritten = settings.with_extension("env.new");
@@ -241,5 +258,8 @@ pub fn run(args: &[&str]) -> Result<()> {
         fs::remove_dir_all(old)?;
     }
     println!("Installed {revision}; backup at {}.", backup.display());
+    for line in super::extension::sync(checkout.as_deref().map(Path::new), revision) {
+        println!("{line}");
+    }
     Ok(())
 }
