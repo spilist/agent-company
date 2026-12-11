@@ -144,6 +144,14 @@ pub fn before(db: &Connection, root: &Path) -> Result<Before> {
 }
 
 fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    let exists: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_push_outbox WHERE id=?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if exists {
+        return Ok(());
+    }
     let count: i64 = db.query_row("SELECT COUNT(*) FROM workspace_push_outbox", [], |r| {
         r.get(0)
     })?;
@@ -430,4 +438,30 @@ mod tests {
             (CAPACITY, 1, 0, CAPACITY + 1)
         );
     }
+}
+
+#[test]
+fn duplicate_insert_never_evicts_when_full() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    insert(&db, "decision:q", "decision", "t", "b", "now").unwrap();
+    for i in 1..CAPACITY {
+        insert(&db, &format!("decision:q{i}"), "decision", "t", "b", "now").unwrap();
+    }
+    insert(&db, "decision:q", "decision", "t", "b", "now").unwrap();
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM workspace_push_outbox", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        CAPACITY
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT dropped FROM workspace_push_metrics WHERE id=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
 }
