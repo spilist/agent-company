@@ -157,3 +157,22 @@ fn asking_again_after_stale_supersedes_the_old_question() {
     assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
     assert_eq!(thread(&w, &task)["status"]["also_needs_me"], false);
 }
+
+#[test]
+fn mending_a_stale_question_still_shows_stale() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply("asked", "worker-a", question(&w, &task, "commander"));
+    w.apply("mend", "commander", json!({ "operation": "request_mend", "thread": task, "question": "asked", "reason": "Wording is unclear." }));
+    w.apply(
+        "revise-changed",
+        "commander",
+        json!({ "operation": "revise", "task": task, "expected": thread(&w, &task)["basis"]["task"]["expected"], "title": "Repair the observed journey", "requirements": "Changed criteria after the mend.", "consumer": "worker-b", "reason": "The requirements changed." }),
+    );
+    assert_eq!(w.show()["questions"][0]["state"], "mending");
+    assert_eq!(thread(&w, &task)["status"]["state"], "question_stale");
+    assert_eq!(thread(&w, &task)["status"]["needs_me"], true);
+    assert_eq!(thread(&w, &task)["status"]["also_needs_me"], true);
+    assert_eq!(decisions(&w), json!([]));
+}

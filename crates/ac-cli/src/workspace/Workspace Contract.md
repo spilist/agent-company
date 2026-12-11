@@ -116,6 +116,8 @@ Neither operation erases previous interpretations or manufactures human acceptan
 `question` accepts Markdown `grounds` and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees them with the same safe rendering as wiki conclusions, and a link in them opens apart from this page.
 The choice buttons send the chosen alternative first, then the opinion after a blank line; a written answer without an alternative is still accepted, and an opinion sent alone is a `comment`, and only `answer` closes the question.
 `request_mend` asks the asker, with a reason, to redo one open question; while it is redone the question holds its answers, leaves `decisions`, and reads `mending`. A new question with `supersedes` for it ends the redo and is asked like any decision.
+One re-ask supersedes one stale or redone question at a time; a second waiting question needs its own superseding question.
+If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
 The same thread and text with the same respondent and alternatives while a question is still open posts one decision, and a repeated request key with the same content replays the original receipt with its basis left out of the comparison, while a new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.

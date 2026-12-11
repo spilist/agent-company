@@ -253,7 +253,8 @@ pub fn threads(
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
                 outdated: sources.questions.iter().any(|q| {
-                    q.state == Asking::Stale
+                    (q.state == Asking::Stale
+                        || (q.state == Asking::Mending && !q.current))
                         && q.question.thread == thread.id
                         && sources.actor.is_some_and(|actor| {
                             q.question.respondent == actor || mains.iter().any(|m| m == actor)
