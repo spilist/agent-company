@@ -1,4 +1,4 @@
-# Mobile conversation input
+This diagnosis concerns the conversation composer in the [workspace](../../../web/Workspace.md).
 
 The commander reported that a focused phone conversation showed almost no messages, left a band below the keys, lost textarea focus and did not grow. Given a touch on Message, the field should remain focused and grow as text wraps, with the conversation and input visible. The reported iPhone behavior is observed in the commander's screenshot; its repeated focus loss and iOS growth failure were not independently reproduced.
 
