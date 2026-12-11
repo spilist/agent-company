@@ -73,8 +73,9 @@
   $effect(() => { if (data && retroHour === undefined) { const [h, m] = data.retro.time_kst.split(':').map(Number); retroHour = h; retroMinute = m; retroPeriod = data.retro.period_hours; } });
   let seatSkip = $state('');
   let seatReason = $state('');
-  let seatOn = $state(true);
-  $effect(() => { if (data?.seat && seatSkip === '' && seatReason === '') { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); } });
+  let seatOn = $state(false);
+  let seatLoaded = $state(false);
+  $effect(() => { if (data?.seat && !seatLoaded) { seatLoaded = true; seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); } });
   let needsLogin = $state(false);
   let rejected = false;
   let observation: AbortController | undefined;

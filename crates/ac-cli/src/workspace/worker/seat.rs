@@ -119,9 +119,11 @@ pub(crate) struct Status {
     pub reason: Option<String>,
 }
 
-/// Read-only status for the view; never writes.
+/// Read-only status for the view; never writes. With the loop on but no
+/// server key, the tick never runs, so the page names what is missing.
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
+    let missing_key = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
     let reason = store
         .join("worker-resume.sqlite")
         .exists()
@@ -141,7 +143,7 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     Status {
         enabled: seat.enabled,
         skip: seat.skip,
-        reason,
+        reason: reason.or_else(|| missing_key.then(|| "needs AC_SEAT_KEY".to_owned())),
     }
 }
 
@@ -166,21 +168,28 @@ fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
             r.get(0)
         })
         .optional()?;
-    let prev: Vec<String> = last
+    let prev: std::collections::HashMap<String, bool> = last
         .as_deref()
         .map(|s| serde_json::from_str(s).unwrap_or_default())
         .unwrap_or_default();
     let want: std::collections::HashSet<&str> = skip.iter().map(String::as_str).collect();
-    let had: std::collections::HashSet<&str> = prev.iter().map(String::as_str).collect();
-    if want == had {
+    // The baseline is each skipped agent's enabled value before this loop
+    // first disabled it, so unskipping restores the operator's value and
+    // never turns an operator-disabled CLI on.
+    let before: std::collections::HashSet<&str> = prev.keys().map(String::as_str).collect();
+    if want == before {
         return Ok(());
     }
+    let mut next = prev.clone();
     for entry in list.iter_mut() {
-        let agent = entry["agent"].as_str().unwrap_or_default();
-        if want.contains(agent) {
+        let agent = entry["agent"].as_str().unwrap_or_default().to_owned();
+        if want.contains(agent.as_str()) {
+            next.entry(agent)
+                .or_insert(entry["enabled"].as_bool().unwrap_or(true));
             entry["enabled"] = serde_json::json!(false);
-        } else if had.contains(agent) {
-            entry["enabled"] = serde_json::json!(true);
+        } else if let Some(prior) = prev.get(&agent) {
+            entry["enabled"] = serde_json::json!(prior);
+            next.remove(&agent);
         }
     }
     let tmp = path.with_extension("json.tmp");
@@ -189,7 +198,7 @@ fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO seat_state(key,value) VALUES('skip',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        [serde_json::to_string(skip)?],
+        [serde_json::to_string(&next)?],
     )?;
     tx.commit()?;
     Ok(())
@@ -297,6 +306,14 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if credential.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
         return Err("Seat-loop credential must belong to the currently bound main".into());
     }
+    // Switch first: a disabled loop never starts, and in-flight workers are
+    // still passed by resume. The resume preflight runs only when the loop
+    // is on, so turning it off never errors on a missing resume key.
+    let seat_settings = seat_settings::settings(&db)?;
+    if !seat_settings.enabled {
+        set_reason(store, "off");
+        return Ok(Some(Duration::from_secs(2)));
+    }
     // Resume preflight: a started worker needs pass/close/release, which only
     // resume runs. Without its key the slot would be held forever.
     let Some(resume_key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
@@ -317,13 +334,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if resume_credential.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
         set_reason(store, "resume_key_mismatch");
         return Err("Seat-loop resume credential must belong to the currently bound main".into());
-    }
-    // Switch first: a disabled loop never starts, and in-flight workers are
-    // still passed by resume.
-    let seat_settings = seat_settings::settings(&db)?;
-    if !seat_settings.enabled {
-        set_reason(store, "off");
-        return Ok(Some(Duration::from_secs(2)));
     }
     // Mirror errors do not decide starts: note the reason and continue.
     if let Err(error) = apply_skip(store, &seat_settings.skip) {
@@ -412,7 +422,11 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 break;
             }
             Err(error) => {
-                let held = slots::held_owners().unwrap_or_default().contains(&name);
+                // An unreadable slot state counts as held: never refund past
+                // a failure the damage could have masked.
+                let held = slots::held_owners()
+                    .unwrap_or_else(|_| vec![name.clone()])
+                    .contains(&name);
                 // Pre-slot failure (no usable CLI, overlord down, no
                 // checkout): refund with backoff so a momentary outage is
                 // not a sunset. Held-slot failure keeps its reservation.
