@@ -356,8 +356,7 @@ fn ask_keyed_retry_after_a_basis_move_returns_the_landed_question() {
             .unwrap()
     };
     success(send());
-    // A comment moves the conversation basis under the landed ask, so the
-    // retry carries different bytes for the same key (different input).
+    // A comment moves the conversation basis under the landed ask.
     w.apply(
         "noise",
         "worker-a",
@@ -371,3 +370,6 @@ fn ask_keyed_retry_after_a_basis_move_returns_the_landed_question() {
         "a basis-moved keyed retry returns the landed question: {state}"
     );
 }
+
+#[path = "ask_keys_test.rs"]
+mod ask_keys_test;

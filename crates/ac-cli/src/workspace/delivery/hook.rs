@@ -215,8 +215,7 @@ fn escape_available() -> bool {
                 return status.success()
                     && child.stdout.take().is_some_and(|mut output| {
                         output.read_to_string(&mut text).is_ok()
-                            && (text.trim() == "workspace-reply-resolve-v1"
-                                || text.trim() == "workspace-reply-ask-resolve-v2")
+                            && text.trim() == "workspace-reply-resolve-v1"
                     });
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
@@ -337,7 +336,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .iter()
             .map(|item| {
                 format!(
-                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT",
+                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
                     item["thread"].as_str().unwrap_or("?"),
                     item["body"].as_str().unwrap_or(""),
                     item["thread"].as_str().unwrap_or("?"),

@@ -177,12 +177,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
-            // Same thread + same text + same respondent + same options while a
-            // question is still open (unanswered, unsuperseded, current) is one
-            // decision: return it instead of appending a second comment and
-            // row. After an answer or supersession a fresh key creates a new
-            // decision. An explicit supersedes names its target, so it never
-            // dedupes back onto it.
+            // An open question with the same thread, text, respondent and options is one decision.
             if supersedes.is_none() {
                 let mut stmt = db.prepare(
                     "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
@@ -387,9 +382,7 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
     Ok(())
 }
 
-/// Latest unanswered, unsuperseded, current retro decision, if any. Owned by
-/// the retro pile guard; uses question(..).current so the stays semantics
-/// (premise vs full basis) follow automatically after that branch merges.
+/// The latest unanswered, unsuperseded, current retro decision, if any.
 pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
     let mut stmt = db.prepare("SELECT id FROM workspace_questions ORDER BY sequence")?;
     let ids: Vec<String> = stmt
@@ -406,13 +399,8 @@ pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
     Ok(latest)
 }
 
-/// The controller's retro question insertion. The retro bypass is owned by
-/// retro::tick (actor `controller`); it gets no manage guard, uses the
-/// current basis, and may supersede across retro threads, which get their own
-/// thread per window. Callers must pass an open retro question from
-/// open_retro_question; the target must itself be unanswered. Ordinary
-/// `question` callers validate through execute(), which checks the same-thread
-/// supersede rule.
+/// Retro insertion owned by retro::tick (actor `controller`, retro- keys, no manage guard).
+/// Callers pass the open retro question from open_retro_question; supersedes may cross retro threads.
 pub fn ask_retro(
     db: &Connection,
     key: &str,
@@ -447,7 +435,7 @@ pub fn ask_retro(
     };
     let doc = serde_json::to_value(&q)?;
     db.execute(
-        "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
+        "INSERT OR IGNORE INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
         params![q.id, q.thread, q.supersedes, doc.to_string()],
     )?;
     Ok(())
