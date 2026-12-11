@@ -20,6 +20,7 @@ Only `executable fixture` or `runtime/provider roundtrip` can be `reproduced`; s
 Run stimuli in a claimed slot (`ac slot claim` and `release`, its `scratch` folder), never in the shared checkout and never in a copied worktree elsewhere.
 Put a temporary `HOME` and a sandboxed `PATH` on the stimulus and record both in the record; worktree isolation does not protect home or PATH state.
 The parent (or debug execution) runs the stimulus; a read-only reviewer never does.
+The parent may run it inside its own slot's `scratch` folder or claim another slot, never in the main checkout.
 If isolation or the consumer channel is unavailable, record `unproven` and the host signal.
 
 ## Decision rules

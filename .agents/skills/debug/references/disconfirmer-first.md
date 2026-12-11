@@ -1,4 +1,4 @@
-Use this before turning partial evidence into a diagnosis conclusion.
+Use this before turning partial evidence into a diagnosis conclusion (step 3 of the [debug skill](../SKILL.md)).
 It fires on the claim, not on the host or repo.
 
 ## Claim triggers

@@ -46,7 +46,7 @@ Do not jump to a fix before a falsifiable hypothesis exists.
    A single-file typo or rename may record `n/a — trivial fix` in the detection-gap and sibling sections; nothing else may.
 8. Record and hand off.
    Write the record to `docs/design/reviews/` as plain Markdown; it holds analysis and short observations only.
-   Raw bytes (full logs, captures, listings) go to `$STORE/evidence` and are cited by name and SHA-256.
+   Raw bytes (full logs, captures, listings) go to the workspace store's `evidence` folder (`$STORE/evidence`, outside the repo) and are cited by name and SHA-256.
    Before closing task-completing repair work, decide whether a critique is worth running for the repair risk, and record it.
 
 A defect gets the full climb on its first occurrence.
