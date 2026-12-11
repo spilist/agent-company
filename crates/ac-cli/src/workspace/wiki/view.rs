@@ -47,9 +47,125 @@ pub fn verbatim(text: &str) -> String {
     format!("<p>{}</p>", escaped.replace('\n', "<br>"))
 }
 
+fn escape_angle_outside_code(body: &str) -> String {
+    // Bare `<T>` outside backticks would be eaten as an unknown tag (Vec<T> -> Vec).
+    // Escape a single-letter angle form (the Vec<T> parameter) that is not a known tag,
+    // and keep HTML-ish tags (script, img, iframe, etc.) raw so ammonia can still strip them.
+    // Autolinks <https://...> are kept for the markdown autolink.
+    let known = [
+        "a",
+        "b",
+        "i",
+        "em",
+        "strong",
+        "br",
+        "p",
+        "ul",
+        "ol",
+        "li",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "td",
+        "th",
+        "pre",
+        "code",
+        "blockquote",
+        "span",
+        "div",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "sub",
+        "sup",
+    ];
+    // Tags that must stay raw for ammonia to strip, not be escaped as text.
+    let strip_to_ammonia = [
+        "script", "style", "iframe", "img", "link", "meta", "base", "form", "input", "button",
+        "textarea", "object", "embed", "svg", "math", "video", "audio", "source", "details",
+        "summary", "template", "noscript",
+    ];
+    let mut out = String::with_capacity(body.len() + 16);
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '`' {
+            // Copy the whole code span verbatim; backtick spans are already safe.
+            out.push('`');
+            i += 1;
+            while i < chars.len() && chars[i] != '`' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() {
+                out.push('`');
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i] == '<' {
+            // Find closing '>' within a short window.
+            let start = i;
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != '>' && chars[j] != '\n' && j - start < 32 {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '>' {
+                let inner: String = chars[start + 1..j].iter().collect();
+                let tag = inner
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_start_matches('/')
+                    .trim_start_matches('!')
+                    .to_ascii_lowercase();
+                if inner.starts_with("http://")
+                    || inner.starts_with("https://")
+                    || known.contains(&tag.as_str())
+                    || strip_to_ammonia.contains(&tag.as_str())
+                {
+                    for c in chars.iter().take(j + 1).skip(start) {
+                        out.push(*c);
+                    }
+                    i = j + 1;
+                    continue;
+                }
+                // Prevent a bare parameter like <T> outside backticks from vanishing as <T>.
+                // Other unknown forms (e.g. <T, U>) also survive literally.
+                let is_single_letter =
+                    tag.len() == 1 && tag.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
+                let is_generic = inner
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == ',' || c == ' ');
+                if is_single_letter || is_generic {
+                    out.push_str("&lt;");
+                    out.push_str(&inner);
+                    out.push_str("&gt;");
+                    i = j + 1;
+                    continue;
+                }
+                // A space or mixed form inside the angle is not a tag: keep it literally as text by escaping.
+                out.push_str("&lt;");
+                out.push_str(&inner);
+                out.push_str("&gt;");
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 pub fn markdown(body: &str) -> String {
+    let escaped = escape_angle_outside_code(body);
     let parser = pulldown_cmark::Parser::new_ext(
-        body,
+        &escaped,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
     );
     let mut html = String::new();

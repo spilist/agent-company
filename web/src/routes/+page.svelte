@@ -38,7 +38,7 @@
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
-  $effect(() => { updateFavicon((data?.decisions?.length ?? 0) > 0); });
+  $effect(() => { updateFavicon((data?.decisions?.some(d => data?.questions.find(q => q.id === d.question)?.state === 'yours') ?? false)); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => wide = query.matches; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
@@ -89,7 +89,8 @@
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
-  const attentionCount = $derived((data?.decisions?.length ?? 0) + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
+  // Only yours decisions count: a mending question stays listed for its badge but asks nothing, so it is not red in the title.
+  const attentionCount = $derived((data?.decisions?.filter(d => data?.questions.find(q => q.id === d.question)?.state === 'yours').length ?? 0) + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));

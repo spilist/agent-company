@@ -162,6 +162,8 @@ pub struct Question {
     pub recorded_at: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grounds_page: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

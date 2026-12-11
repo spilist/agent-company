@@ -66,10 +66,24 @@ pub fn run(
     body: &str,
     options: &[String],
     grounds: Option<&str>,
+    grounds_page_file: Option<&str>,
     images: &[String],
     image_files: &[String],
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
+    // Read and validate the evidence page before upload or receipt minting, so a
+    // missing or oversize file fails as a certain refusal before any side effect.
+    let grounds_page_text: Option<String> = grounds_page_file
+        .map(|path| {
+            let bytes = std::fs::read(path)
+                .map_err(|e| format!("--grounds-page could not be read: {e}"))?;
+            if bytes.len() > 262144 {
+                return Err("Question grounds page must contain at most 262144 bytes".into());
+            }
+            String::from_utf8(bytes)
+                .map_err(|_| "Question grounds page must be UTF-8 HTML".to_string())
+        })
+        .transpose()?;
     let (endpoint, credential) = reply_config::read(thread)?;
     let mut image_ids: Vec<String> = Vec::new();
     for id in images {
@@ -99,6 +113,9 @@ pub fn run(
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":supersedes});
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
+        }
+        if let Some(page) = &grounds_page_text {
+            command["grounds_page"] = serde_json::json!(page);
         }
         if !image_ids.is_empty() {
             command["images"] = serde_json::json!(image_ids);

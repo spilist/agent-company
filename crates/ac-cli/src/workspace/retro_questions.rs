@@ -55,6 +55,7 @@ pub fn ask_retro(
         supersedes: supersedes.map(str::to_string),
         recorded_at: at.into(),
         grounds: String::new(),
+        grounds_page: String::new(),
         images: vec![],
         mending: false,
     };
