@@ -67,6 +67,59 @@ impl GitHub<'_> {
             .ok_or("GitHub run list is invalid".into())
     }
 
+    /// Issue comments in chronological order; pagination follows `per_page=100`.
+    /// A caller that needs the external review treats Err as unknown (never pass)
+    /// and never caches unknown.
+    pub fn issue_comments(&self, number: u64) -> Result<Vec<Value>> {
+        if number == 0 {
+            return Err("Pull request number must be positive".into());
+        }
+        let mut all = Vec::new();
+        for page in 1..=5u32 {
+            let path = format!(
+                "repos/{}/issues/{number}/comments?per_page=100&page={page}",
+                self.repo()?
+            );
+            let value = self.request("GET", &path, None)?;
+            let items = value
+                .as_array()
+                .cloned()
+                .ok_or("GitHub issue comments are invalid")?;
+            let n = items.len();
+            all.extend(items);
+            if n < 100 {
+                break;
+            }
+            if page == 5 {
+                return Err("GitHub issue comments listing is incomplete".into());
+            }
+        }
+        Ok(all)
+    }
+
+    /// External verdict for one exact head and base, read from issue comments.
+    /// Errors are "unknown" (never a pass) with a sanitized detail. `unknown`
+    /// is never cached by the caller so it can arrive on a later pass.
+    pub fn external_review_for(
+        &self,
+        number: u64,
+        head: &str,
+        base: &str,
+        pr_author: &str,
+    ) -> (String, String) {
+        let want_short = head.get(..7).unwrap_or(head);
+        match self.issue_comments(number) {
+            Ok(items) => {
+                let comments = super::external::comments_from_api(&items);
+                super::external::external_verdict(head, Some(base), &comments, pr_author)
+            }
+            Err(_) => (
+                "unknown".into(),
+                format!("외부 검토 없음: gh 조회 실패로 head {want_short}를 확인할 수 없음 (대기)"),
+            ),
+        }
+    }
+
     pub fn jobs(&self, run_id: &str) -> Vec<String> {
         if run_id.is_empty() {
             return Vec::new();

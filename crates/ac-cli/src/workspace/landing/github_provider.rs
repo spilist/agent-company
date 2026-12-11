@@ -37,8 +37,7 @@ impl Config {
         })
     }
 
-    /// Recheck the report and repository binding at the adapter boundary. The supervisor keeps
-    /// its transaction or durable effect fence while invoking side effects.
+    /// Recheck the report and repository binding at the adapter boundary.
     fn validate_work(&self, work: &Work) -> Result<()> {
         use rusqlite::OptionalExtension;
         let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
@@ -66,11 +65,9 @@ impl Config {
         }
         Ok(())
     }
-
     fn review_cache_key(work: &Work) -> String {
         format!("{}:{}:{}", work.task, work.report, work.commit)
     }
-
     fn cached_review(&self, work: &Work) -> Result<Option<(String, String)>> {
         let path = self.store.join("landing-github-review.json");
         if !path.exists() {
@@ -89,7 +86,6 @@ impl Config {
             _ => Ok(None),
         }
     }
-
     fn cache_review(&self, work: &Work, verdict: &str, detail: &str) -> Result<()> {
         if !matches!(verdict, "pass" | "blocker") {
             return Ok(());
@@ -108,7 +104,6 @@ impl Config {
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
     }
-
     fn diff_for(&self, base: Option<&str>, commit: &str) -> String {
         let owned = base
             .filter(|b| super::oid(b))
@@ -141,10 +136,7 @@ impl Config {
         }
     }
 
-    /// Independent review via one non-interactive reviewer run. The reviewer is the executable
-    /// named by AC_LANDING_REVIEW_CMD; it receives requirements, evidence and diff as JSON on
-    /// stdin and returns {"verdict":"pass"|"blocker"|"unknown", "detail":..., "conditions":[...]}
-    /// on stdout. A missing/unavailable/invalid reviewer is "unknown" (검토 없음), never a pass.
+    /// Independent review via one non-interactive reviewer run; missing/invalid is "unknown", never a pass.
     fn reviewer(&self, work: &Work, base: Option<&str>) -> (String, String) {
         if let Ok(Some((verdict, detail))) = self.cached_review(work) {
             return (verdict, detail);
@@ -247,7 +239,6 @@ impl Config {
             ),
         }
     }
-
     fn review_inputs(&self, work: &Work) -> Result<(String, Value)> {
         use rusqlite::OptionalExtension;
         let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
@@ -273,14 +264,12 @@ impl Config {
             .unwrap_or_default();
         Ok((requirements, json!(evidence)))
     }
-
     fn owner(work: &Work) -> String {
         format!(
             "landing-{}",
             &crate::storage::digest(work.report.as_bytes())[..24]
         )
     }
-
     fn held(&self, work: &Work) -> Result<Option<(String, PathBuf)>> {
         let owner = Self::owner(work);
         let list = crate::slots::list()?;
@@ -303,7 +292,6 @@ impl Config {
             })
             .transpose()
     }
-
     fn git(&self, checkout: &Path, args: &[&str]) -> Result<String> {
         let mut command = Command::new(&self.git);
         command
@@ -318,7 +306,6 @@ impl Config {
         .trim()
         .into())
     }
-
     fn verified_tree(&self, work: &Work, commit: &str) -> Result<Option<PathBuf>> {
         let Some((_, tree)) = self.held(work)? else {
             return Ok(None);
@@ -340,7 +327,6 @@ impl Config {
         }
         Ok(Some(tree))
     }
-
     fn fenced(&self, work: &Work, commit: &str) -> Result<()> {
         let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
         let present: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1 AND report=?2 AND merged_commit=?3)", rusqlite::params![work.task, work.report, commit], |r| r.get(0))?;
@@ -349,7 +335,6 @@ impl Config {
         }
         Ok(())
     }
-
     fn installed(&self, work: &Work) -> Result<Option<String>> {
         let path = self.store.join("landing-github-installed.json");
         if !path.exists() {
@@ -364,7 +349,6 @@ impl Config {
             .filter(|s| super::oid(s))
             .map(str::to_owned))
     }
-
     fn rejected(&self, work: &Work) -> Result<bool> {
         let path = self.store.join("landing-github-rejected.json");
         if !path.exists() {
@@ -373,7 +357,6 @@ impl Config {
         let item: Value = serde_json::from_slice(&fs::read(path)?)?;
         Ok(item["report"] == work.report && item["head"] == work.commit)
     }
-
     fn remember_rejected(&self, work: &Work) -> Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.store)?;
         write!(tmp, "{}", json!({"report":work.report,"head":work.commit}))?;
@@ -382,7 +365,6 @@ impl Config {
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
     }
-
     fn prepare(&self, work: &Work, commit: &str) -> Result<()> {
         if !super::oid(commit) {
             return Err("Merged commit is invalid".into());
@@ -418,7 +400,6 @@ impl Config {
             .ok_or("Prepared install slot disappeared")?;
         Ok(())
     }
-
     fn confirm(&self, work: &Work, commit: &str) -> Result<()> {
         self.fenced(work, commit)?;
         if fs::read_to_string(self.store.join("runtime/current/revision"))?.trim() != commit {
@@ -477,7 +458,12 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         Some("observe") => {
             let (main_ci, main_head, main_run) = gh.main_state()?;
             let Some(pull) = lookup()? else {
-                let (review, review_detail) = config.reviewer(&work, None);
+                let internal = config.reviewer(&work, None);
+                let external = (
+                    "unknown".to_owned(),
+                    "외부 검토 없음: PR이 아직 없음 (대기)".to_owned(),
+                );
+                let (review, review_detail) = super::external::combine(internal, external);
                 return Ok(
                     json!({"mode":"sha","exists":false,"head":null,"base":null,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":main_ci,"main_head":main_head,"run_id":null,"failed_jobs":[],"already_failing":false,"review":review,"review_detail":review_detail}),
                 );
@@ -489,7 +475,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 &work.commit,
                 &pull,
             )?;
-            let (_, remote) = gh.refresh_pull(&pull)?;
+            let (pr_number, remote) = gh.refresh_pull(&pull)?;
             let (head, base) = pull_revisions(&remote)?;
             if pull["head"]["sha"] != head {
                 return Err("Pull changed during observation".into());
@@ -512,8 +498,6 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                     );
                 }
                 if config.fenced(&work, head).is_err() && config.fenced(&work, merged).is_err() {
-                    // The bare observation of a removed report has no durable effect;
-                    // refuse so the caller can reconcile instead of installing it.
                     return Err(
                         "Merged pull has no matching durable fence; reconcile externally".into(),
                     );
@@ -532,7 +516,10 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
             let conflict = remote["mergeable"] == false
                 || remote["mergeable_state"] == "dirty"
                 || config.rejected(&work)?;
-            let (review, review_detail) = config.reviewer(&work, Some(base));
+            let internal = config.reviewer(&work, Some(base));
+            let pr_author = remote["user"]["login"].as_str().unwrap_or("").to_owned();
+            let external = gh.external_review_for(pr_number, head, base, &pr_author);
+            let (review, review_detail) = super::external::combine(internal, external);
             let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,"tested_head":head,"tested_base":base,"tested_merge":tested_merge,"ci":ci,"conflict":conflict,"merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged),"main_ci":main_ci,"main_head":main_head,"run_id":run_id,"failed_jobs":failed_jobs,"already_failing":already,"review":review,"review_detail":review_detail});
             // After a successful install, release the retained checkout promptly.
             if let Some(merged) = merged {
@@ -583,6 +570,12 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 || gh.detail(head)?.0.as_deref() != Some("success")
             {
                 return Err("Pull or CI changed before merge; re-observe".into());
+            }
+            let internal = config.reviewer(&work, Some(base));
+            let pr_author = remote["user"]["login"].as_str().unwrap_or("");
+            let external = gh.external_review_for(number, head, base, pr_author);
+            if super::external::combine(internal, external).0 != "pass" {
+                return Err("Review changed before merge; re-observe".into());
             }
             if gh.merge_head(number, head)?.is_none() {
                 config.remember_rejected(&work)?;
