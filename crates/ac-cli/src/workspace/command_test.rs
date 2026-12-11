@@ -373,7 +373,6 @@ impl Workspace {
 
 #[path = "command_test/report_test.rs"]
 mod report_test;
-
 #[test]
 fn reassignment_and_requirement_changes_fence_old_pickups_and_reports() {
     let w = Workspace::new();
@@ -412,7 +411,6 @@ fn reassignment_and_requirement_changes_fence_old_pickups_and_reports() {
     );
     assert_eq!(inbox["journal"]["tasks"].as_array().unwrap().len(), 0);
 }
-
 #[test]
 fn competing_processes_share_one_claim_and_lost_receipts_replay_without_mutation() {
     let w = Workspace::new();
@@ -455,7 +453,6 @@ fn competing_processes_share_one_claim_and_lost_receipts_replay_without_mutation
         json!({"operation":"comment","thread":"ws-request-task","body":"Changed payload"}),
     );
 }
-
 #[test]
 fn failed_workspace_receipt_rolls_back_native_source_mission_task_and_assignment() {
     let w = Workspace::new();
@@ -499,7 +496,6 @@ impl Workspace {
         json!({"operation":"publish","thread":"ws-request-task","proposal":proposal,"digest":self.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
     }
 }
-
 #[test]
 fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work() {
     let w = Workspace::new();
@@ -565,7 +561,6 @@ fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work()
     w.apply("reopen", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Reconsider","requirements":"New evidence","consumer":"commander","reason":"The operating condition changed."}));
     assert_eq!(w.show()["wiki"]["publications"][0]["current"], false);
 }
-
 #[test]
 fn competing_publications_have_one_successor_and_stale_proposals_are_rejected() {
     let w = Workspace::new();
@@ -604,7 +599,6 @@ fn competing_publications_have_one_successor_and_stale_proposals_are_rejected() 
         ),
     );
 }
-
 #[test]
 fn conflicting_files_and_directory_symlinks_are_preserved_without_adoption() {
     let w = Workspace::new();
@@ -650,7 +644,6 @@ fn conflicting_files_and_directory_symlinks_are_preserved_without_adoption() {
         assert_eq!(std::fs::read_dir(outside).unwrap().count(), 0);
     }
 }
-
 #[test]
 fn pending_publication_cannot_adopt_after_mission_changes() {
     let mut w = Workspace::new();
@@ -732,26 +725,33 @@ mod brief;
 #[path = "command_test/idle_offer_test.rs"]
 mod idle_offer_test;
 #[cfg(unix)]
-#[rustfmt::skip]
 #[test]
 fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
-    let mut w = Workspace::new(); let old = w.show()["sessions"].clone();
-    let ok = |key: &str, actor: &str, command: serde_json::Value|  w.command(key, actor, command).output().unwrap().status.success();
-    for kind in ["muse", "opencode", "future-cli2"] {
-        let command = json!({"operation":"register","session":format!("{kind}-one"),"engine":kind,"provider_session":format!("native-{kind}-one"),"label":format!("{kind}-one")});
-        let first = w.apply(&format!("{kind}-one"), "commander", command.clone());
-        assert_eq!(first, w.apply(&format!("{kind}-one"), "commander", command));
-        assert!(!ok(&format!("{kind}-one"), "commander", json!({"operation":"register","session":format!("{kind}-one"),"engine":"changed","provider_session":"changed","label":format!("{kind}-one")})));
+    let mut w = Workspace::new();
+    let old = w.show()["sessions"].clone();
+    for (id, kind) in [
+        ("muse-one", "muse"),
+        ("open-one", "opencode"),
+        ("future-one", "future-cli2"),
+    ] {
+        let command = json!({"operation":"register","session":id,"engine":kind,"provider_session":format!("native-{id}"),"label":id});
+        let first = w.apply(id, "commander", command.clone());
+        assert_eq!(first, w.apply(id, "commander", command));
+        assert!(!w.command(id,"commander",json!({"operation":"register","session":id,"engine":"changed","provider_session":"changed","label":id})).output().unwrap().status.success());
     }
     for (i, kind) in ["", "A", "a-", "a--b", "a/b", "한"].iter().enumerate() {
-        assert!(!ok(&format!("bad-{i}"), "commander", json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":format!("bad-{i}")})));
+        assert!(!w.command(&format!("bad-{i}"),"commander",json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":"bad"})).output().unwrap().status.success());
     }
-    assert!(!ok("no-authority", "worker-a", json!({"operation":"register","session":"evil","engine":"muse","provider_session":"p","label":"bad"})));
+    assert!(!w.command("no-authority","worker-a",json!({"operation":"register","session":"evil","engine":"muse","provider_session":"p","label":"bad"})).output().unwrap().status.success());
     w.stop();
     w.start();
     let sessions = w.show()["sessions"].as_array().unwrap().clone();
-    for row in old.as_array().unwrap() { assert!(sessions.contains(row)); }
-    for kind in ["muse", "opencode", "future-cli2"] { assert!(sessions.iter().any(|s| s["engine"] == kind)); }
+    for row in old.as_array().unwrap() {
+        assert!(sessions.contains(row));
+    }
+    for kind in ["muse", "opencode", "future-cli2"] {
+        assert!(sessions.iter().any(|s| s["engine"] == kind));
+    }
 }
 #[path = "command_test/retro.rs"]
 mod retro;

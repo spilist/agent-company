@@ -49,6 +49,15 @@ pub(crate) fn confirm_start(store: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn forget_requested(store: &Path, name: &str) {
+    let _ = reserved_db(store).map(|db| {
+        let _ = db.execute(
+            "DELETE FROM seat_starts WHERE name=?1 AND state='requested'",
+            params![name],
+        );
+    });
+}
+
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     let held_now: Vec<String> = slots::held_owners().ok().unwrap_or_default();
     let path = store.join("worker-resume.sqlite");
@@ -390,7 +399,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 break;
             }
             Err(error) => {
-                if error.stage == super::StartStage::PreSlot {
+                if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
                 }
                 problems.push(format!("{task_id}: {error}"));

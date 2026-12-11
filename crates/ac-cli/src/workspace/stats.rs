@@ -11,6 +11,8 @@
 //! report's time, shown only for a waiting report followed by another sortie of the
 //! same task. A partial report is a delivered report whose summary text marks itself
 //! partial, incomplete or unmet (`부분`, `미완`, `미충족`); the marker is the rule,
+//! not a judgement and not a count of wasted sessions. There is no per-sortie token
+//! record in the journal, so tokens are always `null` and the page shows `기록 없음`.
 
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;

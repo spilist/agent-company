@@ -17,7 +17,7 @@ fn git(project: &Path, args: &[&str]) {
 }
 
 #[test]
-fn a_refused_window_caps_instead_of_retrying_forever() {
+fn a_refused_window_refunds_and_retries_with_backoff() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -93,22 +93,28 @@ fn a_refused_window_caps_instead_of_retrying_forever() {
         "commander",
         json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
-    until("refused starts exhausted", || {
+    until("refused starts refund with backoff", || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
-        let count: Option<i64> = db
-            .query_row("SELECT count FROM attempts WHERE task=?1", [TASK], |r| {
-                r.get(0)
-            })
+        let row: Option<(i64, i64)> = db
+            .query_row(
+                "SELECT a.count, r.failures FROM attempts a JOIN retry_after r ON r.task=a.task WHERE a.task=?1",
+                [TASK],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .ok();
-        (count == Some(2)).then_some(count)
+        row.filter(|(count, failures)| *count == 0 && *failures == 2)
     });
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    std::thread::sleep(std::time::Duration::from_secs(1));
     assert!(stand.posts(201).is_empty(), "no window was ever created");
     let view = w.show();
-    assert_eq!(
-        view["seat"]["reason"].as_str().unwrap(),
-        "exhausted",
-        "the loop names its quiet state"
+    assert!(
+        view["seat"]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("start_failed")
+            || view["seat"]["reason"].as_str().unwrap() == "backoff",
+        "the loop names its retry state: {}",
+        view["seat"]["reason"].as_str().unwrap()
     );
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     let confirmed: i64 = db

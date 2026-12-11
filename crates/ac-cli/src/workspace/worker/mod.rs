@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(super) enum StartStage {
     PreSlot,
     Refused,
@@ -11,6 +12,7 @@ pub(super) enum StartStage {
 }
 
 #[derive(Debug)]
+#[allow(dead_code)]
 pub(super) struct StartFailure {
     pub message: String,
     pub stage: StartStage,
@@ -202,8 +204,19 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
-    seat::record_start(&store, name, task)?;
-    let claim = slots::claim(&checkout, name, commit)?;
+    let is_seat = automatic && resume.is_none();
+    if is_seat {
+        seat::record_start(&store, name, task)?;
+    }
+    let claim = match slots::claim(&checkout, name, commit) {
+        Ok(claim) => claim,
+        Err(error) => {
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
+            return Err(StartFailure::from(error.to_string()));
+        }
+    };
     let tree =
         fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
@@ -247,14 +260,22 @@ fn start(
         Err(overlord::CreateError::Down(error)) => {
             slots::release(claim["token"].as_str().unwrap_or_default(), false)
                 .map_err(StartFailure::held)?;
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
             return Err(StartFailure {
-                message: format!("No window was created; nothing listens at overlord: {error}"),
+                message: format!(
+                    "No window was created; the slot is released: nothing listens at overlord: {error}"
+                ),
                 stage: StartStage::PreSlot,
             });
         }
         Err(overlord::CreateError::Refused(error)) => {
             slots::release(claim["token"].as_str().unwrap_or_default(), false)
                 .map_err(StartFailure::held)?;
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
             return Err(StartFailure {
                 message: format!("No window was created; the slot is released: {error}"),
                 stage: StartStage::Refused,
@@ -281,7 +302,9 @@ fn start(
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
     save(&record).map_err(StartFailure::held)?;
-    seat::confirm_start(&store, name).map_err(StartFailure::held)?;
+    if is_seat {
+        seat::confirm_start(&store, name).map_err(StartFailure::held)?;
+    }
     let line = format!("{ac} worker enter {name}");
     if let Some(refusal) =
         overlord::keys(&base, &pane, None, &request, &line).map_err(StartFailure::held)?
@@ -290,6 +313,8 @@ fn start(
             "The enter line was not typed: {refusal}"
         )));
     }
+    // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
+    // and is checked again by pass; never infer a dialog from a missing session.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(files.join("agent")) {

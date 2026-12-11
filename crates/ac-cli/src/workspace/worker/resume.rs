@@ -299,7 +299,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             ) {
                 Ok(_) => break,
                 Err(error) => {
-                    if error.stage == super::StartStage::PreSlot {
+                    if held()?.iter().all(|(owner, _)| owner != &name) {
                         failed_before_window(store, id, report, trigger, &name)?;
                     }
                     problems.push(format!("{id}: {error}"));
