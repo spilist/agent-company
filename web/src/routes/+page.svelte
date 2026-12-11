@@ -242,7 +242,7 @@
     lost = id ? !thread : !!board && !found;
     if (thread) { open(thread.id); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
     else { selected = ''; zoomed = !id && found ? board : ''; repo = found ? repositoryOf(data!, board) : slug; }
-    if (!lost) history.replaceState(history.state, '', address);
+    if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : address);
     if (decision) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"], [data-decision-target="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'center' }));
   }
   onMount(() => {

@@ -92,7 +92,7 @@
   .body-html.clamped { max-height: 4.5em; overflow: hidden; }
   .body-html :global(p) { margin: 8px 0; }
   .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .body-toggle { font-size: var(--fs-ui); padding: 4px 10px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .body-toggle { font-size: var(--fs-ui); padding: 10px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
   .grounds-note { margin: 0; font-size: var(--fs-ui); color: var(--dim); }
   .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }

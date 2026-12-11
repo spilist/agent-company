@@ -52,7 +52,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const keptQuestion = kept.questions.find(q => q.id === secondId)!;
     expect(keptQuestion.answer).toBeNull();
     expect(keptQuestion.state).toBe('yours');
-    expect(kept.decisions.some(d => d.question === secondId)).toBe(true);
+    expect((kept.decisions ?? []).some(d => d.question === secondId)).toBe(true);
     expect(kept.comments.some(c => c.thread === thread && c.body === 'Yes, keep it for a week.')).toBe(true);
 
     // A redo request shows as mending until the asker reposts.

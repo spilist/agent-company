@@ -64,7 +64,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
-    await expect(written.getByRole('button')).toHaveCount(1);
+    await expect(written.getByRole('button')).toHaveCount(2);
     await expect(written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');

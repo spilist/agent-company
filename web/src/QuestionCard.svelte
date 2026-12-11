@@ -96,6 +96,5 @@
   .grounds-pic { display: block; width: 100%; margin-top: 10px; }
   .mend { margin-top: 10px; }
   .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
-  .mend-form label { font-size: var(--fs-ui); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>

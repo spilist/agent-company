@@ -35,19 +35,17 @@ fn ask_view(
         .ok_or_else(|| -> Box<dyn std::error::Error> {
             format!("Conversation {thread} not found").into()
         })?;
-    let supersede = view["questions"]
-        .as_array()
-        .and_then(|questions| {
-            questions
-                .iter()
-                .find(|q| {
-                    q["thread"] == thread
-                        && q["answer"].is_null()
-                        && q["superseded_by"].is_null()
-                        && matches!(q["state"].as_str(), Some("stale") | Some("mending"))
-                })
-                .and_then(|q| q["id"].as_str().map(str::to_string))
-        });
+    let supersede = view["questions"].as_array().and_then(|questions| {
+        questions
+            .iter()
+            .find(|q| {
+                q["thread"] == thread
+                    && q["answer"].is_null()
+                    && q["superseded_by"].is_null()
+                    && matches!(q["state"].as_str(), Some("stale") | Some("mending"))
+            })
+            .and_then(|q| q["id"].as_str().map(str::to_string))
+    });
     Ok((basis, supersede))
 }
 
@@ -55,14 +53,12 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
     let Ok(view) = client::call(endpoint, credential, "state", None) else {
         return false;
     };
-    view["questions"]
-        .as_array()
-        .is_some_and(|questions| {
-            questions
-                .iter()
-                .find(|q| q["id"] == id)
-                .is_some_and(|q| q["thread"] == thread && q["state"] == "stale")
-        })
+    view["questions"].as_array().is_some_and(|questions| {
+        questions
+            .iter()
+            .find(|q| q["id"] == id)
+            .is_some_and(|q| q["thread"] == thread && q["state"] == "stale")
+    })
 }
 
 pub fn run(
@@ -130,7 +126,8 @@ pub fn run(
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let (current_basis, current_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+            let (current_basis, current_supersede) =
+                ask_view(&endpoint, Path::new(&credential), thread)?;
             if sent_basis == current_basis && sent_supersede == current_supersede {
                 return Err(hint(error));
             }
@@ -149,12 +146,12 @@ pub fn run(
         .or_else(|| receipt["result"]["object"]["id"].as_str())
         .or_else(|| receipt["result"]["id"].as_str())
         .map(str::to_string);
-    if let Some(id) = landed {
-        if question_stale(&endpoint, Path::new(&credential), thread, &id) {
-            eprintln!(
-                "The retried question {id} is stale; ask again without AC_REPLY_KEY to supersede it."
-            );
-        }
+    if let Some(id) = landed
+        && question_stale(&endpoint, Path::new(&credential), thread, &id)
+    {
+        eprintln!(
+            "The retried question {id} is stale; ask again without AC_REPLY_KEY to supersede it."
+        );
     }
     Ok(())
 }

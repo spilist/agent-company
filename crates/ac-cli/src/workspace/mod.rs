@@ -259,7 +259,11 @@ pub fn run(args: &[String]) -> Result<()> {
             let mut grounds: Option<String> = None;
             let mut i = 0;
             while i < tail.len() {
-                if tail[i] != "--option" && tail[i] != "--grounds" && tail[i] != "--image" && tail[i] != "--image-file" {
+                if tail[i] != "--option"
+                    && tail[i] != "--grounds"
+                    && tail[i] != "--image"
+                    && tail[i] != "--image-file"
+                {
                     return Err(format!("Unknown ask argument: {}", tail[i]).into());
                 }
                 if i + 1 >= tail.len() {
@@ -277,7 +281,14 @@ pub fn run(args: &[String]) -> Result<()> {
             if options.len() > 8 {
                 return Err("Keep a question to at most eight alternatives; written answers are always available".into());
             }
-            ask_command::run(thread_str, body_str, &options, grounds.as_deref(), &images, &image_files)?;
+            ask_command::run(
+                thread_str,
+                body_str,
+                &options,
+                grounds.as_deref(),
+                &images,
+                &image_files,
+            )?;
         }
         ["ask", ..] => {
             return Err(HELP.into());

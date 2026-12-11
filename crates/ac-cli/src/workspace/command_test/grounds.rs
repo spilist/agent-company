@@ -40,7 +40,6 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         "grounds drop javascript hrefs: {html}"
     );
 
-
     let mut bad = question(&w, &main, "commander");
     bad["images"] = json!(["no-such-image"]);
     w.reject("bad-grounds", "worker-a", bad);
@@ -49,7 +48,6 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         2,
         "refused grounds left no comment"
     );
-
 
     w.apply("mend", "commander", json!({"operation":"request_mend","thread":main,"question":"grounded","reason":"Wording is unclear."}));
     let mending = w.show()["questions"]
@@ -67,7 +65,6 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
     );
     w.reject("answer-after-mend", "commander", json!({"operation":"answer","thread":main,"question":"grounded","basis":posted["response_basis"],"body":"Installation"}));
 
-
     let mut redo = question(&w, &main, "commander");
     redo["supersedes"] = json!("grounded");
     let redone = w.apply("redo", "worker-a", redo)["result"].clone();
@@ -80,7 +77,6 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         .clone();
     assert_eq!(past["state"], json!("superseded"));
     w.apply("answer-redo", "commander", json!({"operation":"answer","thread":main,"question":"redo","basis":redone["response_basis"],"body":"Installation"}));
-
 
     let other = w.apply("other-discuss", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Another matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let wrong = w.command("mend-wrong-thread", "commander", json!({"operation":"request_mend","thread":other,"question":"redo","reason":"Wrong thread."})).output().unwrap();
@@ -105,7 +101,17 @@ fn asking_again_after_stale_supersedes_the_old_question() {
             .output()
             .unwrap()
     };
-    assert!(ask(&["Which direction?", "--option", "Installation", "--option", "Whole first use"]).status.success());
+    assert!(
+        ask(&[
+            "Which direction?",
+            "--option",
+            "Installation",
+            "--option",
+            "Whole first use"
+        ])
+        .status
+        .success()
+    );
     let q_old = w.show()["questions"][0]["id"].as_str().unwrap().to_owned();
     w.apply(
         "revise-changed",
@@ -114,8 +120,18 @@ fn asking_again_after_stale_supersedes_the_old_question() {
     );
     assert_eq!(w.show()["questions"][0]["state"], "stale");
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
-    let out = ask(&["Which direction?", "--option", "Installation", "--option", "Whole first use"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = ask(&[
+        "Which direction?",
+        "--option",
+        "Installation",
+        "--option",
+        "Whole first use",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let shown = w.show();
     let loser = shown["questions"]
         .as_array()

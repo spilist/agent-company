@@ -11,7 +11,10 @@ pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
     let mut latest = None;
     for id in ids {
         let view = conversation::question(db, &id, None)?;
-        if view.answer.is_none() && view.superseded_by.is_none() && view.question.actor == "controller" {
+        if view.answer.is_none()
+            && view.superseded_by.is_none()
+            && view.question.actor == "controller"
+        {
             latest = Some(id);
         }
     }

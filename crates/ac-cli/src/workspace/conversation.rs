@@ -260,14 +260,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             images,
             ..
         } => {
-            if let crate::workspace::types::Target::Task { id } =
-                threads::target(db, thread)?
-            {
-                let task: crate::journal::types::Task = journal::store::load(
-                    db,
-                    "SELECT document FROM tasks WHERE id=?1",
-                    &id,
-                )?;
+            if let crate::workspace::types::Target::Task { id } = threads::target(db, thread)? {
+                let task: crate::journal::types::Task =
+                    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
                 if task.state.phase == crate::journal::generated::Phase::Cancelled {
                     return Err("This question's work was cancelled".into());
                 }
