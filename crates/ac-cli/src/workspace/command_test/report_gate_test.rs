@@ -420,6 +420,13 @@ fn ordinary_comment_quoting_verdict_does_not_change_dedupe() {
         1,
         "ordinary quote with other digest between takes does not cause a duplicate"
     );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let holders: Vec<String> = db.prepare("SELECT a.session FROM workspace_acknowledgements a JOIN workspace_comments c ON c.id=a.comment WHERE c.actor='controller' AND c.id LIKE '%-verdict' ORDER BY a.session").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(
+        holders,
+        ["worker-a", "worker-b"],
+        "each taker holds the one note its receipt carried"
+    );
 
     // Before the first take, an ordinary quote carrying the *real* future
     // digest must not be taken as already recorded. The old query without

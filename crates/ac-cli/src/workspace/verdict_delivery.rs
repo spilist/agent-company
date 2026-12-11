@@ -65,16 +65,20 @@ pub fn deliver_verdict(
         // looking like an already-recorded one, and also prevents an
         // ordinary prefix quote from hiding a fresh note.
         let prefix = format!("Previous verdict on {task}: reject from {} ", a.report);
-        let latest: Option<String> = db
+        let latest: Option<(String, String)> = db
             .query_row(
-                "SELECT body FROM workspace_comments WHERE thread = ?1 AND actor = 'controller' AND substr(body, 1, length(?2)) = ?2 ORDER BY sequence DESC LIMIT 1",
+                "SELECT body, id FROM workspace_comments WHERE thread = ?1 AND actor = 'controller' AND substr(body, 1, length(?2)) = ?2 ORDER BY sequence DESC LIMIT 1",
                 rusqlite::params![task, prefix],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let already = latest.is_some_and(|body| body.starts_with(&identity));
-        if !already {
-            let key = format!("ws-{}-verdict", request.key);
+        let held = latest
+            .filter(|(body, _)| body.starts_with(&identity))
+            .map(|(_, id)| id);
+        let key = held
+            .clone()
+            .unwrap_or_else(|| format!("ws-{}-verdict", request.key));
+        if held.is_none() {
             let synthetic = Request {
                 key: key.clone(),
                 actor: "controller".into(),
@@ -90,6 +94,9 @@ pub fn deliver_verdict(
                 },
             };
             append_comment(db, &synthetic, task, &body, at)?;
+        }
+        for reader in [request.actor.as_str(), a.consumer.as_str()] {
+            db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) SELECT id,?2,?3,0 FROM workspace_sessions WHERE id=?1 ON CONFLICT DO NOTHING", rusqlite::params![reader, key, at])?;
         }
         if let Some(obj) = result.as_object_mut() {
             obj.insert(
