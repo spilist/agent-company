@@ -1,5 +1,6 @@
 <script lang="ts">
   import OverlordSidebar from './OverlordSidebar.svelte';
+  import { parseQuotas, quotaRows, resetIn, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
@@ -21,6 +22,52 @@
   };
   const waiting = $derived(data.decisions?.length ?? 0);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+  let quotas = $state<Quotas | null>(null);
+  let quotaError = $state('');
+  let terminalsHeading: HTMLHeadingElement | undefined = $state();
+  $effect(() => {
+    if (!data.overlord) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      let delay = 30000;
+      try {
+        const response = await fetch(`${root.replace(/\/$/, '')}/api/quotas`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+        if (response.status === 403) { if (!stopped) { quotas = null; quotaError = 'not connected'; } return; }
+        if (!response.ok) throw new Error('unavailable');
+        const next = parseQuotas(await response.json());
+        if (!stopped) { quotas = next; quotaError = ''; }
+        const now = Date.now();
+        let at = now + 600_000;
+        for (const account of next.accounts) for (const w of account.windows) {
+          if (w.resetsAt === null || w.resetsAt <= 0) continue;
+          const ms = w.resetsAt * 1000;
+          if (ms <= now) { at = Math.min(at, now + 60_000); } else at = Math.min(at, ms + 5000);
+        }
+        delay = Math.max(5000, at - now);
+      } catch { if (!stopped) { quotaError = 'not connected'; } delay = 15000; }
+      if (!stopped) timer = setTimeout(() => void poll(), delay);
+    }
+    void poll();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  });
+  const quotaLine = $derived.by(() => {
+    if (!data.overlord) return '';
+    if (!quotas) return quotaError ? 'Tokens: not connected' : 'Tokens: …';
+    const now = Date.now();
+    const rows = quotaRows([quotas], now).filter(r => r.account);
+    if (!rows.length) return 'Tokens: not connected';
+    const line = rows.map(r => {
+      const a = r.account!;
+      const win = a.windows.filter(w => w.resetsAt === null || w.resetsAt * 1000 > now).sort((x, y) => x.remaining - y.remaining)[0];
+      if (!win) return `${r.label}: ${a.error || 'unavailable'}`;
+      const stale = a.error !== '' || now - a.updatedAt > 25 * 60 * 1000;
+      const seg = `${r.label} ${win.label} ${Math.floor(win.remaining)}% left · resets in ${resetIn(win.resetsAt, now)}`;
+      return stale ? `${seg} · stale` : seg;
+    }).join(' · ');
+    return quotaError && quotas ? `${line} · stale` : line;
+  });
+  $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
 </script>
 
 {#snippet row(board: Whiteboard)}
@@ -29,9 +76,11 @@
 
 <nav class="side" class:collapsed class:menu aria-label="Whiteboards">
   {#if !collapsed || menu}
-    <div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} disabled={mode === 'terminals'} /></div>
+    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
+    {#if quotaLine}<p class="tokens" role="status">{quotaLine}</p>{/if}
     <div class="list">
       {#if mode === 'terminals'}
+        <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>
         {#if data.overlord}<OverlordSidebar endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
       {:else}
       {#if q}
@@ -48,12 +97,12 @@
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
     <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
-    <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu} onclick={toggle}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
-    {#if data.overlord}<button aria-label={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} title={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} onclick={() => { setMode(mode === 'boards' ? 'terminals' : 'boards'); if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d={mode === 'boards' ? 'm7 9 3 3-3 3m5 0h5' : 'M12 4v16M3 12h18'}/></svg><span class="tab-label">{mode === 'boards' ? 'Terminals' : 'Boards'}</span></button>{:else}<button aria-label="Whiteboards" title="Whiteboards" onclick={() => { setMode('boards'); setView('boards'); zoomTo(''); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/></svg><span class="tab-label">Boards</span></button>{/if}
-    <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { setMode('boards'); setView(view === 'recent' ? 'boards' : 'recent'); }}><span aria-hidden="true" class="glyph">↺</span><span class="tab-label">Recent</span></button>
-    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
+    <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards'} onclick={() => { if (menu && mode === 'boards') { toggle(); } else { setMode('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
+    {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={mode === 'terminals'} onclick={() => { setMode(mode === 'boards' ? 'terminals' : 'boards'); if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
+    <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { setMode('boards'); setView(view === 'recent' ? 'boards' : 'recent'); }}><span aria-hidden="true" class="glyph">◷</span><span class="tab-label">Recent</span></button>
+    <button aria-label="Main links" aria-pressed={mode === 'boards' && view === 'links'} onclick={() => { setMode('boards'); setView(view === 'links' ? 'boards' : 'links'); }}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
-    <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}><span aria-hidden="true" class="glyph">{collapsed ? '▶' : '◀'}</span><span class="tab-label">{collapsed ? 'Expand' : 'Collapse'}</span></button>
+    <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}><span aria-hidden="true" class="glyph">{collapsed ? '▶' : '◀'}</span><span class="tab-label">Collapse</span></button>
     {#if waiting}<span class="waiting-badge" role="img" aria-label={`${waiting} waiting`}>{waiting}</span>{/if}
   </div>
 </nav>
@@ -61,6 +110,7 @@
 <style>
   .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line-strong); background: var(--bg); }
   .find { padding: 8px 10px 4px; }
+  .tokens { margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
   .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 10px; }
   h2 { margin: 8px 0 0; padding: 5px 10px; background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 10px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
@@ -85,14 +135,15 @@
   .narrow { display: none; }
   @media (max-width: 899px) {
     .side { width: 46px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
-    .side:not(.menu) .find, .side:not(.menu) .list { display: none; }
-    .side:not(.menu) .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); }
+    .side:not(.menu) .find, .side:not(.menu) .tokens, .side:not(.menu) .list { display: none; }
+    .side .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); }
     .toolbar button { min-width: var(--tap); padding: 0; }
-    .side:not(.menu) .tab-label { font-size: 8px; }
+    .tab-label { font-size: 8px; }
     .wide { display: none; }
     .narrow { display: inline-block; }
-    .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: var(--keyboard, 0px); left: 0; right: 0; width: auto; height: auto; z-index: 30; }
-    .side.menu .toolbar { flex-direction: row; }
+    .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: calc(var(--keyboard, 0px) + max(0px, env(safe-area-inset-bottom, 0px))); left: 0; right: 0; width: auto; height: auto; z-index: 25; }
+    .side.menu .toolbar { position: absolute; left: 0; bottom: 0; width: 46px; margin-top: 0; padding-bottom: max(4px, var(--sb)); z-index: 2; }
+    .side.menu .find, .side.menu .tokens, .side.menu .list { margin-left: 46px; }
   }
   @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */

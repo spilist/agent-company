@@ -90,7 +90,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
 
     await written.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
-    await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
 
     const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
     const four = await ask(secondTask, 'Should the release note include the refactor?', ['Installation only', 'Whole first use']);
