@@ -89,6 +89,9 @@ fn size(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn capacity() -> Result<usize> {
+    count()
+}
 fn count() -> Result<usize> {
     let count = match std::env::var("AC_SLOT_COUNT") {
         Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,

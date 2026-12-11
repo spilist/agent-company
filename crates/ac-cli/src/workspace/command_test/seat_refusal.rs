@@ -107,15 +107,31 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
     std::thread::sleep(std::time::Duration::from_secs(1));
     assert!(stand.posts(201).is_empty(), "no window was ever created");
     let view = w.show();
+    let retry_reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        view["seat"]["reason"]
-            .as_str()
-            .unwrap()
-            .starts_with("start_failed")
-            || view["seat"]["reason"].as_str().unwrap() == "backoff",
-        "the loop names its retry state: {}",
-        view["seat"]["reason"].as_str().unwrap()
+        retry_reason.starts_with("start_failed") || retry_reason.starts_with("backoff"),
+        "the loop names its retry state: {retry_reason}"
     );
+    if retry_reason.starts_with("start_failed") {
+        assert!(
+            retry_reason.contains("overlord"),
+            "the screen shows the cause: {retry_reason}"
+        );
+    }
+    assert!(
+        retry_reason.contains(" (at "),
+        "the reason carries its time: {retry_reason}"
+    );
+    let cooldown: Option<i64> = {
+        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+        db.query_row(
+            "SELECT json_extract(value,'$.deadline') FROM seat_state WHERE key='backoff:ws-request-task'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    assert!(cooldown.is_some(), "the refusal left a per-task backoff");
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     let confirmed: i64 = db
         .query_row(

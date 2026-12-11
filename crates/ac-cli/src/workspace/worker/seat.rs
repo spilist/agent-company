@@ -60,13 +60,8 @@ pub(crate) fn forget_requested(store: &Path, name: &str) {
 
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     let held_now: Vec<String> = slots::held_owners().ok().unwrap_or_default();
-    let path = store.join("worker-resume.sqlite");
-    if !path.exists() {
+    let Some(db) = read_db(store) else {
         return Vec::new();
-    }
-    let db = match Connection::open(&path) {
-        Ok(db) => db,
-        Err(_) => return Vec::new(),
     };
     let table: Option<i64> = db
         .query_row(
@@ -104,14 +99,88 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+fn read_db(store: &Path) -> Option<Connection> {
+    let path = store.join("worker-resume.sqlite");
+    if !path.exists() {
+        return None;
+    }
+    Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+}
+
+fn read_state(store: &Path, key: &str) -> Option<String> {
+    read_db(store)?
+        .query_row("SELECT value FROM seat_state WHERE key=?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+}
+
 fn set_reason(store: &Path, reason: &str) {
     let _ = (|| -> Result<()> {
         let mut db = reserved_db(store)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
         tx.commit()?;
         Ok(())
     })();
+}
+
+fn state_set(store: &Path, key: &str, value: &str) {
+    if let Ok(db) = reserved_db(store) {
+        let _ = db.execute(
+            "INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            rusqlite::params![key, value],
+        );
+    }
+}
+fn state_get(store: &Path, key: &str) -> Option<String> {
+    read_state(store, key)
+}
+
+fn backoff_delay(failures: u64) -> i64 {
+    match failures {
+        1 => 8,
+        2 => 60,
+        3 => 300,
+        _ => 900,
+    }
+}
+
+fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<i64> {
+    let value: Value =
+        serde_json::from_str(state_get(store, &format!("backoff:{task}")).as_deref()?).ok()?;
+    let deadline = value["deadline"].as_i64()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    (value["basis"].as_str() == Some(basis) && deadline > now).then_some(deadline)
+}
+
+fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
+    let key = format!("backoff:{task}");
+    let failures = state_get(store, &key)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(|value| value["basis"].as_str() == Some(basis))
+        .and_then(|value| value["failures"].as_u64())
+        .unwrap_or(0)
+        .saturating_add(1)
+        .min(4);
+    let deadline = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs() as i64 + backoff_delay(failures));
+    if let Some(deadline) = deadline {
+        state_set(
+            store,
+            &key,
+            &serde_json::json!({"basis": basis, "deadline": deadline, "failures": failures})
+                .to_string(),
+        );
+    }
 }
 
 fn resume_preflight(store: &Path, main: &str) -> Option<String> {
@@ -145,28 +214,18 @@ pub(crate) struct Status {
 
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
-    let missing_key = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
-    let reason = store
-        .join("worker-resume.sqlite")
-        .exists()
-        .then(|| {
-            Connection::open(store.join("worker-resume.sqlite"))
-                .ok()
-                .and_then(|db| {
-                    db.query_row("SELECT value FROM seat_state WHERE key='reason'", [], |r| {
-                        r.get(0)
-                    })
-                    .optional()
-                    .ok()
-                    .flatten()
-                })
-        })
-        .flatten();
+    let missing = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
+    let current = missing.then_some("needs AC_SEAT_KEY".to_owned());
+    let stored = match (read_state(store, "reason"), read_state(store, "reason_at")) {
+        (Some(reason), Some(at)) => Some(format!("{reason} (at {at} UTC)")),
+        (Some(reason), None) => Some(reason),
+        _ => None,
+    };
     Status {
         enabled: seat.enabled,
         skip: seat.skip,
         version: seat.version,
-        reason: reason.or_else(|| missing_key.then(|| "needs AC_SEAT_KEY".to_owned())),
+        reason: current.or(stored),
     }
 }
 
@@ -311,14 +370,13 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         return Ok(Some(Duration::from_secs(2)));
     }
     let slots_list = slots::list().map_err(|error| fail(store, "list slots", error))?;
-    let total = slots_list["slots"]
+    let capacity = slots::capacity().map_err(|error| fail(store, "list slots", error))?;
+    let claimable: Vec<&Value> = slots_list["slots"]
         .as_array()
-        .map(|a| a.len() as u64)
-        .unwrap_or(0);
-    let held_count = slots_list["slots"]
-        .as_array()
-        .map(|a| a.iter().filter(|s| s["owner"].is_string()).count() as u64)
-        .unwrap_or(0);
+        .map(|a| a.iter().take(capacity).collect())
+        .unwrap_or_default();
+    let total = claimable.len() as u64;
+    let held_count = claimable.iter().filter(|s| s["owner"].is_string()).count() as u64;
     let free = held_count < total;
     let view = match client::json_call(endpoint, &key, "state", None) {
         Ok(view) => view,
@@ -365,6 +423,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             reasoned = true;
             continue;
         }
+        if seat_cooldown(store, task_id, &basis).is_some() {
+            reasoned = true;
+            continue;
+        }
         let reserved = match resume::reserve(
             store,
             task_id,
@@ -401,9 +463,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
+                    seat_backoff_set(store, task_id, &basis);
                 }
                 problems.push(format!("{task_id}: {error}"));
-                set_reason(store, "start_failed");
+                set_reason(store, &format!("start_failed: {error}"));
                 break;
             }
         }

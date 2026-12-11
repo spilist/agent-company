@@ -288,7 +288,7 @@ pub(super) fn check(path: &Path) -> usize {
         );
         return 1;
     }
-    let all = match read_file(path) {
+    let mut all = match read_file(path) {
         Ok(all) => all,
         Err(error) => {
             println!(
@@ -299,6 +299,11 @@ pub(super) fn check(path: &Path) -> usize {
             return 1;
         }
     };
+    if all.get("STORE").is_none_or(|value| value.is_empty())
+        && let Some(store) = all.get("AC_STORE").cloned()
+    {
+        all.insert("STORE".to_owned(), store);
+    }
     for (key, flag, prompt) in FIELDS {
         if all.get(*key).is_none_or(|value| value.is_empty()) {
             problems.push(format!("MISSING KEY {key} in {}: {prompt}. Fix: run `ac workspace init {}` (or pass {flag}) and restart the service.", path.display(), path.display()));

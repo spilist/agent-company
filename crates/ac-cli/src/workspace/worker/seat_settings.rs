@@ -76,6 +76,7 @@ pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -
     let store_for_main = file
         .get("STORE")
         .filter(|store| !store.is_empty())
+        .or_else(|| file.get("AC_STORE").filter(|store| !store.is_empty()))
         .map(String::as_str);
     if store_for_main.is_none() {
         problems.push(

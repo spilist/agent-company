@@ -43,21 +43,47 @@ test('commander turns the seat loop on with a skip list, then off again', async 
   }
 });
 
-test('another writer makes the open form stale and the save is refused', async ({ page }) => {
+
+test('another writer updates the open form and the save applies on top of it', async ({ page }) => {
   const fixture = new Fixture();
   try {
     await fixture.start();
     await fixture.connect(page);
     await openSettings(page);
-    // The ticket writes behind the form's back.
+    // The writer updates behind the form's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
+    await expect(seatHead(page)).toContainText(/On, skipping muse/, { timeout: 15000 });
     const form = await seatForm(page);
-    await form.getByLabel('Reason').fill('Stale tab');
+    await expect(form.getByLabel('On', { exact: true })).toBeChecked();
+    await form.getByLabel('Reason').fill('On top of latest');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
-    // The server refuses; the switch stays as written.
-    await expect(page.getByText(/changed since this page loaded/)).toBeVisible();
+    await expect(seatHead(page)).toContainText(/On, skipping muse/);
     const state = fixture.show();
-    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 1 });
+    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('an idle tab loaded while On keeps Off after editing only the skip list', async ({ page }) => {
+  const fixture = new Fixture();
+  try {
+    await fixture.start();
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'On first', expected: 0 });
+    await fixture.connect(page);
+    await openSettings(page);
+    await expect(seatHead(page)).toContainText(/^On/);
+    // Another device turns it off; this tab receives the new state.
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
+    await expect(seatHead(page)).toContainText(/^Off/, { timeout: 15000 });
+    const form = await seatForm(page);
+    await expect(form.getByLabel('On', { exact: true })).not.toBeChecked();
+    await form.getByLabel('Skip CLIs (comma separated)').fill('muse');
+    await form.getByLabel('Reason').fill('Only wanted to skip muse');
+    await form.getByRole('button', { name: 'Save seat loop' }).click();
+    await expect(seatHead(page)).toContainText(/^Off, skipping muse/);
+    const state = fixture.show();
+    expect(state.seat).toMatchObject({ enabled: false, skip: ['muse'], version: 3 });
   } finally {
     await fixture.close();
   }
