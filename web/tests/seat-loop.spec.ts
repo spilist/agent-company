@@ -88,3 +88,27 @@ test('an idle tab loaded while On keeps Off after editing only the skip list', a
     await fixture.close();
   }
 });
+
+test('an edit started before another writer saves is refused and keeps the other change', async ({ page }) => {
+  const fixture = new Fixture();
+  try {
+    await fixture.start();
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'On first', expected: 0 });
+    await fixture.connect(page);
+    await openSettings(page);
+    await expect(seatHead(page)).toContainText(/^On/);
+    const form = await seatForm(page);
+    // This tab starts editing: On turns dirty at version 1.
+    await form.getByLabel('On', { exact: true }).uncheck();
+    await form.getByLabel('Reason').fill('Turn it off from here');
+    // Another device saves On with a skip while this tab is dirty.
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From phone', expected: 1 });
+    await form.getByRole('button', { name: 'Save seat loop' }).click();
+    // The save with the stale revision is refused; the other change stands.
+    await expect(seatHead(page)).toContainText(/On, skipping muse/, { timeout: 15000 });
+    const state = fixture.show();
+    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+  } finally {
+    await fixture.close();
+  }
+});

@@ -332,6 +332,11 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         })
         .ok();
     assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
+    let reason = w.show()["seat"]["reason"].as_str().unwrap_or("").to_owned();
+    assert!(
+        reason.starts_with("backoff until ") || reason.starts_with("cooldown until "),
+        "waiting names its deadline: {reason}"
+    );
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
@@ -364,5 +369,98 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         mirrored[0]["enabled"], false,
         "skip mirrored to enabled flag"
     );
+    w.stop();
+}
+
+#[test]
+fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
+    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    let agents = root.join("agents.json");
+    std::fs::write(
+        &agents,
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(root.join("seat-enabled"), "").unwrap();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    let _stand = Overlord::start(&w, vec![]);
+    w.start();
+    w.apply(
+        "starter",
+        "commander",
+        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
+    );
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg(STARTER)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    w.apply(
+        "request",
+        "commander",
+        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "manage",
+        "commander",
+        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
+    );
+    w.apply(
+        "commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
+    );
+    w.apply(
+        "bind",
+        STARTER,
+        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
+    );
+    w.apply(
+        "seat-skip",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex","expected":0}),
+    );
+    until("skip mirror", || {
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
+        (value[0]["enabled"] == false).then_some(value)
+    });
+    std::fs::create_dir(root.join("agents.json.tmp")).unwrap();
+    w.apply(
+        "seat-unskip",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Unskip","expected":1}),
+    );
+    until("skip error recorded", || {
+        w.show()["seat"]["reason"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("skip_error")
+            .then_some(())
+    });
+    let skip: String = rusqlite::Connection::open(w.store.join("worker-resume.sqlite"))
+        .unwrap()
+        .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(skip.contains("codex"), "restore value kept: {skip}");
+    std::fs::remove_dir(root.join("agents.json.tmp")).unwrap();
+    until("restore mirror", || {
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
+        (value[0]["enabled"] == true).then_some(value)
+    });
     w.stop();
 }
