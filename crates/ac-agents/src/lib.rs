@@ -1,7 +1,7 @@
 pub mod account;
 mod claude;
-pub mod claude_lineage;
 mod codex;
+pub mod lineage;
 mod trust;
 
 use serde::{Deserialize, Serialize};

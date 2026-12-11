@@ -31,7 +31,7 @@ pub fn nearest(root: &Path, actor: &str, task: &str) -> Result<serde_json::Value
         );
     };
     // Fail-open: transcript unreadable -> unknown
-    let snapshot = match ac_agents::claude_lineage::snapshot(Path::new(&transcript)) {
+    let snapshot = match ac_agents::lineage::snapshot(Path::new(&transcript)) {
         Ok(s) => s,
         Err(_) => {
             return Ok(
@@ -39,7 +39,7 @@ pub fn nearest(root: &Path, actor: &str, task: &str) -> Result<serde_json::Value
             );
         }
     };
-    let sources = match ac_agents::claude_lineage::sources(&snapshot.records, &session, &tool) {
+    let sources = match ac_agents::lineage::sources(&snapshot.records, &session, &tool) {
         Ok(v) => v,
         Err(_) => {
             return Ok(
