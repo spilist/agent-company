@@ -180,23 +180,15 @@ pub fn run(args: &[&str]) -> Result<()> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .filter(|s| s.starts_with('/'));
     let assets_dir = release.join("workspace").display().to_string();
-    let mut updates: BTreeMap<String, String> = [
+    let updates: BTreeMap<String, String> = [
         ("ASSETS".to_owned(), assets_dir.clone()),
         ("AC_ASSETS".to_owned(), assets_dir),
     ]
     .into_iter()
     .collect();
-    let existing = fs::read_to_string(settings)?;
-    if checkout.is_some()
-        && !existing
-            .lines()
-            .any(|l| l.trim().starts_with("AC_REPOSITORY="))
-    {
-        updates.insert("AC_REPOSITORY".to_owned(), checkout.clone().unwrap());
-    }
     let text = settings_write::merged_text(
-        &existing,
-        &["ASSETS", "AC_ASSETS", "AC_REPOSITORY"],
+        &fs::read_to_string(settings)?,
+        &["ASSETS", "AC_ASSETS"],
         &updates,
     );
     let rewritten = settings.with_extension("env.new");

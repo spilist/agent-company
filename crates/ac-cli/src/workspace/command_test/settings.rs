@@ -383,4 +383,12 @@ fn init_check_names_extension_drift_and_missing_revision() {
     let out = String::from_utf8_lossy(&gone.stdout);
     assert!(!gone.status.success(), "missing revision fails: {out}");
     assert!(out.contains("UNVERIFIED muse extension"), "{out}");
+    std::fs::write(overlord.join("extensions.json"), "{[broken").unwrap();
+    let broken = check();
+    let out = String::from_utf8_lossy(&broken.stdout);
+    assert!(!broken.status.success(), "a broken registry fails: {out}");
+    assert!(
+        out.contains("UNVERIFIED muse extension") && out.contains("is not JSON"),
+        "{out}"
+    );
 }

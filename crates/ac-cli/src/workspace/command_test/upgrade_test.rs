@@ -96,9 +96,10 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
         "no reload without manifest change: {out}"
     );
     assert!(
-        std::fs::read_to_string(&settings)
+        !std::fs::read_to_string(&settings)
             .unwrap()
-            .contains(&format!("AC_REPOSITORY={}", repo.display()))
+            .contains("AC_REPOSITORY"),
+        "the checkout an upgrade ran from is never saved as the repository"
     );
     let rev2 = git_repo(
         &repo,

@@ -20,15 +20,19 @@ fn config_root() -> Option<PathBuf> {
         .map(|home| PathBuf::from(home).join(".config/overlord"))
 }
 
-fn registered(root: &Path) -> bool {
-    fs::read(root.join("extensions.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| {
-            v.pointer("/extensions/muse/enabled")
-                .and_then(|e| e.as_bool())
-        })
-        .unwrap_or(false)
+fn registered(root: &Path) -> Result<bool, String> {
+    let path = root.join("extensions.json");
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{} is not JSON: {e}", path.display()))?;
+    Ok(value
+        .pointer("/extensions/muse/enabled")
+        .and_then(|e| e.as_bool())
+        .unwrap_or(false))
 }
 
 fn git_text(repo: &Path, args: &[&str]) -> Option<String> {
@@ -105,8 +109,10 @@ pub(super) fn sync(repo: Option<&Path>, revision: &str) -> Vec<String> {
             "no overlord config directory (OVERLORD_CONFIG_DIR or HOME)".to_owned(),
         )];
     };
-    if !registered(&root) {
-        return vec![];
+    match registered(&root) {
+        Ok(true) => {}
+        Ok(false) => return vec![],
+        Err(reason) => return vec![skipped(reason)],
     }
     let Some(repo) = repo else {
         return vec![skipped(
@@ -186,8 +192,10 @@ pub(super) fn check_problems(file: &Path, settings: &BTreeMap<String, String>) -
     let Some(root) = config_root() else {
         return unverified("no overlord config directory (OVERLORD_CONFIG_DIR or HOME)");
     };
-    if !registered(&root) {
-        return vec![];
+    match registered(&root) {
+        Ok(true) => {}
+        Ok(false) => return vec![],
+        Err(reason) => return unverified(&reason),
     }
     if refused(&root) {
         return unverified("the installed extension path goes through a symlink");
@@ -200,7 +208,9 @@ pub(super) fn check_problems(file: &Path, settings: &BTreeMap<String, String>) -
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     else {
-        return unverified("AC_REPOSITORY is missing or not absolute");
+        return unverified(
+            "AC_REPOSITORY is missing or not absolute; set it to the persistent checkout",
+        );
     };
     let Some(full) = full_rev(&repo, &rev) else {
         return unverified(&format!(
@@ -235,23 +245,23 @@ mod tests {
     #[test]
     fn only_an_enabled_muse_entry_counts_as_registered() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!registered(dir.path()));
+        assert_eq!(registered(dir.path()), Ok(false));
         fs::write(dir.path().join("extensions.json"), "{[broken").unwrap();
-        assert!(!registered(dir.path()));
+        assert!(registered(dir.path()).is_err());
         fs::write(dir.path().join("extensions.json"), "{\"extensions\":{}}").unwrap();
-        assert!(!registered(dir.path()));
+        assert_eq!(registered(dir.path()), Ok(false));
         fs::write(
             dir.path().join("extensions.json"),
             "{\"extensions\":{\"muse\":{\"enabled\":false}}}",
         )
         .unwrap();
-        assert!(!registered(dir.path()));
+        assert_eq!(registered(dir.path()), Ok(false));
         fs::write(
             dir.path().join("extensions.json"),
             "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
         )
         .unwrap();
-        assert!(registered(dir.path()));
+        assert_eq!(registered(dir.path()), Ok(true));
     }
 
     #[test]
