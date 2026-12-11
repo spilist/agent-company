@@ -59,7 +59,7 @@
       </div>
     </section>{/if}
     {#if visible('post-its')}<section class="atlas-section" data-area="post-its">{@render head('post-its', 'Post-its on a Board')}
-      <div class="frame"><Whiteboard data={ATLAS} {board} selected="atlas-plain" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
+      <div class="frame"><Whiteboard data={ATLAS} {board} selected="atlas-plain" open={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('decisions')}<section class="atlas-section" data-area="decisions">{@render head('decisions', 'Decisions First on Level 0')}
       <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}><Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} /></div>{/each}</div>
@@ -69,7 +69,7 @@
     </section>{/if}
     {#if visible('goals')}<section class="atlas-section" data-area="goals">{@render head('goals', 'Whiteboards on Level 0 and a Goal Zoomed In')}
       <div class="frame"><Plots data={ATLAS} root={resolve('/')} repo="" enter={noop} company={noop} open={noop} zoom={noop} outbox={none} {upload} {loadImage} /></div>
-      <div class="frame"><Zoom data={ATLAS} root={resolve('/')} board={ATLAS.boards.list[0]} up={noop} selected="" open={noop} compose={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
+      <div class="frame"><Zoom data={ATLAS} root={resolve('/')} board={ATLAS.boards.list[0]} up={noop} selected="" open={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('conditions')}<section class="atlas-section" data-area="conditions">{@render head('conditions', 'Condition Lines')}
       <div class="frame narrow" bind:this={conditions}><Conditions data={ATLAS} /></div>
