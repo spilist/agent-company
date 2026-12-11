@@ -3,17 +3,14 @@
 //! Call `before` immediately before executing a workspace request and `after` immediately
 //! afterwards, on the same SQLite transaction. The consumer must remove an event only after
 //! it has durably handed it to its delivery mechanism. See the module's caller for that handoff.
-use crate::workspace::{
-    Result, board, conversation, threads,
-    types::{Command, Target},
-};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::workspace::{Result, board, conversation, threads, types::Command};
+use rusqlite::{Connection, params};
 use std::{collections::HashSet, path::Path};
 
 const CAPACITY: i64 = 10_000;
 
-/// These operations only alter authority, routing, acknowledgements, frames, counters or
-/// metadata outside the question's basis. Everything else is conservatively captured.
+/// Only decisions notify the commander phone. Worker progress, report and
+/// wait notices never push; decisions keep once-per-question once.
 pub fn relevant(command: &Command) -> bool {
     !matches!(
         command,
@@ -31,6 +28,9 @@ pub fn relevant(command: &Command) -> bool {
             | Command::MessageOutcome { .. }
             | Command::ResolveReply { .. }
             | Command::Wip { .. }
+            | Command::Comment { .. }
+            | Command::Report { .. }
+            | Command::Wait { .. }
     )
 }
 
@@ -39,11 +39,12 @@ pub fn relevant(command: &Command) -> bool {
 fn enabled(root: &Path) -> Result<bool> {
     Ok(super::devices::all(root)?
         .iter()
-        .any(|(_, d)| d.route != super::devices::Route::Off && (d.decisions || d.comments)))
+        .any(|(_, d)| d.route != super::devices::Route::Off && d.decisions))
 }
 
 pub struct Before {
     decisions: HashSet<String>,
+    #[allow(dead_code)]
     comment_sequence: i64,
     comment_only: bool,
 }
@@ -175,6 +176,7 @@ fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &
 /// The question id keeps each question's decision event stable under request replay and
 /// subject flips, so the same question never notifies twice inside the eviction window.
 /// When full, the oldest event is evicted and the drop counter is incremented.
+/// Only decisions notify; comments and notices never push.
 pub fn after(
     db: &Connection,
     root: &Path,
@@ -189,7 +191,6 @@ pub fn after(
     let questions = conversation::questions(db, &all, Some("commander"))?;
     let journal = crate::journal::store::show_in(db, root, None)?;
     let current = board::decisions(&journal, &all, &questions);
-    let mut new_questions = HashSet::new();
     for decision in current
         .into_iter()
         .filter(|d| !prior.decisions.contains(&d.question))
@@ -208,115 +209,17 @@ pub fn after(
             &question.question.body,
             at,
         )?;
-        new_questions.insert(decision.question);
-    }
-    let comments: Vec<(String, String, String)> = db.prepare("SELECT c.id,c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.sequence>?1 AND c.actor NOT IN ('commander','controller') ORDER BY c.sequence")?
-        .query_map([prior.comment_sequence], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let goals = board::goals(&journal, &all, &questions);
-    for (id, thread_id, body) in comments {
-        let Some(thread) = all.iter().find(|t| t.id == thread_id) else {
-            continue;
-        };
-        let (task, goal, phase, closed) = match &thread.target {
-            Target::Task { id } => (
-                true,
-                false,
-                journal
-                    .tasks
-                    .iter()
-                    .find(|t| &t.id == id)
-                    .map(|t| t.state.phase),
-                None,
-            ),
-            Target::Mission { id } => (
-                false,
-                true,
-                None,
-                goals.iter().find(|g| &g.mission == id).map(|g| g.closed),
-            ),
-            _ => (false, false, None, None),
-        };
-        let unfinished = board::generated::comment_push(
-            true,
-            new_questions.contains(&id),
-            task,
-            goal,
-            phase,
-            closed,
-        );
-        if unfinished {
-            insert(
-                db,
-                &format!("comment:{id}"),
-                "comment",
-                &thread_id,
-                &body,
-                at,
-            )?;
-        }
     }
     Ok(())
 }
 
-/// A single committed comment is looked up by its request identity. All decisions
-/// about completion still use the same generated rule as the full capture path.
-fn comment(db: &Connection, request_key: &str, at: &str) -> Result<()> {
-    let row: Option<(String, String)> = db.query_row(
-        "SELECT c.thread,c.body FROM workspace_comments c JOIN workspace_sessions s ON s.id=c.actor WHERE c.id=?1 AND c.actor NOT IN ('commander','controller')",
-        [request_key], |r| Ok((r.get(0)?,r.get(1)?)),
-    ).optional()?;
-    let Some((thread, body)) = row else {
-        return Ok(());
-    };
-    let target = threads::target(db, &thread)?;
-    let (task, goal, phase, closed) = match target {
-        Target::Task { id } => {
-            let task: Option<crate::journal::types::Task> = db
-                .query_row("SELECT document FROM tasks WHERE id=?1", [&id], |r| {
-                    r.get::<_, String>(0)
-                })
-                .optional()?
-                .map(|text| serde_json::from_str(&text))
-                .transpose()?;
-            (true, false, task.map(|t| t.state.phase), None)
-        }
-        Target::Mission { id } => {
-            let exists: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM missions WHERE id=?1)",
-                [&id],
-                |r| r.get(0),
-            )?;
-            let docs: Vec<String> = db
-                .prepare("SELECT document FROM tasks WHERE mission=?1")?
-                .query_map([&id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let phases: Vec<_> = docs
-                .iter()
-                .map(|doc| {
-                    serde_json::from_str::<crate::journal::types::Task>(doc).map(|t| t.state.phase)
-                })
-                .collect::<std::result::Result<_, _>>()?;
-            (
-                false,
-                true,
-                None,
-                exists.then(|| board::generated::goal_closed(&phases)),
-            )
-        }
-        _ => (false, false, None, None),
-    };
-    if board::generated::comment_push(true, false, task, goal, phase, closed) {
-        insert(
-            db,
-            &format!("comment:{request_key}"),
-            "comment",
-            &thread,
-            &body,
-            at,
-        )?;
-    }
+/// Comments never notify; kept for the capture signature.
+fn comment(_db: &Connection, _request_key: &str, _at: &str) -> Result<()> {
     Ok(())
+}
+#[allow(dead_code)]
+fn _keep_comment_push() -> bool {
+    board::generated::comment_push(true, false, true, false, None, None)
 }
 
 #[cfg(test)]
@@ -336,7 +239,7 @@ mod tests {
         )
         .unwrap();
         let command: Command = serde_json::from_value(
-            serde_json::json!({"operation":"comment","thread":"t","body":"hello"}),
+            serde_json::json!({"operation":"take","task":"t","expected":{"mission_revision":1,"revision":1,"generation":1}}),
         )
         .unwrap();
         let tx = db.transaction().unwrap();
