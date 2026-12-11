@@ -284,3 +284,111 @@ fn init_preserves_handwritten_values_across_rewrites() {
     assert!(written.contains("AC_SEAT_KEY=/tmp/seat.key"), "{written}");
     assert!(written.contains("AC_SEAT_TARGET=%1"), "{written}");
 }
+
+#[test]
+fn init_check_names_extension_drift_and_missing_revision() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let repo = root.join("repo");
+    std::fs::create_dir_all(repo.join("extensions/muse")).unwrap();
+    std::fs::write(repo.join("extensions/muse/extension.json"), "{\"v\":1}").unwrap();
+    std::fs::write(repo.join("extensions/muse/observe.py"), "v1\n").unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "t@example.test"]);
+    git(&["config", "user.name", "Fixture"]);
+    git(&["add", "extensions/muse"]);
+    git(&["commit", "-qm", "ext"]);
+    let rev = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_owned();
+    let store = root.join("store");
+    std::fs::create_dir_all(store.join(format!("runtime/releases/{rev}"))).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    std::os::unix::fs::symlink(
+        store.join(format!("runtime/releases/{rev}")),
+        store.join("runtime/current"),
+    )
+    .unwrap();
+    let overlord = root.join("overlord");
+    let installed = overlord.join("extensions/muse");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(
+        overlord.join("extensions.json"),
+        "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
+    )
+    .unwrap();
+    std::fs::write(installed.join("extension.json"), "{\"v\":1}").unwrap();
+    std::fs::write(installed.join("observe.py"), "stale\n").unwrap();
+    let file = root.join("workspace.env");
+    let file_text = format!(
+        "MACHINE=vinc\nTAILNET=tailaaa.ts.net\nCOMMANDER_LOGIN=op@example.com\nMAIN=main\nSTORE={}\nASSETS=/assets\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\nCLIS=codex\nACCOUNT=codex2\nAC_ORIGIN=https://vinc.tailaaa.ts.net\nAC_COMMANDER_LOGIN=op@example.com\nAC_OVERLORD_PAGE=https://vinc.tailaaa.ts.net:7377\nAC_STORE={}\nAC_ASSETS=/assets\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://main.tailaaa.ts.net/agent-company\nPEER_ORIGIN=https://vinc.tailaaa.ts.net:7377\nAC_REPOSITORY={}\n",
+        store.display(),
+        store.display(),
+        repo.display()
+    );
+    std::fs::write(&file, &file_text).unwrap();
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::write(
+        bin.join("tailscale"),
+        "#!/bin/sh\necho '{\"MagicDNSSuffix\":\"tailaaa.ts.net\",\"Self\":{\"HostName\":\"vinc\"}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        bin.join("tailscale"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .env("OVERLORD_CONFIG_DIR", &overlord)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .args(["workspace", "init", file.to_str().unwrap(), "--check"])
+            .output()
+            .unwrap()
+    };
+    let drift = check();
+    let out = String::from_utf8_lossy(&drift.stdout);
+    assert!(!drift.status.success(), "drift fails: {out}");
+    assert!(
+        out.contains("MISMATCH muse extension") && out.contains("observe.py"),
+        "drift is one line: {out}"
+    );
+    std::fs::write(installed.join("observe.py"), "v1\n").unwrap();
+    let clean = check();
+    let out = String::from_utf8_lossy(&clean.stdout);
+    assert!(clean.status.success(), "synced checks clean: {out}");
+    assert!(out.contains("all settings agree"), "{out}");
+    std::fs::remove_file(store.join("runtime/current")).unwrap();
+    let gone = check();
+    let out = String::from_utf8_lossy(&gone.stdout);
+    assert!(!gone.status.success(), "missing revision fails: {out}");
+    assert!(out.contains("UNVERIFIED muse extension"), "{out}");
+    std::fs::write(overlord.join("extensions.json"), "{[broken").unwrap();
+    let broken = check();
+    let out = String::from_utf8_lossy(&broken.stdout);
+    assert!(!broken.status.success(), "a broken registry fails: {out}");
+    assert!(
+        out.contains("UNVERIFIED muse extension") && out.contains("is not JSON"),
+        "{out}"
+    );
+}
