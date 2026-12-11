@@ -11,6 +11,7 @@ async function keyboardContext(browser: Browser, scheme: 'light' | 'dark') {
   const f = await started(page);
   await open(page, 'Alpha plan');
   await message(page).tap();
+  await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
   await expect(kbd).toBeVisible();
   return { context, page, f, kbd };
