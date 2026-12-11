@@ -147,18 +147,24 @@ formal:
 
 # Parallel formal: the eight specs all require the shared Translate library,
 # so running them fully parallel races on its build directory. Build the
-# shared library once first, then the eight specs at once.
+# shared library once first, then the eight specs at once. On hosts with
+# fewer than 4 cores (hosted runners) parallel contention is slower than
+# serial, so fall back to serial there.
 formal-parallel: formal-shared-first
-	@set -e; \
-	cd $(SPEC_DIR) && lake build & p1=$$!; \
-	cd $(CONVERSATION_SPEC_DIR) && lake build & p2=$$!; \
-	cd $(ISSUE_SPEC_DIR) && lake build & p3=$$!; \
-	cd $(COMPANY_SPEC_DIR) && lake build & p4=$$!; \
-	cd $(JOURNAL_SPEC_DIR) && lake build & p5=$$!; \
-	cd $(SLOT_SPEC_DIR) && lake build & p6=$$!; \
-	cd $(DUTY_SPEC_DIR) && lake build & p7=$$!; \
-	cd $(SCHEDULE_SPEC_DIR) && lake build & p8=$$!; \
-	for p in $$p1 $$p2 $$p3 $$p4 $$p5 $$p6 $$p7 $$p8; do wait $$p; done
+	@if [ "$$(nproc 2>/dev/null || echo 2)" -lt 4 ]; then \
+		$(MAKE) formal; \
+	else \
+		set -e; \
+		cd $(SPEC_DIR) && lake build & p1=$$!; \
+		cd $(CONVERSATION_SPEC_DIR) && lake build & p2=$$!; \
+		cd $(ISSUE_SPEC_DIR) && lake build & p3=$$!; \
+		cd $(COMPANY_SPEC_DIR) && lake build & p4=$$!; \
+		cd $(JOURNAL_SPEC_DIR) && lake build & p5=$$!; \
+		cd $(SLOT_SPEC_DIR) && lake build & p6=$$!; \
+		cd $(DUTY_SPEC_DIR) && lake build & p7=$$!; \
+		cd $(SCHEDULE_SPEC_DIR) && lake build & p8=$$!; \
+		for p in $$p1 $$p2 $$p3 $$p4 $$p5 $$p6 $$p7 $$p8; do wait $$p; done; \
+	fi
 
 formal-shared-first:
 	cd crates/ac-cli/spec && lake build
