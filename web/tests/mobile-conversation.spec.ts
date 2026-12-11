@@ -23,12 +23,25 @@ test('phone conversation stays usable while native input is focused and the work
     await page.setViewportSize({ width: 390, height: 544 });
     const body = await pane(page).locator('.pane-body').boundingBox(); const field = await message(page).boundingBox();
     expect(body!.height).toBeGreaterThan(200); expect(field!.y + field!.height).toBeLessThanOrEqual(544);
+    await shot(page, info, 'after-reduced-viewport');
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, info, 'after-390-focused');
     await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' }); await expect(keyboard).toBeVisible();
-    expect(await keyboard.evaluate(e => parseFloat(getComputedStyle(e).paddingBottom))).toBe(0);
+    const lastRow = await keyboard.locator('.vkb-bottom').boundingBox(); const paneBox = await pane(page).boundingBox();
+    expect(paneBox!.y + paneBox!.height - (lastRow!.y + lastRow!.height)).toBeLessThanOrEqual(20);
     await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     await expect(pane(page).getByRole('button', { name: 'Knowledge' })).toBeVisible();
+    const draft = 'A long line that wraps on a smaller screen. '.repeat(6) + '\nA restored second line.';
+    await message(page).fill(draft);
+    const wideHeight = (await message(page).boundingBox())!.height;
+    await page.reload();
+    await expect(message(page)).toHaveValue(draft);
+    await expect.poll(async () => (await message(page).boundingBox())!.height).toBeGreaterThan(44);
+    await message(page).fill('A line that wraps when the viewport becomes narrower than before.');
+    const beforeWidthChange = (await message(page).boundingBox())!.height;
+    await page.setViewportSize({ width: 280, height: 844 });
+    await expect.poll(async () => (await message(page).boundingBox())!.height).toBeGreaterThan(beforeWidthChange);
+    expect(wideHeight).toBeGreaterThan(44);
   } finally { await context.close(); await f.close(); }
 });
