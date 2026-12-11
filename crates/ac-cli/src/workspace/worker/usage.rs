@@ -101,3 +101,33 @@ mod tests {
         assert!(convert("profile", &usage).is_none());
     }
 }
+
+#[test]
+#[ignore = "requires local Overlord, Muse login and AC_OVERLORD"]
+fn measure_worker_discovery() {
+    let base = super::reclaim::base().unwrap();
+    let start = Instant::now();
+    periodic(&[]);
+    let first = start.elapsed();
+    let repeated = Instant::now();
+    for _ in 0..100_000 {
+        periodic(&[]);
+    }
+    let tick = repeated.elapsed() / 100_000;
+    let feed = Instant::now();
+    for _ in 0..20 {
+        overlord::quotas(&base).unwrap();
+        overlord::capabilities(&base).unwrap();
+    }
+    let feed = feed.elapsed() / 20;
+    let login = Instant::now();
+    for _ in 0..100 {
+        for spec in ac_agents::worker::WORKERS {
+            let _ = Binding::discover(spec.name);
+        }
+    }
+    let login = login.elapsed() / 100;
+    let binding = Binding::discover("muse").unwrap();
+    assert!(muse(&binding).is_some());
+    println!("due={first:?} tick={tick:?} local_quota_and_caps={feed:?} all_profiles={login:?}");
+}

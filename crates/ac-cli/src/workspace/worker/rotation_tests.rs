@@ -44,6 +44,11 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     );
     let expired_positive = json!({"accounts":[{"id":"c","provider":"muse","updated_at":now,"windows":[{"remaining":50,"resets_at":1}]}]});
     assert!(choose(dir.path(), &config, &expired_positive).is_err());
+    let mut invalid = expired_positive;
+    for bad in [json!("1"), json!(-1), json!(u64::MAX)] {
+        invalid["accounts"][0]["windows"][0]["resets_at"] = bad;
+        assert!(choose(dir.path(), &config, &invalid).is_err());
+    }
 }
 
 #[test]
@@ -82,7 +87,7 @@ fn skips_an_unavailable_agent() {
             dir.path(),
             &config,
             &quotas,
-            &[],
+            || Ok(Vec::new()),
             |entry| entry.agent != "muse",
             |_| None
         )
@@ -113,7 +118,7 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
             dir.path(),
             &path,
             snapshot,
-            skip,
+            || Ok(skip.to_vec()),
             |_| true,
             |name| (name != missing).then(|| name.to_string()),
         )

@@ -129,7 +129,7 @@ ac slot list
 
 ## This machine's CLI and account
 
-Write down, for `NEW`, which coding CLIs it can run and under which account, because a worker's CLI is chosen by what the machine has and a commander's account limits differ by machine.
+The seat loop discovers installed CLIs and their logged-in accounts on `NEW`.
 Install a CLI only if the commander says to; most machines already have one.
 Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:
 
@@ -146,8 +146,8 @@ ssh NEW 'zsh -ic "command -v codex"'
 | `mcair` | Codex | `codex1`, the same account as `MAIN` |
 
 On `vinc` the `PATH` line for `~/.npm-global/bin` is only in `~/.zshrc` and `~/.bashrc`, so `command -v codex` finds nothing over plain `ssh`, while a tmux window's interactive shell finds it.
-`ac worker` and `ac worker enter` start the CLI through the pane's shell with only `PATH` and a few names kept, so the window must be started from an interactive shell, or `PATH` must be exported in the command that starts it.
-Each machine's own row also lives in its settings file (`CLIS` and `ACCOUNT` in `~/.config/agent-company/workspace.env`, written by `ac workspace init`); this page keeps the company copy until it can be read from the machines.
+Automatic starts use the starter's PATH, so make the executable visible to the workspace service as well as the interactive shell.
+`CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 ## Start the session and register it
 

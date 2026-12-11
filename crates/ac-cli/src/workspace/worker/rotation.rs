@@ -95,12 +95,11 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
         bindings.insert(spec.name, binding);
     }
     let snapshot = serde_json::json!({"accounts":accounts});
-    let skip = seat_settings::settings(&db)?.skip;
     let choice = choose_with(
         store,
         &path,
         &snapshot,
-        &skip,
+        || Ok(seat_settings::settings(&db)?.skip),
         |entry| {
             bindings
                 .get(entry.agent.as_str())
@@ -116,20 +115,21 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
 
 #[cfg(test)]
 fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
-    choose_with(store, path, quotas, &[], |_| true, |_| None)
+    choose_with(store, path, quotas, || Ok(vec![]), |_| true, |_| None)
 }
 
 fn choose_with(
     store: &Path,
     path: &Path,
     quotas: &Value,
-    skip: &[String],
+    skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<String> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let skip = skip()?;
     let mut entries = configured(path)?.unwrap_or_else(|| {
         WORKERS
             .iter()
@@ -163,20 +163,20 @@ fn choose_with(
         // An old cache is not evidence of remaining credit. Overlord normally refreshes every
         // ten minutes while in use; a twenty-minute bound tolerates one delayed refresh.
         if !account["updated_at"].as_u64().is_some_and(|updated| {
-            updated <= now.saturating_add(120_000) && now.saturating_sub(updated) <= 1_200_000
+            rotation_generated::recent_reading(now.saturating_sub(updated))
+                && rotation_generated::clock_within_tolerance(updated.saturating_sub(now))
         }) {
             return None;
         }
         let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-        if windows.iter().any(|window| {
-            window["resets_at"]
-                .as_u64()
-                .is_some_and(|reset| reset > 0 && reset.saturating_mul(1000) <= now)
-        }) {
-            return None;
-        }
         let mut positive = true;
         for window in windows {
+            if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
+                let seconds = reset.as_u64()?;
+                if seconds != 0 && seconds.checked_mul(1000)? <= now {
+                    return None;
+                }
+            }
             let remaining = window["remaining"]
                 .as_f64()
                 .filter(|n| (0.0..=100.0).contains(n))?;

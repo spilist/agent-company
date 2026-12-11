@@ -15,6 +15,18 @@ pub fn enabled_for_rotation(configured: bool, skipped: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn recent_reading(age_ms: u64) -> bool {
+    age_ms <= 1200000
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn clock_within_tolerance(ahead_ms: u64) -> bool {
+    ahead_ms <= 120000
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refresh_due(elapsed_seconds: u64) -> bool {
     300 <= elapsed_seconds
 }
@@ -87,6 +99,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "recent_reading" => recent_reading(Case::read(&args[0])).show(),
+        "clock_within_tolerance" => clock_within_tolerance(Case::read(&args[0])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),

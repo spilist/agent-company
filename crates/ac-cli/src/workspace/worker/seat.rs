@@ -108,7 +108,7 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-fn read_db(store: &Path) -> Option<Connection> {
+pub(super) fn read_db(store: &Path) -> Option<Connection> {
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {
         return None;

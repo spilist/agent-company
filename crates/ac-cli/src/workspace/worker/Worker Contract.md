@@ -37,7 +37,12 @@ They require Linux, and a missing, disabled or incomplete observer excludes its 
 
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
-Use the exact quota ID from Overlord.
+For feed-backed workers use the exact quota ID from Overlord.
+Use discovery for Muse because its local profile fingerprint differs from Overlord's shared `muse:local` label.
+The optional file saves previous enablement by path, CLI and account for skip restoration.
+Removing the file during discovery discards that saved state.
+An old saved value with no account does not authorize enabling a worker after upgrade.
+If an old skip left a wanted entry disabled, re-enable it in the file or return to discovery.
 A missing explicit file or invalid configuration stops automatic starts.
 Remove the optional file and override to return to discovery.
 
