@@ -11,10 +11,6 @@
     return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal), repository: listed.repository }] : [];
   }));
   const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || repositoryOf(data, placeOf(data, t)) === repository)));
-  const owed = $derived((data.owed_replies ?? []).flatMap(reply => {
-    const thread = data.threads.find(t => t.id === reply.thread);
-    return thread && (!repository || repositoryOf(data, placeOf(data, thread)) === repository) ? [{ reply, thread }] : [];
-  }));
   const lost = $derived(changed && data.threads.find(t => t.id === changed!.thread));
   function waited(since: string): string {
     const minutes = Math.max(0, Math.floor(((at ?? clock) - Date.parse(since)) / 60000));
@@ -107,18 +103,6 @@
   {/each}
 </section>
 
-{#if owed.length}
-  <section class="owed" aria-label="Messages waiting for a reply">
-    <p class="head"><strong>Waiting for a reply</strong><span class="count">{owed.length}</span></p>
-    {#each owed as { reply, thread } (reply.comment)}
-      <a class="owed-message" data-owed={reply.comment} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>
-        <span class="prose">{reply.body}</span>
-        <span class="facts">{actorName(data, reply.session)} · {threadTitle(data, thread)} · <time datetime={reply.recorded_at}>Waiting {waited(reply.recorded_at)}</time> ↗</span>
-      </a>
-    {/each}
-  </section>
-{/if}
-
 <style>
   .decisions { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0; }
@@ -147,7 +131,5 @@
   .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  .owed { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .owed-message { display: grid; gap: var(--g3); max-width: 720px; margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--need); background: var(--row); text-decoration: none; overflow-wrap: anywhere; }
   @media (max-width: 650px), (pointer: coarse) { .options button { min-height: var(--tap); }.answer, .facts a, .changed a { display: inline-flex; align-items: center; min-height: var(--tap); }.facts { row-gap: 0; }.also { padding-top: 13px; padding-bottom: 13px; } }
 </style>

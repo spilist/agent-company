@@ -5,6 +5,7 @@
   import Plots from '../../Plots.svelte';
   import Zoom from '../../Zoom.svelte';
   import Decisions from '../../Decisions.svelte';
+  import Waiting from '../../Waiting.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
   import Composer from '../../Composer.svelte';
@@ -63,7 +64,7 @@
       <div class="frame"><Whiteboard data={ATLAS} {board} selected="atlas-plain" open={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('decisions')}<section class="atlas-section" data-area="decisions">{@render head('decisions', 'Decisions First on Level 0')}
-      <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}><Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} /></div>{/each}</div>
+      <div class="frame narrow">{#each ATLAS_DECISIONS as [name, data] (name)}<p class="typo-tag">{name}</p><div data-specimen={name}>{#if name === 'owed'}<Waiting {data} root={resolve('/')} open={noop} zoom={noop} enter={noop} />{:else}<Decisions {data} root={resolve('/')} {send} disabled={false} open={noop} visit={noop} at={ATLAS_NOW} />{/if}</div>{/each}</div>
     </section>{/if}
     {#if visible('decision')}<section class="atlas-section" data-area="decision">{@render head('decision', 'Decision (Question) Card')}
       <div class="frame narrow">{#each ATLAS_QUESTION_STATES as state (state)}<p class="typo-tag">{state}</p><QuestionCard data={ATLAS} question={atlasQuestion(state)} {send} disabled={false} visit={noop} {upload} {loadImage} {loadEvidence} />{/each}</div>

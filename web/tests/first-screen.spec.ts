@@ -21,11 +21,17 @@ const order = async (page: Page) => page.evaluate(() => {
 });
 
 test('level 0 is ordered: new request, decisions, goals, waiting, promises, boards', async ({ page }) => {
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const f = new Fixture();
   try {
     await f.start();
     await company(f, page);
+    // A genuine wait (reported) so the Waiting section exists between Goals and boards.
+    const goalId = f.show().goals[0].mission;
+    const thread = f.show().threads[0].id;
+    const reported = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title: 'Reported for order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toBeVisible();
@@ -48,7 +54,7 @@ test('a new request can be written at level 0 and the sent conversation opens', 
   } finally { await f.close(); }
 });
 
-test('goals show squares and standing words with no tap; waiting lists decisions and owed replies', async ({ page }) => {
+test('goals show squares and standing words with no tap; decisions live in Decisions, not Waiting', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
@@ -60,14 +66,95 @@ test('goals show squares and standing words with no tap; waiting lists decisions
     await expect(goals).toContainText('First use works');
     await expect(goals.locator('[data-square]')).not.toHaveCount(0);
     await expect(goals).toContainText('Observe the journey');
-    // A question makes a decision and a Waiting row with an age.
+    // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
     await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toContainText('Commander to decide');
-    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toContainText('Waiting');
     await expect(page.locator('[data-decision]')).not.toHaveCount(0);
+    await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
+    // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
+    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
+    // Ready work is general status in Goals, not a wait.
+    await expect(goals).toContainText('Observe the journey');
   } finally { await f.close(); }
+});
+
+test('waiting lists only genuine waits with the person who can move them; running work stays in Goals', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    const goalId = f.show().goals[0].mission;
+    // Create three kinds of work beside the ready one: running, reported, waiting.
+    const make = async (title: string) => {
+      const thread = f.show().threads[0].id;
+      return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title, requirements: title + '.', consumer: 'fixture-claude', session: null })).result.object as string;
+    };
+    const running = await make('Running repair task');
+    const reported = await make('Reported repair task');
+    const waiting = await make('Waiting repair task');
+    const takeRunning = await f.apply('fixture-codex', { operation: 'take', task: running, expected: f.thread(running).basis.task!.expected });
+    void takeRunning;
+    const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
+    const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    await expect(goals).toContainText('Running repair task');
+    await expect(goals).toContainText('Reported repair task');
+    await expect(goals).toContainText('Waiting repair task');
+    // Running work must not be named as waiting on anybody.
+    await expect(waits).not.toContainText('Running repair task');
+    // Genuine waits are listed with the person who can move them.
+    await expect(waits).toContainText('Reported repair task');
+    await expect(waits).toContainText('Waiting repair task');
+    // Reported waits for its judge; waiting waits for its resume subject (main), not the judge.
+    await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
+    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
+    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
+    // One task, one row: work rows count matches the two genuine waits.
+    const workRows = await waits.locator('.row[data-kind="work"]').count();
+    expect(workRows, 'one row per genuinely waiting task').toBe(2);
+  } finally { await f.close(); }
+});
+
+test('a tall waiting list does not push Goals off the phone first screen', async ({ browser }) => {
+  test.setTimeout(90000);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    // Five owed replies so the old order pushed Goals past the first screen.
+    for (let i = 0; i < 5; i++) {
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
+    }
+    await page.goto(`${f.origin}/agent-company/`);
+    const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
+    await expect(goals).toContainText('First use works');
+    // Goal rows themselves fit on the first screen at phone portrait, not just the header.
+    const goalsBox = await goals.locator('[data-goal]').first().boundingBox();
+    expect(goalsBox && goalsBox.y + goalsBox.height <= 844, 'goal row fits the 844px first screen').toBe(true);
+    const pos = await page.evaluate(() => {
+      const order = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? r.top : 1e9; };
+      const d = order(document.querySelector('main [aria-label="Decisions waiting for you"]'));
+      const g = order(document.querySelector('main [aria-label="Goals"]'));
+      const w = order(document.querySelector('main [aria-label="Waiting"]'));
+      const o = order(document.querySelector('main [aria-label="Messages waiting for a reply"]'));
+      return { d, g, w, o };
+    });
+    expect(pos.g, 'goals after decisions').toBeGreaterThan(pos.d);
+    expect(pos.w, 'waiting after goals').toBeGreaterThan(pos.g);
+    expect(pos.o, 'owed after goals').toBeGreaterThan(pos.g);
+    void decisions; void waits; void owed;
+  } finally { await context.close(); await f.close(); }
 });
 
 test('toolbar labels are readable and Home returns to level 0 from any view', async ({ page }) => {
