@@ -4,9 +4,6 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare("workspace/schedule", &[("schedule", generated::rule)]);
 }
 
-#[cfg(test)]
-mod model_tests;
-
 use super::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;

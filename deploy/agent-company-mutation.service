@@ -1,0 +1,17 @@
+[Unit]
+Description=Agent Company daily mutation check
+After=agent-company-workspace.service
+StartLimitIntervalSec=1800
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/agent-company/workspace.env
+Environment=AC_MUTATION_STORE=%h/.config/agent-company/mutation.env
+ExecStart=/usr/bin/flock -n /run/user/%U/agent-company-mutation.lock /usr/bin/python3 %h/code/agent-company/tools/mutation/mutation.py --check-clean --report %h/.config/agent-company/mutation-report.json --observe %h/.config/agent-company/mutation-observe.json
+SuccessExitStatus=0 1
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

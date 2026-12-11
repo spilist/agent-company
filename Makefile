@@ -230,6 +230,11 @@ test: .tools/lib/tla2tools.jar
 	cargo test --locked --lib every_translated_rule
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
 
+# Daily mutation run: mutates each translated rule once and records survivors
+# against tools/mutation/registry.json. Separate from per-change verification.
+mutation:
+	python3 tools/mutation/mutation.py --check-clean --report .worker/mutation-report.json --observe .worker/mutation-observe.json
+
 verify:
 	@echo "== Doctor =="; time $(MAKE) doctor
 	@echo "== Lean =="; time $(MAKE) formal

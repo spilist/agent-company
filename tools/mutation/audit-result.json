@@ -1,0 +1,18 @@
+{
+  "issues-check": {
+    "solo_kills": 0,
+    "probes": 1
+  },
+  "landing-allowed": {
+    "solo_kills": 0,
+    "probes": 6
+  },
+  "seat-act": {
+    "solo_kills": 0,
+    "probes": 0
+  },
+  "schedule-emitted": {
+    "solo_kills": 0,
+    "probes": 0
+  }
+}
