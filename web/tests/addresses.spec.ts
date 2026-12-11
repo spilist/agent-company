@@ -21,7 +21,7 @@ test('a board and a conversation each have an address that survives reload, anot
     await page.goBack();
     await expect(pane(page)).toBeVisible();
     await expect(page).toHaveURL(`${root}other/${thread}`);
-    await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
     await expect(pane(page)).toHaveCount(0);
     await expect(page).toHaveURL(root);
 

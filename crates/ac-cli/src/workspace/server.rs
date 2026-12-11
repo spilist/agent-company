@@ -156,6 +156,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
         .route("/sidebar", get(sidebar::snapshot))
+        .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))

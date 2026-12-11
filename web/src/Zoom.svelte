@@ -41,7 +41,7 @@
     <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  {#if drawn}<h2 class="primary">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
+  {#if drawn}<h2 class="conversations-heading">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
 </section>
 
 <style>
@@ -53,7 +53,7 @@
   h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
   h2.secondary { margin-top: 12px; font-size: var(--fs-ui); color: var(--dim); border-bottom: none; padding-bottom: 0; }
-  h2.primary { font-size: var(--fs-read); font-weight: 700; }
+  h2.conversations-heading { font-size: var(--fs-read); font-weight: 600; border-bottom: none; padding-bottom: 0; }
   .work { margin: 12px 0 22px; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }

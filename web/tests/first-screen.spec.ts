@@ -229,13 +229,13 @@ test('Home stays in place across terminal-mode switches and is tappable from a c
     const home = page.getByRole('button', { name: 'Home', exact: true });
     await expect(home).toBeVisible();
     const before = (await home.boundingBox())!;
-    const terminal = page.getByRole('button', { name: 'Show terminal sessions', exact: true });
+    const terminal = page.getByRole('button', { name: 'Terminals', exact: true });
     if (await terminal.isVisible()) {
       await terminal.click();
       const during = (await home.boundingBox())!;
       expect(Math.abs(during.y - before.y)).toBeLessThanOrEqual(1);
       expect(Math.abs(during.x - before.x)).toBeLessThanOrEqual(1);
-      await page.getByRole('button', { name: 'Show whiteboards', exact: true }).click();
+      await page.getByRole('button', { name: 'Terminals', exact: true }).click();
       const after = (await home.boundingBox())!;
       expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
     }
