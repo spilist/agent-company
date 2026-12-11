@@ -1,7 +1,7 @@
 use super::undo::undo_failed_problem;
 use super::{
-    Attempt, Delivery, UNREAD, Unread, WATCHED, main_history::loaded as history_loaded, rules,
-    unseen,
+    Attempt, Delivery, UNREAD, Unread, WATCHED, main_history::loaded as history_loaded, pending,
+    rules, unseen,
 };
 use rusqlite::Connection;
 use serde_json::json;
@@ -127,6 +127,106 @@ fn history_loads_once_per_connection_and_reuses_it_on_the_same_connection() {
     );
     rules(&other).unwrap();
     assert!(history_loaded(&other).unwrap());
+    // An append to the request log (for example a handoff committed between
+    // two claims of one tick) moves the log, and the next scan refills.
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-more', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-more\",\"session\":\"worker-f\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    let changes = db.total_changes();
+    rules(&db).unwrap();
+    assert!(
+        db.total_changes() > changes,
+        "a moved request log refills the history"
+    );
+    let binds: i64 = db
+        .query_row("SELECT COUNT(*) FROM main_binds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(binds, 3, "the refilled history names the new bind");
+    let changes = db.total_changes();
+    rules(&db).unwrap();
+    assert_eq!(
+        db.total_changes(),
+        changes,
+        "an unmoved log still reuses the filled history"
+    );
+}
+
+#[test]
+fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY, document TEXT) STRICT;
+        CREATE TABLE workspace_threads(id TEXT PRIMARY KEY, target_key TEXT, target TEXT NOT NULL, revision INTEGER NOT NULL, generation INTEGER NOT NULL, session TEXT, route_role TEXT) STRICT;
+        CREATE TABLE workspace_commissions(id TEXT PRIMARY KEY, role TEXT, document TEXT, generation INTEGER NOT NULL DEFAULT 0, session TEXT, revoked_at TEXT, revocation_reason TEXT) STRICT;
+        CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, actor TEXT NOT NULL, body TEXT NOT NULL, recorded_at TEXT NOT NULL, source TEXT NOT NULL, digest TEXT NOT NULL, report TEXT, report_commit TEXT) STRICT;
+        CREATE TABLE workspace_acknowledgements(session TEXT NOT NULL, comment TEXT NOT NULL, recorded_at TEXT NOT NULL, amendment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, comment)) STRICT;
+        CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, recorded_at TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_questions(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, supersedes TEXT, document TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_answers(id TEXT PRIMARY KEY, question TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_returns(thread TEXT NOT NULL, session TEXT NOT NULL, through_sequence INTEGER NOT NULL) STRICT;
+        CREATE TABLE workspace_holds(thread TEXT PRIMARY KEY, seconds INTEGER NOT NULL) STRICT;
+        CREATE TABLE workspace_wiki_heads(thread TEXT PRIMARY KEY, publication TEXT) STRICT;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_sessions VALUES ('worker-a', '{\"engine\":\"codex\"}'), ('worker-b', '{\"engine\":\"codex\"}'), ('worker-c', '{\"engine\":\"codex\"}')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_commissions VALUES ('m1', 'main', '{}', 0, 'worker-a', NULL, NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_threads VALUES ('t1', 'main', '{\"kind\":\"main\"}', 1, 1, 'worker-a', NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m1\",\"session\":\"worker-a\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        pending(&db, None).unwrap().is_empty(),
+        "nothing is pending before the later bind"
+    );
+    // A bind committed on the same connection moves the request log, and the
+    // next message is written after the bind: it is main-authored at write
+    // time only if the next scan reads the moved log.
+    db.execute(
+        "INSERT INTO workspace_commissions VALUES ('m2', 'main', '{}', 0, 'worker-b', NULL, NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m2', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m2\",\"session\":\"worker-b\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{\"command\":{\"operation\":\"comment\",\"thread\":\"t1\",\"body\":\"later\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    let pending = pending(&db, None).unwrap();
+    assert_eq!(
+        pending.len(),
+        1,
+        "the post-bind message is selected in the next scan"
+    );
+    assert_eq!(pending[0].count, 1);
+    assert_eq!(pending[0].thread, "t1");
+    assert_eq!(pending[0].session, "worker-a");
 }
 
 #[test]
