@@ -8,7 +8,6 @@ open AcJournal (Phase phases)
 def finished : Phase → Bool
   | .accepted | .cancelled => true
   | _ => false
-
 /-- A new agent comment is eligible unless it is the decision already notified, or its
 referenced task or goal has finished. Missing referenced work is not assumed unfinished. -/
 def commentPush (registered duplicateDecision task goal : Bool)
@@ -17,33 +16,26 @@ def commentPush (registered duplicateDecision task goal : Bool)
     (if task then (match phase with | some p => !finished p | none => false)
      else if goal then (match closed with | some c => !c | none => false)
      else true)
-
 theorem an_unregistered_or_duplicate_comment_is_never_pushed
     (registered duplicate task goal : Bool) (phase : Option Phase) (closed : Option Bool)
     (notAgent : registered = false ∨ duplicate = true) :
     commentPush registered duplicate task goal phase closed = false := by
   rcases notAgent with h | h <;> simp [commentPush, h]
-
 theorem a_finished_task_comment_is_never_pushed
     (registered duplicate goal : Bool) (phase : Phase) (closed : Option Bool)
     (done : finished phase = true) :
     commentPush registered duplicate true goal (some phase) closed = false := by
   simp [commentPush, done]
-
 /-- A goal is closed once it has work and all of it is finished. -/
 def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
-
 theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :
     goalClosed work = true ↔ work ≠ [] ∧ ∀ phase ∈ work, finished phase = true := by
   cases work <;> simp [goalClosed]
-
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
 def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
-
 theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
     wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
-
 /-- Whether a periodic retro is due: the last window end plus the period has been reached, in
 unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
 once the first scheduled KST time is reached. Written without an addition past `now` so the
