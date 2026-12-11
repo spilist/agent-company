@@ -123,14 +123,13 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         "worker-a",
         json!({"operation":"comment","thread":task,"body":"A test comment"}),
     );
-    until(|| !stand.lock().unwrap().sends.is_empty());
-    let sent = stand.lock().unwrap().sends[0].clone();
-    assert_eq!(sent["body"], "A test comment");
+    // Worker progress never pushes; only decisions do.
+    std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
-        sent["endpoints"],
-        json!(["https://push.example.test/phone"])
+        stand.lock().unwrap().sends.len(),
+        0,
+        "worker comment does not push"
     );
-    assert!(sent["url"].as_str().unwrap().ends_with(&format!("/{task}")));
     settings(&w, "overlord", true, false);
     w.apply(
         "muted-comment",
@@ -143,11 +142,11 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         "worker-a",
         question(&w, &task, "commander"),
     );
-    until(|| stand.lock().unwrap().sends.len() >= 2);
+    until(|| !stand.lock().unwrap().sends.is_empty());
     let sent = stand.lock().unwrap().sends.clone();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 1);
     assert_eq!(
-        sent[1]["body"],
+        sent[0]["body"],
         "Which boundary should this observation cover?"
     );
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -165,7 +164,97 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(
         stand.lock().unwrap().sends.len(),
-        2,
+        1,
         "uncertain handoff was resent after switch"
+    );
+}
+#[test]
+fn pre_existing_queued_comment_is_not_sent_but_decision_is() {
+    // A comment left queued before the upgrade (old device preference
+    // allows comments) must not go; the decision beside it must.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stand = Arc::new(Mutex::new(Stand::default()));
+    let mut w = Workspace::empty();
+    fs::write(
+        w.directory.path().join("overlord"),
+        format!("http://{}", listener.local_addr().unwrap()),
+    )
+    .unwrap();
+    serve(listener, stand.clone());
+    w.start();
+    for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
+        w.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
+        assert!(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "key"])
+                .arg(&w.store)
+                .arg(id)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    settings(&w, "overlord", true, true);
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute(
+        "INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('comment:pre-existing','comment',?1,'Pre-existing comment',datetime('now'))",
+        [&task],
+    )
+    .unwrap();
+    let seq: i64 = db
+        .query_row(
+            "SELECT sequence FROM workspace_push_outbox WHERE id='comment:pre-existing'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT INTO workspace_push_fanout(event) VALUES (?1)",
+        [seq],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_push_delivery(event,device,next_attempt,uncertain) VALUES (?1,'test_device_123456',0,0)",
+        [seq],
+    )
+    .unwrap();
+    w.apply(
+        "push-question",
+        "worker-a",
+        question(&w, &task, "commander"),
+    );
+    until(|| !stand.lock().unwrap().sends.is_empty());
+    let sent = stand.lock().unwrap().sends.clone();
+    assert_eq!(sent.len(), 1, "only the decision is sent: {sent:?}");
+    assert_eq!(
+        sent[0]["body"],
+        "Which boundary should this observation cover?"
+    );
+    assert!(
+        sent.iter().all(|s| s["body"] != "Pre-existing comment"),
+        "the queued comment was not sent: {sent:?}"
+    );
+    until(|| {
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_push_outbox WHERE id='comment:pre-existing'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(-1)
+            == 0
+    });
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_push_delivery WHERE event=?1",
+            [seq],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0,
+        "the queued comment delivery was finished"
     );
 }

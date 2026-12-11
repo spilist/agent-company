@@ -43,19 +43,16 @@ fn notification_events_follow_committed_commands_and_survive_immediate_close() {
         .unwrap();
     assert_eq!(
         rows,
-        vec![
-            ("comment".into(), task.clone(), "A new agent comment".into()),
-            (
-                "decision".into(),
-                task.clone(),
-                "Which boundary should this observation cover?".into()
-            )
-        ]
+        vec![(
+            "decision".into(),
+            task.clone(),
+            "Which boundary should this observation cover?".into()
+        )]
     );
 }
 
 #[test]
-fn goal_comment_capture_stops_when_the_goal_closes() {
+fn worker_comments_never_push_only_decisions() {
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
@@ -81,5 +78,5 @@ fn goal_comment_capture_stops_when_the_goal_closes() {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(rows, vec!["Goal is open"]);
+    assert_eq!(rows, Vec::<String>::new());
 }

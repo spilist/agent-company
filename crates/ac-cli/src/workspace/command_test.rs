@@ -551,12 +551,8 @@ fn publication_recovers_after_file_creation_and_tracks_edits_and_reopened_work()
     assert_eq!(changed["threads"][0]["status"]["state"], "knowledge_stale");
     std::fs::write(&path, original).unwrap();
     w.apply("after-adoption","commander",json!({"operation":"comment","thread":"ws-request-task","body":"Input the adopted knowledge has not read."}));
-    let marks: Vec<_> = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["mark"].clone())
-        .collect();
+    #[rustfmt::skip]
+    let marks: Vec<_> = w.show()["comments"].as_array().unwrap().iter().filter(|c| { let b=c["body"].as_str().unwrap_or(""); !b.starts_with("Report task:") && !b.starts_with("Waiting task:") }).map(|c| c["mark"].clone()).collect();
     assert_eq!(marks, [json!("covered"), json!("uncovered")]);
     w.apply("reopen", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Reconsider","requirements":"New evidence","consumer":"commander","reason":"The operating condition changed."}));
     assert_eq!(w.show()["wiki"]["publications"][0]["current"], false);

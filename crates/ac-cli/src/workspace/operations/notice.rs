@@ -1,0 +1,151 @@
+use super::{Command, append_notice};
+use crate::workspace::types::Request;
+use rusqlite::Connection;
+use serde_json::Value;
+
+// The notice stays far below the 65536-byte limit of `append_notice`
+// (support.rs) and below the 12288-byte delivery text budget, so a valid
+// report always reaches main as one typed text carrying the excerpt.
+const NOTICE_MAX_BYTES: usize = 8192;
+const EXCERPT_MARKER: &str = "...[truncated; full on report]";
+
+fn excerpt(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{}", &text[..end], EXCERPT_MARKER)
+}
+
+// Bound the finished body in bytes, keeping the report id written by
+// `body` in its head so a final cut never loses it.
+fn bounded(body: String) -> String {
+    if body.len() <= NOTICE_MAX_BYTES {
+        return body;
+    }
+    let mut end = NOTICE_MAX_BYTES;
+    while end > 0 && !body.is_char_boundary(end) {
+        end -= 1;
+    }
+    body[..end].to_owned()
+}
+
+fn title(tx: &Connection, task: &str) -> String {
+    tx.query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
+        r.get::<_, String>(0)
+    })
+    .ok()
+    .and_then(|doc| {
+        let v: Value = serde_json::from_str(&doc).ok()?;
+        v.get("revisions")
+            .and_then(|a| a.as_array())
+            .and_then(|a| a.last())
+            .and_then(|r| r.get("title"))
+            .and_then(|t| t.as_str())
+            .map(|s| s.to_string())
+    })
+    .unwrap_or_else(|| task.to_string())
+}
+pub fn insert(tx: &Connection, request: &Request, at: &str) {
+    match &request.command {
+        Command::Report {
+            task,
+            summary,
+            evidence,
+            commit,
+            ..
+        } => {
+            let ex: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+                    [task],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !ex {
+                return;
+            }
+            let report = format!("ws-{}", request.key);
+            // Evidence tail goes first: keep the gate status and the
+            // summary head, so one typed text still decides the report.
+            let mut ev = String::new();
+            let mut ev_truncated = false;
+            for e in evidence {
+                let piece = format!(
+                    "{}:{}",
+                    excerpt(&e.reference, 200),
+                    excerpt(&e.observation, 500)
+                );
+                let next = if ev.is_empty() {
+                    piece.clone()
+                } else {
+                    format!("{ev}; {piece}")
+                };
+                if next.len() > 2000 {
+                    ev_truncated = true;
+                    if ev.is_empty() {
+                        let keep = 2000usize.saturating_sub(EXCERPT_MARKER.len());
+                        ev = excerpt(&next, keep);
+                    }
+                    break;
+                }
+                ev = next;
+            }
+            if ev_truncated {
+                ev.push_str("; ");
+                ev.push_str(EXCERPT_MARKER);
+            }
+            let (gs, go) = {
+                let gate: Option<(String, String)> = tx
+                    .query_row(
+                        "SELECT status,observation FROM workspace_report_gates WHERE report=?1",
+                        [report.as_str()],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                    )
+                    .ok();
+                gate.unwrap_or_else(|| ("not_run".into(), "gate not recorded".into()))
+            };
+            let body = format!(
+                "Report task:{task} title:{} worker:{} report:{report} {} commit:{} gate:{gs} {} evidence:[{ev}]",
+                excerpt(&title(tx, task), 500),
+                request.actor,
+                excerpt(summary, 4000),
+                commit.as_deref().unwrap_or("none"),
+                excerpt(&go, 500)
+            );
+            let _ = append_notice(tx, request, task, &bounded(body), "report_notice", at);
+        }
+        Command::Wait {
+            task,
+            reason,
+            resume_when,
+            uncertain,
+            commit,
+            ..
+        } => {
+            let ex: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+                    [task],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !ex {
+                return;
+            }
+            let body = format!(
+                "Waiting task:{task} title:{} worker:{} {} resume_when:{} uncertain:{uncertain} commit:{}",
+                excerpt(&title(tx, task), 500),
+                request.actor,
+                excerpt(reason, 4000),
+                excerpt(resume_when, 1000),
+                commit.as_deref().unwrap_or("none")
+            );
+            let _ = append_notice(tx, request, task, &bounded(body), "wait_notice", at);
+        }
+        _ => {}
+    }
+}
