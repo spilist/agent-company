@@ -55,7 +55,7 @@ test('perf-trend gate exits 1 on a crossing series and 0 on a calm one', async (
   const dir = mkdtempSync(join(tmpdir(), 'perf-gate-'));
   mkdirSync(join(dir, 'evidence'), { recursive: true });
   const series = join(dir, 'evidence', 'perf-series.jsonl');
-  const collector = resolve('../scripts/perf-trend.mjs');
+  const collector = resolve('scripts/perf-trend.mjs');
   const base = { source: 'gate-test', board_open_ms: 1000, key_ms: 100, comment_ms: 100, verify_s: 100, ci_queue_s: 20, ci_run_s: 400, ci_n: 10, ci_ids: [1] };
   const row = (hoursAgo: number, board: number) => ({ ...base, at: new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString(), board_open_ms: board });
   const runCheck = () => {
