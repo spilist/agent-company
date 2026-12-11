@@ -132,15 +132,15 @@
   .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
   .toolbar .wide { margin-left: auto; }
   .waiting-badge { font-size: var(--fs-meta); color: var(--need); font-weight: 700; align-self: center; margin-left: 4px; }
-  .narrow { display: none; }
+  .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
     .side { width: 46px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .side:not(.menu) .find, .side:not(.menu) .tokens, .side:not(.menu) .list { display: none; }
     .side .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); }
     .toolbar button { min-width: var(--tap); padding: 0; }
     .tab-label { font-size: 8px; }
-    .wide { display: none; }
-    .narrow { display: inline-block; }
+    .toolbar .wide { display: none; }
+    .toolbar .narrow { display: flex; }
     .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: calc(var(--keyboard, 0px) + max(0px, env(safe-area-inset-bottom, 0px))); left: 0; right: 0; width: auto; height: auto; z-index: 25; }
     .side.menu .toolbar { position: absolute; left: 0; bottom: 0; width: 46px; margin-top: 0; padding-bottom: max(4px, var(--sb)); z-index: 2; }
     .side.menu .find, .side.menu .tokens, .side.menu .list { margin-left: 46px; }

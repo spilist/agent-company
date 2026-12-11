@@ -2,6 +2,18 @@ import { test, expect } from '@playwright/test';
 import { started, open, pane, message } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
+test('the rail shows only the buttons of its own width', async ({ browser }) => {
+  for (const [width, shown, absent] of [[390, 'Boards and decisions', 'Collapse the sidebar'], [1280, 'Collapse the sidebar', 'Boards and decisions']] as const) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme: 'light' });
+    const page = await context.newPage();
+    const f = await started(page);
+    try {
+      await expect(page.getByRole('button', { name: shown, exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: absent, exact: true })).toHaveCount(0);
+    } finally { await context.close(); await f.close(); }
+  }
+});
+
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
