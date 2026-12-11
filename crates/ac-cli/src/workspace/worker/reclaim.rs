@@ -179,11 +179,11 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
         "agent waits for an answer" => {
             format!("Answer the question in pane {pane}, then run ac worker pass.")
         }
-        "agent input is not clear" => {
-            format!("Clear the draft in pane {pane}, then run ac worker pass.")
-        }
+        "agent input is not clear" => format!(
+            "Input in pane {pane} is not confirmed empty. Ask the pane owner to check, then run ac worker pass."
+        ),
         "agent does not report whether its input is clear" => format!(
-            "Check the input in pane {pane} and clear a draft if any, then run ac worker pass."
+            "Check the input in pane {pane} and ask the pane owner whether it holds a draft, then run ac worker pass."
         ),
         "pane is in a tmux mode" => {
             format!("Exit tmux mode in pane {pane}, then run ac worker pass.")
@@ -436,7 +436,7 @@ mod tests {
         let cases = [
             (
                 "overlord: agent input is not clear",
-                "Clear the draft in pane %5",
+                "Input in pane %5 is not confirmed empty",
             ),
             (
                 "overlord: agent waits for an answer",
@@ -456,7 +456,7 @@ mod tests {
             ),
             (
                 "overlord: agent does not report whether its input is clear",
-                "Check the input in pane %5 and clear a draft if any",
+                "ask the pane owner whether it holds a draft",
             ),
             (
                 "overlord: pane is in a tmux mode",

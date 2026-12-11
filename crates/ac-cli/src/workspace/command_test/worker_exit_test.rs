@@ -123,7 +123,7 @@ fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     assert!(
         condition(&w, "Worker w5 exit blocked")["summary"]
             .as_str()
-            .is_some_and(|s| s.contains("%5") && s.contains("Clear the draft in pane %5")),
+            .is_some_and(|s| s.contains("%5") && s.contains("not confirmed empty")),
         "board names the pane and the action for this refusal: {}",
         condition(&w, "Worker w5 exit blocked")
     );
@@ -413,7 +413,7 @@ fn same_block_after_clear_shows_again_and_throttles() {
     assert!(
         condition(&w, subject)["summary"]
             .as_str()
-            .is_some_and(|s| s.contains("Clear the draft in pane %5")),
+            .is_some_and(|s| s.contains("not confirmed empty")),
         "flapping back shows the first reason again"
     );
     stand.answers(None);

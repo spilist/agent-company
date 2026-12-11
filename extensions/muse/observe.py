@@ -198,6 +198,13 @@ def row_cells(text, y):
     return cells
 
 
+def _normalize(s):
+    return s.casefold().replace("ctrl+alt(option)+b", "ctrl+b")
+
+
+HINTS_NORM = frozenset(_normalize(h) for h in HINTS)
+
+
 def input_clear(screen):
     """True when the cursor rests right after the prompt marker with nothing
     behind it but dim text, blanks, or an empty-composer hint; False for a
@@ -210,7 +217,7 @@ def input_clear(screen):
     if marker != PROMPT or gap != " " or cursor.get("x") != 2:
         return False
     typed = "".join(c for c, dim in rest if not dim).strip()
-    return not typed or typed in HINTS
+    return not typed or _normalize(typed) in HINTS_NORM
 
 
 def main():
