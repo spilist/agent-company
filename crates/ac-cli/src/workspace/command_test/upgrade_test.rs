@@ -1,5 +1,126 @@
 use super::*;
 
+fn git_repo(root: &std::path::Path, files: &[(&str, &str)]) -> String {
+    std::fs::create_dir_all(root).unwrap();
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    run(&["init", "-q"]);
+    run(&["config", "user.email", "t@example.test"]);
+    run(&["config", "user.name", "Fixture"]);
+    for (path, bytes) in files {
+        let full = root.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, bytes).unwrap();
+    }
+    run(&["add", "extensions/muse"]);
+    run(&["commit", "-qm", "ext"]);
+    let out = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn upgrade_syncs_muse_extension_to_the_installed_revision() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let repo = root.join("repo");
+    let rev = git_repo(
+        &repo,
+        &[
+            ("extensions/muse/extension.json", "{\"v\":1}"),
+            ("extensions/muse/observe.py", "v1\n"),
+        ],
+    );
+    let store = root.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let settings = root.join("workspace.env");
+    std::fs::write(&settings, "STORE=/store\n").unwrap();
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "page").unwrap();
+    let fake = root.join("systemctl");
+    std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let overlord = root.join("overlord");
+    let installed = overlord.join("extensions/muse");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(
+        overlord.join("extensions.json"),
+        "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
+    )
+    .unwrap();
+    std::fs::write(installed.join("observe.py"), "stale\n").unwrap();
+    std::fs::write(installed.join("extension.json"), "{\"v\":1}").unwrap();
+    let upgrade = |rev: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .current_dir(&repo)
+            .env("AC_SYSTEMCTL", &fake)
+            .env("OVERLORD_CONFIG_DIR", &overlord)
+            .env("PATH", "/usr/bin:/bin")
+            .args(["workspace", "upgrade"])
+            .args([&store, &settings, &assets])
+            .arg(rev)
+            .output()
+            .unwrap()
+    };
+    let done = upgrade(&rev);
+    let out = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("observe.py")).unwrap(),
+        "v1\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("extension.json")).unwrap(),
+        "{\"v\":1}"
+    );
+    assert!(
+        !out.contains("reload"),
+        "no reload without manifest change: {out}"
+    );
+    assert!(
+        !std::fs::read_to_string(&settings)
+            .unwrap()
+            .contains("AC_REPOSITORY"),
+        "the checkout an upgrade ran from is never saved as the repository"
+    );
+    let rev2 = git_repo(
+        &repo,
+        &[
+            ("extensions/muse/extension.json", "{\"v\":2}"),
+            ("extensions/muse/observe.py", "v1\n"),
+        ],
+    );
+    let changed = upgrade(&rev2);
+    let changed_out = String::from_utf8_lossy(&changed.stdout);
+    assert!(changed.status.success());
+    assert!(
+        changed_out.contains("reload"),
+        "manifest change is named: {changed_out}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(installed.join("extension.json")).unwrap(),
+        "{\"v\":2}"
+    );
+}
+
 #[test]
 fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and_three_backups() {
     use std::os::unix::fs::PermissionsExt;
