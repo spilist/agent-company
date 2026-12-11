@@ -80,7 +80,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     if (path === 'api/state') await route.fulfill({ json: data });
     else if (path === 'api/sidebar') await route.fulfill({ json: { host: 'machine', sessions: [{ pane: '%1', target: 'work:0.0', agent: 'codex', cwd: '/work/project', state: 'idle', pending_questions: 0 }] } });
-    else if (path === 'api/quotas') await route.fulfill({ json: { accounts: [], shared_accounts: [], updated_at: 0 } });
+    else if (path === 'api/quotas') await route.fulfill({ json: { accounts: [{ id: 'codex-stale', provider: 'codex', windows: [{ label: '5h', remaining: 40, resets_at: Math.floor(Date.now() / 1000) + 7200 }], banked: null, banked_expires_at: null, banked_expiries: [], updated_at: Date.now() - 60 * 60 * 1000, error: 'stale read' }, { id: 'claude-fresh', provider: 'claude', windows: [{ label: '5h', remaining: 80, resets_at: Math.floor(Date.now() / 1000) + 7200 }], banked: null, banked_expires_at: null, banked_expiries: [], updated_at: Date.now(), error: '' }], shared_accounts: [], updated_at: Date.now() } });
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
     else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
@@ -92,6 +92,10 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
   await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
+  // External review: on HTTP success only the stale account is marked stale, not the fresh one.
+  await expect(page.locator('.tokens')).toContainText('stale');
+  await expect(page.locator('.tokens')).toContainText('Claude 5h 80% left');
+  expect((await page.locator('.tokens').innerText()).split('stale').length - 1).toBe(1);
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);

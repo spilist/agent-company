@@ -26,7 +26,7 @@
   let quotaError = $state('');
   let terminalsHeading: HTMLHeadingElement | undefined = $state();
   $effect(() => {
-    if (!data.overlord || data.actor !== 'commander') return;
+    if (!data.overlord) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
@@ -60,10 +60,12 @@
     const line = rows.map(r => {
       const a = r.account!;
       const win = a.windows.filter(w => w.resetsAt === null || w.resetsAt * 1000 > now).sort((x, y) => x.remaining - y.remaining)[0];
-      if (!win) return `${r.label}: not connected`;
-      return `${r.label} ${win.label} ${Math.floor(win.remaining)}% left · resets in ${resetIn(win.resetsAt, now)}`;
+      if (!win) return `${r.label}: ${a.error || 'unavailable'}`;
+      const stale = a.error !== '' || now - a.updatedAt > 25 * 60 * 1000;
+      const seg = `${r.label} ${win.label} ${Math.floor(win.remaining)}% left · resets in ${resetIn(win.resetsAt, now)}`;
+      return stale ? `${seg} · stale` : seg;
     }).join(' · ');
-    return quotaError ? `${line} · stale` : line;
+    return quotaError && quotas ? `${line} · stale` : line;
   });
   $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
 </script>
