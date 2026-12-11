@@ -15,8 +15,9 @@ pub struct Comment {
     pub author: String,
 }
 
-/// Exact substring the external reviewer puts in every comment.
-pub const INDEPENDENT_REVIEW_MARKER: &str = "Independent review";
+/// Exact title the external reviewer puts in every gating review.
+/// The Ready verdict is required; a Draft without it never gates.
+pub const INDEPENDENT_REVIEW_MARKER: &str = "Independent review · Ready";
 pub const REVIEWED_HEAD_PREFIX: &str = "Reviewed head:";
 pub const BLOCKER_MARKER: &str = "**Blocker";
 
@@ -266,6 +267,10 @@ mod tests {
             "Independent review · Ready\nReviewed head: {head}\nBase: 3333333333333333333333333333333333333333\n\n{extra}"
         )
     }
+    #[allow(dead_code)]
+    fn draft(head: &str) -> String {
+        format!("Independent review\nReviewed head: {head}\n\nNo blocker.")
+    }
 
     #[test]
     fn no_review_is_unknown() {
@@ -326,11 +331,10 @@ mod tests {
     }
 
     #[test]
-    fn blocked_review_without_ready_is_still_review() {
-        // No "Ready" word: must still be treated as the review for this head.
-        let body = format!("Independent review\nReviewed head: {HEAD}\n\n- **Blocker: x** bad\n");
+    fn draft_without_ready_never_gates() {
+        let body = format!("Independent review\nReviewed head: {HEAD}\n\n- **Blocker: x** bad");
         let (v, _) = external_verdict(HEAD, &[c(&body, "spilist")], "spilist");
-        assert_eq!(v, "blocker");
+        assert_eq!(v, "unknown");
     }
 
     #[test]

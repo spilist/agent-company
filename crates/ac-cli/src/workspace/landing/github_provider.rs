@@ -65,7 +65,6 @@ impl Config {
         }
         Ok(())
     }
-
     fn review_cache_key(work: &Work) -> String {
         format!("{}:{}:{}", work.task, work.report, work.commit)
     }
@@ -105,7 +104,6 @@ impl Config {
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
     }
-
     fn diff_for(&self, base: Option<&str>, commit: &str) -> String {
         let owned = base
             .filter(|b| super::oid(b))
@@ -241,7 +239,6 @@ impl Config {
             ),
         }
     }
-
     fn review_inputs(&self, work: &Work) -> Result<(String, Value)> {
         use rusqlite::OptionalExtension;
         let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
@@ -267,14 +264,12 @@ impl Config {
             .unwrap_or_default();
         Ok((requirements, json!(evidence)))
     }
-
     fn owner(work: &Work) -> String {
         format!(
             "landing-{}",
             &crate::storage::digest(work.report.as_bytes())[..24]
         )
     }
-
     fn held(&self, work: &Work) -> Result<Option<(String, PathBuf)>> {
         let owner = Self::owner(work);
         let list = crate::slots::list()?;
@@ -297,7 +292,6 @@ impl Config {
             })
             .transpose()
     }
-
     fn git(&self, checkout: &Path, args: &[&str]) -> Result<String> {
         let mut command = Command::new(&self.git);
         command
@@ -312,7 +306,6 @@ impl Config {
         .trim()
         .into())
     }
-
     fn verified_tree(&self, work: &Work, commit: &str) -> Result<Option<PathBuf>> {
         let Some((_, tree)) = self.held(work)? else {
             return Ok(None);
@@ -334,7 +327,6 @@ impl Config {
         }
         Ok(Some(tree))
     }
-
     fn fenced(&self, work: &Work, commit: &str) -> Result<()> {
         let db = crate::storage::read_database(&self.store.join("journal.sqlite3"))?;
         let present: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1 AND report=?2 AND merged_commit=?3)", rusqlite::params![work.task, work.report, commit], |r| r.get(0))?;
@@ -343,7 +335,6 @@ impl Config {
         }
         Ok(())
     }
-
     fn installed(&self, work: &Work) -> Result<Option<String>> {
         let path = self.store.join("landing-github-installed.json");
         if !path.exists() {
@@ -358,7 +349,6 @@ impl Config {
             .filter(|s| super::oid(s))
             .map(str::to_owned))
     }
-
     fn rejected(&self, work: &Work) -> Result<bool> {
         let path = self.store.join("landing-github-rejected.json");
         if !path.exists() {
@@ -367,7 +357,6 @@ impl Config {
         let item: Value = serde_json::from_slice(&fs::read(path)?)?;
         Ok(item["report"] == work.report && item["head"] == work.commit)
     }
-
     fn remember_rejected(&self, work: &Work) -> Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.store)?;
         write!(tmp, "{}", json!({"report":work.report,"head":work.commit}))?;
@@ -376,7 +365,6 @@ impl Config {
         fs::File::open(&self.store)?.sync_all()?;
         Ok(())
     }
-
     fn prepare(&self, work: &Work, commit: &str) -> Result<()> {
         if !super::oid(commit) {
             return Err("Merged commit is invalid".into());
@@ -412,7 +400,6 @@ impl Config {
             .ok_or("Prepared install slot disappeared")?;
         Ok(())
     }
-
     fn confirm(&self, work: &Work, commit: &str) -> Result<()> {
         self.fenced(work, commit)?;
         if fs::read_to_string(self.store.join("runtime/current/revision"))?.trim() != commit {
@@ -583,6 +570,12 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 || gh.detail(head)?.0.as_deref() != Some("success")
             {
                 return Err("Pull or CI changed before merge; re-observe".into());
+            }
+            let internal = config.reviewer(&work, Some(base));
+            let pr_author = remote["user"]["login"].as_str().unwrap_or("");
+            let external = gh.external_review_for(number, head, pr_author);
+            if super::external::combine(internal, external).0 != "pass" {
+                return Err("Review changed before merge; re-observe".into());
             }
             if gh.merge_head(number, head)?.is_none() {
                 config.remember_rejected(&work)?;
