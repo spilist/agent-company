@@ -51,9 +51,9 @@ A written answer is given in the post-it, so a question without choices shows **
 A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
 One tap answers and cannot be withdrawn.
 When the server refuses the choice because the question changed or was answered elsewhere, the list is read again and the card's place says **This question changed; open the conversation**.
-A question whose context changed, that a later question replaced, or whose work was cancelled is not listed; it leaves the list without a notice, and a question asked again is listed last with its new waiting time.
+A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the changed one is shown beside the decisions as Question needs updating, and a question asked again is listed last with its new waiting time.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
-A conversation that needs the connected identity without a question, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
+A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
 With no question waiting the head reads **No decision is waiting for you.**
 The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.

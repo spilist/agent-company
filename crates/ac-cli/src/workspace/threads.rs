@@ -52,6 +52,32 @@ pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
         digest: storage::digest(serde_json::to_string(&(thread, &entries))?.as_bytes()),
     })
 }
+pub fn premise_eq(a: &wiki::Basis, b: &wiki::Basis) -> bool {
+    a.previous == b.previous
+        && a.mission_revision == b.mission_revision
+        && a.task.as_ref().map(|t| t.expected.mission_revision)
+            == b.task.as_ref().map(|t| t.expected.mission_revision)
+}
+
+pub fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Result<bool> {
+    let Target::Task { id } = target(db, thread)? else {
+        return Ok(true);
+    };
+    let Some(asked) = basis.task.as_ref() else {
+        return Ok(false);
+    };
+    let task: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+    let Some(then) = task
+        .revisions
+        .iter()
+        .find(|r| r.revision == asked.expected.revision)
+    else {
+        return Ok(false);
+    };
+    let now = task.requirements();
+    Ok(then.requirements == now.requirements && then.consumer == now.consumer)
+}
+
 pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
     let context_revision: i64 = db.query_row(
         "SELECT revision FROM workspace_threads WHERE id=?1",

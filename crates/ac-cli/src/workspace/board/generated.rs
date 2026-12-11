@@ -281,7 +281,7 @@ pub struct Thread {
     pub asked: bool,
     /// The viewer is the consumer named by the conversation's task.
     pub consumer: bool,
-    /// An open question's context changed after it was asked.
+    /// An open question's subject changed after it was asked, so it must be asked again.
     pub outdated: bool,
     pub framed: bool,
     /// The latest interpretation is still current.
@@ -323,10 +323,10 @@ pub fn assessing(t: &Thread) -> bool {
 pub fn status(t: &Thread) -> Status {
     if t.asked {
         Status::YourDecision
-    } else if assessing(t) {
-        Status::YourAssessment
     } else if t.outdated {
         Status::QuestionStale
+    } else if assessing(t) {
+        Status::YourAssessment
     } else if t.framed && !t.current {
         Status::NewInput
     } else if t.published && !t.verified {
@@ -366,11 +366,11 @@ pub fn status(t: &Thread) -> Status {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn needs_me(t: &Thread) -> bool {
-    (t.asked || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
+    ((t.asked || t.outdated) || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
 }
 
-/// What needs the viewer without a question: an assessment that is theirs to give, or an
-/// interpretation that asks the commander to look.
+/// What needs the viewer without a question: a stale question that must be asked again,
+/// an assessment that is theirs to give, or an interpretation that asks the commander to look.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn also_needs_me(t: &Thread) -> bool {
