@@ -44,7 +44,7 @@ Between the first and third request the post is vacant and a new conversation on
 
 `show` must report exactly one commission without `revoked_at`, with `session` equal to `ME`, and no thread with `route_role` `main` and a null `session`.
 Until both hold, say plainly that the main role is not active.
-Then read `main_brief` in the same `show`: `instructions` split by `standing` (`valid` to follow, `superseded` with its `superseded_texts` never followed, `uncertain` shown as uncertain and never guessed), plus `open_work`, `open_promises`, `waiting_delivery` and `waiting_tasks` in that one place. Also read `questions` that are current and unanswered and `conditions` whose level is not `ok`.
+Read the human level-0 board with `ac workspace look ENDPOINT STORE/commander.key` before work and before reporting, then read `main_brief` in the same `show`: `instructions` split by `standing` (`valid` to follow, `superseded` with its `superseded_texts` never followed, `uncertain` shown as uncertain and never guessed), plus `open_work`, `open_promises`, `waiting_delivery` and `waiting_tasks` in that one place. Also read `questions` that are current and unanswered and `conditions` whose level is not `ok`.
 Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company)'s direction for main.
 A task you open holds only the commander's words verbatim, the problem, the evidence, and the result its consumer will see; the method is the worker's to design.
 
