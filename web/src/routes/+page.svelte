@@ -285,8 +285,7 @@
       const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
       const active = document.activeElement;
       const editing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && summonsSystemKeyboard(active);
-      // Safari pans the document when focusing an editor; a relative shell must not inherit that scroll.
-      if (view.scale === 1 && (standalone || editing) && (window.scrollY || window.scrollX)) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      // Overlord resets document scroll here because its fixed shell never scrolls; the phone document does scroll, so a reset would defeat the scroll. The sizing below still docks panes above the keyboard.
       const fullHeight = standalone ? (matchMedia('(orientation: landscape)').matches ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : innerHeight;
       const layout = viewportLayout({ standalone, editing, fullHeight, height: view.height, top: view.offsetTop });
       if (standalone && !layout.keyboard) { style.setProperty('--visible-top', '0px'); style.setProperty('--visible-height', `${innerHeight}px`); style.setProperty('--keyboard', '0px'); return; }

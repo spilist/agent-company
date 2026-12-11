@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { started, open, pane, message } from './comment-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
@@ -62,6 +63,73 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
     await kbd.getByRole('button', { name: 'ㄹ', exact: true }).tap();
     await expect(message(page)).toHaveValue('한글');
   } finally { await context.close(); await f.close(); }
+});
+
+/** Installed PWA (stand-alone): the document scrolls by finger and keeps its place when a writing field is focused. */
+test('installed PWA lets the document scroll and keeps its place on focus', async ({ browser }) => {
+  test.setTimeout(120000);
+  for (const [w, h] of [[390, 844], [844, 390]] as const) {
+    const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+    await context.addInitScript(() => {
+      const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 });
+      Object.defineProperty(window, 'visualViewport', { value: view });
+      const native = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => query === '(display-mode: standalone)' ? { matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false } : native(query);
+    });
+    const page = await context.newPage();
+    const f = new Fixture();
+    await f.start();
+    for (const body of ['Alpha plan', 'Beta plan', 'Gamma plan', 'Delta plan', 'Epsilon plan', 'Zeta plan', 'Eta plan', 'Theta plan']) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
+    await f.connect(page); 
+    const y = () => page.evaluate(() => Math.round(window.scrollY));
+    try {
+      const room = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+      expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
+      await page.evaluate(() => window.scrollTo(0, 400));
+      await page.waitForTimeout(500);
+      const afterScript = await y();
+      expect(afterScript, 'scripted scroll sticks in the installed PWA').toBeGreaterThanOrEqual(300);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(300);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: w / 2, y: h / 2 + 80 }] });
+      for (let i = 1; i <= 5; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: w / 2, y: h / 2 + 80 - i * 80 }] });
+        await page.waitForTimeout(60);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(900);
+      const afterSwipe = await y();
+      expect(afterSwipe, 'a finger swipe scrolls in the installed PWA').toBeGreaterThan(100);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await f.zoom(page); await open(page, 'Alpha plan');
+      await page.evaluate(() => window.scrollTo(0, 400));
+      await page.waitForTimeout(400);
+      const baseline = await y();
+      await message(page).focus();
+      await page.waitForTimeout(700);
+      const afterFocus = await y();
+      expect(Math.abs(afterFocus - baseline), 'focusing the message keeps the board place').toBeLessThanOrEqual(10);
+      // A keyboard-height occlusion with the message focused must dock the field above it.
+      const occluded = Math.max(120, Math.round(h * 0.35));
+      await page.evaluate((height) => {
+        const view = window.visualViewport as unknown as { height: number; offsetTop: number };
+        view.height = height; view.offsetTop = 0;
+        (window.visualViewport as unknown as EventTarget).dispatchEvent(new Event('resize'));
+      }, h - occluded);
+      await page.waitForTimeout(300);
+      const docked = await page.evaluate(() => {
+        const field = document.querySelector('textarea[aria-label="Message"]');
+        const r = field?.getBoundingClientRect();
+        return { keyboard: getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim(), bottom: r ? Math.round(r.bottom) : null, visible: r ? r.bottom : null };
+      });
+      expect(Number.parseFloat(docked.keyboard), 'the keyboard zone is measured').toBeGreaterThan(0);
+      expect(docked.visible, 'the focused field stays inside the visible viewport').toBeLessThanOrEqual(h - occluded + 8);
+      await page.waitForTimeout(600);
+      const afterOccluded = await y();
+      expect(Math.abs(afterOccluded - baseline), 'the keyboard occlusion keeps the board place too').toBeLessThanOrEqual(10);
+    } finally { await context.close(); await f.close(); }
+  }
 });
 
 /** Installed PWA: WebKit reports a short visual viewport at rest; the bars must stay at the real bottom. */
