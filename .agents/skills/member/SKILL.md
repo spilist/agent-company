@@ -38,6 +38,7 @@ Write each request as a file in `.worker/` and send it with `AC workspace apply 
 2. Before any work, one `comment` on the task's thread: what you will do, why that moves the goal, and what done will look like for each condition.
 3. Before building, put three real designs on the thread in the [design template](../../../.github/ISSUE_TEMPLATE/Design.md)'s shape, one of them the smallest that could work, and say which you chose and why.
    Then have two fresh read-only reviewers [critique](../critique/SKILL.md) that design beside the commander's original words (read from `show`, not from the requirements' paraphrase), record each verdict on the thread, and fix the design or put the departure on the thread.
+   Run any claim that can be run; what cannot be run is not a pass.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
 
@@ -51,6 +52,7 @@ When the task cannot be taken, comment why and stop.
 - How is yours to decide: your CLI's subagents for independent parts, or the [interactive-choice skill](../interactive-choice/SKILL.md) for interactive session or one-shot run per step.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
 - Read what a subagent returns before it enters your report; it is your result.
+- When the work is finding a cause (intermittent failure, recurrence, "why was this possible", or a reported false-green), use [debug](../debug/SKILL.md) before fixing; it fires on absence, attribution, liveness and frequency claims.
 - A "needs X" is your work when you can produce X.
 - Two attempts at one obstacle with no new observation is a block, not a reason for a third.
 - A large task is not a block: split it across subagents or run longer, and report only when the conditions are met or a real block stands.
@@ -67,6 +69,7 @@ When the task cannot be taken, comment why and stop.
 
 1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
 2. Before reporting, have two fresh read-only reviewers [critique](../critique/SKILL.md) the diff and what you built, seen as the commander will see it (on a phone where the task concerns the page), beside his original words; record each verdict on the thread and fix what departs.
+   Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
