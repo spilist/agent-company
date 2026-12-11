@@ -1,0 +1,281 @@
+use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+fn pass_raw(w: &Workspace) -> Value {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), "w5"];
+    let output = worker(w, "", &args).output().unwrap();
+    let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    standing
+}
+
+fn taken_and_reported(
+    w: &Workspace,
+    stand: &Overlord,
+    root: &std::path::Path,
+    home: &str,
+    files: &str,
+) -> std::process::Child {
+    let (project, bin) = (root.join("project"), root.join("bin"));
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    git(&project, &["init", "--quiet"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
+    std::fs::write(bin.join("codex"), AGENT).unwrap();
+    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
+    w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion","session":null}));
+    register_starter(w);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":w.show()["comments"][0]["source"],"reason":"Main owns returned conversations"}));
+    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    let listed =
+        |agent: &str, state: &str, facts: Value| pane("%5", agent, "thread-9", state, facts);
+    let mut shell_facts = json!({"session_id":null,"pid":77,"started":5,"cwd":home});
+    shell_facts["pane"] = json!("%5");
+    stand.set(vec![listed("shell", "running", shell_facts)]);
+    let started = begin(w, "w5", "codex", "%1").output().unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let entered = worker(w, "%5", &["enter", "w5"]).spawn().unwrap();
+    let child = until("the agent mark", || {
+        std::fs::read_to_string(format!("{files}/agent"))
+            .ok()?
+            .parse::<u64>()
+            .ok()
+    });
+    let agent_facts = json!({"pid":child,"started":6,"cwd":home,"task":{"finished_at":9}});
+    stand.set(vec![listed("codex", "working", agent_facts.clone())]);
+    let _ = pass(w);
+    assert!(
+        w.credential("w5").exists(),
+        "worker credential exists after register pass"
+    );
+    w.apply(
+        "take",
+        "w5",
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
+    stand.set(vec![listed("codex", "idle", agent_facts)]);
+    entered
+}
+
+fn has_condition(w: &Workspace, subject: &str) -> bool {
+    w.show()["conditions"].as_array().is_some_and(|conditions| {
+        conditions
+            .iter()
+            .any(|c| c["subject"] == json!(subject) && c["level"] == json!("attention"))
+    })
+}
+
+#[test]
+fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
+    let (w, stand, root) = fixture();
+    let slot = format!("{}/slots/1", root.display());
+    let home = slot.clone();
+    let files = format!("{home}/tree/.worker");
+    let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
+    stand.answers(Some((409, "overlord: agent input is not clear")));
+    let first = pass_raw(&w);
+    assert_eq!(
+        first["act"],
+        json!("exit"),
+        "first refusal retries silently"
+    );
+    assert!(
+        !has_condition(&w, "Worker w5 exit blocked"),
+        "no board row before the bound"
+    );
+    let second = pass_raw(&w);
+    assert_eq!(second["act"], json!("exit"));
+    assert!(
+        !has_condition(&w, "Worker w5 exit blocked"),
+        "no board row at two refusals"
+    );
+    let third = pass_raw(&w);
+    assert_eq!(
+        third["act"],
+        json!("look"),
+        "third refusal stops typing and shows once"
+    );
+    assert!(
+        has_condition(&w, "Worker w5 exit blocked"),
+        "board shows the block once"
+    );
+    let fourth = pass_raw(&w);
+    assert_eq!(fourth["act"], json!("look"));
+    let binding = w.show();
+    let subjects: Vec<_> = binding["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["subject"] == json!("Worker w5 exit blocked"))
+        .collect();
+    assert_eq!(subjects.len(), 1, "repeat passes do not duplicate the row");
+    stand.answers(None);
+    let success = pass_raw(&w);
+    assert_eq!(success["act"], json!("exit"));
+    assert!(
+        std::path::Path::new(&files).join("exit").exists(),
+        "successful type writes the exit mark"
+    );
+    assert!(
+        !has_condition(&w, "Worker w5 exit blocked"),
+        "success clears the board row"
+    );
+    // The reason-change reset: a different refusal starts the count again.
+    std::fs::remove_file(format!("{files}/exit")).unwrap();
+    stand.answers(Some((409, "overlord: agent state is unknown")));
+    let changed = pass_raw(&w);
+    assert_eq!(
+        changed["act"],
+        json!("exit"),
+        "reason change retries silently again"
+    );
+    stand.answers(None);
+    let retry = pass_raw(&w);
+    assert_eq!(retry["act"], json!("exit"));
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
+}
+
+#[test]
+fn a_never_taken_rested_worker_closes_without_a_report() {
+    let (w, stand, root) = fixture();
+    let slot = format!("{}/slots/1", root.display());
+    let home = slot.clone();
+    let files = format!("{home}/tree/.worker");
+    let (project, bin) = (root.join("project"), root.join("bin"));
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    git(&project, &["init", "--quiet"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
+    std::fs::write(bin.join("codex"), AGENT).unwrap();
+    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
+    w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion","session":null}));
+    register_starter(&w);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":w.show()["comments"][0]["source"],"reason":"Main owns returned conversations"}));
+    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    let listed =
+        |agent: &str, state: &str, facts: Value| pane("%5", agent, "thread-9", state, facts);
+    let mut shell_facts = json!({"session_id":null,"pid":77,"started":5,"cwd":home});
+    shell_facts["pane"] = json!("%5");
+    stand.set(vec![listed("shell", "running", shell_facts.clone())]);
+    let started = begin(&w, "w5", "codex", "%1").output().unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let mut entered = worker(&w, "%5", &["enter", "w5"]).spawn().unwrap();
+    let child = until("the agent mark", || {
+        std::fs::read_to_string(format!("{files}/agent"))
+            .ok()?
+            .parse::<u64>()
+            .ok()
+    });
+    let agent_facts = json!({"pid":child,"started":6,"cwd":home,"task":{"finished_at":9}});
+    stand.set(vec![listed("codex", "working", agent_facts.clone())]);
+    let _ = pass(&w);
+    // Never taken, now rested idle: pass must type exit with no report.
+    stand.set(vec![listed("codex", "idle", agent_facts)]);
+    stand.answers(None);
+    let exit_first = pass_raw(&w);
+    assert_eq!(
+        exit_first["standing"],
+        json!("finished"),
+        "never-taken rested is finished"
+    );
+    assert_eq!(exit_first["act"], json!("exit"));
+    assert!(std::path::Path::new(&files).join("exit").exists());
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        shell_facts,
+    )]);
+    let closed = pass_raw(&w);
+    assert_eq!(closed["act"], json!("close"));
+    stand.set(vec![]);
+    let released = pass_raw(&w);
+    assert_eq!(released["act"], json!("release"));
+    assert!(!std::path::Path::new(&files).exists());
+}
+
+#[test]
+fn a_live_agent_in_the_slot_directory_blocks_release() {
+    let (w, stand, root) = fixture();
+    let slot = format!("{}/slots/1", root.display());
+    let home = slot.clone();
+    let files = format!("{home}/tree/.worker");
+    let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
+    // Finish the close steps: exit, then ended/close.
+    stand.answers(None);
+    let exit_first = pass_raw(&w);
+    assert_eq!(exit_first["act"], json!("exit"));
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    // entered is held inside taken_and_reported; agent exits within the script loop.
+    let shell_facts = json!({"session_id":null,"pid":77,"started":5,"cwd":home,"pane":"%5"});
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        shell_facts.clone(),
+    )]);
+    let ended = pass_raw(&w);
+    assert_eq!(ended["act"], json!("close"));
+    // A foreign live agent is now in the slot directory and blocks release.
+    let foreign = json!({"pid":99,"started":7,"cwd":home,"task":{"finished_at":9}});
+    stand.set(vec![
+        pane("%9", "codex", "other-session", "idle", foreign.clone()),
+        pane("%5", "shell", "thread-9", "running", shell_facts),
+    ]);
+    // The pane is gone for our worker? keep ours gone so standing is released.
+    stand.set(vec![pane("%9", "codex", "other-session", "idle", foreign)]);
+    let blocked = pass_raw(&w);
+    assert_eq!(blocked["act"], json!("look"), "live agent blocks release");
+    assert!(
+        has_condition(&w, "Worker w5 live agent in slot"),
+        "board names the live agent"
+    );
+    assert!(
+        std::path::Path::new(&files).exists(),
+        "slot stays held while live"
+    );
+    assert!(w.credential("w5").exists(), "credential stays while live");
+    // Remove the foreign agent; the next pass releases and clears the row.
+    stand.set(vec![]);
+    let released = pass_raw(&w);
+    assert_eq!(
+        released["act"],
+        json!("release"),
+        "release proceeds once clear"
+    );
+    assert!(
+        !has_condition(&w, "Worker w5 live agent in slot"),
+        "release clears the live row"
+    );
+    let _ = entered.wait();
+    assert!(
+        !std::path::Path::new(&files).exists(),
+        "worker record removed on release"
+    );
+}

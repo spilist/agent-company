@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
 pub mod generated;
+mod launch;
 mod reclaim;
+use launch::{KEPT, begin};
 use reclaim::{base, conversation, held, named, repository, source};
 pub(super) mod resume;
 mod rotation;
@@ -30,59 +32,6 @@ workspace store whose administration key registers, grants and revokes, naming t
 acting and proving it with KEY; ENDPOINT includes /agent-company.
 Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at.
 A start that made no window releases its slot; one that may have made a window keeps it.";
-
-const KEPT: [&str; 11] = [
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "TERM",
-    "COLORTERM",
-    "TERM_PROGRAM",
-    "LANG",
-    "TMUX",
-    "TMUX_PANE",
-];
-
-fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
-    if agent == "opencode" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "opencode".into(),
-                "--auto".into(),
-                "--prompt".into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    if agent == "muse" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "muse".into(),
-                "--yolo".into(),
-                "--workspace".into(),
-                tree.as_os_str().into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
-    let agent = agent.ok_or("AGENT is not a known agent")?;
-    Ok(agent.interactive(tree, &files.join("prompt.txt")))
-}
 
 fn start(
     store: &Path,
@@ -288,7 +237,8 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
         alive,
     };
     let standing = generated::stand(&facts);
-    let act = generated::standing_act(standing);
+    let mut act = generated::standing_act(standing);
+    let mut says = generated::standing_says(standing);
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
@@ -374,17 +324,32 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             };
             let session = named(&view["sessions"], "id", &json!(name));
             let session = session.and_then(|session| session["provider_session"].as_str());
+            let mut refusal: Option<String> = None;
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let refused =
                         overlord::keys(&base, pane, Some(session), &format!("{id}-exit"), exit)?;
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    refused.is_some()
+                    if let Some(reason) = refused {
+                        refusal = Some(reason);
+                    }
+                    refusal.is_some()
                 }
                 _ => status.is_none(),
             };
             if !refused {
+                reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
                 fs::write(files.join("exit"), "")?;
+            } else {
+                let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
+                if reclaim::record_exit_refusal(
+                    &files, endpoint, starter, name, acting, &view, &reason,
+                ) {
+                    act = Act::Look;
+                    says = format!(
+                        "Look: worker {name} exit blocked: {reason}. Clear the draft or finish the question in the pane and run ac worker pass again."
+                    );
+                }
             }
         }
         (Act::Close, Some(pane), _) => {
@@ -395,40 +360,63 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
-            return_threads()?;
-            if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
-                apply(
-                    "revoke",
-                    json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
-                )?;
+            let live = reclaim::live_in_slot(
+                &base,
+                record["cwd"].as_str().unwrap_or_default(),
+                &tree.display().to_string(),
+            )?;
+            if let Some((pane_id, agent_name)) = live {
+                let _ = reclaim::show_live_agent(
+                    endpoint,
+                    starter,
+                    name,
+                    acting,
+                    &view,
+                    &pane_id,
+                    &agent_name,
+                );
+                act = Act::Look;
+                says = format!(
+                    "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
+                );
+            } else {
+                return_threads()?;
+                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
+                    apply(
+                        "revoke",
+                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
+                    )?;
+                }
+                let _ = reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
+                let _ = reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+                let _ = reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
+                // Return a dead, taken, unreported task to ready, keeping its reports.
+                let phase = task.map(|task| task["state"]["phase"].as_str());
+                if facts.taken
+                    && !facts.reported
+                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
+                    && let Some(task) = task
+                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
+                    && let Some(revision) = task["revisions"]
+                        .as_array()
+                        .and_then(|revisions| revisions.last())
+                {
+                    reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
+                }
+                if let Some(pane_id) = record["pane"].as_str()
+                    && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                {
+                    overlord::close(&base, pane_id)?;
+                }
+                let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                slots::release(&token, false)?;
+                let _ = fs::remove_dir_all(&files);
             }
-            let _ = reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
-            // Return a dead, taken, unreported task to ready, keeping its reports.
-            let phase = task.map(|task| task["state"]["phase"].as_str());
-            if facts.taken
-                && !facts.reported
-                && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
-                && let Some(task) = task
-                && let Some(thread) = named(&view["threads"], "id", &record["task"])
-                && let Some(revision) = task["revisions"]
-                    .as_array()
-                    .and_then(|revisions| revisions.last())
-            {
-                reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
-            }
-            if let Some(pane_id) = record["pane"].as_str()
-                && overlord::sessions(&base)?.iter().any(|p| here(&p))
-            {
-                overlord::close(&base, pane_id)?;
-            }
-            let _ = fs::remove_file(credentials::path(store, Some(name))?);
-            slots::release(&token, false)?;
-            let _ = fs::remove_dir_all(&files);
         }
         _ => {}
     }
     Ok(
-        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":generated::standing_says(standing)}),
+        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
     )
 }
 

@@ -1,5 +1,6 @@
 use super::{Result, client, slots};
 use serde_json::{Value, json};
+use std::path::Path as StdPath;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -55,6 +56,14 @@ pub fn subject(name: &str) -> String {
     format!("Worker {name} ownerless change")
 }
 
+pub fn exit_subject(name: &str) -> String {
+    format!("Worker {name} exit blocked")
+}
+
+pub fn live_subject(name: &str) -> String {
+    format!("Worker {name} live agent in slot")
+}
+
 pub fn show_ownerless(
     endpoint: &str,
     starter: &Path,
@@ -89,6 +98,128 @@ pub fn clear_ownerless(
     }
     let list = readings(view, acting, &subject(name), false, None);
     publish(endpoint, starter, name, "ownerless-clear", list)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    subject: String,
+    prefix: &str,
+    summary: String,
+) -> Result<()> {
+    let extra = json!({"subject": subject.clone(), "level": "attention", "summary": summary});
+    let list = readings(view, acting, &subject, true, Some(extra));
+    publish(endpoint, starter, name, prefix, list)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clear(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    subject: String,
+    prefix: &str,
+) -> Result<()> {
+    let has_row = view["conditions"].as_array().is_some_and(|conditions| {
+        conditions.iter().any(|condition| {
+            condition["session"] == json!(acting)
+                && condition["subject"].as_str() == Some(subject.as_str())
+        })
+    });
+    if !has_row {
+        return Ok(());
+    }
+    let list = readings(view, acting, &subject, false, None);
+    publish(endpoint, starter, name, prefix, list)
+}
+
+pub fn show_exit_blocked(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    reason: &str,
+) -> Result<()> {
+    let summary = format!(
+        "Worker {name} exit blocked: {reason}. Clear the draft or finish the question in the pane and run ac worker pass again."
+    );
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        exit_subject(name),
+        "exit-blocked",
+        summary,
+    )
+}
+
+pub fn clear_exit_blocked(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) -> Result<()> {
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        exit_subject(name),
+        "exit-blocked-clear",
+    )
+}
+
+pub fn show_live_agent(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    pane: &str,
+    agent: &str,
+) -> Result<()> {
+    let summary = format!(
+        "Worker {name} live agent in slot: pane {pane} still runs {agent}. Ask the pane owner to finish or exit, then run ac worker pass."
+    );
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        live_subject(name),
+        "live-agent",
+        summary,
+    )
+}
+
+pub fn clear_live_agent(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) -> Result<()> {
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        live_subject(name),
+        "live-agent-clear",
+    )
 }
 
 pub fn return_to_ready(
@@ -150,6 +281,64 @@ pub(super) fn repository(view: &Value, task: &Value) -> Result<String> {
         &slug(task.get("repository")),
         &slug(mission.and_then(|m| m.get("repository"))),
     ))
+}
+
+pub(super) fn record_exit_refusal(
+    files: &StdPath,
+    endpoint: &str,
+    starter: &StdPath,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    reason: &str,
+) -> bool {
+    let counter_file = files.join("exit-refusals");
+    let previous: Value = fs::read_to_string(&counter_file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(json!(null));
+    let count = match (previous["reason"].as_str(), previous["count"].as_u64()) {
+        (Some(old), Some(n)) if old == reason => n + 1,
+        _ => {
+            let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
+            1
+        }
+    };
+    let _ = fs::write(
+        &counter_file,
+        serde_json::to_string(&json!({"reason": reason, "count": count})).unwrap_or_default(),
+    );
+    if count >= 3 {
+        let _ = show_exit_blocked(endpoint, starter, name, acting, view, reason);
+        return true;
+    }
+    false
+}
+
+pub(super) fn clear_exit_refusals(
+    files: &StdPath,
+    endpoint: &str,
+    starter: &StdPath,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) {
+    let _ = fs::remove_file(files.join("exit-refusals"));
+    let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
+}
+
+pub(super) fn live_in_slot(
+    base: &str,
+    record_cwd: &str,
+    tree_display: &str,
+) -> Result<Option<(String, String)>> {
+    let sessions = super::overlord::sessions(base)?;
+    let live = sessions.into_iter().find(|pane| {
+        (pane.cwd == record_cwd || pane.cwd == tree_display)
+            && pane.agent != "shell"
+            && !pane.state_approx
+    });
+    Ok(live.map(|pane| (pane.pane, pane.agent)))
 }
 
 /// The task's own conversation, refused while another session is working the task.
