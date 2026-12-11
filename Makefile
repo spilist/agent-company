@@ -202,14 +202,15 @@ model-schedule:
 	$(MAKE) broken-models SPECS="$(SCHEDULE_SPEC_DIR)"
 
 # A broken variant is a config named MODEL-VARIANT.cfg whose first line is `\* violates INVARIANT`;
-# the gate fails unless TLC reports exactly that invariant violated for it.
+# the gate fails unless TLC reports exactly that invariant violated for it. One worker keeps the
+# search order fixed: a variant may break a second invariant, and two workers race on which is reported.
 broken-models: .tools/lib/tla2tools.jar
 	@set -e; for spec in $(SPECS); do for config in "$$spec"/*-*.cfg; do [ -e "$$config" ] || continue; \
 		name="$$(basename "$$config" .cfg)"; model="$${name%%-*}"; \
 		expected="$$(sed -n '1s/^\\\* violates //p' "$$config")"; \
 		[ -n "$$expected" ] || { echo "$$config: the first line must be '\* violates INVARIANT'." >&2; exit 1; }; \
 		mkdir -p "target/tlc-tmp-$$name"; \
-		if java -Djava.io.tmpdir="$(CURDIR)/target/tlc-tmp-$$name" -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
+		if java -Djava.io.tmpdir="$(CURDIR)/target/tlc-tmp-$$name" -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 1 -metadir "target/tlc-$$name" -config "$$name.cfg" "$(CURDIR)/$$spec/$$model.tla" 2>&1 | grep -q "Invariant $$expected is violated"; \
 		then echo "$$name: $$expected is violated, as its broken variant requires."; \
 		else echo "$$config: TLC did not report $$expected violated; the invariant no longer rejects this variant." >&2; exit 1; fi; \
 	done; done
