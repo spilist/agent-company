@@ -1,11 +1,12 @@
-A worker session is one agent CLI started by hand for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
+A worker session is one agent CLI started for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
 
 The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice and its later steps, [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 
 ## What an operator needs
 
 `start` claims its slot in the checkout of the repository its task belongs to, the task's own `repository`, else its goal's, else `ac`, as the starting machine's `~/.config/agent-company/repositories.json` maps it, so the directory it runs in does not matter; a machine that does not map the repository refuses before it claims anything and names the file.
-When AGENT is omitted, `start` reads the machine's `~/.config/agent-company/worker-agents.json` (or `AC_WORKER_AGENTS`) and the local overlord's `/api/quotas`. The configuration is a JSON array, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true},{"agent":"claude","account":"claude:ACCOUNT_ID","enabled":false},{"agent":"opencode","account":"opencode:ACCOUNT_ID","enabled":false}]`. Replace the example account IDs with the actual IDs in that endpoint. Each entry declares the account already logged into that CLI on this machine; it does not switch accounts. Codex and Claude account identifiers are checked against their local login configuration at selection and again before launch; the starter's HOME and CLI configuration directory are carried to the worker. Muse and OpenCode have no verifiable account identity in the quota feed and are not yet selected automatically. A disabled entry is skipped on the next start. A local SQLite cursor in STORE serializes selection across concurrent starts using that store. A missing, stale, errored or exhausted quota is not treated as available; when no enabled CLI has a known positive quota, start refuses before claiming a slot. An explicit AGENT retains the existing manual behavior.
+With AGENT omitted, the seat loop, resume and hand starts use [automatic rotation](#automatic-rotation).
+Naming AGENT explicitly bypasses rotation and its quota checks.
 A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own files and branches are not changed and only Git's record of its worktrees grows.
 `start` writes its files into `.worker` inside the slot's tree, a folder that ignores itself, so nothing outside the checkout is added to an agent: the prompt, the start record with task, agent, request id and the pane's facts, and the marks `entered`, `agent`, `status` and `exit`.
 The worker's credential is `credentials/NAME.key` in the workspace store, because the controller authenticates a session by reading that file; the prompt names that path and no other path in the store, and a worker running as the same user can still read the store.
@@ -15,6 +16,51 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
+
+## Automatic rotation
+
+Install and sign in to the CLIs the machine should use, put them on the workspace service's PATH and make sure Overlord can observe their sessions.
+On a new machine ac needs no per-CLI configuration.
+Use the company settings seat switch to turn on pickup and its **Skip CLIs** field to exclude names.
+The skip list applies to every unnamed selection.
+Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
+The [Muse](#muse-observation-installation) and [OpenCode](#opencode-observation-installation) observers are separate Overlord extensions.
+They require Linux, and a missing, disabled or incomplete observer excludes its worker.
+
+| Worker | Login and usage required for rotation |
+|---|---|
+| codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account |
+| claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
+| muse | Default local profile and both allowance windows from `muse usage --json` |
+| opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` passed on automatic starts |
+| agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
+
+A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
+An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
+Use the exact quota ID from Overlord.
+A missing explicit file or invalid configuration stops automatic starts.
+Remove the optional file and override to return to discovery.
+
+Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
+The worker uses the starter's executable, PATH, HOME and relevant provider directory.
+It rechecks the login before spawning and records a refusal in `status` if it changed.
+Only a unique, matching observation with positive remaining usage in every window qualifies.
+Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude affected accounts.
+An expired reset time needs a new observation.
+When none qualifies, no slot is claimed and the seat loop retries with its existing backoff.
+
+On the enabled loop the seat timer also touches Overlord every five minutes while idle.
+Its demand-driven collector normally refreshes every ten minutes and checks earlier near a reset.
+Muse has no account identifier in its usage response, so ac probes under the worker HOME and PATH, checks the profile fingerprint around the probe and ignores shared `muse:local` readings.
+The controller retains one Muse sample or failure for five minutes, invalidated by a different profile fingerprint.
+The probe has a five-second timeout and a 64 KiB output limit.
+A separate hand-start process does its own check.
+An outage of the quota feed still permits independently observed Muse when the observer is available.
+
+The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, observation kind, profile and JSON pointer, quota provider, arguments and exit input.
+Add a row for another CLI whose login file and quota follow these conventions.
+A new usage protocol or session observer requires its own adapter.
+Worker launch support alone does not implement transcript import or folder trust editing.
 
 ## Whose authority
 
@@ -63,7 +109,10 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 ## Decided
 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
-So the start passes `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, or `opencode --auto --prompt "Read the file PROMPT and do what it says."` in the slot tree, and the guard that went away is the Codex sandbox: a Codex worker could write only inside its slot directory and the Git directories a commit needs, and now can write wherever the user can; Claude Code no longer denies what settings do not allow. A worker ends with `/exit` for Muse, `exit` for OpenCode, and `/exit` for Codex and Claude Code.
+The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
+These workers have the access of the local user.
+To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
+The agy and OpenCode launch arguments have only been exercised with stand-in executables here.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
 ## Decided (seat loop)
@@ -81,4 +130,4 @@ After reviewing the extension and adapter, install the repository's `extensions/
 ## OpenCode observation installation
 
 After reviewing the extension and adapter, install the repository's `extensions/opencode` with `overlord ext add /path/to/agent-company/extensions/opencode`, run `overlord ext check opencode`, and enable it with `overlord ext enable opencode`. Reload the daemon's extensions through `POST /api/ext/reload` or restart that daemon, then verify that `/api/capabilities` lists the enabled `opencode` agent with no missing requirements. `ac worker start` refuses OpenCode before claiming a slot when that capability is absent. The extension needs Linux `/proc`, Python 3, tmux and Python's `sqlite3`, and observes OpenCode 2.x's session database. Installation affects the selected overlord configuration; test with a separate `OVERLORD_CONFIG_DIR`, `OVERLORD_SOCK` and tmux server first. What it reads: the session database path resolves as `$OPENCODE_DB` else `$XDG_DATA_HOME/opencode/opencode.db`, else the first `opencode-*.db` in that folder; the session row is the top-level unarchived row whose `directory` is the pane's working directory, and it is exact only when an OpenCode process runs in the pane tree and exactly one row claims that directory. On the 2.x `session_v2` table, busy and idle come from `time_busy` and `time_idle` with OpenCode's own rule (a session runs while `time_busy` is after `time_idle`), idle also reports `task.finished_at`, and `pending_questions` is always 0. On the 1.x `session` table, which carries no busy or idle columns, the extension reports nothing, so such a session never registers.
-What is not verified on any real OpenCode binary here, and what main must confirm on mc after the extension is connected: the process name the pane tree shows (`opencode` on `/proc`, or a runtime name); the channel database filename and whether the database and the pane directory match string for string; that `--auto` starts the TUI with no permission question and that no folder trust dialog appears (the pass reports an undetected dialog as `Unseen` forever, since no trust signal is wired); that the exit text `exit` leaves the TUI; and that the reported session id is the one `opencode export` names for the same slot. Automatic rotation still never picks OpenCode, since its account cannot be verified against the quota feed; start it by name. No OpenCode exists on this machine, so the process test uses a fake `opencode` in the same argv shape and the unit tests build fake `session_v2`, `session` and missing databases; the real binary check above remains main's.
+What is not verified on any real OpenCode binary here, and what main must confirm on mc after the extension is connected: the process name the pane tree shows (`opencode` on `/proc`, or a runtime name); the channel database filename and whether the database and the pane directory match string for string; that `--auto` starts the TUI with no permission question and that no folder trust dialog appears (the pass reports an undetected dialog as `Unseen` forever, since no trust signal is wired); that the exit text `exit` leaves the TUI; and that the reported session id is the one `opencode export` names for the same slot. Only the Go login above is covered by rotation. Other OpenCode providers require a named start. No OpenCode exists on this machine, so the process test uses a fake `opencode` in the same argv shape and the unit tests build fake `session_v2`, `session` and missing databases; the real binary check above remains main's.
