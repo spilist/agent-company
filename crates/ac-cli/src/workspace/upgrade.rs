@@ -200,13 +200,19 @@ pub fn run(args: &[&str]) -> Result<()> {
     for line in &lines {
         println!("{line}");
     }
-    let verdict_tmp = store.join("extension-sync.json.new");
-    match fs::write(
-        &verdict_tmp,
-        serde_json::to_string(&verdict).unwrap_or_default(),
-    )
-    .and_then(|_| fs::rename(&verdict_tmp, store.join("extension-sync.json")))
-    {
+    let verdict_result = tempfile::NamedTempFile::new_in(store).and_then(|mut tmp| {
+        std::io::Write::write_all(
+            &mut tmp,
+            serde_json::to_string(&verdict)
+                .unwrap_or_default()
+                .as_bytes(),
+        )?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(store.join("extension-sync.json"))
+            .map_err(|error| error.error)
+            .map(|_| ())
+    });
+    match verdict_result {
         Ok(()) => {}
         Err(error) => println!("SKIPPED extension verdict: {error}."),
     }

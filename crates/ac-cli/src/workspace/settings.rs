@@ -28,7 +28,7 @@ overlord and other machines it prints the apply text.
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
 inputs and compares the inputs with `tailscale status --json` and the loopback
-overlord's peer list when they answer, and compares the installed overlord Muse extension with the AC_REPOSITORY at the installed revision when set.";
+overlord's peer list when they answer, and compares the installed overlord Muse extension with the AC_REPOSITORY at the installed revision when set. It prints MISMATCH or UNVERIFIED per file, with the fix.";
 
 /// One input field: (key in the file, flag, prompt). One row per field.
 const FIELDS: &[(&str, &str, &str)] = &[

@@ -142,7 +142,14 @@ fn risky_spawns_are_sandboxed_or_named() {
                     .match_indices("\"workspace\"")
                     .any(|(at, _)| block[at..(at + 48).min(block.len())].contains(needle))
             };
-            let needs: &[&str] = if risky("\"upgrade\"") || risky("\"init\"") {
+            let needs: &[&str] = if risky("\"upgrade\"") {
+                &[
+                    ".env(\"HOME\"",
+                    ".env(\"OVERLORD_CONFIG_DIR\"",
+                    ".env(\"PATH\"",
+                    ".env(\"AC_SYSTEMCTL\"",
+                ]
+            } else if risky("\"init\"") {
                 &[
                     ".env(\"HOME\"",
                     ".env(\"OVERLORD_CONFIG_DIR\"",
