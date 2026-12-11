@@ -160,13 +160,30 @@ theorem unrelated_work_is_not_concerned (names : List String) (journal : List Wo
     · exact (apart work recorded same).2 h
 
 /-- How a question reads to the one looking at it. -/
-inductive Asking where | answered | superseded | mending | stale | waiting | yours deriving Repr, DecidableEq
+inductive Asking where
+  | answered | superseded | mending | stale | waiting | yours
+  deriving Repr, DecidableEq
+
 def asking (answered superseded current mending mine : Bool) : Asking :=
-  if answered then .answered else if superseded then .superseded else if mending then .mending else if !current then .stale else if !mine then .waiting else .yours
-theorem only_the_respondent_of_a_current_open_question_is_asked (answered superseded current mending mine : Bool) :
-    asking answered superseded current mending mine = .yours ↔ (answered = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true) := by cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> decide
-theorem an_answered_or_superseded_question_never_reads_as_mending (answered superseded current mending mine : Bool) (done : answered = true ∨ superseded = true) :
-    asking answered superseded current mending mine = .mending ↔ answered = false ∧ superseded = false ∧ mending = true := by cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> simp [asking] at done ⊢ <;> try decide
+  if answered then .answered
+  else if superseded then .superseded
+  else if mending then .mending
+  else if !current then .stale
+  else if !mine then .waiting
+  else .yours
+
+theorem only_the_respondent_of_a_current_open_question_is_asked
+    (answered superseded current mending mine : Bool) :
+    asking answered superseded current mending mine = .yours ↔
+      (answered = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true) := by
+  cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> decide
+
+theorem an_answered_or_superseded_question_never_reads_as_mending
+    (answered superseded current mending mine : Bool) (done : answered = true ∨ superseded = true) :
+    asking answered superseded current mending mine = .mending ↔
+      answered = false ∧ superseded = false ∧ mending = true := by
+  cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;>
+    simp [asking] at done ⊢ <;> try decide
 
 /-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
 whose work, if it has any, was not cancelled. -/
@@ -411,7 +428,7 @@ def Status.name : Status → String
 phase is not read as an answer to the message. -/
 def Status.label (spoken : Bool) : Status → String
   | .yourDecision => "Your decision" | .yourAssessment => "Your assessment"
-  | .questionStale => "Question needs updating" | .newInput => "New input to consider"
+  | .questionStale => "Question must be asked again" | .newInput => "New input to consider"
   | .knowledgeStale => "Knowledge needs review" | .needsOwner => "Needs an owner"
   | .yourAttention => "Your attention" | .commanderAttention => "Commander attention"
   | .mainToResolve => "Main to resolve" | .awaiting => "Awaiting a response"

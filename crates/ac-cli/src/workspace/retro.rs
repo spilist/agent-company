@@ -1,7 +1,7 @@
 use super::{
     Result,
     board::generated::retro_due,
-    conversation, operations, push,
+    operations, push,
     types::{Command, Request, Target},
 };
 use crate::journal::types::Task;
@@ -455,7 +455,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(&tx, &thread, None)?;
-    let prior = conversation::open_retro_question(&tx)?;
+    let prior = crate::workspace::retro_questions::open_retro_question(&tx)?;
     let push_before = push::outbox::start(
         &tx,
         root,
@@ -467,11 +467,13 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             respondent: "commander".into(),
             affects: vec![],
             supersedes: prior.clone(),
+            grounds: None,
+            images: None,
         },
     );
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
     post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
-    conversation::ask_retro(
+    crate::workspace::retro_questions::ask_retro(
         &tx,
         &format!("{id}-goals"),
         &thread,

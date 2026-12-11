@@ -27,7 +27,6 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the github tailnet now?', { exact: true })).toBeVisible();
     const card = pane.locator(`[data-decision-target="${question}"]`);
-    await card.getByRole('button', { name: 'Read grounds large', exact: true }).tap();
     await expect(card.locator('.grounds-html').getByText('Tailnet', { exact: true })).toBeVisible();
     await expect(card.locator('.grounds-html table')).toBeVisible();
     expect(await card.locator('.grounds-html').evaluate(el => el.innerHTML)).not.toContain('<script');
@@ -41,18 +40,20 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const answerId = answered.questions.find(q => q.id === question)!.answer!;
     expect([answered.comments.find(c => c.id === answerId)!.body]).toEqual(['Move now\n\nAfter the init fix.']);
 
-    // A second question answered with the opinion alone closes the same card.
+    // An opinion sent alone stays in the conversation and the question stays open.
     const second = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Keep the old backup?', options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null });
     const secondId = (second as { key: string }).key;
     await page.goto(`${f.origin}${address}?decision=${secondId}`);
     const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
     await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
     await opinion.getByLabel('Your answer', { exact: true }).fill('Yes, keep it for a week.');
-    await opinion.getByRole('button', { name: 'Send answer ↗', exact: true }).tap();
-    await expect(opinion.getByText('Response recorded')).toBeVisible();
+    await opinion.getByRole('button', { name: 'Opinion only', exact: true }).tap();
     const kept = f.show();
-    const keptId = kept.questions.find(q => q.id === secondId)!.answer!;
-    expect(kept.comments.find(c => c.id === keptId)!.body).toBe('Yes, keep it for a week.');
+    const keptQuestion = kept.questions.find(q => q.id === secondId)!;
+    expect(keptQuestion.answer).toBeNull();
+    expect(keptQuestion.state).toBe('yours');
+    expect(kept.decisions.some(d => d.question === secondId)).toBe(true);
+    expect(kept.comments.some(c => c.thread === thread && c.body === 'Yes, keep it for a week.')).toBe(true);
 
     // A redo request shows as mending until the asker reposts.
     const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });

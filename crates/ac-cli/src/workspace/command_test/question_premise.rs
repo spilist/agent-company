@@ -228,7 +228,7 @@ fn stale_is_visible_to_commander_and_main_even_when_reported() {
     let commander = standing(&w.show());
     assert_eq!(
         commander,
-        json!({"state":"question_stale","label":"Question needs updating","needs_me":true,"also_needs_me":true})
+        json!({"state":"question_stale","label":"Question must be asked again","needs_me":true,"also_needs_me":true})
     );
     for actor in ["worker-a", "worker-b"] {
         let main_view = standing(&show_as(&w, actor));

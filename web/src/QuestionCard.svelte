@@ -17,7 +17,7 @@
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || (question.images?.length ?? 0) > 0; loaded = true; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
@@ -30,8 +30,9 @@
   }
   async function respondOpinionOnly() {
     const opinion = answer.trim();
-    if (!opinion) return;
-    await respond(opinion);
+    const sent = images.map(i => i.id);
+    if (!opinion && !sent.length) return;
+    if (await send({ operation: 'comment', thread: question.thread, body: opinion, images: sent.length ? sent : undefined })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
   }
   async function requestMend() {
     if (!mendReason.trim()) return;
@@ -51,32 +52,32 @@
   {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
-  {:else}
-    <p class="eyebrow">YOUR DECISION</p>
-    {#if question.grounds_html || (question.images?.length ?? 0)}
-      <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
-      {#if showGrounds}
-        <div class="grounds">
-          {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
-          {#each question.images ?? [] as id (id)}
-            {#await loadImage(id)}<span class="muted">…</span>{:then url}<img class="grounds-pic" src={url} alt="Decision grounds" />{:catch}<span class="muted">Image unavailable</span>{/await}
-          {/each}
-        </div>
-      {/if}
+  {/if}
+  {#if question.grounds_html || (question.images?.length ?? 0)}
+    <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
+    {#if showGrounds}
+      <div class="grounds">
+        {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
+        {#each question.images ?? [] as id (id)}
+          {#await loadImage(id)}<span class="muted">…</span>{:then url}<img class="grounds-pic" src={url} alt="Decision grounds" />{:catch}<span class="muted">Image unavailable</span>{/await}
+        {/each}
+      </div>
     {/if}
+  {/if}
+  {#if question.state === 'yours'}
+    <p class="eyebrow">YOUR DECISION</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
-    <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respondOpinionOnly(); }}>
-      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} placeholder="Your opinion (optional) — a choice button sends it with your choice" onpaste={paste}>
+    <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
+      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} placeholder="Your opinion (optional) — a choice sends it with your choice; alone a Send answer closes the question" onpaste={paste}>
         {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
+        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
       </AnswerInput>
     </form>
     {#if question.respondent === data.actor && !mendOpen}
       <div class="mend"><button type="button" disabled={disabled} onclick={() => mendOpen = true}>Redo this decision instead</button></div>
     {:else if mendOpen}
       <form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(); }}>
-        <label for="mend-{question.id}">Why should this be redone?</label>
         <AnswerInput bind:value={mendReason} label="Why should this be redone?" rows={2} />
         <div class="actions"><button type="submit" disabled={disabled || !mendReason.trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = false}>Cancel</button></div>
       </form>

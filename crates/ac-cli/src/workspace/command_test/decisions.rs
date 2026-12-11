@@ -406,7 +406,7 @@ fn stale_a_question_asked_of_another_is_hidden_from_the_commander() {
     let respondent = standing(&show_as(&w, "worker-b"));
     assert_eq!(
         respondent,
-        json!({"state":"question_stale","label":"Question needs updating","needs_me":true,"also_needs_me":true})
+        json!({"state":"question_stale","label":"Question must be asked again","needs_me":true,"also_needs_me":true})
     );
     let main_view = standing(&show_as(&w, "worker-a"));
     assert_eq!(main_view["state"], "question_stale");
@@ -446,89 +446,4 @@ fn decision_notification_goes_out_once_across_a_requirement_flip() {
         )
         .unwrap();
     assert_eq!(count, 1);
-}
-
-#[test]
-fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut ask = question(&w, &main, "commander");
-    ask["grounds"] = json!(
-        "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
-    );
-    ask["images"] = json!([]);
-    let posted = w.apply("grounded", "worker-a", ask)["result"].clone();
-    let shown = w.show();
-    let viewed = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap();
-    assert_eq!(
-        viewed["grounds"],
-        json!(
-            "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
-        )
-    );
-    let html = viewed["grounds_html"].as_str().unwrap();
-    assert!(
-        html.contains("<strong>Tailnet</strong>"),
-        "grounds keep formatting: {html}"
-    );
-    assert!(html.contains("<table"), "grounds keep tables: {html}");
-    assert!(!html.contains("<script"), "grounds drop scripts: {html}");
-    assert!(
-        !html.contains("javascript:"),
-        "grounds drop javascript hrefs: {html}"
-    );
-
-    // An unknown grounds picture is refused before any comment is left behind.
-    let mut bad = question(&w, &main, "commander");
-    bad["images"] = json!(["no-such-image"]);
-    w.reject("bad-grounds", "worker-a", bad);
-    assert_eq!(
-        w.show()["comments"].as_array().unwrap().len(),
-        2,
-        "refused grounds left no comment"
-    );
-
-    // The respondent may ask for a redo; the question then reads as mending and answers are held.
-    w.apply("mend", "commander", json!({"operation":"request_mend","thread":main,"question":"grounded","reason":"Wording is unclear."}));
-    let mending = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap()
-        .clone();
-    assert_eq!(mending["state"], json!("mending"));
-    assert_eq!(
-        decisions(&w),
-        json!([]),
-        "a mending question leaves the decisions list"
-    );
-    w.reject("answer-after-mend", "commander", json!({"operation":"answer","thread":main,"question":"grounded","basis":posted["response_basis"],"body":"Installation"}));
-
-    // The asker redoes it; the old question reads superseded and the redo is answerable.
-    let mut redo = question(&w, &main, "commander");
-    redo["supersedes"] = json!("grounded");
-    let redone = w.apply("redo", "worker-a", redo)["result"].clone();
-    let past = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap()
-        .clone();
-    assert_eq!(past["state"], json!("superseded"));
-    w.apply("answer-redo", "commander", json!({"operation":"answer","thread":main,"question":"redo","basis":redone["response_basis"],"body":"Installation"}));
-
-    // A redo request names one question in its own thread; another thread's question is refused.
-    let other = w.apply("other-discuss", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Another matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    let wrong = w.command("mend-wrong-thread", "commander", json!({"operation":"request_mend","thread":other,"question":"redo","reason":"Wrong thread."})).output().unwrap();
-    assert!(
-        !wrong.status.success(),
-        "mend names one question in its own thread"
-    );
 }

@@ -32,21 +32,25 @@ fn raised_for(db: &Connection, proposal: &Proposal, threads: &[Thread]) -> Resul
     Ok(out)
 }
 
-fn render(content: &str) -> Result<String> {
-    let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
+pub fn markdown(body: &str) -> String {
     let parser = pulldown_cmark::Parser::new_ext(
         body,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
     );
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, parser);
-    Ok(ammonia::Builder::default()
+    ammonia::Builder::default()
         .rm_tags(&["img"])
         .url_relative(ammonia::UrlRelative::Deny)
         .url_schemes(HashSet::from(["http", "https"]))
         .link_rel(Some("noopener noreferrer"))
         .clean(&html)
-        .to_string())
+        .to_string()
+}
+
+fn render(content: &str) -> Result<String> {
+    let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
+    Ok(markdown(body))
 }
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {

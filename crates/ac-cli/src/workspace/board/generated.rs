@@ -452,7 +452,7 @@ pub fn status_label(spoken: bool, x: Status) -> String {
     match x {
         Status::YourDecision => "Your decision".to_owned(),
         Status::YourAssessment => "Your assessment".to_owned(),
-        Status::QuestionStale => "Question needs updating".to_owned(),
+        Status::QuestionStale => "Question must be asked again".to_owned(),
         Status::NewInput => "New input to consider".to_owned(),
         Status::KnowledgeStale => "Knowledge needs review".to_owned(),
         Status::NeedsOwner => "Needs an owner".to_owned(),

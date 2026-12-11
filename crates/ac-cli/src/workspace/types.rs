@@ -160,13 +160,10 @@ pub struct Question {
     pub affects: Vec<Target>,
     pub supersedes: Option<String>,
     pub recorded_at: String,
-    /// The question's grounds in Markdown, rendered with the safe subset and never raw HTML.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds: String,
-    /// The grounds pictures, as preserved image ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
-    /// Whether the respondent asked the commander to redo this question.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mending: bool,
 }
@@ -178,9 +175,9 @@ pub struct QuestionView {
     pub answer: Option<String>,
     pub superseded_by: Option<String>,
     pub current: bool,
-    /// How the question reads to the one looking at it.
     pub state: super::board::generated::Asking,
-    /// The question's grounds in safe HTML, empty when there are no grounds.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body_html: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
 }

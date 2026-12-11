@@ -142,5 +142,8 @@ fn ask_validation_errors_carry_no_retry_hint() {
     let out = ask(&w, "no-such-thread", "worker-a", None, &["Q?"]);
     assert!(!out.status.success());
     assert!(!String::from_utf8_lossy(&out.stderr).contains("AC_REPLY_KEY"));
+    let out = ask(&w, &thread, "worker-a", None, &["Q?", "--option"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--option requires a value"));
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
 }

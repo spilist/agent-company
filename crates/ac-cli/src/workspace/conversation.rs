@@ -2,31 +2,9 @@ use super::{Result, authority, generated::Facts, operations, threads, types::*, 
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
-/// The question's grounds in Markdown, rendered to the same safe subset as a wiki
-/// conclusion (tables and strikethrough only). Raw HTML, scripts and frames never reach
-/// this page, which holds the commander's credential.
-fn render_grounds(text: &str) -> String {
-    if text.trim().is_empty() {
-        return String::new();
-    }
-    let parser = pulldown_cmark::Parser::new_ext(
-        text,
-        pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
-    );
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, parser);
-    ammonia::Builder::default()
-        .rm_tags(&["img"])
-        .url_relative(ammonia::UrlRelative::Deny)
-        .url_schemes(HashSet::from(["http", "https"]))
-        .link_rel(Some("noopener noreferrer"))
-        .clean(&html)
-        .to_string()
-}
-
-fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
+pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
     let q: Question = journal::store::load(
         db,
         "SELECT document FROM workspace_questions WHERE id=?1",
@@ -58,7 +36,8 @@ fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionV
             q.mending,
             viewer == Some(q.respondent.as_str()),
         ),
-        grounds_html: render_grounds(&q.grounds),
+        body_html: wiki::markdown(&q.body).replace("<a href=", "<a target=\"_blank\" href="),
+        grounds_html: wiki::markdown(&q.grounds).replace("<a href=", "<a target=\"_blank\" href="),
         question: q,
         answer,
         superseded_by,
@@ -222,6 +201,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
+            let grounds_text = grounds.clone().unwrap_or_default();
+            let image_ids = images.clone().unwrap_or_default();
+            if grounds_text.len() > 65536 {
+                return Err("Question grounds must contain at most 65536 bytes".into());
+            }
+            super::images::content(db, &image_ids)?;
             // An open question with the same thread, text, respondent and options is one decision.
             if supersedes.is_none() {
                 let mut stmt = db.prepare(
@@ -247,12 +232,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     }
                 }
             }
-            let grounds_text = grounds.clone().unwrap_or_default();
-            let image_ids = images.clone().unwrap_or_default();
-            if grounds_text.len() > 65536 {
-                return Err("Question grounds must contain at most 65536 bytes".into());
-            }
-            super::images::content(db, &image_ids)?;
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {
                 id: request.key.clone(),
@@ -281,6 +260,18 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             images,
             ..
         } => {
+            if let crate::workspace::types::Target::Task { id } =
+                threads::target(db, thread)?
+            {
+                let task: crate::journal::types::Task = journal::store::load(
+                    db,
+                    "SELECT document FROM tasks WHERE id=?1",
+                    &id,
+                )?;
+                if task.state.phase == crate::journal::generated::Phase::Cancelled {
+                    return Err("This question's work was cancelled".into());
+                }
+            }
             operations::append_with_images(
                 db,
                 request,
@@ -466,7 +457,7 @@ fn require_destination(
     Ok(())
 }
 
-fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
+pub(super) fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
     let mut identities = std::collections::BTreeSet::new();
     for target in links {
         threads::validate_target(db, target)?;
@@ -474,64 +465,5 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
             return Err("Related responsibilities must have distinct stable identities".into());
         }
     }
-    Ok(())
-}
-
-/// The latest unanswered, unsuperseded, current retro decision, if any.
-pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
-    let mut stmt = db.prepare("SELECT id FROM workspace_questions ORDER BY sequence")?;
-    let ids: Vec<String> = stmt
-        .query_map([], |r| r.get::<_, String>(0))?
-        .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
-        .collect::<Result<Vec<_>>>()?;
-    let mut latest = None;
-    for id in ids {
-        let view = question(db, &id, None)?;
-        if view.current && view.question.actor == "controller" {
-            latest = Some(id);
-        }
-    }
-    Ok(latest)
-}
-
-/// Retro insertion owned by retro::tick (actor `controller`, retro- keys, no manage guard).
-/// Callers pass the open retro question from open_retro_question; supersedes may cross retro threads.
-pub fn ask_retro(
-    db: &Connection,
-    key: &str,
-    thread: &str,
-    body: &str,
-    supersedes: Option<&str>,
-    at: &str,
-) -> Result<()> {
-    use operations::nonblank;
-    nonblank(body, "Question")?;
-    operations::validate_consumer(db, "commander")?;
-    validate_links(db, &[])?;
-    if let Some(id) = supersedes {
-        let old = question(db, id, None)?;
-        if old.superseded_by.is_some() {
-            return Err("Replace only an unsuperseded question in this conversation".into());
-        }
-    }
-    let basis = threads::basis(db, thread)?;
-    let q = Question {
-        id: key.into(),
-        thread: thread.into(),
-        actor: "controller".into(),
-        basis: basis.clone(),
-        response_basis: basis,
-        body: body.into(),
-        options: vec![],
-        respondent: "commander".into(),
-        affects: vec![],
-        supersedes: supersedes.map(str::to_string),
-        recorded_at: at.into(),
-    };
-    let doc = serde_json::to_value(&q)?;
-    db.execute(
-        "INSERT OR IGNORE INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
-        params![q.id, q.thread, q.supersedes, doc.to_string()],
-    )?;
     Ok(())
 }

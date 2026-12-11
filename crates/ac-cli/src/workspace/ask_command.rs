@@ -1,9 +1,90 @@
 use super::*;
 use std::path::Path;
 
-pub fn run(thread: &str, body: &str, options: &[String]) -> Result<()> {
+fn upload(endpoint: &str, credential: &Path, path: &str) -> Result<String> {
+    let bytes = std::fs::read(path)?;
+    let (agent, url, key) = client::connection(endpoint, credential, "images", 30)?;
+    let mut response = agent
+        .post(&url)
+        .header("authorization", &key)
+        .send(&bytes[..])?;
+    let value: serde_json::Value = response.body_mut().read_json()?;
+    if !response.status().is_success() {
+        return Err("Image upload was refused".into());
+    }
+    value["id"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Image upload returned no digest".into())
+}
+
+fn ask_view(
+    endpoint: &str,
+    credential: &Path,
+    thread: &str,
+) -> Result<(serde_json::Value, Option<String>)> {
+    let view = client::call(endpoint, credential, "state", None)?;
+    let basis = view["threads"]
+        .as_array()
+        .and_then(|threads| {
+            threads
+                .iter()
+                .find(|t| t["id"] == thread)
+                .map(|t| t["basis"].clone())
+        })
+        .ok_or_else(|| -> Box<dyn std::error::Error> {
+            format!("Conversation {thread} not found").into()
+        })?;
+    let supersede = view["questions"]
+        .as_array()
+        .and_then(|questions| {
+            questions
+                .iter()
+                .find(|q| {
+                    q["thread"] == thread
+                        && q["answer"].is_null()
+                        && q["superseded_by"].is_null()
+                        && matches!(q["state"].as_str(), Some("stale") | Some("mending"))
+                })
+                .and_then(|q| q["id"].as_str().map(str::to_string))
+        });
+    Ok((basis, supersede))
+}
+
+fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> bool {
+    let Ok(view) = client::call(endpoint, credential, "state", None) else {
+        return false;
+    };
+    view["questions"]
+        .as_array()
+        .is_some_and(|questions| {
+            questions
+                .iter()
+                .find(|q| q["id"] == id)
+                .is_some_and(|q| q["thread"] == thread && q["state"] == "stale")
+        })
+}
+
+pub fn run(
+    thread: &str,
+    body: &str,
+    options: &[String],
+    grounds: Option<&str>,
+    images: &[String],
+    image_files: &[String],
+) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
+    let mut image_ids: Vec<String> = Vec::new();
+    for id in images {
+        image_ids.push(id.clone());
+    }
+    for path in image_files {
+        image_ids.push(upload(&endpoint, Path::new(&credential), path)?);
+    }
+    if image_ids.len() > 8 {
+        return Err("Keep a question to at most eight images".into());
+    }
     let key = match std::env::var("AC_REPLY_KEY") {
         Ok(key) => key,
         Err(std::env::VarError::NotPresent) => {
@@ -17,21 +98,15 @@ pub fn run(thread: &str, body: &str, options: &[String]) -> Result<()> {
         Err(error) => return Err(error.into()),
     };
     crate::journal::store::validate_key(&key)?;
-    let ask_basis = || -> Result<serde_json::Value> {
-        let view = client::call(&endpoint, Path::new(&credential), "state", None)?;
-        view["threads"]
-            .as_array()
-            .and_then(|threads| {
-                threads
-                    .iter()
-                    .find(|t| t["id"] == *thread)
-                    .map(|t| t["basis"].clone())
-            })
-            .ok_or_else(|| format!("Conversation {thread} not found").into())
-    };
-    let sent_basis = ask_basis()?;
-    let send = |basis: serde_json::Value| {
-        let command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":null});
+    let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let send = |basis: serde_json::Value, supersedes: &Option<String>| {
+        let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":supersedes});
+        if let Some(grounds) = grounds {
+            command["grounds"] = serde_json::json!(grounds);
+        }
+        if !image_ids.is_empty() {
+            command["images"] = serde_json::json!(image_ids);
+        }
         let request = serde_json::json!({"key": key, "command": command});
         client::json_call(
             &endpoint,
@@ -42,27 +117,24 @@ pub fn run(thread: &str, body: &str, options: &[String]) -> Result<()> {
     };
     let hint = |error: Box<dyn std::error::Error>| -> Box<dyn std::error::Error> {
         let text = error.to_string();
-        if text.contains("already identifies different input")
-            || text.contains("Commit outcome unknown")
-            || text.contains("directory sync failed")
-        {
+        if text.contains("uncertain") || text.contains("unknown outcome") {
             format!("{text}; retry the same thread and text with AC_REPLY_KEY={key}").into()
         } else {
             text.into()
         }
     };
-    let receipt = match send(sent_basis.clone()) {
+    let receipt = match send(sent_basis.clone(), &sent_supersede) {
         Ok(receipt) => receipt,
         Err(error)
             if error
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let current_basis = ask_basis()?;
-            if sent_basis == current_basis {
+            let (current_basis, current_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+            if sent_basis == current_basis && sent_supersede == current_supersede {
                 return Err(hint(error));
             }
-            send(current_basis).map_err(hint)?
+            send(current_basis, &current_supersede).map_err(hint)?
         }
         Err(error) => return Err(hint(error)),
     };
@@ -72,5 +144,17 @@ pub fn run(thread: &str, body: &str, options: &[String]) -> Result<()> {
         serde_json::to_string_pretty(&receipt)?
     )
     .map_err(|e| format!("{e}; retry the same thread and text with AC_REPLY_KEY={key}"))?;
+    let landed = receipt["id"]
+        .as_str()
+        .or_else(|| receipt["result"]["object"]["id"].as_str())
+        .or_else(|| receipt["result"]["id"].as_str())
+        .map(str::to_string);
+    if let Some(id) = landed {
+        if question_stale(&endpoint, Path::new(&credential), thread, &id) {
+            eprintln!(
+                "The retried question {id} is stale; ask again without AC_REPLY_KEY to supersede it."
+            );
+        }
+    }
     Ok(())
 }

@@ -51,6 +51,7 @@ mod readings;
 mod reply_config;
 mod repositories;
 mod retro;
+mod retro_questions;
 mod schedule;
 mod server;
 mod settings;
@@ -112,7 +113,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace reply THREAD TEXT
-       ac workspace ask THREAD TEXT [--option TEXT]...
+       ac workspace ask THREAD TEXT [--option TEXT]... [--grounds TEXT] [--image DIGEST]... [--image-file FILE]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
@@ -134,6 +135,7 @@ ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
+--grounds attaches Markdown grounds and --image or --image-file attaches already uploaded or local images; asking again supersedes the thread's stale or redone question.
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
@@ -252,18 +254,30 @@ pub fn run(args: &[String]) -> Result<()> {
             let thread_str = *thread;
             let body_str = *body;
             let mut options: Vec<String> = Vec::new();
+            let mut images: Vec<String> = Vec::new();
+            let mut image_files: Vec<String> = Vec::new();
+            let mut grounds: Option<String> = None;
             let mut i = 0;
             while i < tail.len() {
-                if tail[i] != "--option" || i + 1 >= tail.len() {
+                if tail[i] != "--option" && tail[i] != "--grounds" && tail[i] != "--image" && tail[i] != "--image-file" {
                     return Err(format!("Unknown ask argument: {}", tail[i]).into());
                 }
-                options.push(tail[i + 1].to_string());
+                if i + 1 >= tail.len() {
+                    return Err(format!("{} requires a value", tail[i]).into());
+                }
+                match tail[i] {
+                    "--option" => options.push(tail[i + 1].to_string()),
+                    "--grounds" => grounds = Some(tail[i + 1].to_string()),
+                    "--image" => images.push(tail[i + 1].to_string()),
+                    "--image-file" => image_files.push(tail[i + 1].to_string()),
+                    _ => unreachable!(),
+                }
                 i += 2;
             }
             if options.len() > 8 {
                 return Err("Keep a question to at most eight alternatives; written answers are always available".into());
             }
-            ask_command::run(thread_str, body_str, &options)?;
+            ask_command::run(thread_str, body_str, &options, grounds.as_deref(), &images, &image_files)?;
         }
         ["ask", ..] => {
             return Err(HELP.into());

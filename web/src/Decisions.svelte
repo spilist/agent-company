@@ -23,6 +23,7 @@
   }
   function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
   let opinions = $state<Record<string, string | undefined>>({});
+  let bodies = $state<Record<string, boolean>>({});
   function opinionOf(question: Question) { return opinions[question.id] ?? localStorage.getItem(`ac.answer.${question.id}`) ?? ''; }
   function writeOpinion(question: Question, value: string) { opinions = { ...opinions, [question.id]: value }; localStorage.setItem(`ac.answer.${question.id}`, value); }
   async function choose(question: Question, option: string, place: number) {
@@ -37,9 +38,9 @@
     changed = null;
     const opinion = opinionOf(question).trim();
     if (!opinion) return;
-    const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: opinion });
+    const sent = await send({ operation: 'comment', thread: question.thread, body: opinion });
     if (sent) writeOpinion(question, '');
-    if (!sent && !data.decisions?.some(d => d.question === question.id)) changed = { thread: question.thread, place };
+    if (!sent) changed = { thread: question.thread, place };
   }
 </script>
 
@@ -54,11 +55,12 @@
     {@const post = addressOf(data, root, placeOf(data, thread), thread.id)}
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
-      <p class="prose ask">{question.body}</p>
+      {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
+      {#if question.body_html}<button type="button" class="body-toggle" aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
       {#if question.grounds_html || (question.images?.length ?? 0)}<p class="grounds-note">This decision has grounds: read them in the conversation before you answer.</p>{/if}
-      <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice." value={opinionOf(question)} oninput={e => writeOpinion(question, (e.target as HTMLTextAreaElement).value)} rows={2} {disabled}></textarea>
+      <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice; alone it stays in the conversation." value={opinionOf(question)} oninput={e => writeOpinion(question, (e.target as HTMLTextAreaElement).value)} rows={2} {disabled}></textarea>
       <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}<button class="opinion-only" disabled={disabled || !opinionOf(question).trim()} onclick={() => void opinionOnly(question, place)}>Opinion only</button></div>
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => open(thread.id))}>{question.grounds_html || (question.images?.length ?? 0) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>{question.grounds_html || (question.images?.length ?? 0) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}
@@ -86,13 +88,17 @@
   .none { color: var(--dim); }
   .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
+  .body-html { font-size: var(--fs-read); color: var(--fg); overflow-wrap: anywhere; }
+  .body-html.clamped { max-height: 4.5em; overflow: hidden; }
+  .body-html :global(p) { margin: 8px 0; }
+  .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .body-toggle { font-size: var(--fs-ui); padding: 4px 10px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
   .grounds-note { margin: 0; font-size: var(--fs-ui); color: var(--dim); }
   .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
   .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }
-  .facts { display: block; margin: 0; font-size: var(--fs-ui); color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
-  .facts > * { display: inline; white-space: nowrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
   .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
