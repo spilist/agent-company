@@ -22,9 +22,21 @@
     return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
   }
   function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
+  let opinions = $state<Record<string, string>>({});
   async function choose(question: Question, option: string, place: number) {
     changed = null;
-    const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: option });
+    const opinion = (opinions[question.id] ?? '').trim();
+    const body = opinion ? `${option}\n\n${opinion}` : option;
+    const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body });
+    if (sent) opinions = { ...opinions, [question.id]: '' };
+    if (!sent && !data.decisions?.some(d => d.question === question.id)) changed = { thread: question.thread, place };
+  }
+  async function opinionOnly(question: Question, place: number) {
+    changed = null;
+    const opinion = (opinions[question.id] ?? '').trim();
+    if (!opinion) return;
+    const sent = await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: opinion });
+    if (sent) opinions = { ...opinions, [question.id]: '' };
     if (!sent && !data.decisions?.some(d => d.question === question.id)) changed = { thread: question.thread, place };
   }
 </script>
@@ -41,8 +53,10 @@
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       <p class="prose ask">{question.body}</p>
-      <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}</div>
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={post} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)} ↗</a></p>
+      {#if question.grounds_html || (question.images?.length ?? 0)}<p class="grounds-note">This decision has grounds: read them in the conversation before you answer.</p>{/if}
+      <textarea class="opinion" aria-label="Your opinion (optional)" placeholder="Your opinion (optional). A choice sends it with your choice." value={opinions[question.id] ?? ''} oninput={e => opinions = { ...opinions, [question.id]: (e.target as HTMLTextAreaElement).value }} rows={2} {disabled}></textarea>
+      <div class="options">{#each question.options as option}<button {disabled} onclick={() => void choose(question, option, place)}>{option}</button>{:else}<a class="answer" href={post} onclick={e => inside(e, () => open(thread.id))}>Answer in the conversation ↗</a>{/each}<button class="opinion-only" {disabled} onclick={() => void opinionOnly(question, place)}>Opinion only</button></div>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(question.recorded_at)}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread) || 'Read grounds large'} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}
@@ -70,6 +84,8 @@
   .none { color: var(--dim); }
   .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
+  .grounds-note { margin: 0; font-size: var(--fs-ui); color: var(--dim); }
+  .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
   .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }

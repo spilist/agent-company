@@ -1,0 +1,66 @@
+import { test, expect } from '@playwright/test';
+import { Fixture } from './workspace-fixture.ts';
+
+// The open tailnet decision (question-tailnet-move-20261211) at phone width:
+// grounds with formatting and a table, a choice sent with an opinion, an
+// opinion-only answer, and a redo request the commander sees as mending.
+test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone, and shows a redo as mending', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  try {
+    await f.start();
+    await f.connect(page);
+    const first = await f.say(page, 'Move the tailnet to the github account?');
+    await f.enroll(); await f.frame(first);
+    const source = f.show().comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Tailnet move', intent: 'Move the tailnet without losing the board.', source, reason: 'Interpret the original request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Move the tailnet', requirements: 'The commander judges the move.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const grounds = '**Tailnet** move.\n\n| Step | Who |\n|---|---|\n| relogin | commander |\n\n<script>alert(1)</script>';
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Move to the github tailnet now?', options: ['Move now', 'Move later'], respondent: 'commander', affects: [], supersedes: null, grounds, images: [] });
+    const question = (asked as { key: string }).key;
+
+    // Open the decision by its own address and read the grounds large.
+    const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
+    await page.goto(`${f.origin}${address}?decision=${question}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the github tailnet now?', { exact: true })).toBeVisible();
+    const card = pane.locator(`[data-decision-target="${question}"]`);
+    await card.getByRole('button', { name: 'Read grounds large', exact: true }).tap();
+    await expect(card.locator('.grounds-html').getByText('Tailnet', { exact: true })).toBeVisible();
+    await expect(card.locator('.grounds-html table')).toBeVisible();
+    expect(await card.locator('.grounds-html').evaluate(el => el.innerHTML)).not.toContain('<script');
+    await page.screenshot({ path: info.outputPath('decision-grounds-390x844.png') });
+
+    // A choice and an opinion travel together.
+    await card.getByLabel('Your answer', { exact: true }).fill('After the init fix.');
+    await card.getByRole('button', { name: 'Move now', exact: true }).tap();
+    await expect(card.getByText('Response recorded')).toBeVisible();
+    const answered = f.show();
+    const answerId = answered.questions.find(q => q.id === question)!.answer!;
+    expect([answered.comments.find(c => c.id === answerId)!.body]).toEqual(['Move now\n\nAfter the init fix.']);
+
+    // A second question answered with the opinion alone closes the same card.
+    const second = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Keep the old backup?', options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null });
+    const secondId = (second as { key: string }).key;
+    await page.goto(`${f.origin}${address}?decision=${secondId}`);
+    const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
+    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
+    await opinion.getByLabel('Your answer', { exact: true }).fill('Yes, keep it for a week.');
+    await opinion.getByRole('button', { name: 'Send answer ↗', exact: true }).tap();
+    await expect(opinion.getByText('Response recorded')).toBeVisible();
+    const kept = f.show();
+    const keptId = kept.questions.find(q => q.id === secondId)!.answer!;
+    expect(kept.comments.find(c => c.id === keptId)!.body).toBe('Yes, keep it for a week.');
+
+    // A redo request shows as mending until the asker reposts.
+    const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });
+    const thirdId = (third as { key: string }).key;
+    await f.apply('commander', { operation: 'request_mend', thread, question: thirdId, reason: 'The suffix is missing.' });
+    await page.goto(`${f.origin}${address}?decision=${thirdId}`);
+    const mending = pane.locator(`[data-decision-target="${thirdId}"]`);
+    await expect(mending.getByText('Main is redoing this decision.', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
+  } finally { await phone.close(); await f.close(); }
+});

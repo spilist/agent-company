@@ -2,7 +2,29 @@ use super::{Result, authority, generated::Facts, operations, threads, types::*, 
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
+
+/// The question's grounds in Markdown, rendered to the same safe subset as a wiki
+/// conclusion (tables and strikethrough only). Raw HTML, scripts and frames never reach
+/// this page, which holds the commander's credential.
+fn render_grounds(text: &str) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let parser = pulldown_cmark::Parser::new_ext(
+        text,
+        pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
+    );
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, parser);
+    ammonia::Builder::default()
+        .rm_tags(&["img"])
+        .url_relative(ammonia::UrlRelative::Deny)
+        .url_schemes(HashSet::from(["http", "https"]))
+        .link_rel(Some("noopener noreferrer"))
+        .clean(&html)
+        .to_string()
+}
 
 fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
     let q: Question = journal::store::load(
@@ -32,8 +54,10 @@ fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionV
             answer.is_some(),
             superseded_by.is_some(),
             current,
+            q.mending,
             viewer == Some(q.respondent.as_str()),
         ),
+        grounds_html: render_grounds(&q.grounds),
         question: q,
         answer,
         superseded_by,
@@ -92,8 +116,20 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     {
         let q = question(db, id, Some(&request.actor))?;
         facts.respondent = q.question.respondent == request.actor;
-        facts.proposal =
-            q.question.thread == *thread && q.current && q.question.response_basis == *basis;
+        facts.proposal = q.question.thread == *thread
+            && q.current
+            && !q.question.mending
+            && q.question.response_basis == *basis;
+    }
+    if let Command::RequestMend {
+        thread,
+        question: id,
+        ..
+    } = &request.command
+    {
+        let q = question(db, id, Some(&request.actor))?;
+        facts.respondent = q.question.respondent == request.actor;
+        facts.proposal = q.question.thread == *thread && q.current && !q.question.mending;
     }
     Ok(())
 }
@@ -161,6 +197,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             respondent,
             affects,
             supersedes,
+            grounds,
+            images,
         } => {
             nonblank(body, "Question")?;
             operations::validate_consumer(db, respondent)?;
@@ -177,6 +215,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Replace only an unsuperseded question in this conversation".into());
                 }
             }
+            let grounds_text = grounds.clone().unwrap_or_default();
+            let image_ids = images.clone().unwrap_or_default();
+            if grounds_text.len() > 65536 {
+                return Err("Question grounds must contain at most 65536 bytes".into());
+            }
+            super::images::content(db, &image_ids)?;
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {
                 id: request.key.clone(),
@@ -190,6 +234,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 affects: affects.clone(),
                 supersedes: supersedes.clone(),
                 recorded_at: at.into(),
+                grounds: grounds_text,
+                images: image_ids,
+                mending: false,
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,supersedes,doc.to_string()])?;
@@ -215,6 +262,47 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 params![request.key, question],
             )?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
+        }
+        Command::RequestMend {
+            thread,
+            question: question_id,
+            reason,
+        } => {
+            nonblank(reason, "Mend reason")?;
+            let view = question(db, question_id, Some(&request.actor))?;
+            if view.question.thread != *thread {
+                return Err("Mend a question in this conversation only".into());
+            }
+            if view.answer.is_some()
+                || view.superseded_by.is_some()
+                || !view.current
+                || view.question.mending
+            {
+                return Err(
+                    "Mend an open current question that is not already being redone".into(),
+                );
+            }
+            if view.question.respondent != request.actor {
+                return Err("Only the respondent may ask for a redo".into());
+            }
+            operations::append_comment(
+                db,
+                request,
+                thread,
+                &format!("Redo this decision: {reason}"),
+                at,
+            )?;
+            let mut document: serde_json::Value = journal::store::load(
+                db,
+                "SELECT document FROM workspace_questions WHERE id=?1",
+                question_id,
+            )?;
+            document["mending"] = json!(true);
+            db.execute(
+                "UPDATE workspace_questions SET document=?1 WHERE id=?2",
+                params![document.to_string(), question_id],
+            )?;
+            Ok(document)
         }
         Command::Interpret {
             thread,
