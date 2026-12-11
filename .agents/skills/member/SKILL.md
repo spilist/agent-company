@@ -67,7 +67,7 @@ When the task cannot be taken, comment why (show-only) and stop.
 
 ## Finish
 
-1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise.
+1. Commit on your branch and leave nothing uncommitted; pushing and merging are main's unless the task says otherwise. Before reporting, push your worker branch and open a PR, wait up to 15 minutes for the “Independent review · Reviewed head …” comment for that head, close Blockers or answer each with `External answered: …`, and put Reviewed head, Blocker count and answers in your report evidence. If push/PR is not authorized for this task, raise it as a commander decision (Work bullet 2) and continue with the landing gate as the backstop.
 2. Before reporting, have two fresh read-only reviewers [critique](../critique/SKILL.md) the diff and what you built, seen as the commander will see it (on a phone where the task concerns the page), beside his original words; record each verdict on the thread and fix what departs.
    Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.

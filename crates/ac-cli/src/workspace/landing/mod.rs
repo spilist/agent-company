@@ -1,6 +1,7 @@
 //! Landing decisions use observations from an explicitly configured provider. No production
 //! provider is supplied: the provider must atomically compare base and head during merge.
 mod bounded;
+pub mod external;
 pub mod generated;
 mod github;
 pub mod github_provider;
