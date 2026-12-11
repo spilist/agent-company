@@ -54,7 +54,7 @@
     {#if data.overlord}<button aria-label={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} title={mode === 'boards' ? 'Show terminal sessions' : 'Show whiteboards'} onclick={() => { mode = mode === 'boards' ? 'terminals' : 'boards'; if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d={mode === 'boards' ? 'm7 9 3 3-3 3m5 0h5' : 'M12 4v16M3 12h18'}/></svg></button>{:else}<button aria-label="Whiteboards" title="Whiteboards" onclick={() => { setView('boards'); zoomTo(''); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/></svg></button>{/if}
     <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { mode = 'boards'; setView(view === 'recent' ? 'boards' : 'recent'); }}>↺</button>
     <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => setView(view === 'links' ? 'boards' : 'links')}>↗</button>
-    <button aria-label="Settings" title="Settings" onclick={companyInfo}>⚙</button>
+    <button aria-label="Settings" title="Settings" onclick={companyInfo}>⚙&#xFE0E;</button>
     <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}>{collapsed ? '▶' : '◀'}</button>
     {#if waiting}<span class="waiting-badge" role="img" aria-label={`${waiting} waiting`}>{waiting}</span>{/if}
   </div>
