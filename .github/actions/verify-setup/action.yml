@@ -11,6 +11,14 @@ inputs:
     required: false
     default: 'false'
 
+outputs:
+  lean_cache_hit:
+    description: Whether the Lean cache restore hit the exact key.
+    value: ${{ steps.lean.outputs.cache-hit }}
+  lean_cache_primary_key:
+    description: The primary Lean cache key, for the post-build save step.
+    value: ${{ steps.lean.outputs.cache-primary-key }}
+
 runs:
   using: composite
   steps:
@@ -26,7 +34,7 @@ runs:
         key: verify-${{ runner.os }}-noinc-${{ hashFiles('tools.mk', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
         restore-keys: verify-${{ runner.os }}-
     - if: inputs.lean == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: lean
       with:
         path: |
@@ -51,5 +59,3 @@ runs:
           ~/.cargo/git
           target
         key: ${{ steps.tools.outputs.cache-primary-key }}
-    # Lean cache now uses actions/cache auto-save (post-job, after lake build),
-    # so fresh .lake artifacts are stored and a second PR run can hit. See design in thread.

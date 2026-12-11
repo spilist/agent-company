@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,8 +12,13 @@ permissions:
 # Prerequirement: the pull_request run already verified the exact merged
 # tree, so a main push for that same tree is skipped by the plan job. A push
 # whose merged tree differs from the verified tree runs full CI instead.
-# merge_group and branch dispatches are intentionally not triggers: the
-# former repeats the pull_request proof, the latter has no branch to protect.
+# merge_group is intentionally not a trigger: it repeats the pull_request
+# proof. workflow_dispatch on main is the Lean cache seed path (ceal main
+# dispatch): a pull-request cache is scoped to its merge ref and cannot be
+# restored by other pull requests, so main needs a dispatch run to seed
+# its store when the key changes and the push is skipped. A dispatch on any
+# other ref builds but its save is fenced to refs/heads/main, as a branch
+# store would not seed main.
 concurrency:
   group: verify-${{ github.ref }}
   # Main runs are never cancelled: they are the cache savers (ceal main
@@ -61,7 +67,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/verify-setup
+      - id: setup
+        uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
       - name: Install the pinned tools
@@ -74,6 +81,14 @@ jobs:
           elan toolchain install "$(cat lean-toolchain)"
       - name: Lean proofs
         run: make formal
+      - name: Save the Lean build cache (on a miss, after the build)
+        if: ${{ success() && steps.setup.outputs.lean_cache_hit != 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            crates/ac-cli/src/**/spec/.lake
+            crates/ac-cli/spec/.lake
+          key: ${{ steps.setup.outputs.lean_cache_primary_key }}
       - name: Generated freshness
         run: |
           crates/ac-cli/src/docs/spec/.lake/build/bin/docspec check-generated
