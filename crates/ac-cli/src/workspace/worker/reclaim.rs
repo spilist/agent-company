@@ -1,4 +1,4 @@
-use super::{Result, client, slots};
+use super::{Result, client, fresh, slots};
 use serde_json::{Value, json};
 use std::path::Path as StdPath;
 use std::{
@@ -80,16 +80,22 @@ pub fn show_ownerless(
     starter: &Path,
     name: &str,
     acting: Option<&str>,
-    _view: &Value,
+    view: &Value,
     tree: &Path,
 ) -> Result<()> {
     let changes = slots::uncommitted(tree)?;
     let first = changes.lines().next().unwrap_or("").trim();
     let summary = format!("Worker {name} ended with uncommitted changes in {first}");
-    let extra = json!({"subject": subject(name), "level": "attention", "summary": summary});
-    let latest = fresh(endpoint, starter)?;
-    let list = readings(&latest, acting, &subject(name), true, Some(extra));
-    publish(endpoint, starter, name, "ownerless", list)
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        subject(name),
+        "ownerless",
+        summary,
+    )
 }
 
 pub fn clear_ownerless(
@@ -97,20 +103,17 @@ pub fn clear_ownerless(
     starter: &Path,
     name: &str,
     acting: Option<&str>,
-    _view: &Value,
+    view: &Value,
 ) -> Result<()> {
-    let latest = fresh(endpoint, starter)?;
-    let has_row = latest["conditions"].as_array().is_some_and(|conditions| {
-        conditions.iter().any(|condition| {
-            condition["session"] == json!(acting)
-                && condition["subject"].as_str() == Some(subject(name).as_str())
-        })
-    });
-    if !has_row {
-        return Ok(());
-    }
-    let list = readings(&latest, acting, &subject(name), false, None);
-    publish(endpoint, starter, name, "ownerless-clear", list)
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        subject(name),
+        "ownerless-clear",
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -119,11 +122,14 @@ fn show(
     starter: &Path,
     name: &str,
     acting: Option<&str>,
-    _view: &Value,
+    view: &Value,
     subject: String,
     prefix: &str,
     summary: String,
 ) -> Result<()> {
+    if fresh::fresh_row(view, acting, &subject, &summary) {
+        return Ok(());
+    }
     let extra = json!({"subject": subject.clone(), "level": "attention", "summary": summary});
     let latest = fresh(endpoint, starter)?;
     let list = readings(&latest, acting, &subject, true, Some(extra));
@@ -136,18 +142,15 @@ fn clear(
     starter: &Path,
     name: &str,
     acting: Option<&str>,
-    _view: &Value,
+    view: &Value,
     subject: String,
     prefix: &str,
 ) -> Result<()> {
+    if !fresh::has_row(view, acting, &subject) {
+        return Ok(());
+    }
     let latest = fresh(endpoint, starter)?;
-    let has_row = latest["conditions"].as_array().is_some_and(|conditions| {
-        conditions.iter().any(|condition| {
-            condition["session"] == json!(acting)
-                && condition["subject"].as_str() == Some(subject.as_str())
-        })
-    });
-    if !has_row {
+    if !fresh::has_row(&latest, acting, &subject) {
         return Ok(());
     }
     let list = readings(&latest, acting, &subject, false, None);
@@ -162,7 +165,7 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
     let shown: String = reason.chars().take(60).collect();
     let action = match bare {
         "pane does not run an agent" => {
-            "The pane runs no agent. Run ac worker pass again to close.".to_owned()
+            "Ask the pane owner to close the pane or confirm session registration.".to_owned()
         }
         "agent state is unknown" => format!(
             "Wait for overlord to report the state of pane {pane}, then run ac worker pass."
@@ -189,7 +192,7 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
             "Ask the pane owner to check that pane {pane} runs this session, then run ac worker pass."
         ),
         "exit not typed" => {
-            format!("No session to type to in pane {pane}. Run ac worker pass again to close.")
+            format!("Ask the pane owner to close pane {pane} or confirm session registration.")
         }
         _ => format!(
             "Ask the pane owner to check pane {pane} ({shown}), then run ac worker pass. Do not type into the pane."
@@ -465,9 +468,12 @@ mod tests {
             ),
             (
                 "overlord: pane does not run an agent",
-                "The pane runs no agent",
+                "Ask the pane owner to close the pane or confirm session registration",
             ),
-            ("exit not typed", "No session to type to in pane %5"),
+            (
+                "exit not typed",
+                "Ask the pane owner to close pane %5 or confirm session registration",
+            ),
         ];
         for (reason, action) in cases {
             let summary = shown(reason);

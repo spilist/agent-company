@@ -4,6 +4,7 @@ use generated::{Act, Facts};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
+mod fresh;
 pub mod generated;
 mod launch;
 mod reclaim;
@@ -288,7 +289,10 @@ fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value
             trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
         }
     }
-    // When the slot is dead with uncommitted work, keep it and show the ownerless change.
+    if act != Act::Exit && files.join("exit-refusals").exists() {
+        let _ = reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+        let _ = fs::remove_file(files.join("exit-refusals"));
+    }
     if standing == generated::Standing::LeftWork {
         let _ = reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
     }
