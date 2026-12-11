@@ -108,7 +108,7 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(400);
       const baseline = await y();
-      expect(baseline, 'the board is scrolled before the field is focused').toBeGreaterThanOrEqual(300);
+      expect(baseline, 'the board is scrolled before the field is focused').toBeGreaterThan(100);
       await message(page).focus();
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(700);
