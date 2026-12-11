@@ -220,6 +220,17 @@ fn start(
     if let Some((report, _, Some(commit))) = resume {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
     }
+    if let Some(t) = named(&view["journal"]["tasks"], "id", &json!(task))
+        && let Some(a) = t["assessments"]
+            .as_array()
+            .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
+    {
+        prompt.push_str(&format!(
+            "Previous verdict on {task}: reject from {} — {}. Read it before planning.\n",
+            a["report"].as_str().unwrap_or(""),
+            a["summary"].as_str().unwrap_or("")
+        ));
+    }
     fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
     let begun = begin(&json!(agent), &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();

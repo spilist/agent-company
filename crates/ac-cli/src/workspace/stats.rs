@@ -310,6 +310,7 @@ mod tests {
                     resume_when: None,
                     evidence: vec![],
                     commit: None,
+                    gate: None,
                     recorded_at: stamp(minute),
                 })
                 .collect(),

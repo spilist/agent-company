@@ -5,6 +5,7 @@ profile: design
 Work on a journal task starts today only when a person or main opens a terminal, starts an agent CLI and registers it by hand.
 The commander's picture, stated on 2026-12-09, is that ac starts tmux sessions automatically from a timer, each running a coding-agent CLI for as long as its work needs and spawning its own subagents, that logic which already works in the legacy orchestration is ported and not discarded, and that ac uses what overlord provides (conversation `036fee75-d4c8-4406-a018-c8bf51aee459`, event `31d7071d-c96d-4cb0-9e0f-b91244d71ae3`).
 This note is a port for main and the commander: each mechanism names its legacy line, what overlord provides and what ac adds; it implements nothing, its [review record](<reviews/Worker Sessions.md>) holds what reshaped it, and the seat rest gates, charter hash, job admission, self-landing and main-watch feed are not ported.
+Verdict delivery on retake and the gate on report are detailed separately in [Verdict Reach](<Verdict Reach.md>).
 
 ## Existing practice
 

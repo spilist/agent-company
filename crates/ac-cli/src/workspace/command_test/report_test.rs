@@ -246,3 +246,226 @@ fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_
         json!({"operation":"comment","thread":"missing","body":"Not a real thread"}),
     );
 }
+
+#[test]
+fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
+    let w = Workspace::new();
+    w.open();
+    let first = w.apply(
+        "first-take",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
+    let basis1 = w.basis();
+    w.apply("first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":basis1,"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    let basis_after_report = w.basis();
+    let report_id = "ws-first-report";
+    w.apply("reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":basis_after_report,"report":report_id,"verdict":"reject","summary":"Still needs the verdict comment.","evidence":[{"reference":"consumer:check","observation":"Rejected because X missing."}]}));
+    let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
+    w.apply("unroute", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free for next taker after reject"}));
+    let basis_ready = w.basis();
+    let second = w.apply(
+        "second-take",
+        "worker-b",
+        json!({"operation":"take","task":"ws-request-task","expected":basis_ready}),
+    );
+    let verdict = &second["result"]["verdict"];
+    assert!(!verdict.is_null());
+    assert_eq!(verdict["verdict"], "reject");
+    assert_eq!(verdict["summary"], "Still needs the verdict comment.");
+    assert_eq!(verdict["report"], report_id);
+    assert!(!verdict["requirements"].as_str().unwrap().trim().is_empty());
+    assert_eq!(verdict["older_revision"], false);
+    let view = w.show();
+    let comments = view["comments"].as_array().unwrap();
+    let delivered = comments
+        .iter()
+        .find(|c| c["id"] == "ws-second-take-verdict" && c["thread"] == "ws-request-task")
+        .expect("verdict comment");
+    let body = delivered["body"].as_str().unwrap();
+    assert!(body.contains("Still needs the verdict comment."));
+    assert!(body.contains("reject"));
+    assert!(body.contains("consumer"));
+    let count = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"] == "ws-second-take-verdict")
+        .count();
+    assert_eq!(count, 1);
+    let replay = w.apply(
+        "second-take",
+        "worker-b",
+        json!({"operation":"take","task":"ws-request-task","expected":basis_ready}),
+    );
+    assert_eq!(replay["result"]["key"], second["result"]["key"]);
+    assert_eq!(
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["id"] == "ws-second-take-verdict")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn stranded_sortie_and_revise_before_retake_still_deliver() {
+    let w = Workspace::new();
+    w.open();
+    let first = w.apply(
+        "s-first-take",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
+    w.apply("s-first-report", "worker-a", json!({"operation":"report","gate":{"status":"fail","observation":"make verify failed at docs check"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w.apply("s-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-s-first-report","verdict":"reject","summary":"Needs stranded handling.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
+    let g1 = w.show()["threads"][0]["generation"].as_u64().unwrap();
+    w.apply("s-unroute", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g1,"expected":w.basis(),"session":null,"reason":"Free"}));
+    let second = w.apply(
+        "s-second-take",
+        "worker-b",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie2 = second["result"]["key"].as_str().unwrap().to_owned();
+    assert!(!second["result"]["verdict"].is_null());
+    w.apply("s-wait", "worker-b", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie2,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
+    let g2 = w.show()["threads"][0]["generation"].as_u64().unwrap();
+    w.apply("s-unroute2", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g2,"expected":w.basis(),"session":null,"reason":"Free after wait"}));
+    let third = w.apply(
+        "s-third-take",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    assert!(
+        !third["result"]["verdict"].is_null(),
+        "stranded sortie must still deliver"
+    );
+    w.apply("s-revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.show()["threads"][0]["basis"]["task"]["expected"],"title":"New title","requirements":"New requirements","consumer":"commander","reason":"Need new req"}));
+    let g3 = w.show()["threads"][0]["generation"].as_u64().unwrap();
+    w.apply("s-unroute3", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g3,"expected":w.basis(),"session":null,"reason":"Free after revise"}));
+    let fourth = w.apply(
+        "s-fourth-take",
+        "worker-b",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let verdict = &fourth["result"]["verdict"];
+    assert!(
+        !verdict.is_null(),
+        "revise before retake must deliver marked, not nothing"
+    );
+    assert_eq!(verdict["older_revision"], true);
+}
+
+#[test]
+fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
+    let w = Workspace::new();
+    w.open();
+    let pickup = w.apply(
+        "pickup-gate",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+    let basis = w.basis();
+    let out = w.command("empty-gate", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"  "},"task":"ws-request-task","expected":basis,"sortie":sortie,"summary":"Empty gate.","evidence":[{"reference":"fixture","observation":"Done."}]})).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("status"), "one message shows the shape: {err}");
+    assert!(err.contains("make verify passed"));
+    w.apply("no-gate", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":basis,"sortie":sortie,"summary":"No gate.","evidence":[{"reference":"fixture","observation":"Done."}]}));
+    let view = w.show();
+    assert_eq!(
+        view["journal"]["tasks"][0]["reports"][0]["gate"]["status"],
+        "not_run"
+    );
+    assert!(
+        view["journal"]["tasks"][0]["reports"][0]["gate"]["observation"]
+            .as_str()
+            .unwrap()
+            .contains("older client")
+    );
+}
+
+#[test]
+fn gate_each_status_is_stored_and_fail_still_assesses() {
+    for (status, obs) in [
+        ("pass", "make verify passed"),
+        ("fail", "make verify failed at docs check"),
+        (
+            "not_run",
+            "make verify not_run because build tools are absent",
+        ),
+    ] {
+        let w = Workspace::new();
+        w.open();
+        let pickup = w.apply(
+            &format!("pickup-{status}"),
+            "worker-a",
+            json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+        );
+        let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+        w.apply(&format!("report-{status}"), "worker-a", json!({"operation":"report","gate":{"status":status,"observation":obs},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":format!("Gate {status}."),"evidence":[{"reference":"make verify","observation":obs.to_owned()}]}));
+        let view = w.show();
+        let gate = &view["journal"]["tasks"][0]["reports"][0]["gate"];
+        assert_eq!(gate["status"], status);
+        assert_eq!(gate["observation"], obs);
+        w.apply(&format!("assess-{status}"), "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":format!("ws-report-{status}"),"verdict":"reject","summary":"Consumer sees the badge.","evidence":[{"reference":"consumer","observation":"Saw gate."}]}));
+        assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
+    }
+    let w = Workspace::new();
+    w.open();
+    let pickup = w.apply(
+        "pickup-wait",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
+    w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
+    assert!(w.show()["journal"]["tasks"][0]["reports"][0]["gate"].is_null());
+}
+
+#[test]
+fn cancel_and_assign_alone_deliver_no_verdict() {
+    let w = Workspace::new();
+    w.open();
+    let first = w.apply(
+        "c-first-take",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
+    );
+    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
+    w.apply("c-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w.apply("c-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-c-first-report","verdict":"reject","summary":"Needs no verdict after cancel.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
+    w.apply("c-cancel", "commander", json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Stop work"}));
+    assert!(
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
+    );
+    let w2 = Workspace::new();
+    w2.open();
+    let p1 = w2.apply(
+        "a-first-take",
+        "worker-a",
+        json!({"operation":"take","task":"ws-request-task","expected":w2.basis()}),
+    );
+    let s1 = p1["result"]["key"].as_str().unwrap().to_owned();
+    w2.apply("a-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w2.basis(),"sortie":s1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w2.apply("a-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w2.basis(),"report":"ws-a-first-report","verdict":"reject","summary":"Needs no verdict before take.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
+    let g = w2.show()["threads"][0]["generation"].as_u64().unwrap();
+    w2.apply("a-assign", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g,"expected":w2.basis(),"session":"worker-b","reason":"Assign only"}));
+    assert!(
+        w2.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
+    );
+}
