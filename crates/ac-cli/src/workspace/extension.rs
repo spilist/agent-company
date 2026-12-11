@@ -101,10 +101,7 @@ fn problems_for(premise: &Premise, path: &Path) -> Vec<String> {
     let rev = premise.2.clone();
     let mut problems = Vec::new();
     for file in FILES {
-        let Some((want, _)) = premise.3.get(file) else {
-            problems.push(format!("UNVERIFIED extensions/muse in {path}: {file} is missing at {rev}. Fix: set AC_REPOSITORY to a checkout that contains it."));
-            continue;
-        };
+        let (want, _) = premise.3.get(file).expect("inventory holds both files");
         let installed = premise
             .0
             .join("extensions/muse")
@@ -112,8 +109,14 @@ fn problems_for(premise: &Premise, path: &Path) -> Vec<String> {
             .display()
             .to_string();
         match fs::read(installed.as_str()) {
-            Err(_) => problems.push(format!("MISMATCH extensions/muse in {path}: installed {installed} is missing at {rev}. Fix: run `make upgrade` from the checkout at {repo} to install revision {rev}.{}", reload_tail(file))),
-            Ok(actual) if actual != *want => problems.push(format!("MISMATCH extensions/muse in {path}: installed {file} differs from {repo} at {rev} (installed at {installed}). Fix: run `make upgrade` from the checkout at {repo} to install revision {rev}.{}", reload_tail(file))),
+            Err(_) => problems.push(format!(
+                "MISMATCH extensions/muse in {path}: installed {installed} is missing at {rev}. Fix: run `make upgrade`.{}",
+                reload_tail(file)
+            )),
+            Ok(actual) if actual != *want => problems.push(format!(
+                "MISMATCH extensions/muse in {path}: installed {file} differs from {repo} at {rev} (installed at {installed}). Fix: run `make upgrade`.{}",
+                reload_tail(file)
+            )),
             Ok(_) => {}
         }
     }
@@ -169,7 +172,10 @@ fn gate(all: &BTreeMap<String, String>, rev: impl FnOnce() -> Outcome<String>) -
         Reg::Yes => {}
     }
     let Some(repository) = setting(all, "AC_REPOSITORY") else {
-        return Err(Some("AC_REPOSITORY is not set, so the installed extension cannot be compared with the checkout. Fix: set AC_REPOSITORY to a checkout".to_owned()));
+        return Err(Some(
+            "AC_REPOSITORY is not set, so the installed extension cannot be compared with the checkout. Fix: set AC_REPOSITORY to a checkout"
+                .to_owned(),
+        ));
     };
     if !Path::new(&repository).is_absolute() {
         return Err(Some(format!(
@@ -177,7 +183,11 @@ fn gate(all: &BTreeMap<String, String>, rev: impl FnOnce() -> Outcome<String>) -
         )));
     }
     let rev = rev().map_err(Some)?;
-    let inv = inventory(Path::new(&repository), &rev).map_err(|error| Some(format!("{error}. Fix: install git, set AC_REPOSITORY to a checkout containing {rev}, and run `make upgrade`")))?;
+    let inv = inventory(Path::new(&repository), &rev).map_err(|error| {
+        Some(format!(
+            "{error}. Fix: install git, set AC_REPOSITORY to a checkout containing {rev}, and run `make upgrade`"
+        ))
+    })?;
     Ok(Premise(root, PathBuf::from(&repository), rev, inv))
 }
 
@@ -191,8 +201,30 @@ pub(super) fn check_problems(all: &BTreeMap<String, String>, path: &Path) -> Vec
     }) {
         Err(None) => Vec::new(),
         Err(Some(detail)) => vec![format!("UNVERIFIED extensions/muse in {path}: {detail}.")],
-        Ok(premise) => problems_for(&premise, Path::new(&path)),
+        Ok(premise) => {
+            let mut problems = problems_for(&premise, Path::new(&path));
+            if problems.is_empty() && reload_needed(all, &premise.2) {
+                problems.push(format!(
+                    "UNVERIFIED extensions/muse in {path}: a reload is still owed at {}. Fix: reload extensions (`POST /api/ext/reload` or restart overlord) and verify `/api/capabilities` lists `muse`.",
+                    premise.2
+                ));
+            }
+            problems
+        }
     }
+}
+
+fn reload_needed(all: &BTreeMap<String, String>, rev: &str) -> bool {
+    let Some(store) = setting(all, "STORE") else {
+        return false;
+    };
+    std::fs::read(PathBuf::from(&store).join("extension-sync.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|value| {
+            value["revision"].as_str() == Some(rev)
+                && value["reload_needed"].as_bool() == Some(true)
+        })
 }
 
 fn refuse_symlinks(root: &Path) -> Result<()> {
@@ -250,25 +282,38 @@ fn sync(root: &Path, inv: &Inventory) -> Result<(bool, bool)> {
     Ok((changed_json, changed_observe))
 }
 
+fn done(revision: &str, result: &str, lines: Vec<String>, reload_needed: bool) -> Synced {
+    let verdict = serde_json::json!({"revision": revision, "result": result, "lines": lines, "reload_needed": reload_needed});
+    (lines.clone(), verdict)
+}
+
 pub(super) fn sync_for_upgrade(settings_text: &str, revision: &str) -> Synced {
     let all = settings::parse(settings_text);
-    let verdict = |result: &str, lines: Vec<String>, reload_needed: bool| serde_json::json!({"revision": revision, "result": result, "lines": lines, "reload_needed": reload_needed});
     match gate(&all, || Ok(revision.to_owned())) {
-        Err(None) => {
-            let lines = vec!["SKIPPED extensions/muse sync: `muse` is not registered on this machine, so no extension directory was created. Install it with `overlord ext add` first when needed.".to_owned()];
-            (lines.clone(), verdict("unregistered", lines, false))
-        }
-        Err(Some(detail)) => {
-            let lines = vec![format!("SKIPPED extensions/muse sync: {detail}.")];
-            (lines.clone(), verdict("skipped", lines, false))
-        }
+        Err(None) => done(
+            revision,
+            "unregistered",
+            vec![
+                "SKIPPED extensions/muse sync: `muse` is not registered on this machine, so no extension directory was created. Install it with `overlord ext add /path/to/agent-company/extensions/muse` first when needed."
+                    .to_owned(),
+            ],
+            false,
+        ),
+        Err(Some(detail)) => done(
+            revision,
+            "skipped",
+            vec![format!("SKIPPED extensions/muse sync: {detail}.")],
+            false,
+        ),
         Ok(premise) => {
             let installed = premise.0.join("extensions/muse");
             match sync(&premise.0, &premise.3) {
-                Err(error) => {
-                    let lines = vec![format!("SKIPPED extensions/muse sync: {error}.")];
-                    (lines.clone(), verdict("failed", lines, false))
-                }
+                Err(error) => done(
+                    revision,
+                    "failed",
+                    vec![format!("SKIPPED extensions/muse sync: {error}.")],
+                    false,
+                ),
                 Ok((changed_json, changed_observe)) => {
                     let mut lines = Vec::new();
                     let from = premise.1.join("extensions/muse").display().to_string();
@@ -277,7 +322,7 @@ pub(super) fn sync_for_upgrade(settings_text: &str, revision: &str) -> Synced {
                         lines.push(format!(
                             "Synced extensions/muse from {from} at {revision}: already in sync."
                         ));
-                        (lines.clone(), verdict("synced", lines, false))
+                        done(revision, "synced", lines, false)
                     } else {
                         lines.push(format!(
                             "Synced extensions/muse from {from} at {revision} to {to}."
@@ -290,7 +335,7 @@ pub(super) fn sync_for_upgrade(settings_text: &str, revision: &str) -> Synced {
                                     .to_owned(),
                             );
                         }
-                        (lines.clone(), verdict("changed", lines, changed_json))
+                        done(revision, "changed", lines, changed_json)
                     }
                 }
             }

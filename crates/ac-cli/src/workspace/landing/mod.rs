@@ -348,6 +348,7 @@ pub fn pass_observed(
     if operation == Some("enqueue") {
         return Ok(json!({"action":"reserve_enqueue", "task":work.task, "report":work.report}));
     }
+    let mut extension_note = String::new();
     if operation == Some("install")
         && std::env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
     {
@@ -393,6 +394,7 @@ pub fn pass_observed(
                         "Provider did not confirm the completed install; retry observation".into(),
                     );
                 }
+                extension_note = extension_line(state.get("extension"));
                 std::fs::remove_file(&reservation)?;
                 std::fs::File::open(store)?.sync_all()?;
             }
@@ -421,6 +423,29 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt, "extension_note":extension_note}),
     )
+}
+
+fn extension_line(extension: Option<&Value>) -> String {
+    let Some(extension) = extension else {
+        return String::new();
+    };
+    let result = extension["result"].as_str().unwrap_or("");
+    if result != "failed"
+        && result != "skipped"
+        && extension["reload_needed"].as_bool() != Some(true)
+    {
+        return String::new();
+    }
+    extension["lines"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter_map(|line| line.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
 }

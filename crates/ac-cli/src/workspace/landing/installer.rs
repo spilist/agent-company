@@ -123,8 +123,24 @@ pub fn launch(
 
 /// A missing or reset unit is unknown, never evidence that a launch did not run.
 pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
-    let reservation: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(store.join("landing-install.json"))?)?;
+    let reservation_path = store.join("landing-install.json");
+    if !reservation_path.exists() {
+        let installed = std::fs::read_to_string(store.join("runtime/current/revision"))
+            .ok()
+            .map(|value| value.trim().to_owned());
+        let extension = std::fs::read(store.join("extension-sync.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .filter(|value| installed.as_deref() == value["revision"].as_str())
+            .unwrap_or(serde_json::Value::Null);
+        let status = if extension.is_null() {
+            "unknown"
+        } else {
+            "installed"
+        };
+        return Ok(serde_json::json!({"status":status, "extension":extension}));
+    }
+    let reservation: serde_json::Value = serde_json::from_slice(&std::fs::read(reservation_path)?)?;
     let unit = reservation["unit"]
         .as_str()
         .ok_or("Invalid installer reservation")?;
@@ -235,6 +251,21 @@ mod tests {
         fs::write(store.join("extension-sync.json"), "torn").unwrap();
         let torn = status(&store, &temp.path().join("failing")).unwrap();
         assert_eq!(torn["extension"], serde_json::Value::Null);
+        fs::remove_file(store.join("landing-install.json")).unwrap();
+        fs::write(
+            store.join("extension-sync.json"),
+            serde_json::json!({"revision":commit, "result":"changed", "reload_needed":true})
+                .to_string(),
+        )
+        .unwrap();
+        let stale = status(&store, &temp.path().join("failing")).unwrap();
+        assert_eq!(stale["status"], "unknown");
+        assert_eq!(stale["extension"], serde_json::Value::Null);
+        fs::create_dir_all(store.join("runtime/current")).unwrap();
+        fs::write(store.join("runtime/current/revision"), commit.clone()).unwrap();
+        let kept = status(&store, &temp.path().join("failing")).unwrap();
+        assert_eq!(kept["status"], "installed");
+        assert_eq!(kept["extension"]["revision"], commit);
     }
 
     #[test]

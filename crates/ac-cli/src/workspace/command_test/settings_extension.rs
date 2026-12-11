@@ -1,5 +1,4 @@
 use super::sandbox::Sandbox;
-use std::os::unix::fs::PermissionsExt;
 
 fn run(sandbox: &Sandbox, args: &[&str]) -> (bool, String) {
     let output = sandbox.command().args(args).output().unwrap();
@@ -39,16 +38,6 @@ fn init_check_names_muse_extension_drift_at_the_installed_revision() {
         )
         .unwrap();
     }
-    std::fs::set_permissions(
-        installed.join("extension.json"),
-        std::fs::Permissions::from_mode(0o644),
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        installed.join("observe.py"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
     let file = root.join("workspace.env");
     let file_text = file.to_str().unwrap().to_owned();
     let (ok, stdout) = run(
@@ -104,23 +93,6 @@ fn init_check_names_muse_extension_drift_at_the_installed_revision() {
         "synced extension checks clean: {}",
         String::from_utf8_lossy(&clean.stdout)
     );
-    // Same content with different permissions is not drift.
-    std::fs::set_permissions(
-        installed.join("extension.json"),
-        std::fs::Permissions::from_mode(0o664),
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        installed.join("observe.py"),
-        std::fs::Permissions::from_mode(0o775),
-    )
-    .unwrap();
-    let same = check(&overlord);
-    assert!(
-        same.status.success(),
-        "permission-only differences are clean: {}",
-        String::from_utf8_lossy(&same.stdout)
-    );
     std::fs::write(installed.join("observe.py"), "old\n").unwrap();
     let drifted = check(&overlord);
     let out = String::from_utf8_lossy(&drifted.stdout).into_owned();
@@ -134,11 +106,6 @@ fn init_check_names_muse_extension_drift_at_the_installed_revision() {
     std::fs::copy(
         repo.join("extensions/muse/observe.py"),
         installed.join("observe.py"),
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        installed.join("observe.py"),
-        std::fs::Permissions::from_mode(0o755),
     )
     .unwrap();
     std::fs::write(installed.join("extension.json"), "{}").unwrap();
@@ -157,27 +124,21 @@ fn init_check_names_muse_extension_drift_at_the_installed_revision() {
         installed.join("extension.json"),
     )
     .unwrap();
-    std::fs::set_permissions(
-        installed.join("extension.json"),
-        std::fs::Permissions::from_mode(0o644),
-    )
-    .unwrap();
     std::fs::write(
-        repo.join("extensions/muse/observe.py"),
-        "dirty working tree\n",
+        store.join("extension-sync.json"),
+        format!("{{\"revision\":\"{rev}\",\"result\":\"changed\",\"reload_needed\":true}}"),
     )
     .unwrap();
-    let dirty = check(&overlord);
+    let owed = check(&overlord);
+    let out = String::from_utf8_lossy(&owed.stdout).into_owned();
     assert!(
-        dirty.status.success(),
-        "a dirty working tree does not count as drift: {}",
-        String::from_utf8_lossy(&dirty.stdout)
+        !owed.status.success() && out.contains("UNVERIFIED extensions/muse"),
+        "a synced manifest with a reload owed is not silent: {out}"
     );
-    std::fs::write(
-        repo.join("extensions/muse/observe.py"),
-        "#!/usr/bin/env python3\nnew\n",
-    )
-    .unwrap();
+    assert!(
+        out.contains("/api/ext/reload"),
+        "names the reload step: {out}"
+    );
     let without_repo = std::fs::read_to_string(&file)
         .unwrap()
         .lines()

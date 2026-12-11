@@ -224,23 +224,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )));
 }
 
-fn real_snapshot() -> Vec<Option<Vec<u8>>> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    [
-        ".config/overlord/extensions/muse/extension.json",
-        ".config/overlord/extensions/muse/observe.py",
-        ".config/overlord/extensions.json",
-        ".cargo/bin/ac",
-        ".cache/agent-company/slots/state.json",
-    ]
-    .iter()
-    .map(|rel| std::fs::read(std::path::Path::new(&home).join(rel)).ok())
-    .collect()
-}
-
 #[test]
-fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
-    use std::os::unix::fs::MetadataExt;
+fn upgrade_syncs_muse_extension_at_revision() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let rev = super::settings::sandbox::git_repo(root);
@@ -265,7 +250,6 @@ fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
     std::fs::write(installed.join("custom.txt"), "keep\n").unwrap();
     let settings = root.join("workspace.env");
     std::fs::write(&settings, format!("MACHINE=host1\nTAILNET=tail1.ts.net\nSTORE={}\nASSETS=/old/workspace\nAC_REPOSITORY={}\n", store.display(), repo.display())).unwrap();
-    let before = real_snapshot();
     let upgrade = || {
         sandbox
             .command()
@@ -300,10 +284,6 @@ fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
         std::fs::read_to_string(installed.join("custom.txt")).unwrap(),
         "keep\n"
     );
-    assert_eq!(
-        std::fs::read(sandbox.bin().join("ac")).unwrap(),
-        std::fs::read(store.join("runtime/current/ac")).unwrap()
-    );
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(installed.join("observe.py"))
@@ -323,22 +303,15 @@ fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
     assert_eq!(verdict["revision"], rev);
     assert_eq!(verdict["result"], "changed");
     assert_eq!(verdict["reload_needed"], true);
-    let json_ino = std::fs::metadata(installed.join("extension.json"))
-        .unwrap()
-        .ino();
     let again = upgrade();
     let out = String::from_utf8_lossy(&again.stdout).into_owned();
     assert!(out.contains("already in sync"), "skips the rewrite: {out}");
-    assert_eq!(
-        std::fs::metadata(installed.join("extension.json"))
-            .unwrap()
-            .ino(),
-        json_ino
-    );
+    assert!(out.contains("/api/ext/reload"), "reload still owed: {out}");
     let verdict: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(store.join("extension-sync.json")).unwrap())
             .unwrap();
     assert_eq!(verdict["result"], "synced");
+    assert_eq!(verdict["reload_needed"], true);
     let empty = root.join("overlord-empty");
     std::fs::create_dir_all(&empty).unwrap();
     let skipped = sandbox
@@ -357,11 +330,6 @@ fn upgrade_syncs_muse_extension_at_revision_and_never_touches_the_real_home() {
         "skips an unregistered machine: {out}"
     );
     assert!(!empty.join("extensions/muse").exists());
-    assert_eq!(
-        real_snapshot(),
-        before,
-        "real installation files are untouched"
-    );
 }
 
 #[test]

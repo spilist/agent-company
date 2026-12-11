@@ -11,7 +11,9 @@ use std::{
 pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION
 
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
-STORE, and sync the registered overlord Muse extension at REVISION from the AC_REPOSITORY checkout (best effort: a skipped sync still installs the release, and the check lines that follow name any remaining drift). It stops the active agent-company-* user units, copies everything in STORE that a build can
+STORE, and sync the registered overlord Muse extension at REVISION from the AC_REPOSITORY checkout
+(best effort: a skipped sync still installs the release, and the check lines that follow name any
+remaining drift). It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
@@ -193,10 +195,24 @@ pub fn run(args: &[&str]) -> Result<()> {
         store.join("reply-hook-installed"),
         b"reply hook installed\n",
     )?;
-    let (lines, verdict) = super::extension::sync_for_upgrade(
-        &fs::read_to_string(settings).unwrap_or_default(),
-        revision,
-    );
+    let settings_text = fs::read_to_string(settings).unwrap_or_default();
+    let (mut lines, mut verdict) = super::extension::sync_for_upgrade(&settings_text, revision);
+    let owed = verdict["reload_needed"].as_bool() == Some(true);
+    if !owed
+        && fs::read(store.join("extension-sync.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|old| {
+                old["revision"].as_str() == Some(revision)
+                    && old["reload_needed"].as_bool() == Some(true)
+            })
+    {
+        lines.push(
+            "Reload extensions so the new manifest runs: `POST /api/ext/reload` or restart overlord, then verify `/api/capabilities` lists `muse`."
+                .to_owned(),
+        );
+        verdict["reload_needed"] = serde_json::json!(true);
+    }
     for line in &lines {
         println!("{line}");
     }
