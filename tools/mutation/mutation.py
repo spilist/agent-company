@@ -446,7 +446,9 @@ def publish_report(path: str, report: dict) -> None:
     os.replace(tmp, path)
 
 
-def observe_request(survivors: list, unregistered: list, expected: int, attempted: int):
+def observe_request(
+    survivors: list, unregistered: list, expected: int, attempted: int, date: str
+):
     readings = [
         {
             "subject": "mutation survivors",

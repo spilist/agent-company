@@ -18,7 +18,7 @@ Ceal runs a scheduled deeper check outside per-commit verification.
 Its [coverage floor workflow](../../../.github/workflows/coverage-floor.yml) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
 That separation is taken from it: the mutation run is a scheduled deeper check, not part of `make verify`.
 Ac does not adopt the workflow shape, because the board lives on the loopback workspace and a hosted run cannot post its readings there.
-The daily job runs on the host that runs the controller, inside a claimed work slot, and posts `observe` readings itself.
+The daily job runs on the host that runs the controller, inside a disposable claimed work slot pinned to the merged revision, and posts `observe` readings itself.
 
 In this repository, reviewers already ran ad-hoc mutants in scratch copies and recorded survivors as findings.
 Those runs are the first evidence this design codifies; the table below cites them by file and line.
@@ -42,7 +42,7 @@ The daily job is the smallest form of that audit that can run every day.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| The survivor registry, the scheduled mutation job, and its `observe` readings | Handwritten | Mutant enumeration, slot claims, file writes, and process execution are outside the model | The job itself: it refuses a stale report, any unregistered survivor, and a registry row whose mutant no longer survives; `make mutation` exits nonzero for each |
+| The survivor registry, the scheduled mutation job, and its `observe` readings | Handwritten | Mutant enumeration, file writes, and process execution are outside the model | The job itself: it refuses a stale report, any unregistered survivor, and a registry row whose mutant no longer survives; `make mutation` exits nonzero for each |
 
 This design introduces or changes no decision, transition, or selection.
 
