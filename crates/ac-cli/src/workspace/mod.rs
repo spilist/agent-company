@@ -14,6 +14,7 @@ mod delivery;
 mod describe;
 mod drafts;
 mod duty;
+mod extension;
 mod generated;
 
 pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {

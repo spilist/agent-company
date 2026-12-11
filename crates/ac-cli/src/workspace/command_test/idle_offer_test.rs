@@ -1,6 +1,5 @@
 use super::Workspace;
 use serde_json::{Value, json};
-use std::process::Command;
 
 fn expected(w: &Workspace, task: &str) -> Value {
     w.show()["threads"]
@@ -108,7 +107,9 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         .clone();
     assert_eq!(held_phase, "waiting");
     // The same facts appear in one situation-board place from the terminal.
-    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
+    let sandbox = super::settings::sandbox::Sandbox::open(w.directory.path());
+    let look = sandbox
+        .command()
         .args(["workspace", "look"])
         .arg(&w.endpoint)
         .arg(w.credential("commander"))

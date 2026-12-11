@@ -291,3 +291,21 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
         "nested child performed an effect after timeout"
     );
 }
+
+#[test]
+fn extension_note_keeps_the_reload_ask() {
+    let changed = serde_json::json!({"result":"changed", "revision":"a", "reload_needed":true, "lines":["Synced extensions/muse from x at a to y.", "Reload extensions (`POST /api/ext/reload`) and verify `/api/capabilities` lists `muse`."]});
+    let note = extension_line(Some(&changed));
+    assert!(
+        note.contains("Reload extensions"),
+        "changed keeps reload: {note}"
+    );
+    let failed = serde_json::json!({"result":"failed", "revision":"a", "reload_needed":false, "lines":["SKIPPED extensions/muse sync: boom."]});
+    assert_eq!(
+        extension_line(Some(&failed)),
+        "SKIPPED extensions/muse sync: boom."
+    );
+    let synced = serde_json::json!({"result":"synced", "revision":"a", "reload_needed":false, "lines":["Synced extensions/muse from x at a: already in sync."]});
+    assert_eq!(extension_line(Some(&synced)), "");
+    assert_eq!(extension_line(None), "");
+}
