@@ -3,17 +3,10 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
-/// How far a start got, so a caller decides refunding from the failure itself
-/// rather than from re-reading the slots or matching an error message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StartStage {
-    /// Nothing was claimed. Refund with backoff so a momentary outage cannot
-    /// sunset every candidate.
     PreSlot,
-    /// A slot was claimed, then released: overlord answered that no window was
-    /// made. Retrying soon is still nothing, so the reservation stands.
     Refused,
-    /// A slot was claimed and stays held: the window may exist.
     Held,
 }
 
@@ -77,8 +70,11 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod fresh;
 pub mod generated;
+mod launch;
 mod reclaim;
+use launch::{KEPT, begin};
 use reclaim::{base, conversation, held, named, repository, source};
 mod pass;
 use pass::pass;
@@ -109,59 +105,6 @@ acting and proving it with KEY; ENDPOINT includes /agent-company.
 Exit status: 0 success or waiting, 2 refused, unavailable or a standing a person should look at.
 A start that made no window releases its slot; one that may have made a window keeps it.";
 
-const KEPT: [&str; 11] = [
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "TERM",
-    "COLORTERM",
-    "TERM_PROGRAM",
-    "LANG",
-    "TMUX",
-    "TMUX_PANE",
-];
-
-fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
-    if agent == "opencode" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "opencode".into(),
-                "--auto".into(),
-                "--prompt".into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    if agent == "muse" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "muse".into(),
-                "--yolo".into(),
-                "--workspace".into(),
-                tree.as_os_str().into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
-    let agent = agent.ok_or("AGENT is not a known agent")?;
-    Ok(agent.interactive(tree, &files.join("prompt.txt")))
-}
-
 fn start(
     store: &Path,
     endpoint: &str,
@@ -185,9 +128,6 @@ fn start(
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
-    // A seat fresh start re-reads the route: between the tick's view and this
-    // one the task may have been routed to a live someone. Resume restarts
-    // (resume.is_some()) skip this: they follow waiting workers.
     if automatic && resume.is_none() {
         let store_db = store.join("journal.sqlite3");
         let main = match crate::storage::read_database(&store_db) {
@@ -262,9 +202,6 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
-    // Ledger for the wasted count. Requested, before the claim; confirmed
-    // only once the pane is verified. A refusal before confirmation leaves no
-    // wasted start, and a crash after the window can still be told apart.
     seat::record_start(&store, name, task)?;
     let claim = slots::claim(&checkout, name, commit)?;
     let tree =
@@ -344,7 +281,6 @@ fn start(
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
     save(&record).map_err(StartFailure::held)?;
-    // The pane is verified: this start counts for the wasted ledger.
     seat::confirm_start(&store, name).map_err(StartFailure::held)?;
     let line = format!("{ac} worker enter {name}");
     if let Some(refusal) =
@@ -354,8 +290,6 @@ fn start(
             "The enter line was not typed: {refusal}"
         )));
     }
-    // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
-    // and is checked again by pass; never infer a dialog from a missing session.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(files.join("agent")) {

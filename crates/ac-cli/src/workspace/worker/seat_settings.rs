@@ -1,13 +1,8 @@
-//! Commander-only seat-loop switch and skip list in `workspace_settings`.
 use super::Result;
 use crate::workspace::types::{Command, Request};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
-/// The seat switch and the CLI skip list, stored in `workspace_settings` by
-/// the commander-only `seat_loop` command. Nothing stored means off.
-/// `version` increments on every write, so a stale form is refused instead of
-/// reverting a newer change.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Settings {
     pub enabled: bool,
@@ -33,8 +28,6 @@ fn store(db: &Connection, key: &str, value: i64) -> Result<()> {
     Ok(())
 }
 
-/// `workspace_settings` stores integers, so the skip list is one key per CLI:
-/// `seat_loop_skip_<cli>` is 1 exactly when the commander skips that CLI.
 pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     let enabled = setting(db, "seat_loop_enabled")?.unwrap_or(0) != 0;
     let version = setting(db, "seat_loop_version")?.unwrap_or(0).max(0) as u64;
@@ -52,8 +45,6 @@ pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     })
 }
 
-/// Whether this machine's worker-agents file parses: rotation needs it, so
-/// `init --check` asks here before the loop can start anything.
 pub(crate) fn agents_readable() -> super::Result<()> {
     let path = super::seat::agents_path()?;
     let bytes = std::fs::read(&path)
@@ -63,10 +54,6 @@ pub(crate) fn agents_readable() -> super::Result<()> {
     Ok(())
 }
 
-/// The four machine values the seat loop needs, in the settings file. The
-/// service loads that file as its environment (agent-company-workspace.service:
-/// EnvironmentFile), so the file — not the caller's shell — is the source to
-/// check.
 const SEAT_KEYS: [&str; 4] = [
     "AC_SEAT_KEY",
     "AC_SEAT_TARGET",
@@ -74,12 +61,6 @@ const SEAT_KEYS: [&str; 4] = [
     "AC_WORKER_RESUME_TARGET",
 ];
 
-/// `init --check` problems for turning the loop on. A file with no seat value
-/// means this machine does not want the loop and passes silently. A file with
-/// any seat value expects all four, both credentials naming the current main,
-/// and a readable rotation file. The keys themselves are paths from the file;
-/// the store comes from the file too, so the journal can be opened for the main
-/// check.
 pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -> Vec<String> {
     if !SEAT_KEYS.iter().any(|key| file.contains_key(*key)) {
         return Vec::new();
@@ -172,14 +153,10 @@ pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -
     problems
 }
 
-/// Whether a name is a worker adapter. The first group verifies its account
-/// against the local login; the names below have no verifiable account
-/// identity and are started by name.
 pub(crate) fn known_cli(name: &str) -> bool {
     ac_agents::agent(name).is_some() || matches!(name, "muse" | "opencode")
 }
 
-/// Existing skip keys' suffixes: `seat_loop_skip_<cli>`.
 fn skip_keys(db: &Connection) -> Result<Vec<(String, i64)>> {
     let mut stmt =
         db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE 'seat_loop_skip_%'")?;
@@ -188,11 +165,6 @@ fn skip_keys(db: &Connection) -> Result<Vec<(String, i64)>> {
         .map_err(Into::into)
 }
 
-/// The commander-only `seat_loop` command. Enabled and the full skip list are
-/// set together; the reason is required so the change stays attributable. The
-/// caller must name the version it read: a missing or stale version is
-/// refused, so an old tab cannot revert a newer change. This runs inside the
-/// apply transaction, so the check and the writes commit together.
 pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     let Command::SeatLoop {
         enabled,
@@ -222,7 +194,6 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
         );
     }
     store(db, "seat_loop_enabled", i64::from(*enabled))?;
-    // Clear the previous list first, then write the full new list.
     for (key, _) in skip_keys(db)? {
         store(db, &key, 0)?;
     }

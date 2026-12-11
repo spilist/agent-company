@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,8 +12,15 @@ permissions:
 # Prerequirement: the pull_request run already verified the exact merged
 # tree, so a main push for that same tree is skipped by the plan job. A push
 # whose merged tree differs from the verified tree runs full CI instead.
-# merge_group and branch dispatches are intentionally not triggers: the
-# former repeats the pull_request proof, the latter has no branch to protect.
+# merge_group is intentionally not a trigger: it repeats the pull_request
+# proof. A pull-request cache is scoped to its merge ref and cannot seed
+# main, so a skipped push whose before..head diff touches a Lean cache
+# input runs the narrow lean-seed job to save the new main cache without
+# running full CI (and the next pull request's first run then hits it; a
+# pull request opened before that save still prefix-hits the old main
+# entry). workflow_dispatch on main stays as a manual fallback seed path
+# (ceal main dispatch). A dispatch on any other ref builds but its save is
+# fenced to refs/heads/main, as a branch store would not seed main.
 concurrency:
   group: verify-${{ github.ref }}
   # Main runs are never cancelled: they are the cache savers (ceal main
@@ -33,6 +41,7 @@ jobs:
       profile: ${{ steps.scope.outputs.profile }}
       run: ${{ steps.scope.outputs.run }}
       skip: ${{ steps.scope.outputs.skip }}
+      seed: ${{ steps.scope.outputs.seed }}
       tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -61,7 +70,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/verify-setup
+      - id: setup
+        uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
       - name: Install the pinned tools
@@ -74,6 +84,14 @@ jobs:
           elan toolchain install "$(cat lean-toolchain)"
       - name: Lean proofs
         run: make formal
+      - name: Save the Lean build cache (on a miss, after the build)
+        if: ${{ success() && steps.setup.outputs.lean_cache_hit != 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            crates/ac-cli/src/**/spec/.lake
+            crates/ac-cli/spec/.lake
+          key: ${{ steps.setup.outputs.lean_cache_primary_key }}
       - name: Generated freshness
         run: |
           crates/ac-cli/src/docs/spec/.lake/build/bin/docspec check-generated
@@ -85,6 +103,50 @@ jobs:
           crates/ac-cli/src/workspace/duty/spec/.lake/build/bin/dutyspec check-generated
       - name: TLC models and broken variants
         run: make model-check
+
+  # Narrow cache seed on a skipped push: when plan already verified the
+  # merged tree (so formal does not run) but this merge changed a Lean
+  # cache input, build only Lean and save the new main cache. Skipped on
+  # every other event, including full pushes (formal already saves there).
+  # It never gates the verify aggregate, so a seed failure cannot fail
+  # verification; the next pull request then prefix-hits the old main
+  # entry and rebuilds. A pull request opened before this save (~3-4 min
+  # window) still prefix-hits the old entry; the first-pull-request hit
+  # holds once the save has landed.
+  lean-seed:
+    needs: [plan]
+    if: github.event_name == 'push' && needs.plan.outputs.run == 'false' && needs.plan.outputs.seed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+      - name: Install the pinned tools
+        run: make .tools/bin/elan-init
+      - name: Install the Lean toolchain
+        shell: bash
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          case "$(elan --version 2>/dev/null)" in 'elan '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
+          elan toolchain install "$(cat lean-toolchain)"
+      - name: Lean proofs (cache seed)
+        if: steps.setup.outputs.lean_cache_hit != 'true'
+        run: make formal
+      - name: Save the Lean build cache (main seed, on a miss)
+        if: ${{ success() && steps.setup.outputs.lean_cache_hit != 'true' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            crates/ac-cli/src/**/spec/.lake
+            crates/ac-cli/spec/.lake
+          key: ${{ steps.setup.outputs.lean_cache_primary_key }}
 
   rust:
     needs: [plan]

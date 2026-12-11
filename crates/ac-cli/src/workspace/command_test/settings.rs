@@ -1,3 +1,4 @@
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 fn run(args: &[&str]) -> (bool, String) {
@@ -46,6 +47,37 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     assert!(written.contains("ENDPOINT=https://main.tailaaa.ts.net/agent-company"));
     assert!(written.contains("AC_ORIGIN=https://vinc.tailaaa.ts.net"));
 
+    // A new file passes --check when tailscale confirms its tailnet and
+    // host names.
+    let bin = directory.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::write(
+        bin.join("tailscale"),
+        "#!/bin/sh\necho '{\"MagicDNSSuffix\":\"tailaaa.ts.net\",\"Self\":{\"HostName\":\"vinc\"}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        bin.join("tailscale"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let checked = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("PATH", path)
+        .args(["workspace", "init", &file, "--check"])
+        .output()
+        .unwrap();
+    let checked_out = String::from_utf8_lossy(&checked.stdout);
+    assert!(
+        checked.status.success(),
+        "new file checks clean: {checked_out}"
+    );
+    assert!(checked_out.contains("all settings agree"));
+
     // Changing only the tailnet input makes every derived value stale; --check
     // must name each one with where it is written and the exact fix.
     let changed = written.replace("TAILNET=tailaaa.ts.net", "TAILNET=tailbbb.ts.net");
@@ -69,6 +101,55 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     let repaired = std::fs::read_to_string(&file).unwrap();
     assert!(repaired.contains("ENDPOINT=https://main.tailbbb.ts.net/agent-company"));
     assert!(repaired.contains("AC_ORIGIN=https://vinc.tailbbb.ts.net"));
+
+    // A derived-only file keeps unknown lines, keeps its custom AC_ASSETS
+    // instead of the default, and its pre-write bytes land in FILE.bak.
+    // The fixture is anonymized: no real login, home path or tailnet.
+    let installed = directory.path().join("workspace.env");
+    let installed = installed.to_str().unwrap().to_owned();
+    let original = "# keep me\nAC_STORE=/home/operator/.local/share/agent-company\nAC_BIND=127.0.0.1:4817\nAC_ORIGIN=https://host1.tail1234.ts.net\nAC_COMMANDER_LOGIN=operator@example.com\nAC_OVERLORD=http://127.0.0.1:7378\nAC_OVERLORD_PAGE=https://host1.tail1234.ts.net:7377\nAC_REPOSITORY=/home/operator/codes/agent-company\nAC_SEAT_KEY=seat1\nAC_ASSETS=/custom/assets\n";
+    std::fs::write(&installed, original).unwrap();
+    std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let (ok, stdout) = run(&[
+        "workspace",
+        "init",
+        &installed,
+        "--machine",
+        "host1",
+        "--tailnet",
+        "NEWTAILNET.ts.net",
+        "--login",
+        "operator@example.com",
+        "--main",
+        "host1",
+        "--cli",
+        "claude,codex",
+        "--account",
+        "default",
+    ]);
+    assert!(ok, "init keeps unknown lines: {stdout}");
+    let kept = std::fs::read_to_string(&installed).unwrap();
+    assert!(kept.contains("AC_REPOSITORY=/home/operator/codes/agent-company"));
+    assert!(kept.contains("AC_SEAT_KEY=seat1"));
+    assert!(kept.contains("AC_ASSETS=/custom/assets"));
+    assert!(kept.contains("\nASSETS=/custom/assets\n"));
+    assert!(kept.starts_with("# keep me\n"));
+    assert!(kept.find("AC_REPOSITORY").unwrap() < kept.find("AC_SEAT_KEY").unwrap());
+    let backup_path = format!("{installed}.bak");
+    let backup = std::fs::read_to_string(&backup_path).unwrap();
+    assert_eq!(backup, original);
+    assert_eq!(
+        std::fs::metadata(&backup_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert!(
+        stdout.contains(&format!("Backup: {backup_path} (restore: cp {backup_path}")),
+        "restore phrase is printed: {stdout}"
+    );
 
     // A missing file is reported with its remedy, never silence.
     let absent = directory

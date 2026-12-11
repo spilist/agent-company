@@ -1,9 +1,13 @@
-use super::{Result, client, slots};
+use super::{Result, client, fresh, slots};
 use serde_json::{Value, json};
+use std::path::Path as StdPath;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn readings(
     view: &Value,
@@ -44,15 +48,31 @@ fn publish(
     prefix: &str,
     list: Vec<Value>,
 ) -> Result<()> {
-    let command = json!({"operation":"observe","valid_seconds":600,"readings":list});
-    let digest = crate::storage::digest(serde_json::to_string(&command)?.as_bytes());
-    let tag = format!("{prefix}-{}", &digest[..16]);
+    let command = json!({"operation":"observe","valid_seconds":3600,"readings":list});
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tag = format!("{}-{}-{}-{}", prefix, std::process::id(), nanos, seq);
     let _ = submit(endpoint, starter, name, &tag, command);
     Ok(())
 }
 
+fn fresh(endpoint: &str, starter: &Path) -> Result<Value> {
+    client::json_call(endpoint, starter, "state", None)
+}
+
 pub fn subject(name: &str) -> String {
     format!("Worker {name} ownerless change")
+}
+
+pub fn exit_subject(name: &str) -> String {
+    format!("Worker {name} exit blocked")
+}
+
+pub fn live_subject(name: &str) -> String {
+    format!("Worker {name} live agent in slot")
 }
 
 pub fn show_ownerless(
@@ -66,9 +86,16 @@ pub fn show_ownerless(
     let changes = slots::uncommitted(tree)?;
     let first = changes.lines().next().unwrap_or("").trim();
     let summary = format!("Worker {name} ended with uncommitted changes in {first}");
-    let extra = json!({"subject": subject(name), "level": "attention", "summary": summary});
-    let list = readings(view, acting, &subject(name), true, Some(extra));
-    publish(endpoint, starter, name, "ownerless", list)
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        subject(name),
+        "ownerless",
+        summary,
+    )
 }
 
 pub fn clear_ownerless(
@@ -78,17 +105,187 @@ pub fn clear_ownerless(
     acting: Option<&str>,
     view: &Value,
 ) -> Result<()> {
-    let has_row = view["conditions"].as_array().is_some_and(|conditions| {
-        conditions.iter().any(|condition| {
-            condition["session"] == json!(acting)
-                && condition["subject"].as_str() == Some(subject(name).as_str())
-        })
-    });
-    if !has_row {
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        subject(name),
+        "ownerless-clear",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    subject: String,
+    prefix: &str,
+    summary: String,
+) -> Result<()> {
+    if fresh::fresh_row(view, acting, &subject, &summary) {
         return Ok(());
     }
-    let list = readings(view, acting, &subject(name), false, None);
-    publish(endpoint, starter, name, "ownerless-clear", list)
+    let extra = json!({"subject": subject.clone(), "level": "attention", "summary": summary});
+    let latest = fresh(endpoint, starter)?;
+    let list = readings(&latest, acting, &subject, true, Some(extra));
+    publish(endpoint, starter, name, prefix, list)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clear(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    subject: String,
+    prefix: &str,
+) -> Result<()> {
+    if !fresh::has_row(view, acting, &subject) {
+        return Ok(());
+    }
+    let latest = fresh(endpoint, starter)?;
+    if !fresh::has_row(&latest, acting, &subject) {
+        return Ok(());
+    }
+    let list = readings(&latest, acting, &subject, false, None);
+    publish(endpoint, starter, name, prefix, list)
+}
+
+pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
+    let mut bare = reason;
+    while let Some(rest) = bare.strip_prefix("overlord: ") {
+        bare = rest;
+    }
+    let shown: String = reason.chars().take(60).collect();
+    let action = match bare {
+        "pane does not run an agent" => {
+            "Ask the pane owner to close the pane or confirm session registration.".to_owned()
+        }
+        "agent state is unknown" => format!(
+            "Wait for overlord to report the state of pane {pane}, then run ac worker pass."
+        ),
+        "agent state is a guess" => format!(
+            "Wait for overlord to report the exact state of pane {pane}, then run ac worker pass."
+        ),
+        "agent is not idle" => {
+            format!("Wait for the agent in pane {pane} to be idle, then run ac worker pass.")
+        }
+        "agent waits for an answer" => {
+            format!("Answer the question in pane {pane}, then run ac worker pass.")
+        }
+        "agent input is not clear" => {
+            format!("Clear the draft in pane {pane}, then run ac worker pass.")
+        }
+        "agent does not report whether its input is clear" => format!(
+            "Check the input in pane {pane} and clear a draft if any, then run ac worker pass."
+        ),
+        "pane is in a tmux mode" => {
+            format!("Exit tmux mode in pane {pane}, then run ac worker pass.")
+        }
+        "pane does not run the expected session" => format!(
+            "Ask the pane owner to check that pane {pane} runs this session, then run ac worker pass."
+        ),
+        "exit not typed" => {
+            format!("Ask the pane owner to close pane {pane} or confirm session registration.")
+        }
+        _ => format!(
+            "Ask the pane owner to check pane {pane} ({shown}), then run ac worker pass. Do not type into the pane."
+        ),
+    };
+    let summary = format!("Worker {name} exit blocked in pane {pane}: {shown}. {action}");
+    if summary.chars().count() <= 300 {
+        summary
+    } else {
+        summary.chars().take(300).collect()
+    }
+}
+
+pub fn show_exit_blocked(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    pane: &str,
+    reason: &str,
+) -> Result<()> {
+    let summary = exit_summary(name, pane, reason);
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        exit_subject(name),
+        "exit-blocked",
+        summary,
+    )
+}
+
+pub fn clear_exit_blocked(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) -> Result<()> {
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        exit_subject(name),
+        "exit-blocked-clear",
+    )
+}
+
+pub fn show_live_agent(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    pane: &str,
+    agent: &str,
+) -> Result<()> {
+    let summary = format!(
+        "Worker {name} live agent in slot: pane {pane} still runs {agent}. Ask the pane owner to finish or exit, then run ac worker pass."
+    );
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        live_subject(name),
+        "live-agent",
+        summary,
+    )
+}
+
+pub fn clear_live_agent(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) -> Result<()> {
+    clear(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        live_subject(name),
+        "live-agent-clear",
+    )
 }
 
 pub fn return_to_ready(
@@ -152,6 +349,66 @@ pub(super) fn repository(view: &Value, task: &Value) -> Result<String> {
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn record_exit_refusal(
+    files: &StdPath,
+    endpoint: &str,
+    starter: &StdPath,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    pane: &str,
+    reason: &str,
+) -> bool {
+    let counter_file = files.join("exit-refusals");
+    let previous: Value = fs::read_to_string(&counter_file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(json!(null));
+    let count = match (previous["reason"].as_str(), previous["count"].as_u64()) {
+        (Some(old), Some(n)) if old == reason => n + 1,
+        _ => {
+            let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
+            1
+        }
+    };
+    let _ = fs::write(
+        &counter_file,
+        serde_json::to_string(&json!({"reason": reason, "count": count})).unwrap_or_default(),
+    );
+    if count >= 3 {
+        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason);
+        return true;
+    }
+    false
+}
+
+pub(super) fn clear_exit_refusals(
+    files: &StdPath,
+    endpoint: &str,
+    starter: &StdPath,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+) {
+    let _ = fs::remove_file(files.join("exit-refusals"));
+    let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
+}
+
+pub(super) fn live_in_slot(
+    base: &str,
+    record_cwd: &str,
+    tree_display: &str,
+) -> Result<Option<(String, String)>> {
+    let sessions = super::overlord::sessions(base)?;
+    let live = sessions.into_iter().find(|pane| {
+        (pane.cwd == record_cwd || pane.cwd == tree_display)
+            && pane.agent != "shell"
+            && !pane.state_approx
+    });
+    Ok(live.map(|pane| (pane.pane, pane.agent)))
+}
+
 /// The task's own conversation, refused while another session is working the task.
 pub(super) fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
     let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
@@ -164,4 +421,75 @@ pub(super) fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Res
         .into());
     }
     Ok(thread)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_summary;
+
+    fn shown(reason: &str) -> String {
+        exit_summary("w5", "%5", reason)
+    }
+
+    #[test]
+    fn each_reason_names_the_pane_and_its_action() {
+        let cases = [
+            (
+                "overlord: agent input is not clear",
+                "Clear the draft in pane %5",
+            ),
+            (
+                "overlord: agent waits for an answer",
+                "Answer the question in pane %5",
+            ),
+            (
+                "overlord: agent is not idle",
+                "Wait for the agent in pane %5 to be idle",
+            ),
+            (
+                "overlord: agent state is unknown",
+                "Wait for overlord to report the state of pane %5",
+            ),
+            (
+                "overlord: agent state is a guess",
+                "Wait for overlord to report the exact state of pane %5",
+            ),
+            (
+                "overlord: agent does not report whether its input is clear",
+                "Check the input in pane %5 and clear a draft if any",
+            ),
+            (
+                "overlord: pane is in a tmux mode",
+                "Exit tmux mode in pane %5",
+            ),
+            (
+                "overlord: pane does not run the expected session",
+                "Ask the pane owner to check that pane %5 runs this session",
+            ),
+            (
+                "overlord: pane does not run an agent",
+                "Ask the pane owner to close the pane or confirm session registration",
+            ),
+            (
+                "exit not typed",
+                "Ask the pane owner to close pane %5 or confirm session registration",
+            ),
+        ];
+        for (reason, action) in cases {
+            let summary = shown(reason);
+            assert!(summary.contains("%5"), "{reason}: {summary}");
+            assert!(summary.contains(action), "{reason}: {summary}");
+            assert!(summary.chars().count() <= 300, "{reason}: {summary}");
+        }
+    }
+
+    #[test]
+    fn a_new_reason_falls_back_and_a_long_one_is_truncated() {
+        let summary = shown("overlord: some new tmux failure");
+        assert!(summary.contains("%5"));
+        assert!(summary.contains("Ask the pane owner to check pane %5"));
+        assert!(summary.contains("Do not type into the pane"));
+        let long = shown(&format!("overlord: {}", "x".repeat(500)));
+        assert!(long.chars().count() <= 300, "{}", long.chars().count());
+    }
 }

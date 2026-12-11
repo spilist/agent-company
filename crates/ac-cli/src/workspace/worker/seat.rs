@@ -1,19 +1,3 @@
-//! Seat loop: the controller starts one interactive worker when this machine
-//! has a free slot and takeable work, so main does not have to.
-//!
-//! Reused, not duplicated: pass/close/release stays with `resume::tick`;
-//! candidate choice is the Lean `seatCandidate` rule; attempt caps and name
-//! reservation are `resume`'s `due`/`reserve`. A failure that never held a
-//! slot (no usable CLI, overlord down, no checkout) is refunded with backoff,
-//! so a momentary outage cannot sunset every candidate. A failure that held
-//! a slot keeps its reservation, so two failed starts sunset one basis
-//! instead of retrying forever. A "seat" start is its own trigger, so
-//! consecutive no-report tries on one task are capped without a list hash
-//! resetting the cap.
-//!
-//! The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key
-//! for following. A started worker whose resume key is absent would hold its
-//! slot forever, so the seat tick checks the resume key before starting.
 
 use super::{Result, client, generated, resume, seat_settings, seat_skip::apply_skip, start};
 use crate::{slots, storage, workspace::lifecycle};
@@ -27,7 +11,6 @@ use std::{
 
 pub(crate) const TRIGGER: &str = "seat";
 
-/// Machine-local worker-agents file rotation reads. Same resolution as rotation.
 pub(crate) fn agents_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("AC_WORKER_AGENTS").filter(|v| !v.is_empty()) {
         return Ok(path.into());
@@ -48,9 +31,6 @@ pub(super) fn reserved_db(store: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-/// Record a start as requested before any external request, like `reserve`.
-/// One row per session name stays requested until the pane is verified, so a
-/// refused window never counts as wasted.
 pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
     reserved_db(store)?.execute(
         "INSERT OR IGNORE INTO seat_starts(name,task,started_at,state) VALUES(?1,?2,unixepoch('now'),'requested')",
@@ -59,10 +39,6 @@ pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
     Ok(())
 }
 
-/// Confirm a requested start once its pane is verified in `start`. A row that
-/// cannot be found is an error: the start exists, so the waste count must see
-/// it. A crash between the window and this update leaves a start that only
-/// confirmed starts count, so the page says so.
 pub(crate) fn confirm_start(store: &Path, name: &str) -> Result<()> {
     let n = reserved_db(store)?.execute(
         "UPDATE seat_starts SET state='confirmed' WHERE name=?1",
@@ -74,12 +50,6 @@ pub(crate) fn confirm_start(store: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Starts with no matching sortie on their task: the never-took count, joined
-/// with task id for the stats page. A start still holding its slot is kept
-/// out: it has not ended. Read-only: on the view path this reads the slot
-/// `state.json` bytes directly without taking the slot lock, saving, or
-/// creating directories, so looking at the page never blocks or writes.
-/// An unreadable state reads as empty.
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     let held_now: Vec<String> = slots::held_owners().ok().unwrap_or_default();
     let path = store.join("worker-resume.sqlite");
@@ -126,7 +96,6 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Last tick reason for the company index.
 fn set_reason(store: &Path, reason: &str) {
     let _ = (|| -> Result<()> {
         let mut db = reserved_db(store)?;
@@ -137,8 +106,6 @@ fn set_reason(store: &Path, reason: &str) {
     })();
 }
 
-/// The resume preflight: the resume key and target must belong to the current
-/// main. Returns the reason with its remedy, or `None` when resume can follow.
 fn resume_preflight(store: &Path, main: &str) -> Option<String> {
     let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
         return Some("resume_missing: set AC_WORKER_RESUME_KEY to the current main key and restart the service".to_owned());
@@ -156,13 +123,11 @@ fn resume_preflight(store: &Path, main: &str) -> Option<String> {
     None
 }
 
-/// A tick error exit: name the reason on the page, then fail with the remedy.
 fn fail(store: &Path, what: &str, error: impl std::fmt::Display) -> Box<dyn std::error::Error> {
     set_reason(store, &format!("{what}: {error}"));
     format!("Seat loop cannot {what}: {error}").into()
 }
 
-/// The seat switch, skip list and last tick reason as the page shows them.
 pub(crate) struct Status {
     pub enabled: bool,
     pub skip: Vec<String>,
@@ -170,8 +135,6 @@ pub(crate) struct Status {
     pub reason: Option<String>,
 }
 
-/// Read-only status for the view; never writes. With the loop on but no
-/// server key, the tick never runs, so the page names what is missing.
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
     let missing_key = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
@@ -199,10 +162,6 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     }
 }
 
-/// Takeable work: ready, untaken, unheld, no open predecessor question, not
-/// routed to a live someone, in an open goal that is not undecided. Routing to
-/// main or to nobody or to an ended (unregistered) session does not block a
-/// start. Sorted by task id so the first candidate is deterministic.
 pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
     let threads = view["threads"].as_array();
@@ -267,9 +226,6 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     out
 }
 
-/// Whether one task awaits assessment: reported, with a delivered report that
-/// carries a commit and has not been assessed. The landing supervisor owns
-/// that work; the loop only counts it.
 fn report_awaiting(task: &Value) -> bool {
     if task["state"]["phase"] != "reported" || !task["latest_report"].is_string() {
         return false;
@@ -290,9 +246,6 @@ fn landing_count(view: &Value) -> u64 {
         .unwrap_or(0)
 }
 
-/// A credential that belongs to the current main: the given path when it names
-/// the main, else the store's own copy (`ac workspace key STORE <main>` mints
-/// it). The second case follows a main rotation without a service restart.
 pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<PathBuf> {
     let names_main = |path: &Path| {
         fs::read_to_string(path)
@@ -307,23 +260,23 @@ pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<Pa
     names_main(&fallback).then_some(fallback)
 }
 
-/// Runs one tick. `AC_SEAT_KEY` must hold the current main, as resume's key
-/// does; the resume key must be configured too, or a started worker would
-/// never be passed. Either mismatch fails closed and names the fix.
 pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
+    let db = storage::read_database(&store.join("journal.sqlite3"))
+        .map_err(|error| fail(store, "read the journal", error))?;
+    let seat_settings =
+        seat_settings::settings(&db).map_err(|error| fail(store, "read its switch", error))?;
+    if !seat_settings.enabled {
+        return Ok(Some(Duration::from_secs(2)));
+    }
     let lock = fs::File::create(store.join("worker-seat.lock"))?;
     if lock.try_lock().is_err() {
         set_reason(store, "tick_busy");
         return Ok(Some(Duration::from_secs(2)));
     }
-    let db = storage::read_database(&store.join("journal.sqlite3"))
-        .map_err(|error| fail(store, "read the journal", error))?;
     let Some(main) = lifecycle::main_session(&db)? else {
         set_reason(store, "no_main");
         return Ok(Some(Duration::from_secs(2)));
     };
-    // The credential must belong to the current main. A stale env path may be
-    // followed by the store's own copy: ac workspace key STORE <main> mints it.
     let key = match seat_credential(store, key, &main) {
         Some(key) => key,
         None => {
@@ -336,23 +289,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             return Ok(Some(Duration::from_secs(2)));
         }
     };
-    // Switch first: a disabled loop never starts, and in-flight workers are
-    // still passed by resume. The resume preflight runs only when the loop
-    // is on, so turning it off never errors on a missing resume key.
-    let seat_settings =
-        seat_settings::settings(&db).map_err(|error| fail(store, "read its switch", error))?;
-    if !seat_settings.enabled {
-        set_reason(store, "off");
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    // Resume preflight: a started worker needs pass/close/release, which only
-    // resume runs. Without its key the slot would be held forever.
     if let Some(reason) = resume_preflight(store, &main) {
         set_reason(store, &reason);
         return Ok(Some(Duration::from_secs(2)));
     }
-    // A failed skip mirror decides starts: a skip that is not honored must not
-    // start the wrong CLI.
     if let Err(error) = apply_skip(store, &seat_settings.skip) {
         set_reason(
             store,
@@ -390,8 +330,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         set_reason(store, why);
         return Ok(Some(Duration::from_secs(2)));
     }
-    // Never re-start a task whose slot is already held; launch_lock would
-    // refuse it and burn the attempt budget.
     let held_now = resume::held().map_err(|error| fail(store, "read held slots", error))?;
     let held_task = |task_id: &str| {
         held_now.iter().any(|(owner, held)| {
@@ -431,15 +369,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             Err(error) => return Err(fail(store, "reserve a name", error)),
         };
         let Some(name) = reserved else {
-            // Exhausted is quiet: the cap already bound this basis, and the
-            // ledger shows the attempts as wasted.
             set_reason(store, "exhausted");
             reasoned = true;
             continue;
         };
-        // start() records the ledger row itself before any external request.
-        // Seat starts are automatic for launch_lock, so a hand-started
-        // holder of the same task refuses the start instead of overlapping.
         match start(
             store,
             endpoint,
@@ -458,17 +391,11 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 break;
             }
             Err(error) => {
-                // Only a pre-slot failure refunds with backoff. A refusal or an
-                // uncertain create keeps its reservation, so the two-attempt
-                // cap bounds it instead of retrying every few seconds forever.
                 if error.stage == super::StartStage::PreSlot {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
                 }
                 problems.push(format!("{task_id}: {error}"));
                 set_reason(store, "start_failed");
-                // One tick tries its candidates once for a slot. Ending the
-                // tick after a failure keeps a bad minute from burning every
-                // candidate at once; the next tick retries with backoff.
                 break;
             }
         }
@@ -477,7 +404,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         return Err(format!("Seat loop needs attention: {}", problems.join("; ")).into());
     }
     if !reasoned {
-        // Every candidate already holds its slot and nothing above wrote a reason.
         set_reason(store, "already_held");
     }
     Ok(Some(Duration::from_secs(2)))

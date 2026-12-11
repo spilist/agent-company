@@ -20,10 +20,23 @@ class ObservationTest(unittest.TestCase):
             os.unlink(name)
 
     def test_draft_that_matches_tip_is_not_clear(self):
-        screen = {"cursor": {"x": 2, "y": 0}, "text": "❯ Type @ to search and insert workspace file paths"}
+        # A real draft that is not exactly a hint stays not clear, even at x=2.
+        screen = {"cursor": {"x": 2, "y": 0}, "text": "❯ Type @ to search and insert workspace file path"}
         self.assertFalse(observe.input_clear(screen))
+        screen["text"] = "❯ HUMAN-DRAFT"
+        self.assertFalse(observe.input_clear(screen))
+        # Dim text, blanks and every rotating hint at the start are clear.
         screen["text"] = "❯ \x1b[2msuggestion\x1b[0m"
         self.assertTrue(observe.input_clear(screen))
+        screen["text"] = "❯          "
+        self.assertTrue(observe.input_clear(screen))
+        for hint in observe.HINTS:
+            screen["text"] = f"❯ {hint}"
+            self.assertTrue(observe.input_clear(screen), hint)
+            # The same hint with the cursor past the start is a draft, not a hint.
+            screen["cursor"] = {"x": 5, "y": 0}
+            self.assertFalse(observe.input_clear(screen), hint)
+            screen["cursor"] = {"x": 2, "y": 0}
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
-//! One pass over a held worker: register, exit, close, or release it.
 use super::{Result, client, credentials, trust_alert};
 use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-use super::generated::{Act, Facts, Standing};
+use super::generated::{Act, Facts};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
+
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
@@ -52,7 +52,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         alive,
     };
     let standing = super::generated::stand(&facts);
-    let act = super::generated::standing_act(standing);
+    let mut act = super::generated::standing_act(standing);
+    let mut says = super::generated::standing_says(standing);
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
@@ -82,6 +83,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 None,
                 command,
             );
+            // A later assignment already moved the route; the dead worker's slot still releases.
             if let Err(error) = sent {
                 if error.to_string().contains("Conversation route changed") {
                     continue;
@@ -101,7 +103,11 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
         }
     }
-    if standing == Standing::LeftWork {
+    if act != Act::Exit && files.join("exit-refusals").exists() {
+        let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+        let _ = fs::remove_file(files.join("exit-refusals"));
+    }
+    if standing == super::generated::Standing::LeftWork {
         let _ = super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
     }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
@@ -136,17 +142,30 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             };
             let session = named(&view["sessions"], "id", &json!(name));
             let session = session.and_then(|session| session["provider_session"].as_str());
+            let mut refusal: Option<String> = None;
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let refused =
                         overlord::keys(&base, pane, Some(session), &format!("{id}-exit"), exit)?;
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    refused.is_some()
+                    if let Some(reason) = refused {
+                        refusal = Some(reason);
+                    }
+                    refusal.is_some()
                 }
                 _ => status.is_none(),
             };
             if !refused {
+                super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
                 fs::write(files.join("exit"), "")?;
+            } else {
+                let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
+                if super::reclaim::record_exit_refusal(
+                    &files, endpoint, starter, name, acting, &view, pane, &reason,
+                ) {
+                    act = Act::Look;
+                    says = format!("Look: {}", super::reclaim::exit_summary(name, pane, &reason));
+                }
             }
         }
         (Act::Close, Some(pane), _) => {
@@ -157,38 +176,63 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
-            return_threads()?;
-            if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
-                apply(
-                    "revoke",
-                    json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
-                )?;
+            let live = super::reclaim::live_in_slot(
+                &base,
+                record["cwd"].as_str().unwrap_or_default(),
+                &tree.display().to_string(),
+            )?;
+            if let Some((pane_id, agent_name)) = live {
+                let _ = super::reclaim::show_live_agent(
+                    endpoint,
+                    starter,
+                    name,
+                    acting,
+                    &view,
+                    &pane_id,
+                    &agent_name,
+                );
+                act = Act::Look;
+                says = format!(
+                    "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
+                );
+            } else {
+                return_threads()?;
+                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
+                    apply(
+                        "revoke",
+                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
+                    )?;
+                }
+                let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
+                let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
+                let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
+                // Return a dead, taken, unreported task to ready, keeping its reports.
+                let phase = task.map(|task| task["state"]["phase"].as_str());
+                if facts.taken
+                    && !facts.reported
+                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
+                    && let Some(task) = task
+                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
+                    && let Some(revision) = task["revisions"]
+                        .as_array()
+                        .and_then(|revisions| revisions.last())
+                {
+                    super::reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
+                }
+                if let Some(pane_id) = record["pane"].as_str()
+                    && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                {
+                    overlord::close(&base, pane_id)?;
+                }
+                let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                slots::release(&token, false)?;
+                let _ = fs::remove_dir_all(&files);
             }
-            let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
-            let phase = task.map(|task| task["state"]["phase"].as_str());
-            if facts.taken
-                && !facts.reported
-                && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
-                && let Some(task) = task
-                && let Some(thread) = named(&view["threads"], "id", &record["task"])
-                && let Some(revision) = task["revisions"]
-                    .as_array()
-                    .and_then(|revisions| revisions.last())
-            {
-                super::reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
-            }
-            if let Some(pane_id) = record["pane"].as_str()
-                && overlord::sessions(&base)?.iter().any(|p| here(&p))
-            {
-                overlord::close(&base, pane_id)?;
-            }
-            let _ = fs::remove_file(credentials::path(store, Some(name))?);
-            slots::release(&token, false)?;
-            let _ = fs::remove_dir_all(&files);
         }
         _ => {}
     }
     Ok(
-        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":super::generated::standing_says(standing)}),
+        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
     )
 }
+

@@ -31,7 +31,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )
     .unwrap();
     let settings = root.join("workspace.env");
-    std::fs::write(&settings, "AC_STORE=x\nAC_ASSETS=/old\nAC_BIND=y\n").unwrap();
+    let installed = "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\nMACHINE=host1\nTAILNET=tail1.ts.net\nCOMMANDER_LOGIN=op@example.com\nMAIN=host1\nSTORE=/store\nASSETS=/old/workspace\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:7378\nCLIS=codex\nACCOUNT=codex2\n# Derived from the values above; stored so the service can read them, recomputed by init --check.\nAC_ORIGIN=https://host1.tail1.ts.net\nAC_COMMANDER_LOGIN=op@example.com\nAC_OVERLORD_PAGE=https://host1.tail1.ts.net:7377\nAC_STORE=/store\nAC_ASSETS=/old/workspace\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:7378\nENDPOINT=https://host1.tail1.ts.net/agent-company\nPEER_ORIGIN=https://host1.tail1.ts.net:7377\nAC_REPOSITORY=keepme\n# keep me\n";
+    std::fs::write(&settings, installed).unwrap();
     let assets = root.join("assets");
     std::fs::create_dir_all(assets.join("_app")).unwrap();
     std::fs::write(assets.join("index.html"), "page").unwrap();
@@ -81,13 +82,52 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let current = std::fs::read_link(store.join("runtime/current")).unwrap();
     assert!(current.ends_with("0123456789abcdef"));
     assert!(current.join("ac").is_file() && current.join("workspace/index.html").is_file());
-    assert_eq!(
-        std::fs::read_to_string(&settings).unwrap(),
-        format!(
-            "AC_STORE=x\nAC_BIND=y\nAC_ASSETS={}\n",
-            current.join("workspace").display()
-        )
+    let upgraded = installed.replace(
+        "/old/workspace",
+        &current.join("workspace").display().to_string(),
     );
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), upgraded);
+    // A real init after the upgrade must not resurrect the old release: the
+    // two asset lines stay at the new release path and unknown lines stay.
+    let init = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "init"])
+        .arg(&settings)
+        .args(["--tailnet", "tail2.ts.net"])
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&init.stdout)
+            .contains(&format!("restore: cp {}.bak", settings.display()))
+    );
+    assert_eq!(
+        std::fs::read_to_string(format!("{}.bak", settings.display())).unwrap(),
+        upgraded
+    );
+    let after_init = std::fs::read_to_string(&settings).unwrap();
+    assert!(after_init.contains(&format!("ASSETS={}", current.join("workspace").display())));
+    assert!(after_init.contains(&format!(
+        "AC_ASSETS={}",
+        current.join("workspace").display()
+    )));
+    assert!(after_init.contains("AC_REPOSITORY=keepme\n# keep me\n"));
+    assert!(after_init.contains("AC_ORIGIN=https://host1.tail2.ts.net\n"));
+    let init_check = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "init"])
+        .arg(&settings)
+        .args(["--check"])
+        .output()
+        .unwrap();
+    let check_out = String::from_utf8_lossy(&init_check.stdout);
+    assert!(
+        !check_out.contains("MISMATCH AC_ASSETS"),
+        "init keeps the new release: {check_out}"
+    );
+    assert!(current.join("workspace").is_dir());
     let backups = names("backups");
     assert_eq!(backups.len(), 4, "{backups:?}");
     assert!(backups.contains(&"before-something-else".to_string()));
@@ -140,4 +180,33 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         ["0123456789abcdef", "fedcba9876543210", "old-b"]
     );
     assert!(!upgrade("short").status.success());
+    // A file diverged by an older upgrade (bare line still at the deleted
+    // release) converges at the next upgrade, which owns both lines.
+    std::fs::remove_file(root.join("down")).unwrap();
+    let first_assets = store
+        .join("runtime/releases/0123456789abcdef/workspace")
+        .display()
+        .to_string();
+    let diverged = installed.replace("ASSETS=/old/workspace\n", "ASSETS=/gone/workspace\n");
+    let diverged = diverged.replace(
+        "AC_ASSETS=/old/workspace\n",
+        &format!("AC_ASSETS={first_assets}\n"),
+    );
+    std::fs::write(&settings, &diverged).unwrap();
+    let converged = upgrade("aabbccddeeff0011");
+    assert!(
+        converged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&converged.stderr)
+    );
+    let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
+    let healed = std::fs::read_to_string(&settings).unwrap();
+    assert!(healed.contains(&format!(
+        "\nASSETS={}",
+        converged_current.join("workspace").display()
+    )));
+    assert!(healed.contains(&format!(
+        "AC_ASSETS={}",
+        converged_current.join("workspace").display()
+    )));
 }

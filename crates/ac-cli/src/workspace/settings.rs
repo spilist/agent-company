@@ -1,6 +1,6 @@
 //! Machine-local settings: one file per machine, written by `ac workspace init`.
 
-use super::Result;
+use super::{Result, settings_write};
 use std::{
     collections::BTreeMap,
     fs,
@@ -19,9 +19,11 @@ commander's Tailscale login, the workspace host name, and this machine's usable
 coding CLIs and account; the machine name, store, assets, bind and overlord
 addresses take their defaults and can be overridden with flags. All else
 (AC_ORIGIN, ENDPOINT, peer origin, allowed-login line) is derived and stored
-beside them, so changing one input changes every derived value. init never
-changes a real account, touches another machine, edits systemd units, or
-installs anything; for overlord and other machines it prints the apply text.
+beside them, so changing one input changes every derived value. Lines init
+does not know keep their text and order in the file, and the file before the
+write is copied beside it as FILE.bak for restore. init never changes a real account,
+touches another machine, edits systemd units, or installs anything; for
+overlord and other machines it prints the apply text.
 
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
@@ -154,37 +156,25 @@ fn render(all: &BTreeMap<String, String>) -> String {
     let mut out = String::from(
         "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\n",
     );
-    // Known fields and derived values in file order, then hand-written values
-    // (the seat loop keys are such machine values) kept as they were.
-    let derived = derive(&inputs_of(all));
-    let pairs: Vec<(&str, &str)> = FIELDS
-        .iter()
-        .map(|(key, _, _)| *key)
-        .chain(derived.iter().map(|(key, _)| *key))
-        .filter_map(|key| all.get(key).map(|value| (key, value.as_str())))
-        .collect();
-    out.push_str("# Derived from the values above; stored so the service can read them, recomputed by init --check.\n");
-    for (key, value) in &pairs {
-        out.push_str(&format!("{key}={value}\n"));
+    for (key, _, _) in FIELDS {
+        if let Some(value) = all.get(*key) {
+            out.push_str(&format!("{key}={value}\n"));
+        }
     }
-    let known: std::collections::HashSet<&str> = pairs.iter().map(|(key, _)| *key).collect();
-    for (key, value) in all {
-        if !known.contains(key.as_str()) {
+    out.push_str("# Derived from the values above; stored so the service can read them, recomputed by init --check.\n");
+    for (key, _) in derive(&inputs_of(all)) {
+        if let Some(value) = all.get(key) {
             out.push_str(&format!("{key}={value}\n"));
         }
     }
     out
 }
 
-fn write_file(path: &Path, all: &BTreeMap<String, String>) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut temporary = path.to_path_buf();
-    temporary.set_extension("env.tmp");
-    fs::write(&temporary, render(all))?;
-    fs::rename(&temporary, path)?;
-    Ok(())
+fn write_file(path: &Path, all: &BTreeMap<String, String>) -> Result<Option<PathBuf>> {
+    let mut order: Vec<&str> = FIELDS.iter().map(|(key, _, _)| *key).collect();
+    order.extend(derive(&inputs_of(all)).iter().map(|(key, _)| *key));
+    let existing = fs::read_to_string(path).unwrap_or_default();
+    settings_write::write_file(path, &existing, &order, all, &render(all))
 }
 
 fn apply_text(file: &Path, inputs: &BTreeMap<String, String>) -> String {
@@ -346,8 +336,6 @@ pub(super) fn check(path: &Path) -> usize {
     } else {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
-    // Without both keys held by the file (the service env source), a started
-    // worker never passes; the file names it here.
     problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
@@ -381,6 +369,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     for (key, value) in &flags.values {
         all.insert(key.clone(), value.clone());
     }
+    settings_write::seed_inputs(&mut all);
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     for (key, flag, prompt) in FIELDS {
@@ -405,7 +394,14 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     for (key, value) in derive(&inputs) {
         all.insert(key.to_owned(), value);
     }
-    write_file(&path, &all)?;
+    if let Some(backup) = write_file(&path, &all)? {
+        println!(
+            "Backup: {} (restore: cp {} {})",
+            backup.display(),
+            backup.display(),
+            path.display()
+        );
+    }
     println!("{}", apply_text(&path, &inputs));
     Ok(())
 }

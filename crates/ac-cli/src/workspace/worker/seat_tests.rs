@@ -41,8 +41,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
             ]},
         ],
     });
-    // Routing to main, nobody, or an unregistered (ended) session does not block a start.
-    // Routing to a live someone does.
     assert_eq!(
         candidates(&view, "main-1"),
         vec!["wb-ended", "wb-main", "wb-ready"]
@@ -88,7 +86,6 @@ fn only_more_than_two_awaiting_reports_block_starts() {
     assert_eq!(landing_count(&landing_view(0)), 0);
     assert_eq!(landing_count(&landing_view(2)), 2);
     assert_eq!(landing_count(&landing_view(3)), 3);
-    // Not latest, or already non-reported, never blocks.
     let stale = json!({"journal": {"tasks": [
         {"id": "x", "state": {"phase": "reported"}, "latest_report": "old",
          "reports": [{"id": "new", "outcome": "delivered", "commit": "abc"}]},
