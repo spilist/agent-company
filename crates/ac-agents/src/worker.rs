@@ -59,6 +59,17 @@ pub const WORKERS: &[Worker] = &[
         exit: "exit",
         exit_key: false,
     },
+    Worker {
+        name: "agy",
+        provider: "google",
+        builtin: true,
+        profile: ".gemini/google_accounts.json",
+        identity: "/active",
+        args: &["--dangerously-skip-permissions", "-i"],
+        automatic: &[],
+        exit: "C-d",
+        exit_key: true,
+    },
 ];
 
 pub fn worker(name: &str) -> Option<&'static Worker> {

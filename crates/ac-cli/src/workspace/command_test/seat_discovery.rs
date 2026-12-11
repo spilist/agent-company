@@ -2,6 +2,11 @@ use super::*;
 use std::fs;
 
 #[test]
+fn agy_is_discovered_and_entered_from_the_seat_tick() {
+    pickup("agy", true);
+}
+
+#[test]
 fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
     pickup("opencode", true);
 }
@@ -15,6 +20,12 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     fs::remove_file(root.join("agents.json")).unwrap();
     fs::write(root.join("discovery"), "").unwrap();
     let (profile, content, provider, builtin) = match cli {
+        "agy" => (
+            ".gemini/google_accounts.json",
+            json!({"active":"account-private"}),
+            "google",
+            true,
+        ),
         "opencode" => (
             ".local/share/opencode/auth.json",
             json!({"opencode-go":{"key":"account-private"}}),
@@ -78,6 +89,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     );
     let seen = fs::read_to_string(files.join("seen")).unwrap();
     let flags = match cli {
+        "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
         "opencode" => "--model\nopencode-go/kimi-k3\n--auto\n--prompt".to_owned(),
         "muse" => {
             assert_eq!(fs::read_to_string(root.join("checks")).unwrap(), "probe\n");
