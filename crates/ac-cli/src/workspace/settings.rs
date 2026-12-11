@@ -338,6 +338,9 @@ pub(super) fn check(path: &Path) -> usize {
     } else {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
+    // The seat loop needs both keys and the rotation file: without them a
+    // started worker can never be passed, so name the missing piece here.
+    problems.extend(crate::workspace::worker::seat_settings::init_problems());
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
         && peers.is_empty()

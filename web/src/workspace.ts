@@ -56,6 +56,7 @@ export interface Workspace {
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
+  seat?: { enabled: boolean; skip: string[]; reason: string | null };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }

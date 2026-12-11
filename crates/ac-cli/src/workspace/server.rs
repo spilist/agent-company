@@ -118,15 +118,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "write daily retros",
         super::retro::tick,
     );
-    every(
-        5,
-        state.root.clone(),
-        "write daily retros",
-        super::retro::tick,
-    );
-    let overlord = std::env::var("AC_OVERLORD")
-        .ok()
-        .filter(|base| !base.is_empty());
+    let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {

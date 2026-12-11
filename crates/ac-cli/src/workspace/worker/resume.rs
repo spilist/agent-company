@@ -296,6 +296,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                     "",
                     target,
                 ],
+                true,
                 Some((report, trigger, commit)),
             ) {
                 Ok(_) => break,

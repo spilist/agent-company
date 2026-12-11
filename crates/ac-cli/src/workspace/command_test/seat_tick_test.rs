@@ -178,3 +178,193 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     );
     w.stop();
 }
+
+#[test]
+fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
+    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(
+        root.join("agents.json"),
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(root.join("seat-enabled"), "").unwrap();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    w.apply(
+        "starter",
+        "commander",
+        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
+    );
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg(STARTER)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    // A goal exists but no open task: the loop must stay idle.
+    w.apply(
+        "request",
+        "commander",
+        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "manage",
+        "commander",
+        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
+    );
+    w.apply(
+        "commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
+    );
+    w.apply(
+        "bind",
+        STARTER,
+        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
+    );
+    w.apply(
+        "seat-on",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on"}),
+    );
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(
+        stand.posts(201).is_empty(),
+        "no window without takeable work"
+    );
+    let view = w.show();
+    assert_eq!(view["seat"]["enabled"], true);
+    w.stop();
+}
+
+#[test]
+fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    git(&project, &["init", "--quiet"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
+    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
+    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(
+        root.join("repositories.json"),
+        json!({"ac": project}).to_string(),
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("codex-home")).unwrap();
+    std::fs::write(
+        root.join("codex-home/auth.json"),
+        json!({"tokens":{"account_id":"account-private"}}).to_string(),
+    )
+    .unwrap();
+    let agents = root.join("agents.json");
+    std::fs::write(
+        &agents,
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(root.join("seat-enabled"), "").unwrap();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    // Outage: the rotation file is missing. A pre-slot failure must refund.
+    std::fs::rename(&agents, root.join("agents.json.away")).unwrap();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    w.apply(
+        "starter",
+        "commander",
+        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
+    );
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg(STARTER)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    w.apply(
+        "request",
+        "commander",
+        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "manage",
+        "commander",
+        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
+    );
+    w.apply(
+        "commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
+    );
+    w.apply(
+        "bind",
+        STARTER,
+        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
+    );
+    w.apply(
+        "seat-on",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on"}),
+    );
+    std::thread::sleep(std::time::Duration::from_secs(7));
+    assert!(stand.posts(201).is_empty(), "no window during the outage");
+    // Refunded: the reservation count is back to zero, not sunset at two.
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    let count: Option<i64> = db
+        .query_row("SELECT count FROM attempts WHERE task=?1", [TASK], |r| {
+            r.get(0)
+        })
+        .ok();
+    assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
+    // The outage heals: the same task starts instead of staying sunset.
+    std::fs::rename(root.join("agents.json.away"), &agents).unwrap();
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+    )]);
+    let (created, _record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
+    assert!(
+        !created["record"].as_str().unwrap().is_empty(),
+        "same task starts after the outage heals"
+    );
+    // Skip mirroring: skipping Codex flips its enabled flag in the file.
+    w.apply(
+        "seat-skip",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex"}),
+    );
+    let mirrored = until("skip mirror", || {
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
+        (value[0]["enabled"] == false).then_some(value)
+    });
+    assert_eq!(
+        mirrored[0]["enabled"], false,
+        "skip mirrored to enabled flag"
+    );
+    w.stop();
+}

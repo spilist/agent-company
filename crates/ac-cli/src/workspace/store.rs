@@ -254,6 +254,14 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &retro_threads,
     );
     let stats = super::stats::project(&journal, &super::worker::seat::never_took(root));
+    let seat = {
+        let status = super::worker::seat::status(root, &tx);
+        super::types::SeatStatus {
+            enabled: status.enabled,
+            skip: status.skip,
+            reason: status.reason,
+        }
+    };
     let mut hold_details = std::collections::HashMap::new();
     for thread in &threads {
         if let super::types::Target::Task { id } = &thread.thread.target
@@ -298,6 +306,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         wip: super::wip::view(&tx)?,
         idle_offer,
         retro: super::retro::view(&tx)?,
+        seat,
         main_brief,
     })
 }
