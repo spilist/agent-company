@@ -1,5 +1,5 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, pass, start};
+use super::{Result, client, generated, pass, start, sweep};
 use crate::{slots, storage};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -240,6 +240,9 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             }
         }
     }
+    // One sweep per tick even with no holders: a hand-released last worker left
+    // no holder for pass to visit, so without this the row stays unknown forever.
+    sweep::sweep_ended(endpoint, &key);
     let active = held()?;
     for task in tasks {
         let Some(id) = task["id"].as_str() else {

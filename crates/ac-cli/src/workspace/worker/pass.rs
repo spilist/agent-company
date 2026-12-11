@@ -7,6 +7,7 @@ use super::generated::{Act, Facts};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
+    super::sweep::sweep_ended(endpoint, Path::new(starter));
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
@@ -107,7 +108,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         let _ = fs::remove_file(files.join("exit-refusals"));
     }
     if standing == super::generated::Standing::LeftWork {
-        let _ = super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
+        let _ =
+            super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree, &token);
     }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
@@ -160,7 +162,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if super::reclaim::record_exit_refusal(
-                    &files, endpoint, starter, name, acting, &view, pane, &reason,
+                    &files, endpoint, starter, name, acting, &view, pane, &reason, &token,
                 ) {
                     act = Act::Look;
                     says = format!(
@@ -192,6 +194,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     &view,
                     &pane_id,
                     &agent_name,
+                    &token,
                 );
                 act = Act::Look;
                 says = format!(
@@ -230,7 +233,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 }
                 let _ = fs::remove_file(credentials::path(store, Some(name))?);
                 slots::release(&token, false)?;
-                let _ = fs::remove_dir_all(&files);
             }
         }
         _ => {}

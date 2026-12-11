@@ -54,6 +54,10 @@ struct Slot {
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
+    /// This inventory's identity, stamped on every worker board row. One
+    /// random value per slot root; `None` is a legacy file.
+    #[serde(default)]
+    inventory: Option<String>,
 }
 
 fn root() -> Result<PathBuf> {
@@ -142,6 +146,12 @@ fn save(root: &Path, state: &State) -> Result<()> {
     fs::rename(staged, root.join("state.json"))?;
     Ok(())
 }
+fn new_inventory() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "Cannot make a slot inventory identity")?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
     fs::create_dir_all(root)?;
     let lock = fs::File::create(root.join("lock"))?;
@@ -161,9 +171,13 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     if state.slots.len() < count {
         state.slots.resize_with(count, Slot::default);
     }
-    let result = act(&mut state)?;
+    // One inventory identity per slot root, fixed at the first write.
+    if state.inventory.is_none() {
+        state.inventory = Some(new_inventory()?);
+    }
+    let result = act(&mut state);
     save(root, &state)?;
-    Ok(result)
+    result
 }
 
 pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
@@ -182,12 +196,32 @@ const UNFINISHED: [&str; 6] = [
     "BISECT_LOG",
 ];
 
+fn tracked_worker_commit(repository: &Path, commit: &str) -> Result<bool> {
+    let out = git(
+        repository,
+        &["ls-tree", "-r", "--name-only", commit, "--", ".worker"],
+    )?;
+    Ok(!out.is_empty())
+}
+
+fn tree_has_tracked_worker(tree: &Path) -> Result<bool> {
+    let out = git(tree, &["ls-files", "--", ".worker"])?;
+    Ok(!String::from_utf8_lossy(&out).trim().is_empty())
+}
+
 fn prepare(
     repository: &Path,
     shared_directory: &str,
     directory: &Path,
     commit: &str,
 ) -> Result<()> {
+    if tracked_worker_commit(repository, commit)? {
+        return Err(format!(
+            "Slot preparation refused: repository tracks .worker at {}; the slot would delete tracked content and return a dirty tree",
+            commit
+        )
+        .into());
+    }
     let tree = directory.join("tree");
     if tree.join(".git").exists() && shared(&tree).ok().as_deref() == Some(shared_directory) {
         let private = PathBuf::from(line(&tree, &["rev-parse", "--absolute-git-dir"])?);
@@ -209,6 +243,10 @@ fn prepare(
         let tree = tree.to_str().ok_or("The slot path must be UTF-8")?;
         git(repository, &["worktree", "add", "--detach", tree, commit])?;
     }
+    // A new holder never inherits the earlier holder's worker record.
+    // Only untracked worker metadata is deleted; a tracked .worker was refused above,
+    // so deleting it here never makes a clean checkout dirty.
+    let _ = fs::remove_dir_all(tree.join(".worker"));
     empty(&directory.join("scratch"))
 }
 
@@ -320,19 +358,38 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
         if trimmed {
             let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
         }
+        // The released tree never keeps the earlier holder's worker record, under the same
+        // lock that frees the slot, so the next holder never shares it. A tracked .worker is
+        // never deleted, so a clean checkout is not made dirty; that content was refused at
+        // claim, and what remains is only generated metadata. A git error is treated as
+        // tracked (fail closed) so a damaged tree is not wiped.
+        let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
+        if !tracked {
+            let _ = fs::remove_dir_all(tree.join(".worker"));
+        }
         slot.holder = None;
         Ok(json!({"released": true, "megabytes": megabytes, "caches_dropped": trimmed}))
     })
 }
 
-pub(crate) fn held_owners() -> Result<Vec<String>> {
+fn read_state() -> Result<State> {
     let root = root()?;
     let bytes = match fs::read(root.join("state.json")) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "Slot inventory {} is unavailable (state.json missing); refusing to treat it as empty",
+                root.join("state.json").display()
+            )
+            .into());
+        }
         Err(error) => return Err(error.into()),
     };
-    let state: State = serde_json::from_slice(&bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) fn held_owners() -> Result<Vec<String>> {
+    let state = read_state()?;
     Ok(state
         .slots
         .iter()
@@ -340,25 +397,72 @@ pub(crate) fn held_owners() -> Result<Vec<String>> {
         .collect())
 }
 
+/// The inventory identity stamped on rows emitted from this root.
+pub(crate) fn inventory() -> Result<Option<String>> {
+    Ok(read_state()?.inventory)
+}
+
+/// One slot as a sweep sees it: number, generation and holder.
+pub(crate) struct SlotSnapshot {
+    pub number: usize,
+    pub generation: u64,
+    pub holder: Option<String>,
+}
+
+/// One read of the inventory: identity plus slots, for the sweep.
+pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
+    let state = read_state()?;
+    let map = |(index, slot): (usize, &Slot)| SlotSnapshot {
+        number: index + 1,
+        generation: slot.generation,
+        holder: slot.holder.as_ref().map(|h| h.owner.clone()),
+    };
+    let slots = state.slots.iter().enumerate().map(map).collect();
+    Ok((state.inventory, slots))
+}
+
 pub(crate) fn list() -> Result<Value> {
     let root = root()?;
-    locked(&root, |state| {
-        let slots: Vec<_> = state
-            .slots
-            .iter()
-            .zip(1..)
-            .map(|(slot, number): (_, usize)| {
-                let holder = slot.holder.as_ref();
-                json!({
-                    "slot": number,
-                    "owner": holder.map(|holder| &holder.owner),
-                    "token": holder.map(|_| format!("{number}.{}", slot.generation)),
-                    "tree": root.join(number.to_string()).join("tree"),
-                })
+    fs::create_dir_all(&root)?;
+    let lock = fs::File::create(root.join("lock"))?;
+    lock.lock()?;
+    let record = root.join("state.json");
+    let count = count()?;
+    let state: State = match fs::read(&record) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
+                record.display()
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::default(),
+        Err(error) => return Err(error.into()),
+    };
+    let slots: Vec<_> = state
+        .slots
+        .iter()
+        .zip(1..)
+        .map(|(slot, number): (_, usize)| {
+            let holder = slot.holder.as_ref();
+            json!({
+                "slot": number,
+                "owner": holder.map(|holder| &holder.owner),
+                "token": holder.map(|_| format!("{number}.{}", slot.generation)),
+                "tree": root.join(number.to_string()).join("tree"),
             })
-            .collect();
-        Ok(json!({"slots": slots}))
-    })
+        })
+        .collect();
+    let mut slots = slots;
+    while slots.len() < count {
+        let number = slots.len() + 1;
+        slots.push(json!({
+            "slot": number,
+            "owner": null,
+            "token": null,
+            "tree": root.join(number.to_string()).join("tree"),
+        }));
+    }
+    Ok(json!({"slots": slots}))
 }
 
 pub fn run(args: &[String]) -> Result<()> {
