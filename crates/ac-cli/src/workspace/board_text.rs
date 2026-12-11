@@ -211,10 +211,10 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     let active: Vec<Value> = threads
         .iter()
         .filter(|thread| {
-            if thread["thread"]["session"].is_null() {
+            if thread["session"].is_null() {
                 return false;
             }
-            let task = thread["thread"]["target"]["id"].as_str().unwrap_or("");
+            let task = thread["target"]["id"].as_str().unwrap_or("");
             match phases.get(task) {
                 Some(phase) => *phase != "accepted" && *phase != "cancelled",
                 None => true,
@@ -238,13 +238,13 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         &active,
         endpoint,
         credential,
-        ".threads[] | select(.thread.session)",
+        ".threads[] | select(.session)",
         TEXT_CAP,
         |thread| {
             format!(
                 "thread {} session {} {}",
                 text(&thread["id"]),
-                text(&thread["thread"]["session"]),
+                text(&thread["session"]),
                 text(&thread["status"]["label"])
             )
         },
@@ -306,9 +306,10 @@ mod tests {
                 {"id": "task2", "state": {"phase": "running"}}
             ]},
             "threads": [
-                {"id": "t1", "thread": {"session": "s1", "target": {"kind": "task", "id": "task1"}}, "status": {"label": "Waiting"}},
-                {"id": "t2", "thread": {"session": "s2", "target": {"kind": "task", "id": "task9"}}, "status": {"label": "Complete"}}
+                {"id": "t1", "session": "s1", "target": {"kind": "task", "id": "task1"}, "status": {"label": "Waiting"}},
+                {"id": "t2", "session": "s2", "target": {"kind": "task", "id": "task9"}, "status": {"label": "Complete"}}
             ],
+            "sessions": [],
             "push_devices": 0,
             "panes": {"a": {}, "b": {}},
             "terminal_openings": [{}]
@@ -325,7 +326,7 @@ mod tests {
         assert!(all.contains("blocked waiting_tasks 1 held 0"));
         assert!(all.contains("goal m1 Open goal met 2 work 1"));
         assert!(!all.contains("m2"));
-        assert!(all.contains("sessions active 2 (bound, non-terminal task) registered 기록 없음"));
+        assert!(all.contains("sessions active 2 (bound, non-terminal task) registered 0"));
         assert!(all.contains("panes 2 terminal_openings 1"));
         assert!(
             lines[1..]
@@ -353,7 +354,7 @@ mod tests {
         let mut view = fixture();
         view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
         // t2 points at task9 (unknown phase) and stays active; make it point at accepted task2.
-        view["threads"][1]["thread"]["target"]["id"] = Value::String("task2".into());
+        view["threads"][1]["target"]["id"] = Value::String("task2".into());
         let lines = board_lines(&view, "E", "K");
         assert!(lines.join("\n").contains("sessions active 1"));
     }
