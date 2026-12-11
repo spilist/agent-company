@@ -347,6 +347,16 @@ fn long_rejection_take_succeeds_with_a_bounded_comment_and_full_result() {
 }
 
 #[test]
+fn the_taker_holds_the_verdict_note_so_its_return_hands_nothing_back() {
+    let w = rejected_setup("held", None);
+    free_task(&w, "held-free");
+    retake(&w, "held-take2", "worker-b");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let held: i64 = db.query_row("SELECT COUNT(*) FROM workspace_acknowledgements a JOIN workspace_comments c ON c.id=a.comment WHERE a.session='worker-b' AND c.actor='controller' AND c.id LIKE '%-verdict'", [], |r| r.get(0)).unwrap();
+    assert_eq!(held, 1, "the take receipt carried the note to its taker");
+}
+
+#[test]
 fn shortened_title_only_and_reverted_revisions_each_post_fresh() {
     let w = rejected_setup("revis", None);
     free_task(&w, "revis-free1");

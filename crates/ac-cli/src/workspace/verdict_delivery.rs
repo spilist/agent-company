@@ -90,6 +90,9 @@ pub fn deliver_verdict(
                 },
             };
             append_comment(db, &synthetic, task, &body, at)?;
+            for reader in [request.actor.as_str(), a.consumer.as_str()] {
+                db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) SELECT id,?2,?3,0 FROM workspace_sessions WHERE id=?1 ON CONFLICT DO NOTHING", rusqlite::params![reader, key, at])?;
+            }
         }
         if let Some(obj) = result.as_object_mut() {
             obj.insert(
