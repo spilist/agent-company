@@ -121,3 +121,107 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
 }
+
+#[test]
+fn two_periods_of_retro_leave_only_the_latest_decision_open_and_push_it() {
+    let mut w = Workspace::new();
+    w.apply(
+        "retro-early",
+        "commander",
+        json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
+    );
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value = CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    // A decision device makes the controller capture pushes like the
+    // push_events fixture does.
+    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    drop(devices);
+    w.start();
+    until(90, || !w.show()["retro"]["latest"].is_null());
+    let first = w.show()["retro"]["latest"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let first_q = w.show()["questions"].as_array().unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Two days later: backdate the last window end past the period and restart.
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_retros SET window_end = datetime(window_end, '-26 hours')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    until(90, || {
+        w.show()["retro"]["latest"]["id"].as_str().unwrap() != first
+    });
+
+    let view = w.show();
+    let questions = view["questions"].as_array().unwrap().clone();
+    assert_eq!(questions.len(), 2, "one decision per period: {view}");
+    let (old, next) = (
+        questions
+            .iter()
+            .find(|q| q["id"].as_str().unwrap() == first_q)
+            .unwrap(),
+        questions
+            .iter()
+            .find(|q| q["id"].as_str().unwrap() != first_q)
+            .unwrap(),
+    );
+    assert_eq!(
+        old["superseded_by"].as_str().unwrap(),
+        next["id"].as_str().unwrap(),
+        "the prior unanswered retro is replaced, not piled: {view}"
+    );
+    assert_eq!(
+        next["supersedes"].as_str().unwrap(),
+        first_q,
+        "the new retro names the prior one: {view}"
+    );
+    assert_eq!(
+        next["current"], true,
+        "the new retro is the open decision: {view}"
+    );
+    assert_eq!(
+        view["decisions"].as_array().unwrap().len(),
+        1,
+        "level 0 shows the latest retro only: {view}"
+    );
+    assert_eq!(
+        view["decisions"][0]["question"], next["id"],
+        "the visible decision is the new one: {view}"
+    );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let pushes: Vec<String> = db
+        .prepare("SELECT id FROM workspace_push_outbox WHERE kind='decision' ORDER BY sequence")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(
+        pushes.len(),
+        2,
+        "each retro decision reaches the outbox: {pushes:?}"
+    );
+    assert!(
+        pushes
+            .last()
+            .map(|id| id.contains(next["id"].as_str().unwrap()))
+            .unwrap_or(false),
+        "the latest outbox row names the new decision: {pushes:?}"
+    );
+}
