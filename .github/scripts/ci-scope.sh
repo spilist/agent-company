@@ -19,15 +19,53 @@
 #   run=true|false      false skips every heavy job (draft PR, duplicate push)
 #   skip=true|false     true when a green pull_request run already verified
 #                       the exact merged tree (pull_request_tree_verified)
+#   seed=true|false     true only on a skipped push whose before..head diff
+#                       touches a Lean cache input; the narrow lean-seed job
+#                       then saves the new main cache (full pushes already
+#                       seed via formal, so seed stays false there)
 #   tree=<hash>         tree hash of the checked-out commit under test
 set -eu
 
 emit() {
-    profile="$1"; run="$2"; skip="$3"; reason="$4"
+    profile="$1"; run="$2"; skip="$3"; reason="$4"; seed="${5:-false}"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
-        printf 'profile=%s\nrun=%s\nskip=%s\nreason=%s\ntree=%s\n' "$profile" "$run" "$skip" "$reason" "$current_tree" >> "$GITHUB_OUTPUT"
+        printf 'profile=%s\nrun=%s\nskip=%s\nreason=%s\nseed=%s\ntree=%s\n' "$profile" "$run" "$skip" "$reason" "$seed" "$current_tree" >> "$GITHUB_OUTPUT"
     fi
-    printf '{"profile": "%s", "run": %s, "skip": %s, "reason": "%s", "tree": "%s"}\n' "$profile" "$run" "$skip" "$reason" "$current_tree"
+    printf '{"profile": "%s", "run": %s, "skip": %s, "reason": "%s", "seed": %s, "tree": "%s"}\n' "$profile" "$run" "$skip" "$reason" "$seed" "$current_tree"
+}
+
+# Whether a pushed path feeds the Lean cache key in
+# .github/actions/verify-setup/action.yml (the 9 hashFiles patterns).
+# Shell case patterns use * which also matches /, so a match over-triggers
+# (extra seed build, safe). Both glob depths are listed explicitly so a
+# zero-directory spec/ path (src/spec/*.lean) still matches.
+is_lean_input() {
+    case "$1" in
+        lean-toolchain) return 0 ;;
+        crates/ac-cli/src/spec/*.lean) return 0 ;;
+        crates/ac-cli/src/*/spec/*.lean) return 0 ;;
+        crates/ac-cli/src/*/spec/lakefile.toml) return 0 ;;
+        crates/ac-cli/src/*/spec/lakefile.lean) return 0 ;;
+        crates/ac-cli/src/*/spec/lake-manifest.json) return 0 ;;
+        crates/ac-cli/spec/*.lean) return 0 ;;
+        crates/ac-cli/spec/lakefile.toml) return 0 ;;
+        crates/ac-cli/spec/lake-manifest.json) return 0 ;;
+    esac
+    return 1
+}
+
+# Whether before..head changed any Lean cache input. Uses a diff without
+# rename detection so a rename away from a Lean file still lists the old
+# Lean path. Failure to compute leaves seed=true; unknown stays full CI.
+touch_lean_input() {
+    raw=$(git diff --name-only -z --diff-filter=ACDMRT "${CI_BASE_SHA}..${CI_HEAD_SHA}" 2>/dev/null) || return 1
+    ls_paths=$(printf '%s' "$raw" | tr '\0' '\n')
+    printf '%s\n' "$ls_paths" | while IFS= read -r p; do
+        if is_lean_input "$p"; then
+            printf '%s\n' "$p"
+            break
+        fi
+    done
 }
 
 CI_EVENT="${CI_EVENT:-}"
@@ -66,7 +104,15 @@ if [ "$CI_EVENT" = "push" ]; then
                 statuses=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${pr_head}/statuses?per_page=100" 2>/dev/null || echo '')
                 verified_tree=$(printf '%s' "$statuses" | jq -r 'sort_by(.created_at) | reverse | .[] | select(.context == "ci-verified-tree") | .description' 2>/dev/null | head -1 || echo '')
                 if [ -n "$current_tree" ] && [ -n "$verified_tree" ] && [ "$current_tree" = "$verified_tree" ]; then
-                    emit full false true pull_request_tree_verified
+                    # Skipped push: seed main only when this merge changed
+                    # a Lean cache input. Unknown diff is fail-closed as
+                    # seed=true (one extra build) rather than a stale main.
+                    if touch_out=$(touch_lean_input); then
+                        if [ -n "$touch_out" ]; then seed=true; else seed=false; fi
+                    else
+                        seed=true
+                    fi
+                    emit full false true pull_request_tree_verified "$seed"
                     exit 0
                 fi
                 echo 'ci-scope: merged tree differs from the verified tree (or proof is missing); running full CI' >&2
