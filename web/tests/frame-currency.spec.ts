@@ -96,7 +96,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
-  await page.getByRole('button', { name: 'New post-it on Everything else' }).click();
+  // The board composer is always open now: no button tap is needed to reach it.
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
   const form = page.getByRole('form', { name: 'New post-it composer' });

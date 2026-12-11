@@ -93,7 +93,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await f.start(); await f.connect(page);
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await (await f.fresh(page)).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Written message', exact: true })).toContainText('Sending');
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -102,7 +102,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
     const held = (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true });
-    await held.fill('Held back'); await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
+    await held.fill('Held back'); await expect((await f.fresh(page)).getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
     await page.reload();
     await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
@@ -111,7 +111,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();
@@ -221,7 +221,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await waiting;
     const leaving = page.getByRole('group', { name: 'Written message', exact: true });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
@@ -235,7 +235,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
     release();
     await expect(leaving).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
@@ -254,6 +254,7 @@ test('what needs the commander lists the result they are named to judge and not 
       await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the named consumer.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
     }
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.goto(`${f.origin}/agent-company/`);
     const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
     await expect(waiting).toContainText('No decision is waiting for you.');

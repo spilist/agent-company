@@ -3,20 +3,18 @@
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
   import { inputStatus, written } from './input-status.ts';
-  import { actorName, contextOf, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { data, board, selected, open, compose, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; compose: (board: Board) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  import { actorName, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
+  let { data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let canvasWidth = $state(534);
   const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
-  let composing = $state(false);
   let moved = false;
   const context = $derived(`board.${targetKey(board.target)}`);
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
-  const holding = $derived(outbox.items.some(item => contextOf(item.command) === context));
-  const drafting = $derived(composing || holding);
-  // The input stays open while the board holds something written; the button then leads to it.
-  function startNote() { composing = holding || !drafting; compose(board); if (composing) if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus()); }
+  // The new-post-it input is always open under the board heading, so a comment can start without picking a control first.
+  // The composer is the point of the tap, so focusing (even on touch) just takes the commander there without a scroll jump.
+  function focusInput() { requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus({ preventScroll: true })); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};
@@ -54,7 +52,6 @@
   const height = $derived(Math.max(140, ...Object.values(layout).map(item => item.y + item.height + 8)));
   onMount(() => {
     try { positions = JSON.parse(localStorage.getItem(`ac.board.${board.key}`) ?? '{}'); } catch { /* @recovery Layout is disposable; sources stay on the board. */ }
-    composing = !!localStorage.getItem(`ac.compose.${context}`);
     loaded = true;
   });
   $effect(() => { if (loaded) localStorage.setItem(`ac.board.${board.key}`, JSON.stringify(positions)); });
@@ -73,8 +70,8 @@
 </script>
 
 <section class="board" aria-label={`${board.title} whiteboard`} data-board={board.key}>
-  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div><button class="add" aria-label={`New post-it on ${board.title}`} aria-expanded={drafting} onclick={startNote}>＋ New post-it</button></div>
-  {#if drafting}<div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} wrote={() => composing = false} /></div>{/if}
+  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>
+  <div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} /></div>
   <div class="notes" bind:clientWidth={canvasWidth} style:height={`${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}
@@ -104,19 +101,19 @@
         </button>
       </article>
     {/each}
-    {#if !board.threads.length && !drafting}<button class="empty-board" onclick={startNote}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
+    {#if !board.threads.length}<button class="empty-board" onclick={focusInput}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
   </div>
 </section>
 
 <style>
   .board { width: 100%; max-width: 100%; flex: 0 0 auto; }
-  .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.add { font-size: var(--fs-ui); white-space: nowrap; color: var(--fg); text-decoration: underline; }.new-note { margin: 0 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
+  .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.new-note { margin: 0 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
   .notes { position: relative; min-height: 320px; }
   .note { position: absolute; width: 238px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 1px; box-shadow: 2px 3px 5px oklch(0 0 0 / .22); overflow: hidden; }.note.needs-attention { border-left: 5px solid var(--need); background: var(--need-bg); }.chosen { background: var(--row); outline: 2px solid var(--fg); outline-offset: 2px; }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: var(--fg-muted); font-size: var(--fs-meta); line-height: 15px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r-l); }.needs-attention .status { color: var(--need); border-color: var(--need); font-weight: 600; }.grip { background: transparent; padding: 2px 4px; color: var(--dim); cursor: grab; touch-action: none; }
   .note-content { display: flex; flex-direction: column; width: 100%; height: calc(100% - 22px); overflow: auto; padding: 0; background: transparent; text-align: left; border-radius: 0; color: var(--fg); }.note-content:hover { background: transparent; }.note:has(.note-content:hover) { border-color: var(--line-strong); }
   h3 { flex-shrink: 0; margin: 4px 0; font-size: var(--fs-body); font-weight: 700; line-height: 1.4; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.summary { flex-shrink: 0; margin: 4px 0; font: var(--fs-ui)/1.45 var(--sans); color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.affected { margin: 3px 0; font-size: var(--fs-ui); color: var(--need); }.next { margin: 5px 0 0; font-size: var(--fs-ui); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: var(--fs-tag); font-weight: 700; letter-spacing: .05em; }.note-foot { display: flex; width: 100%; justify-content: space-between; gap: var(--g4); margin-top: auto; padding-top: 6px; font-size: var(--fs-ui); color: var(--dim); }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty-board { width: 100%; min-height: 120px; border: 1px dashed var(--line-strong); background: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--g1); padding: 12px; color: var(--dim); font-size: var(--fs-body); text-align: left; }.empty-board strong { color: var(--fg); }.empty-action { margin-top: 4px; color: var(--fg); text-decoration: underline; }
-  @media (max-width: 650px), (pointer: coarse) { .add { min-height: var(--tap); } }
+
   @media (max-width: 650px) { .board { width: 100%; }.notes { display: grid; gap: var(--g4); height: auto !important; padding-bottom: 4px; }.note { position: static; width: 100%; height: 280px !important; }.grip { display: none; } }
 </style>
