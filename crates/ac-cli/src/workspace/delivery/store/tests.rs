@@ -1,5 +1,8 @@
 use super::undo::undo_failed_problem;
-use super::{Attempt, Delivery, Unread, WATCHED, unseen};
+use super::{
+    Attempt, Delivery, UNREAD, Unread, WATCHED, main_history::loaded as history_loaded, pending,
+    rules, unseen,
+};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -69,6 +72,195 @@ fn an_undone_refusal_is_worded_not_delivered_without_a_delivered_prefix() {
         problem,
         "Not delivered: the refusal could not be taken back (database is locked)"
     );
+}
+
+#[test]
+fn history_loads_once_per_connection_and_reuses_it_on_the_same_connection() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL CHECK (json_valid(request)), receipt TEXT NOT NULL CHECK (json_valid(receipt))) STRICT;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-old', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-old\",\"session\":\"worker-c\"}}', '{}'), ('bind-new', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-new\",\"session\":\"worker-e\"}}', '{}'), ('revoke-old', '{\"command\":{\"operation\":\"revoke_commission\",\"commission\":\"main-old\"}}', '{}'), ('filler', '{\"command\":{\"operation\":\"comment\",\"thread\":\"t\",\"body\":\"filler\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        !history_loaded(&db).unwrap(),
+        "no history before the first scan"
+    );
+    rules(&db).unwrap();
+    assert!(
+        history_loaded(&db).unwrap(),
+        "history is loaded by the first scan"
+    );
+    let binds: i64 = db
+        .query_row("SELECT COUNT(*) FROM main_binds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(binds, 2, "the scan copies every bind once");
+    let revokes: i64 = db
+        .query_row("SELECT COUNT(*) FROM main_revokes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(revokes, 1, "the scan copies every revoke once");
+    let changes = db.total_changes();
+    rules(&db).unwrap();
+    assert_eq!(
+        db.total_changes(),
+        changes,
+        "a second scan on the same connection does not refill the history"
+    );
+    // A fresh connection has its own TEMP tables and fills again.
+    let other = Connection::open_in_memory().unwrap();
+    other.execute_batch(
+        "CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL CHECK (json_valid(request)), receipt TEXT NOT NULL CHECK (json_valid(receipt))) STRICT;",
+    )
+    .unwrap();
+    other.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-old', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-old\",\"session\":\"worker-c\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        !history_loaded(&other).unwrap(),
+        "a second connection does not inherit the first connection's history"
+    );
+    rules(&other).unwrap();
+    assert!(history_loaded(&other).unwrap());
+    // An append to the request log (for example a handoff committed between
+    // two claims of one tick) moves the log, and the next scan refills.
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-more', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-more\",\"session\":\"worker-f\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    let changes = db.total_changes();
+    rules(&db).unwrap();
+    assert!(
+        db.total_changes() > changes,
+        "a moved request log refills the history"
+    );
+    let binds: i64 = db
+        .query_row("SELECT COUNT(*) FROM main_binds", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(binds, 3, "the refilled history names the new bind");
+    let changes = db.total_changes();
+    rules(&db).unwrap();
+    assert_eq!(
+        db.total_changes(),
+        changes,
+        "an unmoved log still reuses the filled history"
+    );
+}
+
+#[test]
+fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace_sessions(id TEXT PRIMARY KEY, document TEXT) STRICT;
+        CREATE TABLE workspace_threads(id TEXT PRIMARY KEY, target_key TEXT, target TEXT NOT NULL, revision INTEGER NOT NULL, generation INTEGER NOT NULL, session TEXT, route_role TEXT) STRICT;
+        CREATE TABLE workspace_commissions(id TEXT PRIMARY KEY, role TEXT, document TEXT, generation INTEGER NOT NULL DEFAULT 0, session TEXT, revoked_at TEXT, revocation_reason TEXT) STRICT;
+        CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, actor TEXT NOT NULL, body TEXT NOT NULL, recorded_at TEXT NOT NULL, source TEXT NOT NULL, digest TEXT NOT NULL, report TEXT, report_commit TEXT) STRICT;
+        CREATE TABLE workspace_acknowledgements(session TEXT NOT NULL, comment TEXT NOT NULL, recorded_at TEXT NOT NULL, amendment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, comment)) STRICT;
+        CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, recorded_at TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_questions(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, supersedes TEXT, document TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_answers(id TEXT PRIMARY KEY, question TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_returns(thread TEXT NOT NULL, session TEXT NOT NULL, through_sequence INTEGER NOT NULL) STRICT;
+        CREATE TABLE workspace_holds(thread TEXT PRIMARY KEY, seconds INTEGER NOT NULL) STRICT;
+        CREATE TABLE workspace_wiki_heads(thread TEXT PRIMARY KEY, publication TEXT) STRICT;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_sessions VALUES ('worker-a', '{\"engine\":\"codex\"}'), ('worker-b', '{\"engine\":\"codex\"}'), ('worker-c', '{\"engine\":\"codex\"}')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_commissions VALUES ('m1', 'main', '{}', 0, 'worker-a', NULL, NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_threads VALUES ('t1', 'main', '{\"kind\":\"main\"}', 1, 1, 'worker-a', NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m1\",\"session\":\"worker-a\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        pending(&db, None).unwrap().is_empty(),
+        "nothing is pending before the later bind"
+    );
+    // A bind committed on the same connection moves the request log, and the
+    // next message is written after the bind: it is main-authored at write
+    // time only if the next scan reads the moved log.
+    db.execute(
+        "INSERT INTO workspace_commissions VALUES ('m2', 'main', '{}', 0, 'worker-b', NULL, NULL)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m2', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m2\",\"session\":\"worker-b\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x')",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{\"command\":{\"operation\":\"comment\",\"thread\":\"t1\",\"body\":\"later\"}}', '{}')",
+        [],
+    )
+    .unwrap();
+    let pending = pending(&db, None).unwrap();
+    assert_eq!(
+        pending.len(),
+        1,
+        "the post-bind message is selected in the next scan"
+    );
+    assert_eq!(pending[0].count, 1);
+    assert_eq!(pending[0].thread, "t1");
+    assert_eq!(pending[0].session, "worker-a");
+}
+
+#[test]
+fn unread_reads_binds_from_the_once_loaded_history_not_from_per_row_request_scans() {
+    // The 3b8e549 regression walked workspace_requests once per comment (and
+    // once per answer) to find binds and revocations. The scan below must
+    // share the one TEMP history; restoring the per-row request scans fails
+    // this even on hosts where wall time is too noisy to tell.
+    assert!(
+        UNREAD.contains("FROM main_binds"),
+        "bind lookups use the shared history"
+    );
+    assert!(
+        UNREAD.contains("FROM main_revokes"),
+        "revoke lookups use the shared history"
+    );
+    let key_lookups = UNREAD
+        .matches("SELECT sequence FROM workspace_requests WHERE key=")
+        .count();
+    assert_eq!(
+        key_lookups, 4,
+        "only the indexed key lookups touch the request log: {UNREAD}"
+    );
+    for scan in [
+        "FROM workspace_requests b JOIN",
+        "FROM workspace_requests b2 WHERE",
+        "FROM workspace_requests revoked WHERE",
+        "FROM workspace_requests r WHERE",
+    ] {
+        assert!(
+            !UNREAD.contains(scan),
+            "no per-row request-log scan {scan:?}: {UNREAD}"
+        );
+    }
 }
 
 #[test]
