@@ -154,7 +154,7 @@ args=sys.argv[1:]
 with trace.open('a') as f: f.write(json.dumps(args)+'\n')
 def save(): p.write_text(json.dumps(s))
 def pull():
- return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'clean','head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
+ return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'clean','user':{{'login':'spilist'}},'head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
  if '--branch' in args:
@@ -184,7 +184,8 @@ elif args[:2]==['run','rerun']:
  s['reruns']+=1; s['rerun']=True; save(); result={{}}
 else:
  method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/pulls?' in path: result=[pull()] if s['pr'] else []
+ if '/issues/' in path and '/comments' in path: result=[] if mode in (9,12) else ([{{'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\n- **Blocker: external must fix.** No answer yet.','user':{{'login':'spilist'}}}}] if mode==11 else [{{'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\nNo blocker remains from the prior review.','user':{{'login':'spilist'}}}}])
+ elif '/pulls?' in path: result=[pull()] if s['pr'] else []
  elif path=='repos/owner/repo/pulls' and method=='POST':
   body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); save(); result={{'number':1}}
  elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull()
@@ -234,7 +235,7 @@ print(json.dumps(result))
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    let stand = if matches!(mode, 1 | 5 | 6 | 8) {
+    let stand = if matches!(mode, 1 | 5 | 6 | 8 | 11) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
             root.join("repositories.json"),
@@ -298,7 +299,7 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 2 | 4 | 7 | 9 | 10) {
+    if matches!(mode, 2 | 4 | 7 | 9 | 10 | 12) {
         let deadline = Instant::now() + Duration::from_secs(30);
         if mode == 4 {
             loop {
@@ -322,7 +323,7 @@ print(json.dumps(result))
         if mode == 4 {
             assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
         }
-        if mode == 9 || mode == 10 {
+        if matches!(mode, 9 | 10 | 12) {
             let view = w.show();
             let body = view["comments"]
                 .as_array()
@@ -386,10 +387,11 @@ print(json.dumps(result))
                 "conflict must name owner copy"
             );
         }
-        if mode == 8 {
+        if mode == 8 || mode == 11 {
             assert!(
                 repair.contains("독립 검토가 막았습니다")
-                    && repair.contains("fake reviewer blocker"),
+                    && (repair.contains("fake reviewer blocker")
+                        || repair.contains("외부 검토 blocker")),
                 "review blocker must be reported with reviewer detail: {repair}"
             );
             let view = w.show();
@@ -457,60 +459,57 @@ print(json.dumps(result))
         );
     }
 }
-
 #[test]
 fn builtin_provider_merges_exact_sha_and_installs() {
     builtin_provider_flow(0);
 }
-
 #[test]
 fn builtin_ci_failure_restarts_and_takes_the_same_reported_work() {
     builtin_provider_flow(1);
 }
-
 #[test]
 fn changed_head_waits_without_merge() {
     builtin_provider_flow(2);
 }
-
 #[test]
 fn builtin_cancelled_ci_reruns_once_and_installs() {
     builtin_provider_flow(3);
 }
-
 #[test]
 fn builtin_red_main_freezes_merge_and_shows_on_board() {
     builtin_provider_flow(4);
 }
-
 #[test]
 fn builtin_conflict_restarts_the_same_reported_work() {
     builtin_provider_flow(5);
 }
-
 #[test]
 fn builtin_rejected_merge_restarts_the_same_reported_work() {
     builtin_provider_flow(6);
 }
-
 #[test]
 fn changed_head_during_merge_waits_without_merge() {
     builtin_provider_flow(7);
 }
-
 #[test]
 fn builtin_reviewer_blocker_restarts_the_reported_work() {
     builtin_provider_flow(8);
 }
-
 #[test]
 fn builtin_reviewer_unavailable_waits_without_merge() {
     builtin_provider_flow(9);
 }
-
 #[test]
 fn builtin_reviewer_invalid_output_waits_without_merge() {
     builtin_provider_flow(10);
+}
+#[test]
+fn builtin_external_blocker_blocks_merge() {
+    builtin_provider_flow(11);
+}
+#[test]
+fn builtin_external_missing_waits_without_merge() {
+    builtin_provider_flow(12);
 }
 
 #[test]
@@ -618,7 +617,7 @@ def find_by_branch(branch):
   if pr['branch']==branch: return pr
  return None
 def pull_view(pr):
- return {{'number':pr['number'],'node_id':f"PR_{{pr['number']}}",'state':'closed' if pr['merged'] else 'open','merged':pr['merged'],'merged_at':'2026-01-01T00:00:00Z' if pr['merged'] else None,'merge_commit_sha':pr['merged_commit'] if pr['merged'] else None,'mergeable':True,'mergeable_state':'clean','head':{{'ref':pr['branch'],'sha':pr['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':pr['merged_commit'] if pr['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
+ return {{'number':pr['number'],'node_id':f"PR_{{pr['number']}}",'state':'closed' if pr['merged'] else 'open','merged':pr['merged'],'merged_at':'2026-01-01T00:00:00Z' if pr['merged'] else None,'merge_commit_sha':pr['merged_commit'] if pr['merged'] else None,'mergeable':True,'mergeable_state':'clean','user':{{'login':'spilist'}},'head':{{'ref':pr['branch'],'sha':pr['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':pr['merged_commit'] if pr['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
  if '--branch' in args:
@@ -634,7 +633,8 @@ elif args[:2]==['run','rerun']:
  result={{}}
 else:
  method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/pulls?' in path:
+ if '/issues/' in path and '/comments' in path: n=path.split('/issues/')[-1].split('/')[0]; result=[{{'body':'Independent review · Ready\nReviewed head: '+s['prs'][n]['head']+'\nBase: '+base+'\n\nNo blocker remains.','user':{{'login':'spilist'}}}}] if n in s['prs'] else []
+ elif '/pulls?' in path:
   # path contains head=owner%3A<branch>
   branch=path.split('head=owner%3A')[-1].split('&')[0]
   pr=find_by_branch(branch)
