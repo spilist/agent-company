@@ -200,8 +200,7 @@ pub fn external_verdict(
     };
     let review_body = &comments[idx].body;
     if let Some(want_base) = expected_base
-        && let Some(got_base) = reviewed_base_of(review_body)
-        && !got_base.eq_ignore_ascii_case(want_base)
+        && (reviewed_base_of(review_body).is_none_or(|got| !got.eq_ignore_ascii_case(want_base)))
     {
         return (
             "unknown".into(),
@@ -376,6 +375,24 @@ mod tests {
         let body = "Independent review\nReviewed head: 1111111\n\nNo blocker.".to_string();
         let (v, _) = external_verdict(HEAD, None, &[c(&body, "spilist")], "spilist");
         assert_eq!(v, "unknown");
+    }
+    #[test]
+    fn base_mismatch_never_passes() {
+        let body = review(HEAD, "No blocker.");
+        let good = "3333333333333333333333333333333333333333";
+        let (v, _) = external_verdict(HEAD, Some(good), &[c(&body, "spilist")], "spilist");
+        assert_eq!(v, "pass");
+        let (v2, _) = external_verdict(
+            HEAD,
+            Some("9999999999999999999999999999999999999999"),
+            &[c(&body, "spilist")],
+            "spilist",
+        );
+        assert_eq!(v2, "unknown");
+        let body_no_base =
+            format!("Independent review · Ready\nReviewed head: {HEAD}\n\nNo blocker.");
+        let (v3, _) = external_verdict(HEAD, Some(good), &[c(&body_no_base, "spilist")], "spilist");
+        assert_eq!(v3, "unknown");
     }
 
     #[test]
