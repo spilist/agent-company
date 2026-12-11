@@ -338,4 +338,7 @@ pub struct View {
     /// The returning main's one-place briefing: valid, superseded and uncertain
     /// commander instructions, with open work, promises and waiting reports.
     pub main_brief: super::brief::Brief,
+    /// The registered notification device count, or unknown when the device
+    /// store is unreadable. A read never creates the file.
+    pub push_devices: Option<u64>,
 }

@@ -195,6 +195,35 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
     Ok(())
 }
 
+/// The registered device count without side effects, or unknown when the device
+/// store is unreadable. An absent file means nothing was ever registered, so it
+/// reads as zero. A read never creates the file or directory.
+/// No busy timeout on purpose: a locked device file stays unknown instead of
+/// waiting behind a writer.
+pub fn count_readonly(root: &Path) -> Option<u64> {
+    let path = root.join("push-devices.sqlite3");
+    if !path.is_file() {
+        return Some(0);
+    }
+    let db =
+        rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .ok()?;
+    let table: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='devices')",
+            [],
+            |row| row.get(0),
+        )
+        .ok()?;
+    if !table {
+        return None;
+    }
+    let count: i64 = db
+        .query_row("SELECT count(*) FROM devices", [], |row| row.get(0))
+        .ok()?;
+    u64::try_from(count).ok()
+}
+
 /// All configured devices; dispatch must re-check a device when serializing with a switch.
 pub fn all(root: &Path) -> Result<Vec<(String, Device)>> {
     let db = open(root)?;
@@ -233,6 +262,20 @@ mod tests {
         assert_eq!(all(dir.path()).unwrap(), vec![(id.into(), overlord)]);
         put(dir.path(), id, &device(Route::Off, None)).unwrap();
         assert!(get(dir.path(), id).unwrap().unwrap().endpoint.is_none());
+    }
+
+    #[test]
+    fn read_only_count_is_unknown_without_side_effects_until_a_device_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(count_readonly(dir.path()), Some(0));
+        assert!(!dir.path().join("push-devices.sqlite3").exists());
+        put(
+            dir.path(),
+            "device_1234567890",
+            &device(Route::Ac, Some("https://push.example/ac")),
+        )
+        .unwrap();
+        assert_eq!(count_readonly(dir.path()), Some(1));
     }
 
     #[test]
