@@ -232,8 +232,9 @@ test: .tools/lib/tla2tools.jar
 
 # Daily mutation run: mutates each translated rule once and records survivors
 # against tools/mutation/registry.json. Separate from per-change verification.
+.PHONY: mutation
 mutation:
-	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/mutation.py --check-clean --report .worker/mutation-report.json --observe .worker/mutation-observe.json
+	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
 verify:
 	@echo "== Doctor =="; time $(MAKE) doctor

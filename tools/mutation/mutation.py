@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 
 # Mapping: spec domain -> (spec binary, owning compare test filter)
 SPECS = {
@@ -438,6 +439,10 @@ def publish_report(path: str, report: dict) -> None:
     body = json.dumps(report, indent=2, sort_keys=True).encode()
     report["sha256"] = hashlib.sha256(body).hexdigest()
     body = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode()
+    write_atomic(path, body)
+
+
+def write_atomic(path: str, body: bytes) -> None:
     d = os.path.dirname(path) or "."
     os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".mutation-", suffix=".tmp")
@@ -447,7 +452,7 @@ def publish_report(path: str, report: dict) -> None:
 
 
 def observe_request(
-    survivors: list, unregistered: list, expected: int, attempted: int, date: str
+    survivors: list, unregistered: list, expected: int, attempted: int, run_id: str, failed: bool
 ):
     readings = [
         {
@@ -469,9 +474,10 @@ def observe_request(
         },
         {
             "subject": "mutation report",
-            "level": "ok" if attempted == expected else "attention",
+            "level": "attention" if failed else "ok",
             "summary": (
                 f"Attempted {attempted} of {expected} enumerated mutants."
+                + (" Check failed. See mutation-report.json and service log." if failed else "")
             )[:300],
         },
     ]
@@ -497,7 +503,7 @@ def observe_request(
              "summary": "Overflow beyond 50 subjects."}
         ]
     return {
-        "key": "mutation-daily-observe",
+        "key": f"mutation-{run_id}",
         "command": {
             "operation": "observe",
             "valid_seconds": 86400,
@@ -591,31 +597,22 @@ def main() -> int:
 
     unregistered = [s for s in survivors if s not in allowed]
     stale_rows = [m for m in allowed if m not in survivors]
+    failed = bool(errors or unregistered or stale_rows or span_err_count or invalid_rows)
     if args.observe:
-        with open(args.observe, "w") as f:
-            json.dump(
-                observe_request(
-                    survivors, unregistered, report["expected_count"], len(results)
-                ),
-                f,
-                indent=2,
-            )
-            f.write("\n")
+        request = observe_request(
+            survivors, unregistered, report["expected_count"], len(results), uuid.uuid4().hex, failed
+        )
+        write_atomic(args.observe, (json.dumps(request, indent=2) + "\n").encode())
     print(
         f"summary: killed={len(ok)} survived={len(survivors)} "
         f"errors={len(errors)} total={len(results)} unregistered={len(unregistered)}"
     )
-    code = 0
-    if errors or unregistered or stale_rows or span_err_count or invalid_rows:
-        code = 1
     if stale_rows:
         print(f"stale registry rows: {stale_rows}")
     if invalid_rows:
         print(f"invalid registry rows (mutant with a blank reason): {invalid_rows}")
-    return code
+    return int(failed)
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-

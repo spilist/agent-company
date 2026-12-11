@@ -13,9 +13,10 @@ The daily run must not slow `make verify`, and its result must reach the board.
 
 The legacy runtime at `~/.cache/ceal-orchestration` has no Lean or TLA+ source.
 A `find` for `*.lean` and `*.tla` there returns nothing.
-It therefore has no model to mutate, and no mutation mechanism is taken from it.
+Its `bin/deploy-now.sh` lines 82–93 isolate a revision in a detached checkout.
+Here the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) owns checkout selection and release.
 Ceal runs a scheduled deeper check outside per-commit verification.
-Its [coverage floor workflow](../../../.github/workflows/coverage-floor.yml) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
+Its coverage floor workflow (`ceal/.github/workflows/coverage-floor.yml`, line 10) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
 That separation is taken from it: the mutation run is a scheduled deeper check, not part of `make verify`.
 Ac does not adopt the workflow shape, because the board lives on the loopback workspace and a hosted run cannot post its readings there.
 The daily job runs on the host that runs the controller, inside a disposable claimed work slot pinned to the merged revision, and posts `observe` readings itself.
@@ -42,22 +43,31 @@ The daily job is the smallest form of that audit that can run every day.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| The survivor registry, the scheduled mutation job, and its `observe` readings | Handwritten | Mutant enumeration, file writes, and process execution are outside the model | The job itself: it refuses a stale report, any unregistered survivor, and a registry row whose mutant no longer survives; `make mutation` exits nonzero for each |
-
-This design introduces or changes no decision, transition, or selection.
+| The survivor registry and mutation runner | Handwritten | Mutation and Cargo require file and process access | Check the runner status on unregistered survivors and stale registry entries |
+| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) |
 
 ## Recommendation
 
-Run `make mutation` once a day with a systemd timer on the controller host.
-The job runs under `flock` with one daily instance, restores every mutated file, and publishes a bounded report with a hash and an enumerated count.
-The daily command ends by applying its observe request through the same authorized session, so the board shows the result.
-The systemd service does this inside one flocked shell: it runs the reporter, applies the observe JSON with the unit's endpoint and credential, and exits with the apply or runner status.
-No new slot claim is taken: the run is its own one-shot unit, unlike a work claim.
-Survivors must appear in `tools/mutation/registry.json` with a reason; an unregistered survivor fails the job.
-Main installs the units, not this change; worker here ships script, registry, docs, units, and the timer only.
-Installation is `systemctl --user link` of `deploy/agent-company-mutation.service` and `deploy/agent-company-mutation.timer` from the worktree, plus a registered session with the `session` capability whose credential is given in the environment file, plus `systemctl --user enable --now agent-company-mutation.timer`.
-The unit runs with `WorkingDirectory=%h/code/agent-company`; place the checkout there. Timeout is 4 hours; the runner and apply share one flock.
-Because registration and grants need the commander, the timer is registered by main after merge.
+The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
+It and `make mutation` share a nonblocking lock and [launcher](../../tools/mutation/daily.py).
+Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
+The launcher builds the Lean specs there with `make formal`, runs the probes there, and releases that claim even on failure.
+An abrupt stop such as the four-hour timeout can leave a claim held.
+Before the next run main checks that the unit and its children have stopped, identifies that claim in `ac slot list` and runs `ac slot release TOKEN --discard` for that disposable claim only.
+
+The service retains `mutation-report.json` and `mutation-observe.json` under `~/.config/agent-company`.
+A manual run saves both under the invoking checkout’s `.worker` and does not publish.
+Each run writes a fresh request key and publishes the request file atomically in a temporary directory.
+Only a completed request from this run can replace the saved request and reach the board.
+An unregistered survivor is published and fails the unit even if applying the readings succeeds.
+A failed apply or slot release also fails the unit.
+Retry an uncertain apply with the saved request unchanged before the next run.
+Survivors must appear in `tools/mutation/registry.json` with a reason.
+
+After merge main registers a dedicated session for mutation readings because each observe replaces the session’s previous set.
+Set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` (the absolute path to its credential file) in `~/.config/agent-company/mutation.env` and match the host’s slot settings.
+The unit assumes the checkout at `~/codes/agent-company`, the installed workspace runtime, and working Cargo and Lean toolchains.
+From the checkout, main runs `systemctl --user link "$PWD/deploy/agent-company-mutation.service" "$PWD/deploy/agent-company-mutation.timer"`, then `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mutation.timer`.
 Translated rules keep no dedicated tests: the shared compare per spec already names each rule, and daily mutants only prove the compare is intact.
 Handwritten tests that only restate a translated output are deleted; the ones kept name their boundary in the registry.
 Reconsider a Cargo-level mutation tool only if the operator set here misses a class of survivors for a full cycle.
