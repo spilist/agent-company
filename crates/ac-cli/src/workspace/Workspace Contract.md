@@ -336,7 +336,7 @@ Another shows that silence does not count toward a condition's unknown time.
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and the assets as a release and is the tracked way to change the installed revision.
-It stops the active `agent-company-*` user units before touching the store, copies every store entry except `backups`, `runtime`, `evidence` and `sources` to a new backup with the previous release and the settings file, rewrites `AC_ASSETS`, replaces `runtime/current` by rename and starts the same units.
+It stops the active `agent-company-*` user units before touching the store, copies every store entry except `backups`, `runtime`, `evidence` and `sources` to a new backup with the previous release and the settings file, rewrites `ASSETS` and `AC_ASSETS`, replaces `runtime/current` by rename and starts the same units.
 A unit that is not active after the waiting period fails the command with the backup and previous release named, and nothing is removed.
 After success it keeps this release and the one it replaced, and the three newest backups it made; backups with other names are left alone.
 It does not restore: rolling back is a manual restore of the copied entries and of the previous release.

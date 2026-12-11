@@ -15,6 +15,34 @@ import sys
 LOG_TAIL = 1024 * 1024
 PROMPT = "❯"  # the marker that begins Muse's input row; a space follows
 
+# The empty composer shows one of these rotating hints with the default
+# colours, so it cannot be told from a draft by dimness. An exact match with
+# the cursor resting at the start counts as clear; any other text is a draft.
+HINTS = (
+    "Type @ to search and insert workspace file paths",
+    "Start a message with ! to run a shell command yourself",
+    "Paste an image with Ctrl+V — file paths and URLs work too",
+    "Press Alt+V to dictate instead of typing",
+    "Tab queues or steers while a run is active",
+    "Press ? on an empty composer to see keyboard shortcuts",
+    "Press Ctrl+O to expand collapsed tool output",
+    "/side asks a quick question without touching this thread",
+    "/goal pins a session objective with a progress bar",
+    "/resume reopens a past session (--last for the latest)",
+    "Ask to 'use a workflow' to fan out parallel agents on big tasks",
+    "Say 'use a workflow' to fan out agents on big tasks",
+    "Ask to monitor a running build or log and get pinged on changes",
+    "/agent opens the subagent command center",
+    "/tasks shows workflows, subagents and terminals in one place",
+    "/loop 10m <prompt> schedules a recurring prompt",
+    "Ctrl+B sends the selected task to the background queue",
+    "/skills browses ready-made skills for repeatable procedures",
+    "/plugins marketplace installs new commands and skills",
+    "/effort adjusts reasoning depth vs speed",
+    "/usage shows this session's token usage",
+    "/export saves the conversation to a text file",
+)
+
 
 def read(path):
     try:
@@ -171,8 +199,9 @@ def row_cells(text, y):
 
 
 def input_clear(screen):
-    """True when the cursor rests right after the prompt marker with nothing behind it
-    but dim text; False for a draft, a menu, a dialog or any other row."""
+    """True when the cursor rests right after the prompt marker with nothing
+    behind it but dim text, blanks, or an empty-composer hint; False for a
+    draft, a menu, a dialog or any other row."""
     cursor = screen.get("cursor") or {}
     cells = row_cells(screen.get("text", ""), cursor.get("y", -1))
     if len(cells) < 2:
@@ -181,7 +210,7 @@ def input_clear(screen):
     if marker != PROMPT or gap != " " or cursor.get("x") != 2:
         return False
     typed = "".join(c for c, dim in rest if not dim).strip()
-    return not typed
+    return not typed or typed in HINTS
 
 
 def main():

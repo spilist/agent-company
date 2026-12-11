@@ -1,5 +1,6 @@
-use super::Result;
+use super::{Result, settings_write};
 use std::{
+    collections::BTreeMap,
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -11,7 +12,7 @@ pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_D
 
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
-rewrite to backups/TIME-before-REVISION, points runtime/current and AC_ASSETS in SETTINGS_FILE at
+rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
 Write-once evidence, append-only source containers, releases and earlier backups are not copied. If a unit
@@ -169,14 +170,20 @@ pub fn run(args: &[&str]) -> Result<()> {
     if let Some(path) = path_ac {
         install_path_ac(&path, &release.join("ac"), &backup)?;
     }
-    let mut lines: Vec<String> = fs::read_to_string(settings)?
-        .lines()
-        .filter(|line| !line.starts_with("AC_ASSETS="))
-        .map(str::to_string)
-        .collect();
-    lines.push(format!("AC_ASSETS={}", release.join("workspace").display()));
+    let assets_dir = release.join("workspace").display().to_string();
+    let updates: BTreeMap<String, String> = [
+        ("ASSETS".to_owned(), assets_dir.clone()),
+        ("AC_ASSETS".to_owned(), assets_dir),
+    ]
+    .into_iter()
+    .collect();
+    let text = settings_write::merged_text(
+        &fs::read_to_string(settings)?,
+        &["ASSETS", "AC_ASSETS"],
+        &updates,
+    );
     let rewritten = settings.with_extension("env.new");
-    fs::write(&rewritten, lines.join("\n") + "\n")?;
+    fs::write(&rewritten, text)?;
     fs::rename(&rewritten, settings)?;
     let link = runtime.join("current.new");
     let _ = fs::remove_file(&link);
