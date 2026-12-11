@@ -10,7 +10,7 @@ test('the rail shows only the buttons of its own width', async ({ browser }) => 
     try {
       await expect(page.getByRole('button', { name: shown, exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: absent, exact: true })).toHaveCount(0);
-    } finally { await f.stop(); await context.close(); }
+    } finally { await context.close(); await f.close(); }
   }
 });
 
