@@ -53,7 +53,8 @@ It and `make mutation` share a nonblocking lock and [launcher](../../tools/mutat
 Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
 The launcher builds the Lean specs there with `make formal`, runs the probes there, and releases that claim even on failure.
 An abrupt stop such as the four-hour timeout can leave a claim held.
-Before the next run main checks that the unit and its children have stopped, identifies that claim in `ac slot list` and runs `ac slot release TOKEN --discard` for that disposable claim only.
+Before the next run main holds the shared lock with `flock -n "$XDG_RUNTIME_DIR/agent-company-mutation.lock" sh` and confirms the unit, manual runs and their children have stopped.
+In that shell main identifies the abandoned claim in `ac slot list`, runs `ac slot release TOKEN --discard` for that disposable claim only, then exits the shell to unlock.
 
 The service retains `mutation-report.json` and `mutation-observe.json` under `~/.config/agent-company`.
 A manual run saves both under the invoking checkout’s `.worker` and does not publish.
