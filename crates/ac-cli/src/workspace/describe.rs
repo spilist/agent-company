@@ -24,7 +24,7 @@ pub fn describe(names: &[&str]) -> Result<Value> {
             "command": "Set operation to its listed wire name and supply its fields. Do not include actor. The credential determines identity; this guide grants no authority."
         },
         "values": {
-            "scalars": "String is a JSON string; u64 is a nonnegative integer; bool is true or false. Vec<T> is an array of T. Option<T> accepts null or T; nullable fields can be omitted except gate: omit gate only on an older client, otherwise supply {status: pass, fail, or not_run, observation: nonblank text}; omission records not_run, and gate fail does not block assess.",
+            "scalars": "String is a JSON string; u64 is a nonnegative integer; bool is true or false. Vec<T> is an array of T. Option<T> accepts null or T; supply gate as {status: pass, fail, or not_run, observation: nonblank text} (omitting it records not_run), and gate fail does not block assess.",
             "basis": "Copy the selected thread.basis from the latest authenticated show response, unchanged. Reread after changing messages, context or task state.",
             "expected": "Copy thread.basis.task.expected for this task; do not substitute the full conversation basis.",
             "source": "Copy a preserved user source {session,event,snapshot} from the conversation or applicable creation grant/commission. An assistant-authored operational message is not a new human source.",

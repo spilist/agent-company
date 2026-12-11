@@ -294,12 +294,16 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         } => {
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
-                    return Err("Report gate needs a nonblank observation, for example {\"status\": \"pass\", \"observation\": \"make verify passed\"}, {\"status\": \"fail\", \"observation\": \"make verify failed at docs check\"}, or {\"status\": \"not_run\", \"observation\": \"make verify not_run because build tools are absent\"}. Omit gate to record not_run for an older client.".into());
+                    return Err(format!(
+                        "Report gate needs a nonblank observation, for example {}",
+                        crate::journal::types::GATE_SHAPE
+                    )
+                    .into());
                 }
                 Some(_) => gate.clone(),
                 None => Some(crate::journal::Gate {
                     status: crate::journal::GateStatus::NotRun,
-                    observation: "make verify not_run: no gate supplied by older client".into(),
+                    observation: "gate result not supplied; execution unknown".into(),
                 }),
             };
             let result = run(

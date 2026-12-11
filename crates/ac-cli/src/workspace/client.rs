@@ -48,9 +48,18 @@ pub fn acting_call(
         _ => "Workspace response outcome unknown; retry the identical request key and body to recover".to_string(),
     })?;
     let status = response.status();
-    let value: Value = response.body_mut().with_config().limit(16*1024*1024).read_json()
+    // Plain-text 422 is a refusal, not an uncertain outcome.
+    let bytes = response.body_mut().with_config().limit(16*1024*1024).read_to_vec()
         .map_err(|_| "Workspace response could not be read; outcome unknown, retry the identical request")?;
+    let parsed = serde_json::from_slice::<Value>(&bytes);
     if !status.is_success() {
+        let detail = parsed
+            .as_ref()
+            .ok()
+            .and_then(|value| value.get("error"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| String::from_utf8_lossy(&bytes).trim().to_string());
         return Err(format!(
             "Workspace {}: {}",
             if status.as_u16() >= 500 {
@@ -58,14 +67,21 @@ pub fn acting_call(
             } else {
                 "request rejected"
             },
-            value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("Unexpected HTTP response")
+            if detail.is_empty() {
+                "Unexpected HTTP response".to_owned()
+            } else {
+                detail
+            }
         )
         .into());
     }
-    Ok(value)
+    match parsed {
+        Ok(value) => Ok(value),
+        Err(_) => Err(
+            "Workspace response could not be read; outcome unknown, retry the identical request"
+                .into(),
+        ),
+    }
 }
 
 pub fn connection(

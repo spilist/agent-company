@@ -8,11 +8,9 @@
 //!
 //! What it carries (same source as the human level-0 page): decisions with
 //! per-item respondent and waited, owed counts, goals, conditions, waiting
-//! tasks, held work, active sessions (workers and main split), unclosed rows
-//! (terminal tasks, main excluded, whose pane the overlord shows as one
-//! certain match, with window id), unknown rows (terminal and bound, main
-//! excluded, no pane shown, one count line), push devices, live panes,
-//! terminal openings.
+//! tasks, held work, active sessions (workers and main split), gate counts
+//! with named failing and unrun reports, unclosed rows (terminal tasks, main
+//! excluded, pane shown), unknown rows, push devices, live panes, openings.
 //!
 //! What it omits and where: question and owed bodies (`.questions`,
 //! `.owed_replies`), boards, threads, comments, delivery, promises,
@@ -294,7 +292,9 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             }
         },
     );
-    lines.push(super::board_time::gate_line(view));
+    // The verdict-giver reads which report failed the gate: the counts
+    // carry the totals, and the named lines carry the reports.
+    super::board_time::push_gate_lines(&mut lines, view, TEXT_CAP);
 
     // Who does what: bound threads whose task has not accepted/cancelled.
     let threads = array(&view["threads"]);
