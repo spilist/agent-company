@@ -17,6 +17,8 @@ mod promise_tests;
 mod push_delivery;
 #[path = "push_events.rs"]
 mod push_events;
+#[path = "question_premise.rs"]
+mod question_premise;
 fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
@@ -179,47 +181,6 @@ fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_route
     w.reject("revoked-frame", "worker-b", frame(&w, &main));
     w.reject("revoked-bind", "worker-a", binding(2, "worker-a"));
     assert_eq!(thread(&w, &main)["session"], Value::Null);
-}
-
-#[test]
-fn a_question_binds_actor_origin_and_exact_prefix_without_invalidating_other_threads() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let q = w.apply("question", "worker-a", question(&w, &main, "worker-b"))["result"].clone();
-    let response = json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"});
-    w.reject("wrong-person", "commander", response.clone());
-    w.apply("other-input","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"An unrelated thread","session":null}));
-    w.apply("answer", "worker-b", response.clone());
-    w.apply("answer", "worker-b", response);
-    let view = w.show();
-    let answer = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "answer")
-        .unwrap();
-    assert_eq!(answer["actor"], "worker-b");
-    let mut fabricated = interpret(&w, &main);
-    fabricated["source"] = answer["source"].clone();
-    w.reject("agent-as-human", "worker-a", fabricated);
-    let q = w.apply(
-        "next-question",
-        "worker-a",
-        question(&w, &main, "commander"),
-    )["result"]
-        .clone();
-    w.apply(
-        "new-input",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Wait, there is a new constraint."}),
-    );
-    w.reject("stale-answer","commander",json!({"operation":"answer","thread":main,"question":"next-question","basis":q["response_basis"],"body":"Whole first use"}));
-    let mut repaired = question(&w, &main, "commander");
-    repaired["supersedes"] = json!("next-question");
-    w.apply("revised-question", "worker-a", repaired);
-    let view = w.show();
-    assert_eq!(view["questions"][1]["superseded_by"], "revised-question");
-    assert_eq!(view["questions"][2]["current"], true);
 }
 
 #[test]
@@ -427,10 +388,9 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     w.apply(
         "later",
         "commander",
-        json!({"operation":"comment","thread":main,"body":"The choice has changed."}),
+        json!({"operation":"comment","thread":main,"body":"Here is my opinion."}),
     );
-    assert_eq!(w.show()["questions"][0]["state"], "stale");
-    assert_eq!(thread(&w, &main)["status"]["state"], "question_stale");
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
     w.apply("revoke","commander",json!({"operation":"revoke_commission","commission":"commission","reason":"The standing receiver is gone."}));
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");

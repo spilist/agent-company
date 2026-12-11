@@ -80,8 +80,8 @@ pub fn start(db: &Connection, root: &Path, command: &Command) -> Option<Before> 
             return None;
         }
     }
-    // A Comment only appends one message. Coverage count can only increase, so it
-    // cannot make an existing question current or create a decision.
+    // A Comment only appends one message and never changes a question's premise,
+    // so it cannot make an existing question current or create a decision.
     if matches!(command, Command::Comment { .. }) {
         return Some(Before {
             decisions: HashSet::new(),
@@ -144,6 +144,14 @@ pub fn before(db: &Connection, root: &Path) -> Result<Before> {
 }
 
 fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    let exists: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_push_outbox WHERE id=?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if exists {
+        return Ok(());
+    }
     let count: i64 = db.query_row("SELECT COUNT(*) FROM workspace_push_outbox", [], |r| {
         r.get(0)
     })?;
@@ -160,12 +168,13 @@ fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &
             [remove],
         )?;
     }
-    db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES (?1,?2,?3,?4,?5)", params![id,kind,thread,body,at])?;
+    db.execute("INSERT OR IGNORE INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES (?1,?2,?3,?4,?5)", params![id,kind,thread,body,at])?;
     Ok(())
 }
 
-/// The request key makes each transition identity stable under request replay, even if the same
-/// question later becomes waiting again. When full, the oldest event is evicted and the drop counter is incremented.
+/// The question id keeps each question's decision event stable under request replay and
+/// subject flips, so the same question never notifies twice inside the eviction window.
+/// When full, the oldest event is evicted and the drop counter is incremented.
 pub fn after(
     db: &Connection,
     root: &Path,
@@ -193,7 +202,7 @@ pub fn after(
         };
         insert(
             db,
-            &format!("decision:{}:{request_key}", decision.question),
+            &format!("decision:{}", decision.question),
             "decision",
             &decision.thread,
             &question.question.body,
@@ -429,4 +438,30 @@ mod tests {
             (CAPACITY, 1, 0, CAPACITY + 1)
         );
     }
+}
+
+#[test]
+fn duplicate_insert_never_evicts_when_full() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    insert(&db, "decision:q", "decision", "t", "b", "now").unwrap();
+    for i in 1..CAPACITY {
+        insert(&db, &format!("decision:q{i}"), "decision", "t", "b", "now").unwrap();
+    }
+    insert(&db, "decision:q", "decision", "t", "b", "now").unwrap();
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM workspace_push_outbox", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        CAPACITY
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT dropped FROM workspace_push_metrics WHERE id=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
 }

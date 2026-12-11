@@ -90,18 +90,24 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
     await page.getByRole('button', { name: 'Whiteboards', exact: true }).click();
 
+    const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    const four = await ask(secondTask, 'Should the release note include the refactor?', ['Installation only', 'Whole first use']);
+    await expect(cards(page)).toHaveCount(3);
     let held = false;
-    await page.route('**/api/commands', async route => { held = await cards(page).first().getByRole('button').first().isDisabled(); await f.apply('commander', { operation: 'comment', thread: first, body: 'The premise changed.' }); await route.continue(); }, { times: 1 });
-    await cards(page).first().getByRole('button', { name: 'Installation only', exact: true }).click();
+    await page.route('**/api/commands', async route => { held = await cards(page).last().getByRole('button').first().isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: f.thread(secondTask).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
+    await cards(page).last().getByRole('button', { name: 'Installation only', exact: true }).click();
     const changed = region(page).getByRole('status');
     await expect(changed).toHaveText('This question changed; open the conversation');
     expect(held).toBe(true);
-    await expect(cards(page)).toHaveCount(1);
-    expect(f.show().questions.find(q => q.id === one)!.answer).toBeNull();
+    await expect(cards(page)).toHaveCount(2);
+    expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
     await changed.getByRole('link', { name: 'open the conversation', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/agent-company/other/${first}$`));
+    await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${secondTask}$`));
+    await expect(page.getByText(/must be asked again/)).toBeVisible();
     await expect(changed).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await cards(page).filter({ hasText: 'Which scope is reserved for this observation?' }).getByRole('button', { name: 'Installation only', exact: true }).click();
+    await expect(cards(page)).toHaveCount(1);
 
     await region(touch).locator(`[data-decision="${two}"]`).getByRole('link', { name: 'Answer in the conversation ↗', exact: true }).tap();
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
@@ -120,8 +126,9 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
     expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
     await expect(region(page)).toContainText('No decision is waiting for you.');
-    await expect(also).toHaveCount(1);
-    await expect(page).toHaveTitle('(1) Agent Company');
+    await expect(also).toHaveCount(2);
+    await expect(also.filter({ hasText: 'Question needs updating' })).toHaveCount(1);
+    await expect(page).toHaveTitle('(2) Agent Company');
   } finally { await phone.close(); await f.close(); }
 });
 
