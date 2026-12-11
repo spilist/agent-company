@@ -101,7 +101,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let id = attempts[0]["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(
-        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT'\n"
+        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
     );
     let context = json!({"hookEventName":name,"additionalContext":text});
     let output: Value = serde_json::from_str(&outputs.concat()).unwrap();

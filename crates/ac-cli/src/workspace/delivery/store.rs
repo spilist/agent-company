@@ -239,7 +239,7 @@ pub(super) fn claim(
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let reply = format!(
-        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT'\n"
+        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
     );
     let mut blocks = vec![];
     for row in &rows {

@@ -407,6 +407,7 @@ mod reply_hook_tests {
     fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {
         for command in [
             "ac workspace reply t 'hello'",
+            "ac workspace ask t 'decide?'",
             "ac workspace resolve t why",
             "ac workspace show",
         ] {
