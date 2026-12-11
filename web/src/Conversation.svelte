@@ -34,7 +34,22 @@
     else if (pressed(e) !== 'nothing') { e.preventDefault(); void amend(body); }
   }
   // The conversation opens at its latest message and follows a message that arrives, so a send is seen to land.
-  $effect(() => { if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
+  // When a decision address (?decision=) is open, scroll to that decision once and keep that position.
+  let landedDecision = $state('');
+  $effect(() => {
+    const decision = new URLSearchParams(location.search).get('decision');
+    if (!decision) {
+      if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' }));
+      return;
+    }
+    if (decision === landedDecision) return;
+    void tick().then(() => {
+      const el = document.querySelector(`[data-decision-target="${CSS.escape(decision)}"], [data-decision="${CSS.escape(decision)}"]`) as HTMLElement | null;
+      if (el) el.scrollIntoView({ block: 'start' });
+      else list?.lastElementChild?.scrollIntoView({ block: 'end' });
+    });
+    landedDecision = decision;
+  });
 </script>
 <section aria-label="Conversation" class="conversation" bind:this={list!}>
   {#if !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}

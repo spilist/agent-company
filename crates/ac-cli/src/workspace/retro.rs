@@ -468,6 +468,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             affects: vec![],
             supersedes: prior.clone(),
             grounds: None,
+            grounds_page: None,
             images: None,
         },
     );

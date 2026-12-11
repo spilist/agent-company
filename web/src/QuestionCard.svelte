@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
   let { data, question, send, disabled, visit, upload, loadImage }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
@@ -18,7 +18,7 @@
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || (question.images?.length ?? 0) > 0; loaded = true; });
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = hasGrounds(question); loaded = true; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
@@ -67,11 +67,12 @@
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
-  {#if question.grounds_html || (question.images?.length ?? 0)}
+  {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
       <div class="grounds">
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
+        {#if question.grounds_page}<iframe class="grounds-page" title="Decision evidence page" sandbox="allow-scripts" srcdoc={question.grounds_page}></iframe>{/if}
         {#each question.images ?? [] as id (id)}
           {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
         {/each}
@@ -109,6 +110,7 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
+  .grounds-page { display: block; width: 100%; height: 60vh; min-height: 320px; border: 1px solid var(--line-strong); margin-top: 10px; background: var(--bg); }
   .grounds-pic { display: block; width: 100%; margin-top: 10px; }
   .mend { margin-top: 10px; }
   .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }

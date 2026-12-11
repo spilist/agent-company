@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  import { tick } from 'svelte';
+  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
   let { data, root, send, disabled, open, visit, at, repository = '', enter }: { data: Workspace; repository?: string; enter?: (slug: string) => void; root: string; send: Submit; disabled: boolean; open: (thread: string) => void; visit: (target: Target) => void; at?: number } = $props();
   let clock = $state(Date.now());
   let changed = $state<{ thread: string; place: number } | null>(null);
@@ -50,7 +51,7 @@
       mendOpen = { ...mendOpen, [question.id]: false };
     }
   }
-  function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
+  function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); void tick().then(() => document.querySelector(`[data-decision-target]` )?.scrollIntoView({ block: 'start' })); }
   let opinions = $state<Record<string, string | undefined>>({});
   let bodies = $state<Record<string, boolean>>({});
   function opinionOf(question: Question) { return opinions[question.id] ?? localStorage.getItem(`ac.answer.${question.id}`) ?? ''; }
@@ -88,7 +89,9 @@
       {#if redoReason(question)}<p class="redone">Redo requested: {redoReason(question)}</p>{/if}
       {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
       {#if question.body_html && question.body.length > 180}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
-      {#if question.grounds_html}<div class="grounds-html body-html" class:clamped={!bodies[`${question.id}-g`]}>{@html question.grounds_html}</div><button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[`${question.id}-g`]} onclick={() => bodies = { ...bodies, [`${question.id}-g`]: !bodies[`${question.id}-g`] }}>{bodies[`${question.id}-g`] ? 'Hide grounds' : 'Read grounds here'}</button>{:else if (question.images?.length ?? 0)}<a class="grounds-note" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>This decision has {question.images!.length} {question.images!.length === 1 ? 'ground image' : 'ground images'}: read them large in the conversation before you answer.</a>{/if}
+      {#if question.grounds_html}<div class="grounds-html body-html" class:clamped={!bodies[`${question.id}-g`]}>{@html question.grounds_html}</div><button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[`${question.id}-g`]} onclick={() => bodies = { ...bodies, [`${question.id}-g`]: !bodies[`${question.id}-g`] }}>{bodies[`${question.id}-g`] ? 'Hide grounds' : 'Read grounds here'}</button>{/if}
+      {#if question.grounds_page}<iframe class="grounds-page" title="Decision evidence page" sandbox="allow-scripts" srcdoc={question.grounds_page}></iframe>{/if}
+      {#if !question.grounds_html && !question.grounds_page && (question.images?.length ?? 0)}<a class="grounds-note" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>This decision has {question.images!.length} {question.images!.length === 1 ? 'ground image' : 'ground images'}: read them large in the conversation before you answer.</a>{/if}
       {#if question.state === 'mending'}
       <div class="options"><a class="answer" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>Read grounds large ↗</a></div>
       {:else}
@@ -97,7 +100,7 @@
       {#if question.respondent === data.actor && !mendOpen[question.id]}<div class="mend"><button type="button" {disabled} onclick={() => mendOpen = { ...mendOpen, [question.id]: true }}>Redo this decision instead</button></div>
       {:else if mendOpen[question.id]}<form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(question); }}><textarea class="opinion" aria-label="Why should this be redone?" rows={2} value={mendReasons[question.id] ?? ''} oninput={e => mendReasons = { ...mendReasons, [question.id]: (e.target as HTMLTextAreaElement).value }}></textarea><div class="options"><button type="submit" disabled={disabled || !(mendReasons[question.id] ?? '').trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = { ...mendOpen, [question.id]: false }}>Cancel</button></div></form>{/if}
       {/if}
-      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(rootSince(question))}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>{question.grounds_html || (question.images?.length ?? 0) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
+      <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(rootSince(question))}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); })}>{hasGrounds(question) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
   {#if changed && changed.place >= cards.length}{@render refused()}{/if}
@@ -136,6 +139,7 @@
   .mend button, .mend-form .options button { font-size: var(--fs-ui); padding: 6px 12px; min-height: var(--tap); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .mend-form { display: grid; gap: var(--g3); }
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .grounds-page { display: block; width: 100%; height: 60vh; min-height: 320px; border: 1px solid var(--line-strong); background: var(--bg); }
   .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
   .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }

@@ -101,9 +101,9 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
         facts.basis = same_subject;
         facts.covered = same_subject;
         facts.previous = same_subject;
+        // Keep proposal bound only to thread and premise so a redoing or stale hit
+        // reaches the execute arm's specific reason instead of the generic authority text.
         facts.proposal = q.question.thread == *thread
-            && q.current
-            && !q.question.mending
             && threads::premise_eq(&q.question.response_basis, basis)
             && threads::subject_same(db, thread, basis)?;
     }
@@ -184,6 +184,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             affects,
             supersedes,
             grounds,
+            grounds_page,
             images,
         } => {
             nonblank(body, "Question")?;
@@ -202,9 +203,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 }
             }
             let grounds_text = grounds.clone().unwrap_or_default();
+            let grounds_page_text = grounds_page.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             if grounds_text.len() > 65536 {
                 return Err("Question grounds must contain at most 65536 bytes".into());
+            }
+            if grounds_page_text.len() > 262144 {
+                return Err("Question grounds page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
             // An open question with the same thread, text, respondent, options and evidence is one decision.
@@ -223,6 +228,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                         && existing.question.respondent == *respondent
                         && existing.question.options == *options
                         && existing.question.grounds == grounds_text
+                        && existing.question.grounds_page == grounds_page_text
                         && existing.question.images == image_ids
                     {
                         let doc: Question = journal::store::load(
@@ -248,6 +254,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 supersedes: supersedes.clone(),
                 recorded_at: at.into(),
                 grounds: grounds_text,
+                grounds_page: grounds_page_text,
                 images: image_ids,
                 mending: false,
             };

@@ -18,7 +18,9 @@ export interface Goal { mission: string; repository: string; title: string; clos
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; mending?: boolean; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
+export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; grounds_page?: string; images?: string[]; mending?: boolean; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
+/** One predicate both decision surfaces share: a question has large evidence when markdown, page or images exist. */
+export function hasGrounds(q: Question): boolean { return !!q.grounds_html || !!q.grounds_page || (q.images?.length ?? 0) > 0; }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
 /** A commander's message waiting for the session responsible for its conversation. */
