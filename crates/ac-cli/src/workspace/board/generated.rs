@@ -116,6 +116,7 @@ pub fn concerned(names: &[String], journal: &[Work]) -> Vec<String> {
 pub enum Asking {
     Answered,
     Superseded,
+    Mending,
     Stale,
     Waiting,
     Yours,
@@ -123,11 +124,13 @@ pub enum Asking {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn asking(answered: bool, superseded: bool, current: bool, mine: bool) -> Asking {
+pub fn asking(answered: bool, superseded: bool, current: bool, mending: bool, mine: bool) -> Asking {
     if answered {
         Asking::Answered
     } else if superseded {
         Asking::Superseded
+    } else if mending {
+        Asking::Mending
     } else if !current {
         Asking::Stale
     } else if !mine {
@@ -449,7 +452,7 @@ pub fn status_label(spoken: bool, x: Status) -> String {
     match x {
         Status::YourDecision => "Your decision".to_owned(),
         Status::YourAssessment => "Your assessment".to_owned(),
-        Status::QuestionStale => "Question needs updating".to_owned(),
+        Status::QuestionStale => "Question must be asked again".to_owned(),
         Status::NewInput => "New input to consider".to_owned(),
         Status::KnowledgeStale => "Knowledge needs review".to_owned(),
         Status::NeedsOwner => "Needs an owner".to_owned(),
@@ -584,6 +587,7 @@ impl crate::test_lean::Case for Asking {
         match value[0].as_str().unwrap() {
             "Answered" => Self::Answered,
             "Superseded" => Self::Superseded,
+            "Mending" => Self::Mending,
             "Stale" => Self::Stale,
             "Waiting" => Self::Waiting,
             "Yours" => Self::Yours,
@@ -594,6 +598,7 @@ impl crate::test_lean::Case for Asking {
         match self {
             Self::Answered => serde_json::json!(["Answered"]),
             Self::Superseded => serde_json::json!(["Superseded"]),
+            Self::Mending => serde_json::json!(["Mending"]),
             Self::Stale => serde_json::json!(["Stale"]),
             Self::Waiting => serde_json::json!(["Waiting"]),
             Self::Yours => serde_json::json!(["Yours"]),
@@ -707,7 +712,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
-        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),

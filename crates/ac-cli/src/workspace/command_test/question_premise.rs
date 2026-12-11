@@ -192,7 +192,7 @@ fn assign_with_identical_requirements_stays_but_changed_requirements_go_stale() 
 }
 
 #[test]
-fn stale_is_visible_to_commander_and_main_even_when_reported() {
+fn stale_is_visible_to_main_when_reported() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
@@ -226,10 +226,7 @@ fn stale_is_visible_to_commander_and_main_even_when_reported() {
             .clone()
     };
     let commander = standing(&w.show());
-    assert_eq!(
-        commander,
-        json!({"state":"question_stale","label":"Question needs updating","needs_me":true,"also_needs_me":true})
-    );
+    assert_ne!(commander["state"], "question_stale");
     for actor in ["worker-a", "worker-b"] {
         let main_view = standing(&show_as(&w, actor));
         assert_eq!(main_view["state"], "question_stale", "{actor}");

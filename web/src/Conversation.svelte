@@ -49,6 +49,8 @@
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
           <div class="acts"><button type="submit" disabled={(!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
         </form>
+      {:else if message.amended}<p class="prose">{message.body}</p>
+      {:else if question?.body_html}<div class="prose body-html">{@html question.body_html}</div>
       {:else}<p class="prose">{message.body}</p>{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
@@ -78,6 +80,9 @@
 <style>
   .outcome { color: var(--fg-muted); font-size: var(--fs-ui); overflow-wrap: anywhere; margin: 4px 0; }
   .promise { border-left: 2px solid var(--line-strong); padding-left: 8px; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .body-html :global(p) { margin: 8px 0; }
+  .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .body-html :global(td), .body-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
   .message { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: 8px; }.uncovered { border-left: 3px solid var(--line-strong); padding-left: 8px; }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: 6px 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: 6px; }
   .message-menu { position: relative; margin-left: auto; }.message-menu summary { display: block; list-style: none; cursor: pointer; font-size: var(--fs-read); padding: 0 8px; }.message-menu summary::-webkit-details-marker { display: none; }.message-menu > summary::before { content: none; }.source { position: absolute; right: 0; z-index: 5; width: min(300px, 75vw); padding: 10px; background: var(--bg); border: 1px solid var(--line-strong); box-shadow: var(--shade); overflow-wrap: anywhere; }.source p { margin: 6px 0; }
   .edited { color: var(--fg-muted); font-weight: 600; }.edit { background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 4px; }.amend :global(textarea) { min-height: 72px; font-size: var(--fs-read); margin: 4px 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: 1px 8px; }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: 8px; margin: 2px 0 4px; }

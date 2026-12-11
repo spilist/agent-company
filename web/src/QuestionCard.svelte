@@ -14,12 +14,41 @@
   let problem = $state('');
   let input = $state<HTMLInputElement>();
   let loaded = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  let showGrounds = $state(false);
+  let mendReason = $state('');
+  let mendOpen = $state(false);
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || (question.images?.length ?? 0) > 0; loaded = true; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
     if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, images: sent.length ? sent : undefined })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
   }
+  async function respondWithSelection(option: string) {
+    answerInput?.flush();
+    const opinion = answer.trim();
+    const body = opinion ? `${option}\n\n${opinion}` : option;
+    await respond(body);
+  }
+  async function respondOpinionOnly() {
+    const opinion = answer.trim();
+    const sent = images.map(i => i.id);
+    if (!opinion && !sent.length) return;
+    if (await send({ operation: 'comment', thread: question.thread, body: opinion, images: sent.length ? sent : undefined })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
+  }
+  async function requestMend() {
+    if (!mendReason.trim()) return;
+    if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
+  }
+  const redoReason = $derived.by(() => {
+    if (!question.supersedes) return '';
+    const old = data.questions.find(q => q.id === question.supersedes);
+    const from = old?.recorded_at ?? '';
+    const reasons = data.comments
+      .filter(c => c.thread === question.thread && c.body.startsWith('Redo this decision: ') && (!from || c.recorded_at >= from))
+      .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+    const last = reasons.at(-1);
+    return last ? last.body.slice('Redo this decision: '.length) : '';
+  });
   async function attach(files: File[]) {
     uploading = true; problem = '';
     try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
@@ -28,22 +57,57 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} aria-label="Decision in this conversation">
+<section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
+  {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
-  {:else}
+  {/if}
+  {#if question.grounds_html || (question.images?.length ?? 0)}
+    <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
+    {#if showGrounds}
+      <div class="grounds">
+        {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
+        {#each question.images ?? [] as id (id)}
+          {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
+        {/each}
+      </div>
+    {/if}
+  {/if}
+  {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
-    <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respond(option)}>{option}</button>{/each}</div>
-    <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}><AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} onpaste={paste}>
-      {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
-      <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-      <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}</AnswerInput></form>
+    {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
+    <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
+    <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
+      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} placeholder="Your opinion (optional) — a choice sends it with your choice; alone a Send answer closes the question" onpaste={paste}>
+        {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
+        <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
+        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
+      </AnswerInput>
+    </form>
+    {#if question.respondent === data.actor && !mendOpen}
+      <div class="mend"><button type="button" disabled={disabled} onclick={() => mendOpen = true}>Redo this decision instead</button></div>
+    {:else if mendOpen}
+      <form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(); }}>
+        <AnswerInput bind:value={mendReason} label="Why should this be redone?" rows={2} />
+        <div class="actions"><button type="submit" disabled={disabled || !mendReason.trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = false}>Cancel</button></div>
+      </form>
+    {/if}
   {/if}
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
 </section>
 <style>
   input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
-  .actions { display: flex; justify-content: flex-end; gap: var(--g4); }
-  @media (max-width: 650px), (pointer: coarse) { .options button, form button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>
+  .redone { margin: 4px 0 0; font-size: var(--fs-ui); color: var(--fg); }
+  .grounds-toggle { margin-top: 10px; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .grounds { margin-top: 10px; padding: 12px 16px; background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
+  .grounds-html :global(p) { margin: 8px 0; }
+  .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
+  .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
+  .grounds-pic { display: block; width: 100%; margin-top: 10px; }
+  .mend { margin-top: 10px; }
+  .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
+  @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>
