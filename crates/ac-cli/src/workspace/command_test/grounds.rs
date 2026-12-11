@@ -277,12 +277,14 @@ fn evidence_page_stays_verbatim_new_evidence_posts_new_decision_and_oversize_is_
         2,
         "new evidence must not be dropped: {shown}"
     );
-    let pages: Vec<_> = questions
-        .iter()
-        .map(|q| q["evidence_html"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(pages.contains(&page.to_owned()));
-    assert!(pages.contains(&"<!doctype html><html><body><p>second</p></body></html>".to_owned()));
+    // The state carries only the flag: accumulated evidence must not ride
+    // along in every read.
+    assert!(
+        questions
+            .iter()
+            .all(|q| q["evidence_present"] == json!(true) && q.get("evidence_html").is_none()),
+        "state carries flag only: {shown}"
+    );
     let mut big = question(&w, &main, "commander");
     big["evidence_html"] = json!(vec!["x"; 262145].into_iter().collect::<String>());
     w.reject("evidence-big", "worker-a", big);
@@ -316,5 +318,38 @@ fn grounds_angle_brackets_stay_literal() {
     assert!(
         !html.contains("<T>"),
         "raw tag never reaches the page: {html}"
+    );
+}
+
+#[test]
+fn grounds_code_keeps_original_brackets_while_prose_stays_literal() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut ask = question(&w, &main, "commander");
+    ask["grounds"] = json!(
+        "Use Vec<T> in prose.\n\nUse `Vec<T>` inline.\n\n```rust\nlet v: Vec<T> = vec![];\n```"
+    );
+    w.apply("grounds-code", "worker-a", ask);
+    let shown = w.show();
+    let viewed = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "grounds-code")
+        .unwrap();
+    let html = viewed["grounds_html"].as_str().unwrap();
+    // Both display Vec<T> as text; neither shows entity spellings.
+    // A pre-escaped code span would double-escape to &amp;lt;.
+    assert!(
+        !html.contains("&amp;lt;"),
+        "code must not show entity spellings: {html}"
+    );
+    assert!(
+        html.contains("<code>Vec&lt;T&gt;</code>"),
+        "inline code keeps original brackets: {html}"
+    );
+    assert!(
+        html.contains("Vec&lt;T&gt; in prose"),
+        "ground prose Vec<T> renders as text: {html}"
     );
 }

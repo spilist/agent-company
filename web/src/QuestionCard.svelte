@@ -3,7 +3,7 @@
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, question, send, disabled, visit, upload, loadImage }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let { data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
   let composing = $state('');
@@ -18,7 +18,11 @@
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_html || (question.images?.length ?? 0) > 0; loaded = true; });
+  let evidence = $state('');
+  let evidenceLoading = $state(false);
+  let evidenceFailed = $state(false);
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_present || (question.images?.length ?? 0) > 0; loaded = true; });
+  $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading) return; evidenceLoading = true; evidenceFailed = false; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
     const sent = images.map(i => i.id);
@@ -73,11 +77,16 @@
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
-  {#if question.grounds_html || question.evidence_html || (question.images?.length ?? 0)}
+  {#if question.grounds_html || question.evidence_present || (question.images?.length ?? 0)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
       <div class="grounds">
-        {#if question.evidence_html}<iframe class="evidence-frame" title="Decision evidence" sandbox="allow-scripts" loading="lazy" srcdoc={question.evidence_html}></iframe>{/if}
+        {#if question.evidence_present}
+          {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
+          {:else if evidenceLoading}<p class="muted">Loading evidence…</p>
+          {:else if evidenceFailed}<p class="muted">Evidence unavailable. <button type="button" onclick={() => { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }}>Retry</button></p>
+          {:else}<p class="muted">Loading evidence…</p>{/if}
+        {/if}
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
         {#each question.images ?? [] as id (id)}
           {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}

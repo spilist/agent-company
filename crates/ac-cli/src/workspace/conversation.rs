@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
-    let q: Question = journal::store::load(
+    let mut q: Question = journal::store::load(
         db,
         "SELECT document FROM workspace_questions WHERE id=?1",
         id,
@@ -28,6 +28,8 @@ pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Resul
         && superseded_by.is_none()
         && threads::premise_eq(&threads::basis(db, &q.thread)?, &q.response_basis)
         && threads::subject_same(db, &q.thread, &q.response_basis)?;
+    let evidence_present = !q.evidence_html.is_empty();
+    q.evidence_html = String::new();
     Ok(QuestionView {
         state: super::board::generated::asking(
             answer.is_some(),
@@ -37,12 +39,13 @@ pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Resul
             viewer == Some(q.respondent.as_str()),
         ),
         body_html: wiki::verbatim(&q.body),
-        grounds_html: wiki::markdown(&q.grounds.replace('<', "&lt;").replace('>', "&gt;"))
+        grounds_html: wiki::markdown_grounds(&q.grounds)
             .replace("<a href=", "<a target=\"_blank\" href="),
         question: q,
         answer,
         superseded_by,
         current,
+        evidence_present,
     })
 }
 
@@ -212,7 +215,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            // An open question with the same thread, text, respondent, options and evidence is one decision.
             if supersedes.is_none() {
                 let mut stmt = db.prepare(
                     "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
@@ -223,20 +225,20 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     .collect::<Result<Vec<_>>>()?;
                 for id in &ids {
                     let existing = question(db, id, None)?;
+                    let stored: Question = journal::store::load(
+                        db,
+                        "SELECT document FROM workspace_questions WHERE id=?1",
+                        id,
+                    )?;
                     if existing.current
-                        && existing.question.body == *body
-                        && existing.question.respondent == *respondent
-                        && existing.question.options == *options
-                        && existing.question.grounds == grounds_text
-                        && existing.question.images == image_ids
-                        && existing.question.evidence_html == evidence_text
+                        && stored.body == *body
+                        && stored.respondent == *respondent
+                        && stored.options == *options
+                        && stored.grounds == grounds_text
+                        && stored.images == image_ids
+                        && stored.evidence_html == evidence_text
                     {
-                        let doc: Question = journal::store::load(
-                            db,
-                            "SELECT document FROM workspace_questions WHERE id=?1",
-                            id,
-                        )?;
-                        return Ok(serde_json::to_value(doc)?);
+                        return Ok(serde_json::to_value(stored)?);
                     }
                 }
             }
@@ -294,8 +296,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("This question's work was cancelled".into());
                 }
             }
-            // Defense in depth: the authority check above can race a mend that
-            // landed since, so the answer arm itself refuses a redoing question.
+            // Defense in depth: the authority check can race a mend since.
             let view = self::question(db, question, Some(&request.actor))?;
             if view.question.mending || !view.current {
                 return Err(

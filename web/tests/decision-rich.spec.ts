@@ -81,7 +81,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const source = f.show().comments[0].source;
     const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Evidence', intent: 'Decide from the shown page.', source, reason: 'Interpret the original request' });
     const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Evidence work', requirements: 'The commander judges the evidence.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
-    const evidence_html = '<!doctype html><html><body><h1>Evidence title</h1><script>window.__p=1;try{localStorage.setItem("x","y")}catch(e){window.__blocked=1}</script></body></html>';
+    const evidence_html = '<!doctype html><html><body><h1>Evidence title</h1><script>window.__p=1;try{localStorage.setItem("x","y")}catch(e){window.__blocked=1}try{document.body.insertAdjacentHTML("beforeend","<p>SCRIPT RAN</p>")}catch(e){}</script></body></html>';
     const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is this evidence enough?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html });
     const question = (asked as { key: string }).key;
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
@@ -90,9 +90,11 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const card = pane.locator(`[data-decision-target="${question}"]`);
     const frame = card.locator('iframe.evidence-frame');
     await expect(frame).toBeVisible();
-    expect(await frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(await frame.getAttribute('sandbox')).toBe('');
     expect(await frame.getAttribute('srcdoc')).toContain('Evidence title');
     await expect(frame.contentFrame()!.getByText('Evidence title', { exact: true })).toBeVisible();
+    await expect(frame.contentFrame()!.getByText('SCRIPT RAN', { exact: false })).toHaveCount(0);
+    await expect(card.getByText('Static evidence page')).toBeVisible();
     expect(await page.evaluate(() => Object.keys(window).filter(k => k.startsWith('__p')))).toEqual([]);
     // The address opens at the first line, not the conversation bottom.
     const firstLineTop = await card.evaluate(el => el.getBoundingClientRect().top);
@@ -104,7 +106,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
     const list = page.locator(`[data-decision="${bothId}"]`);
-    await expect(list.getByText(/an evidence page/)).toBeVisible();
+    await expect(list.getByText(/evidence page/)).toBeVisible();
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });

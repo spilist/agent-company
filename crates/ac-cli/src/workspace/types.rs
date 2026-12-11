@@ -182,6 +182,8 @@ pub struct QuestionView {
     pub body_html: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evidence_present: bool,
 }
 
 /// How a standing condition reads: nothing to do, something a person or an owner should look
