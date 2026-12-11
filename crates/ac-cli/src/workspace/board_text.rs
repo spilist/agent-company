@@ -398,7 +398,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 .count();
             lines.push(format!(
                 "sessions unknown {not_shown} threads (terminal task, pane not observed) {}",
-                drill(endpoint, credential, ".panes")
+                drill(endpoint, credential, "[.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)))")
             ));
             lines.push(format!(
                 "panes 기록 없음 terminal_openings {openings} {}",
@@ -490,7 +490,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
 
     lines.push(format!(
         "omitted: bodies, boards, threads, comments, delivery, promises, main brief, retro, stats, schedules, wiki, links, charts {}",
-        drill(endpoint, credential, ".questions, .boards, .threads, .comments, .delivery, .promises, .main_brief, .stats, .schedules, .wiki, .links, .repositories")
+        drill(endpoint, credential, ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories")
     ));
     lines
 }
