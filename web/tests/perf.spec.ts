@@ -1,9 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
-
-const shots = resolve('../target/web-test-results');
 
 test('felt speeds are timed hands-free and recorded for the trend', async ({ page }) => {
   const f = new Fixture();
@@ -38,14 +36,12 @@ test('felt speeds are timed hands-free and recorded for the trend', async ({ pag
     await expect.poll(() => JSON.stringify(f.show()), { timeout: 5000 }).toContain(nonce);
     const comment_ms = Date.now() - commentStart;
 
-    // Record for the collector: CI uploads this artifact, the host imports it.
+    // Record for the collector: CI uploads this artifact, the host imports it
+    // via the host timer's collect step (absolute series path already named).
     const out = { source: 'perf.spec always-on', board_open_ms, key_ms, comment_ms };
-    if (process.env.AC_PERF_SERIES) {
-      mkdirSync(resolve('../target'), { recursive: true });
-      writeFileSync(resolve('../target/perf-spec.json'), JSON.stringify(out, null, 2));
-    }
-    mkdirSync(shots, { recursive: true });
-    await page.screenshot({ path: join(shots, 'perf-board.png') });
+    mkdirSync(resolve('../target'), { recursive: true });
+    writeFileSync(resolve('../target/perf-spec.json'), JSON.stringify(out, null, 2));
+    // No screenshot: the numbers above are the assertion, a PNG would be dead data.
     expect(out.comment_ms).toBeGreaterThan(0);
   } finally {
     await f.close();

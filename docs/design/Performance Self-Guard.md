@@ -21,7 +21,7 @@ Measured on the installed build with a disposable copy of the production store (
 The state payload behind those numbers is 5.2 MB as delivered; a cold fetch took 623 ms, a repeat fetch 363 ms, and an If-None-Match fetch also returned 200 with the full body, so repeat board opens pay the full payload again.
 Local `make verify` phases on this host, warm: `formal` 182.5 s serial on a fresh slot, `model-check` 51.3 s, `cargo test` 54.5 s, `docs-verify` 1.3 s, `structural` 2.3 s, `web-verify` 47.8 s with 102 Playwright tests passing in 34.6 s.
 The nose blocking the verification failure is not the slowest thing: all of `structural` including nose took 2.3 s warm, while `formal` took 182.5 s.
-GitHub runs for `spilist/agent-company`, last 24 hours against the previous 24 hours (171 and 92 completed runs): queue median 3 s against 3 s, run median 403 s against 425.5 s, each number citing its run ids; the hosted before-and-after table in CI Speed stays the reference for the before-and-after judgment.
+GitHub runs for `spilist/agent-company`, last 24 hours against the previous 24 hours (171 and 92 completed runs): run median 403 s against 425.5 s from the collector's one bounded `gh run list` call, each number citing its run ids; queue median comes from the company-stats snapshot's `gh run view` jobs (8 runs per branch) and stays in the CI per pull request section, not in the collector's series. The hosted before-and-after table in CI Speed stays the reference for the before-and-after judgment.
 
 ## Comparison
 

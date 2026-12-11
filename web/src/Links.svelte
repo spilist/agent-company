@@ -53,15 +53,15 @@
       <h3>Tokens</h3>
       <p class="muted">기록 없음: the journal keeps no per-sortie token record, so token efficiency is not shown and not estimated.</p>
       <h3>Performance trend</h3>
-      <p class="muted">Felt speeds from STORE/evidence/perf-series.jsonl, read live at request time. Latest and previous-day medians cite their collection or run ids; a missing previous window means the gate waits (judgement held), never zero.</p>
+      <p class="muted">Felt speeds from STORE/evidence/perf-series.jsonl, read live at request time.</p>
       {#if stats.perf?.latest}
         {@const latest = stats.perf.latest}
         {@const prev = stats.perf.prev_medians}
-        <p class="item"><span>Board open</span><span>{latest.board_open_ms != null ? `${latest.board_open_ms}ms` : 'no record'}{prev?.board_open_ms != null ? ` · prev ${prev.board_open_ms}ms` : stats.perf.prev_medians === null ? ' · prev pending' : ''} · {latest.at}{latest.source ? ` · ${latest.source}` : ''}</span></p>
-        <p class="item"><span>Key input visible</span><span>{latest.key_ms != null ? `${latest.key_ms}ms` : 'no record'}{prev?.key_ms != null ? ` · prev ${prev.key_ms}ms` : stats.perf.prev_medians === null ? ' · prev pending' : ''}</span></p>
-        <p class="item"><span>Comment delivered</span><span>{latest.comment_ms != null ? `${latest.comment_ms}ms` : 'no record'}{prev?.comment_ms != null ? ` · prev ${prev.comment_ms}ms` : stats.perf.prev_medians === null ? ' · prev pending' : ''}</span></p>
-        <p class="item"><span>make verify wall</span><span>{latest.verify_s != null ? fmt(latest.verify_s) : 'no record'}{prev?.verify_s != null ? ` · prev ${fmt(prev.verify_s)}` : stats.perf.prev_medians === null ? ' · prev pending' : ''}</span></p>
-        <p class="item"><span>CI run median</span><span>{latest.ci_run_s != null ? fmt(latest.ci_run_s) : 'no record'}{prev?.ci_run_s != null ? ` · prev ${fmt(prev.ci_run_s)}` : stats.perf.prev_medians === null ? ' · prev pending' : ''}{latest.ci_ids?.length ? ` · runs ${latest.ci_ids.join(', ')}` : ''}</span></p>
+        <p class="item"><span>Board open</span><span>{latest.board_open_ms != null ? `${latest.board_open_ms}ms` : 'no record'}{prev ? ` · prev ${prev.board_open_ms != null ? `${prev.board_open_ms}ms` : 'no record'}` : ' · prev pending'} · {latest.at}{latest.source ? ` · ${latest.source}` : ''}</span></p>
+        <p class="item"><span>Key input visible</span><span>{latest.key_ms != null ? `${latest.key_ms}ms` : 'no record'}{prev ? ` · prev ${prev.key_ms != null ? `${prev.key_ms}ms` : 'no record'}` : ' · prev pending'}</span></p>
+        <p class="item"><span>Comment delivered</span><span>{latest.comment_ms != null ? `${latest.comment_ms}ms` : 'no record'}{prev ? ` · prev ${prev.comment_ms != null ? `${prev.comment_ms}ms` : 'no record'}` : ' · prev pending'}</span></p>
+        <p class="item"><span>make verify wall</span><span>{latest.verify_s != null ? fmt(latest.verify_s) : 'no record'}{prev ? ` · prev ${prev.verify_s != null ? fmt(prev.verify_s) : 'no record'}` : ' · prev pending'}</span></p>
+        <p class="item"><span>CI run median</span><span>{latest.ci_run_s != null ? fmt(latest.ci_run_s) : 'no record'}{prev ? ` · prev ${prev.ci_run_s != null ? fmt(prev.ci_run_s) : 'no record'}` : ' · prev pending'}{latest.ci_ids?.length ? ` · runs ${latest.ci_ids.join(', ')}` : ''}</span></p>
         <p class="muted">{stats.perf.note} · {stats.perf.count} samples · gate 1.5x prev-day median with floor (felt 100ms, verify 30s, run 60s) and at least 2 previous samples.</p>
       {:else}
         <p class="muted">{stats.perf?.note ?? '수집 중 — 기록 없음'} · gate 1.5x needs at least 2 previous samples.</p>

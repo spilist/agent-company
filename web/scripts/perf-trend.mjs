@@ -175,11 +175,20 @@ const row = {
   ci_ids,
 };
 
-// flock non-blocking
+// flock non-blocking with stale-lock expiry (5 minutes)
 const lockPath = `${series}.lock`;
+try {
+  const { statSync, unlinkSync: _u } = await import('node:fs');
+  try {
+    const st = statSync(lockPath);
+    if (Date.now() - st.mtimeMs > 5 * 60_000) {
+      try { _u(lockPath); } catch {}
+    }
+  } catch {}
+} catch {}
 let lockFd = null;
 try {
-  const { openSync, closeSync } = await import('node:fs');
+  const { openSync } = await import('node:fs');
   lockFd = openSync(lockPath, 'wx');
 } catch {
   console.log('perf collector skipped: another writer holds the series');

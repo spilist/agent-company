@@ -256,7 +256,9 @@ async function main() {
   const series = process.env.AC_PERF_SERIES;
   if (series && series.startsWith('/')) {
     try {
-      execFileSync('node', [join(process.cwd(), '..', 'scripts', 'perf-trend.mjs'), '--series', series, '--perf-json', join(outdir, 'perf.json')], { encoding: 'utf8', timeout: 35_000 });
+      const collector = join(import.meta.dirname, 'scripts', 'perf-trend.mjs');
+      const verifyJson = join(import.meta.dirname, '..', 'target', 'perf-verify.json');
+      execFileSync('node', [collector, '--series', series, '--perf-json', join(outdir, 'perf.json'), '--verify-json', verifyJson], { encoding: 'utf8', timeout: 35_000 });
     } catch (error) {
       const out = String(error.stdout ?? '') + String(error.stderr ?? '');
       if (out.includes('perf regression:')) {
