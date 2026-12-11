@@ -23,6 +23,8 @@
   // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
   const shown = $derived(body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart));
   $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(cursorStart + composing.length, cursorStart + composing.length)); });
+  function resizeEditor() { if (!editor) return; editor.style.height = 'auto'; editor.style.height = `${editor.scrollHeight + editor.offsetHeight - editor.clientHeight}px`; }
+  $effect(() => { const text = shown; void tick().then(() => { if (editor?.value === text) resizeEditor(); }); });
   function rememberCursor() { if (composing) return; cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
   function insert(text: string) {
     if (text.includes('\x1b')) return;
@@ -97,6 +99,10 @@
       body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
+    let width = 0;
+    const observer = new ResizeObserver(entries => { const next = entries[0]?.contentRect.width ?? 0; if (next !== width) { width = next; resizeEditor(); } });
+    observer.observe(editor);
+    return () => observer.disconnect();
   });
   $effect(() => { if (!loaded) return; if (body || composing || images.length || keeping) localStorage.setItem(key, JSON.stringify({ body: body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart), images, keeping: keeping ?? undefined })); else localStorage.removeItem(key); });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
@@ -143,7 +149,7 @@
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
+<form class="composer" class:thread-composer={!!thread} class:keyboard-open={keyboardOpen} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
@@ -164,7 +170,7 @@
   </div>{/if}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} inputmode={keyboardOpen ? "none" : "text"} oninput={e => { body = e.currentTarget.value; rememberCursor(); }} onpointerdown={e => {
     keyboard?.flush();
-    if (e.pointerType === 'touch' && !keyboardOpen) {
+    if (e.pointerType === 'touch' && !thread && !keyboardOpen) {
       editor.inputMode = 'none';
       keyboardOpen = true;
     }
@@ -188,6 +194,7 @@
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
   .kept-list { background: var(--row); display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
   .kept-list.editing { max-height: min(520px, calc(var(--visible-height, 100dvh) * .7)); }
+  .thread-composer :global(.vkb) { padding-bottom: 0; }
   .thread-composer .kept-list { position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: 6px 8px; }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: 2px 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
   .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: 1px 8px; }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: 4px 0; }.undo { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }

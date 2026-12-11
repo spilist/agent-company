@@ -42,6 +42,7 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
   try {
     await open(page, 'Alpha plan');
     await message(page).tap();
+    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
     await expect(kbd).toBeVisible();
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
@@ -182,6 +183,7 @@ test('reopening the menu while writing keeps focus out of Find', async ({ browse
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await open(page, 'Alpha plan');
     await message(page).tap();
+    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
     await expect(kbd).toBeVisible();
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
