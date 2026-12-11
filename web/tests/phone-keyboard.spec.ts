@@ -5,7 +5,6 @@ const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.fro
 
 async function keyboardContext(browser: Browser, scheme: 'light' | 'dark') {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: scheme });
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   const f = await started(page);
@@ -105,12 +104,18 @@ test('insertion lands at the caret', async ({ browser }) => {
   } finally { await context.close(); await f.close(); }
 });
 
-test('paste works with an image attached', async ({ browser }) => {
+test('paste works with an image attached', async ({ browser, browserName }) => {
   const { context, page, f, kbd } = await keyboardContext(browser, 'light');
   try {
     await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
     await expect(pane(page).locator('.thumb img')).toBeVisible();
-    await page.evaluate(() => navigator.clipboard.writeText('CLIP'));
+    if (browserName === 'webkit') {
+      // WebKit rejects clipboard-write permission. Supply the read result without touching the Mac clipboard.
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => 'CLIP' } }));
+    } else {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.evaluate(() => navigator.clipboard.writeText('CLIP'));
+    }
     // the paste key lives on the shortcuts page of the number row; swipe it into view
     const mid = page.locator('.vkb-mid');
     const mb = (await mid.boundingBox())!;
