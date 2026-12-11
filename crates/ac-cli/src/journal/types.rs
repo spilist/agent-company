@@ -186,10 +186,53 @@ pub enum GateStatus {
     NotRun,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Gate {
     pub status: GateStatus,
     pub observation: String,
+}
+
+/// The shape every malformed gate is refused with, in one message.
+pub const GATE_SHAPE: &str = "{\"status\": \"pass\", \"observation\": \"make verify passed\"}, {\"status\": \"fail\", \"observation\": \"make verify failed at docs check\"}, or {\"status\": \"not_run\", \"observation\": \"make verify not_run because build tools are absent\"}. Omit gate to record not_run.";
+
+impl<'de> Deserialize<'de> for Gate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        // Object shape only: a struct-from-sequence decode would accept
+        // ["pass", "x"], which callers never sent.
+        let value = serde_json::Value::deserialize(deserializer).map_err(|error| {
+            serde::de::Error::custom(format!("gate needs {GATE_SHAPE} Got {error}."))
+        })?;
+        let (status, observation) = match &value {
+            serde_json::Value::Object(map) => {
+                let status = map.get("status").and_then(|v| v.as_str());
+                let observation = map.get("observation").and_then(|v| v.as_str());
+                match (status, observation) {
+                    (Some(status), Some(observation)) => (status, observation),
+                    _ => {
+                        return Err(serde::de::Error::custom(format!(
+                            "gate needs {GATE_SHAPE} Got {value}."
+                        )));
+                    }
+                }
+            }
+            _ => {
+                return Err(serde::de::Error::custom(format!(
+                    "gate needs {GATE_SHAPE} Got {value}."
+                )));
+            }
+        };
+        let parsed: GateStatus =
+            serde_json::from_value(serde_json::Value::String(status.to_owned())).map_err(
+                |error| serde::de::Error::custom(format!("gate needs {GATE_SHAPE} Got {error}.")),
+            )?;
+        Ok(Gate {
+            status: parsed,
+            observation: observation.to_owned(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
