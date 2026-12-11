@@ -40,9 +40,13 @@ fn observe(w: &Workspace, key: &str, level: &str, seconds: [u64; 3]) {
 }
 
 fn occurrences(w: &Workspace, filter: &str) -> i64 {
-    // A busy timeout, as in production opens: the server ticks while this test
-    // polls, so without it the open races the server's writes (disk I/O error).
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    // Read-only with a busy timeout, as in production reads: the server ticks
+    // while this test polls, so without it a read-write open races its writes.
+    let db = rusqlite::Connection::open_with_flags(
+        w.store.join("journal.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     let count = format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}");
     db.query_row(&count, [], |row| row.get(0)).unwrap()

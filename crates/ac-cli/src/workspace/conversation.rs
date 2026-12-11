@@ -356,3 +356,28 @@ fn validate_links(db: &Connection, links: &[Target]) -> Result<()> {
     }
     Ok(())
 }
+
+/// Retro ask is a level-0 decision, not prose. Direct insert like `retro::post`:
+/// the body is built above, the basis is read at write time. Paired id,
+/// plain INSERT (a duplicate is an error, since `retro::due()` prevents a second tick).
+pub fn ask_retro(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    let basis = threads::basis(db, thread)?;
+    let question = Question {
+        id: key.into(),
+        thread: thread.into(),
+        actor: "controller".into(),
+        basis: basis.clone(),
+        response_basis: basis,
+        body: body.into(),
+        options: vec![],
+        respondent: "commander".into(),
+        affects: vec![],
+        supersedes: None,
+        recorded_at: at.into(),
+    };
+    db.execute(
+        "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,NULL,?3)",
+        params![key, thread, serde_json::to_value(question)?.to_string()],
+    )?;
+    Ok(())
+}

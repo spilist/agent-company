@@ -260,9 +260,10 @@ test('what needs the commander lists the result they are named to judge and not 
     }
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
+    const also = waiting.locator('[data-also]');
+    await expect(also).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
     await expect(waiting).toContainText('No decision is waiting for you.');
-    await waiting.getByRole('link').click();
+    await also.click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Deliver Human review result', { exact: true }).first()).toBeVisible();
   } finally { await f.close(); }
 });

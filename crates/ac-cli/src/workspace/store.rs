@@ -88,6 +88,10 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
+    // Read push reach before the journal transaction: work inside the tx widened the
+    // read window enough to race the duty writer (disk I/O error).
+    let push_devices = super::push::devices::all_readonly(root).ok();
+    let push = push_reach(root, push_devices);
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -299,16 +303,20 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         idle_offer,
         retro: super::retro::view(&tx)?,
         main_brief,
-        push: push_reach(&tx, root),
+        push,
     })
 }
 
 /// Dispatch-eligible decision devices plus workspace counters, best effort.
-/// The registry lives in another file than the workspace transaction, so a read
+/// Read before `show`'s transaction so the read window matches the board; a read
 /// failure degrades to `None` and never fails `show`.
-pub(super) fn push_reach(tx: &Connection, root: &Path) -> Option<PushReach> {
-    let devices = super::push::devices::all_readonly(root).ok()?;
-    let seq: i64 = tx
+pub(super) fn push_reach(
+    root: &Path,
+    devices: Option<Vec<(String, super::push::devices::Device)>>,
+) -> Option<PushReach> {
+    let devices = devices?;
+    let db = crate::storage::read_database(&root.join("journal.sqlite3")).ok()?;
+    let seq: i64 = db
         .query_row(
             "SELECT COALESCE(MAX(sequence),0) FROM workspace_push_outbox",
             [],
@@ -327,7 +335,7 @@ pub(super) fn push_reach(tx: &Connection, root: &Path) -> Option<PushReach> {
                 && next > d.decision_after
         })
         .count();
-    let metrics: (i64, i64, i64, i64) = tx
+    let metrics: (i64, i64, i64, i64) = db
         .query_row(
             "SELECT rejected,dropped,uncertain_expired,capture_failed FROM workspace_push_metrics WHERE id=1",
             [],
