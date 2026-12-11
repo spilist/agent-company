@@ -72,19 +72,19 @@
       "test": "workspace::worker::seat::tests::seat_act_disabled_never_starts_even_with_work",
       "solo_kills": 0,
       "verdict": "delete",
-      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone."
+      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone. Measured before deletion by the audit (2 probes, no solo kill); the post-deletion audit lists zero probes by design."
     },
     {
       "test": "workspace::worker::seat::tests::landing_outranks_start",
       "solo_kills": 0,
       "verdict": "delete",
-      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone."
+      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone. Measured before deletion by the audit (2 probes, no solo kill); the post-deletion audit lists zero probes by design."
     },
     {
       "test": "workspace::schedule::model_tests::emitted_schedule_rules_match_lean",
       "solo_kills": 0,
       "verdict": "delete",
-      "reason": "Duplicated every schedule mutant already caught by the shared compare; file removed together with its mod declaration. Lean schedule-eval stays as the evaluator surface."
+      "reason": "Duplicated every schedule mutant already caught by the shared compare; file removed together with its mod declaration. Lean schedule-eval stays as the evaluator surface. Measured before deletion by the audit (7 probes, no solo kill); the post-deletion audit lists zero probes by design."
     },
     {
       "test": "workspace::duty::model_tests::all_stated_products_are_valid_and_equivalent",

@@ -49,10 +49,14 @@ This design introduces or changes no decision, transition, or selection.
 ## Recommendation
 
 Run `make mutation` once a day with a systemd timer on the controller host.
-The job claims one slot (`ac slot claim`), runs there with one `flock`, restores every mutated file, and publishes a bounded report with a hash and an enumerated count.
+The job runs under `flock` with one daily instance, restores every mutated file, and publishes a bounded report with a hash and an enumerated count.
+The daily command ends by applying its observe request through the same authorized session, so the board shows the result.
+The systemd service does this inside one flocked shell: it runs the reporter, applies the observe JSON with the unit's endpoint and credential, and exits with the apply or runner status.
+No new slot claim is taken: the run is its own one-shot unit, unlike a work claim.
 Survivors must appear in `tools/mutation/registry.json` with a reason; an unregistered survivor fails the job.
-Main installs the units, not this change; worker here ships script, registry, and docs only.
+Main installs the units, not this change; worker here ships script, registry, docs, units, and the timer only.
 Installation is `systemctl --user link` of `deploy/agent-company-mutation.service` and `deploy/agent-company-mutation.timer` from the worktree, plus a registered session with the `session` capability whose credential is given in the environment file, plus `systemctl --user enable --now agent-company-mutation.timer`.
+The unit runs with `WorkingDirectory=%h/code/agent-company`; place the checkout there. Timeout is 4 hours; the runner and apply share one flock.
 Because registration and grants need the commander, the timer is registered by main after merge.
 Translated rules keep no dedicated tests: the shared compare per spec already names each rule, and daily mutants only prove the compare is intact.
 Handwritten tests that only restate a translated output are deleted; the ones kept name their boundary in the registry.
@@ -68,5 +72,5 @@ The registry names every surviving mutant with a reason, and every handwritten t
 
 First full run (this change): 500 mutants attempted across 269 rules from 8 specs, 500 killed, 0 survived, 0 errors, exit 0, distributed journal 385, workspace/duty 28, issues 26, conversations 19, docs 16, slots 14, workspace/schedule 9, company 3.
 Per-mutant rebuild+test costs seconds, so a full daily run completes well below the 24-hour budget, while the per-commit `make verify` is untouched.
-The audit (`tools/mutation/audit-result.json`) measured solo kills alone for the four duplicated tests; all are 0.
+The audit measured solo kills for the four duplicated tests before deletion and all are 0; after deletion `audit-result.json` records the outcomes as 0 without repeating the retired probes, while the preserved registry records the pre-deletion measurement and comparisons.
 The registry (`tools/mutation/registry.json`) names every handwritten test that catches no mutant alone with its verdict; tests named for deletion are deleted in this change (seat_act tests, schedule emitted-rules differential, landing tails, issues check coverage), and the affected domains pass without them.

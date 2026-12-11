@@ -512,7 +512,6 @@ def main() -> int:
     ap.add_argument("--observe", default=None, help="write observe request JSON here")
     ap.add_argument("--registry", default=None)
     ap.add_argument("--timeout", type=int, default=120)
-    ap.add_argument("--in-place", action="store_true", help="dev mode: no slot claim")
     ap.add_argument("--check-clean", action="store_true", help="refuse when tree is dirty")
     args = ap.parse_args()
 
@@ -532,7 +531,15 @@ def main() -> int:
     registry = {"survivors": []}
     if os.path.exists(registry_path):
         registry = json.load(open(registry_path))
-    allowed = {s["mutant"]: s["reason"] for s in registry.get("survivors", [])}
+    allowed = {}
+    invalid_rows = []
+    for _entry in registry.get("survivors", []):
+        _name = _entry.get("mutant") if isinstance(_entry, dict) else None
+        _reason = _entry.get("reason", "") if isinstance(_entry, dict) else ""
+        if _name and isinstance(_reason, str) and _reason.strip():
+            allowed[_name] = _reason.strip()
+        else:
+            invalid_rows.append(_entry)
 
     items = build_items(root, args.limit, args.only)
     span_errors = [it for it in items if it.get("kind") == "span-error"]
@@ -544,6 +551,23 @@ def main() -> int:
 
     started = datetime.datetime.now(datetime.timezone.utc)
     results, survivors, errors = run_all(root, items, args.timeout)
+    generated_files = sorted(set(MODULE_FILE.values()) | {PROVIDER["file"]})
+    post_status = subprocess.check_output(
+        ["git", "status", "--porcelain", "--"] + generated_files, cwd=root, text=True
+    )
+    if post_status.strip():
+        errors.append(
+            {
+                "name": "tree:generated-residue",
+                "result": "error:residue",
+                "detail": post_status,
+            }
+        )
+        print("generated files not clean after run:\n" + post_status, file=sys.stderr)
+        print(
+            "recover with: git checkout -- " + " ".join(generated_files),
+            file=sys.stderr,
+        )
     ok = [r for r in results if r["result"] in ("FAILED",)]
     span_err_count = len(span_errors)
 
@@ -580,10 +604,12 @@ def main() -> int:
         f"errors={len(errors)} total={len(results)} unregistered={len(unregistered)}"
     )
     code = 0
-    if errors or unregistered or stale_rows or span_err_count:
+    if errors or unregistered or stale_rows or span_err_count or invalid_rows:
         code = 1
     if stale_rows:
         print(f"stale registry rows: {stale_rows}")
+    if invalid_rows:
+        print(f"invalid registry rows (mutant with a blank reason): {invalid_rows}")
     return code
 
 

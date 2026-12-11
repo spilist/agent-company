@@ -1,14 +1,14 @@
 [Unit]
 Description=Agent Company daily mutation check
 After=agent-company-workspace.service
-StartLimitIntervalSec=1800
-StartLimitBurst=3
 
 [Service]
 Type=oneshot
+WorkingDirectory=%h/code/agent-company
 EnvironmentFile=%h/.config/agent-company/workspace.env
 Environment=AC_MUTATION_STORE=%h/.config/agent-company/mutation.env
-ExecStart=/usr/bin/flock -n /run/user/%U/agent-company-mutation.lock /usr/bin/python3 %h/code/agent-company/tools/mutation/mutation.py --check-clean --report %h/.config/agent-company/mutation-report.json --observe %h/.config/agent-company/mutation-observe.json
+TimeoutStartSec=4h
+ExecStart=/usr/bin/flock -n /run/user/%U/agent-company-mutation.lock /bin/sh -c 'python3 tools/mutation/mutation.py --check-clean --report %h/.config/agent-company/mutation-report.json --observe %h/.config/agent-company/mutation-observe.json; R=$?; %h/.local/share/agent-company/runtime/current/ac workspace apply ${AC_WORKSPACE_ENDPOINT} ${AC_SESSION_CREDENTIAL} %h/.config/agent-company/mutation-observe.json; S=$?; if [ $S -ne 0 ]; then exit $S; fi; exit $R'
 SuccessExitStatus=0 1
 UMask=0077
 NoNewPrivileges=true
