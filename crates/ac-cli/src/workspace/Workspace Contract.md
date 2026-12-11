@@ -29,6 +29,7 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
+The journal database runs in WAL mode. Readers run beside the single writer instead of blocking its commit, and the 5s busy wait covers writer-to-writer pile-up while ticks retry next cycle and clients retry the identical key. `storage::revision` reads the file change counter in rollback mode and the connection data version in WAL mode, changing on commit and stable when idle so the controller clock and the HTTP ETag keep their gating. A backup made with the units stopped copies the database and its `-wal`/`-shm` sidecars together; a manual restore stops the controller, removes the stale `-wal`/`-shm`, and copies all three together, then restarts the controller. The [review record](<../../../../docs/design/reviews/Database Locked.md>) keeps the diagnosis and dispositions.
 
 The server binds to loopback and serves built assets only under `/agent-company`.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
@@ -151,8 +152,8 @@ All prior requirements, reports and assessments remain readable.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's size or modification time, the reader, the selected session and a controller restart.
 The snapshot is sent gzip-compressed to a reader that accepts it, with the same tag as the uncompressed one, and `304` is answered the same way.
 A `304` carries no `Vary`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
-A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
-A journal file replaced under a running controller with an equal change counter is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
+A store in write-ahead mode keeps no change counter, so `storage::revision` reads the connection data version instead, changing on commit and stable when idle for the HTTP ETag in both modes; the controller ticks run on revision changes for the connection that stayed open.
+A journal file replaced under a running controller with an equal revision is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
