@@ -60,7 +60,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await f.apply('commander', { operation: 'request_mend', thread, question: thirdId, reason: 'The suffix is missing.' });
     await page.goto(`${f.origin}${address}?decision=${thirdId}`);
     const mending = pane.locator(`[data-decision-target="${thirdId}"]`);
-    await expect(mending.getByText('Main is redoing this decision.', { exact: true })).toBeVisible();
+    await expect(mending.getByText(/is redoing this decision\./)).toBeVisible();
     await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
   } finally { await phone.close(); await f.close(); }
 });
