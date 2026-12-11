@@ -292,4 +292,82 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
     );
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
 }
+#[test]
+fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
+    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    main_and_worker(&w, &thread);
+    let first = stand.post(200, 0);
+    stand.set(vec![pane(
+        "%1",
+        "codex",
+        "fixture-b",
+        "idle",
+        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
+    )]);
+    until("the first text seen", || seen(&w, 0).then_some(()));
+    let picked = w.apply(
+        "pickup-b",
+        "worker-b",
+        json!({"operation":"take","task":thread,"expected":w.basis()}),
+    );
+    let after = w.show()["journal"]["tasks"][0]["state"].clone();
+    let expected =
+        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let summary = format!("LONGHEAD {}", "x".repeat(70000));
+    let observation = "y".repeat(70000);
+    w.apply(
+        "report-b",
+        "worker-b",
+        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
+    );
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let typed = stand.post(200, 1);
+    let text = typed["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("Report task:{thread}")),
+        "a long report still types to main: {text}"
+    );
+    assert!(
+        text.contains("report:ws-report-b"),
+        "the typed text names the report id: {text}"
+    );
+    assert!(
+        text.contains("LONGHEAD"),
+        "the typed text carries the summary head: {text}"
+    );
+    assert!(
+        text.contains("gate:pass"),
+        "the typed text keeps the gate status: {text}"
+    );
+    assert!(
+        text.len() < 20000,
+        "the typed text is an excerpt, not the whole report: {} bytes",
+        text.len()
+    );
+    let body: String = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
+        .unwrap()
+        .query_row(
+            "SELECT body FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'",
+            [&thread],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        body.len() <= 65536,
+        "the notice body fits the byte limit: {} bytes",
+        body.len()
+    );
+    let reports = w.show()["journal"]["tasks"][0]["reports"].clone();
+    assert_eq!(
+        reports[0]["summary"], summary,
+        "the full summary stays on the report"
+    );
+    assert_eq!(
+        reports[0]["evidence"][0]["observation"],
+        "z".repeat(70000),
+        "the full evidence stays on the report"
+    );
+    assert_eq!(stand.posts(200).len(), 2, "one text to main only");
+    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+}
 
