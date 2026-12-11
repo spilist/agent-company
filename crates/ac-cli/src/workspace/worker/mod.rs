@@ -1,8 +1,76 @@
 use super::{Result, client, credentials, delivery::overlord};
 use crate::slots;
-use generated::{Act, Facts};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) enum StartStage {
+    PreSlot,
+    Refused,
+    Held,
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub(super) struct StartFailure {
+    pub message: String,
+    pub stage: StartStage,
+}
+
+impl StartFailure {
+    fn pre(message: String) -> Self {
+        Self {
+            message,
+            stage: StartStage::PreSlot,
+        }
+    }
+
+    fn held<E: std::fmt::Display>(error: E) -> Self {
+        Self {
+            message: error.to_string(),
+            stage: StartStage::Held,
+        }
+    }
+}
+
+impl std::fmt::Display for StartFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StartFailure {}
+
+impl From<String> for StartFailure {
+    fn from(message: String) -> Self {
+        Self::pre(message)
+    }
+}
+
+impl From<&str> for StartFailure {
+    fn from(message: &str) -> Self {
+        Self::pre(message.to_owned())
+    }
+}
+
+impl From<std::io::Error> for StartFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for StartFailure {
+    fn from(error: serde_json::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<Box<dyn std::error::Error>> for StartFailure {
+    fn from(error: Box<dyn std::error::Error>) -> Self {
+        Self::pre(error.to_string())
+    }
+}
 
 mod fresh;
 pub mod generated;
@@ -10,9 +78,14 @@ mod launch;
 mod reclaim;
 use launch::{KEPT, begin};
 use reclaim::{base, conversation, held, named, repository, source};
+mod pass;
+use pass::pass;
 pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
+pub(super) mod seat;
+pub(super) mod seat_settings;
+mod seat_skip;
 mod trust_alert;
 
 const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
@@ -38,11 +111,12 @@ fn start(
     store: &Path,
     endpoint: &str,
     names: [&str; 5],
+    automatic: bool,
     resume: Option<(&str, &str, Option<&str>)>,
-) -> Result<Value> {
+) -> std::result::Result<Value, StartFailure> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = resume::launch_lock(store, task, resume.is_some())?;
+    let _launch_lock = resume::launch_lock(store, task, automatic)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
@@ -55,6 +129,45 @@ fn start(
     let view = client::json_call(endpoint, Path::new(by), "state", None)?;
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
+    }
+    if automatic && resume.is_none() {
+        let store_db = store.join("journal.sqlite3");
+        let main = match crate::storage::read_database(&store_db) {
+            Ok(db) => match crate::workspace::lifecycle::main_session(&db) {
+                Ok(main) => main,
+                Err(error) => {
+                    return Err(StartFailure::pre(format!(
+                        "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
+                    )));
+                }
+            },
+            Err(error) => {
+                return Err(StartFailure::pre(format!(
+                    "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
+                )));
+            }
+        };
+        if let Some(main) = main {
+            let thread = view["threads"].as_array().and_then(|threads| {
+                threads
+                    .iter()
+                    .find(|t| t["target"] == json!({"kind":"task","id":task}))
+            });
+            let routed = match thread.and_then(|t| t["session"].as_str()) {
+                None => thread.is_some(),
+                Some(session) => {
+                    session == main
+                        || view["sessions"]
+                            .as_array()
+                            .is_some_and(|sessions| !sessions.iter().any(|s| s["id"] == session))
+                }
+            };
+            if !routed {
+                return Err(StartFailure::pre(format!(
+                    "Task {task} is routed to a live session; the seat loop will not start it"
+                )));
+            }
+        }
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
@@ -91,14 +204,27 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
-    let claim = slots::claim(&checkout, name, commit)?;
-    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
+    let is_seat = automatic && resume.is_none();
+    if is_seat {
+        seat::record_start(&store, name, task)?;
+    }
+    let claim = match slots::claim(&checkout, name, commit) {
+        Ok(claim) => claim,
+        Err(error) => {
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
+            return Err(StartFailure::from(error.to_string()));
+        }
+    };
+    let tree =
+        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
     let _ = fs::remove_dir_all(&files);
-    fs::create_dir(&files)?;
-    fs::write(files.join(".gitignore"), "*\n")?;
+    fs::create_dir(&files).map_err(StartFailure::held)?;
+    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let (ac, key) = (
-        std::env::current_exe()?,
+        std::env::current_exe().map_err(StartFailure::held)?,
         store.join(format!("credentials/{name}.key")),
     );
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
@@ -108,10 +234,16 @@ fn start(
     if let Some((report, _, Some(commit))) = resume {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
     }
-    fs::write(files.join("prompt.txt"), prompt)?;
-    let begun = begin(&json!(agent), &tree, &files)?;
+    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
+    let begun = begin(&json!(agent), &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
-    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
+    let request = format!(
+        "acw-{:x}",
+        std::time::UNIX_EPOCH
+            .elapsed()
+            .map_err(StartFailure::held)?
+            .as_nanos()
+    );
     let mut record = json!({"task":task,"agent":agent,"request":request});
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
@@ -119,31 +251,67 @@ fn start(
         record["resume_commit"] = json!(commit);
     }
     if let Some(binding) = binding {
-        record["account_binding"] = serde_json::to_value(binding)?;
+        record["account_binding"] = serde_json::to_value(binding).map_err(StartFailure::held)?;
     }
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    save(&record)?;
-    let made = overlord::create(&base, &request, target, &cwd)
-        .map_err(|error| format!("Window creation is uncertain; the slot stays held: {error}"))?;
-    if made.is_err() {
-        slots::release(claim["token"].as_str().unwrap_or_default(), false)?;
-    }
-    let pane = made.map_err(|no| format!("No window was created; the slot is released: {no}"))?;
-    let listed = overlord::sessions(&base)?;
+    save(&record).map_err(StartFailure::held)?;
+    let pane = match overlord::create(&base, &request, target, &cwd) {
+        Ok(pane) => pane,
+        Err(overlord::CreateError::Down(error)) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)
+                .map_err(StartFailure::held)?;
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
+            return Err(StartFailure {
+                message: format!(
+                    "No window was created; the slot is released: nothing listens at overlord: {error}"
+                ),
+                stage: StartStage::PreSlot,
+            });
+        }
+        Err(overlord::CreateError::Refused(error)) => {
+            slots::release(claim["token"].as_str().unwrap_or_default(), false)
+                .map_err(StartFailure::held)?;
+            if is_seat {
+                seat::forget_requested(&store, name);
+            }
+            return Err(StartFailure {
+                message: format!("No window was created; the slot is released: {error}"),
+                stage: StartStage::Refused,
+            });
+        }
+        Err(overlord::CreateError::Uncertain(error)) => {
+            return Err(StartFailure {
+                message: format!("Window creation is uncertain; the slot stays held: {error}"),
+                stage: StartStage::Held,
+            });
+        }
+    };
+    let listed = overlord::sessions(&base).map_err(StartFailure::held)?;
     let mut shells = listed
         .iter()
         .filter(|p| p.agent == "shell" && p.started.is_some());
     let Some(shell) = shells.find(|p| p.pane == pane && p.cwd == cwd) else {
-        return Err(format!("Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held").into());
+        return Err(StartFailure::held(format!(
+            "Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held"
+        )));
     };
     record["pane"] = json!(pane);
     record["pid"] = json!(shell.pid);
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
-    save(&record)?;
+    save(&record).map_err(StartFailure::held)?;
+    if is_seat {
+        seat::confirm_start(&store, name).map_err(StartFailure::held)?;
+    }
     let line = format!("{ac} worker enter {name}");
-    if let Some(refusal) = overlord::keys(&base, &pane, None, &request, &line)? {
-        return Err(format!("The enter line was not typed: {refusal}").into());
+    if let Some(refusal) =
+        overlord::keys(&base, &pane, None, &request, &line).map_err(StartFailure::held)?
+    {
+        return Err(StartFailure::held(format!(
+            "The enter line was not typed: {refusal}"
+        )));
     }
     // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
     // and is checked again by pass; never infer a dialog from a missing session.
@@ -193,235 +361,6 @@ fn start(
     Ok(record)
 }
 
-fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
-    let (token, tree, files, record) = held(name)?;
-    let (base, admin) = (base()?, store.join("administration.key"));
-    let starter = Path::new(starter);
-    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (mark("status"), mark("exit").is_some());
-    let child = mark("agent").filter(|_| status.is_none());
-    let ours = |p: &&overlord::Pane| {
-        let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
-        json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
-    };
-    let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
-    let panes = overlord::sessions(&base)?;
-    let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
-    let view = client::json_call(endpoint, starter, "state", None)?;
-    let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
-    let task = named(&view["journal"]["tasks"], "id", &record["task"]);
-    let did =
-        |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
-    let assigned = view["threads"].as_array().is_some_and(|threads| {
-        threads.iter().any(|thread| {
-            thread["session"] == json!(name)
-                && thread["target"] == json!({"kind":"task","id":record["task"]})
-        })
-    });
-    let alive = agent.is_some();
-    let dirty = !slots::uncommitted(&tree)?.is_empty();
-    let facts = Facts {
-        gone: pane.is_none(),
-        matching: pane.as_ref().is_some_and(here),
-        marked,
-        registered: credentials::path(store, Some(name))?.exists() && grant.is_some(),
-        certain: certain.is_some(),
-        exited: status.is_some(),
-        taken: did("sorties", "owner"),
-        reported: did("reports", "actor"),
-        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
-        dirty,
-        assigned,
-        alive,
-    };
-    let standing = generated::stand(&facts);
-    let mut act = generated::standing_act(standing);
-    let mut says = generated::standing_says(standing);
-    let acting = fs::read_to_string(starter)?;
-    let acting = acting.split_once(':').map(|(session, _)| session);
-    let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
-        let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
-        let proof = acting.map(|_| starter);
-        client::acting_call(endpoint, by, proof, "commands", Some(&request))
-    };
-    let apply = |key: &str, command: Value| send(&admin, key, acting, command);
-    let return_threads = || -> Result<()> {
-        for thread in view["threads"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|thread| thread["session"] == name)
-        {
-            let thread_id = thread["id"]
-                .as_str()
-                .ok_or("Conversation has no identity")?;
-            let generation = thread["generation"]
-                .as_u64()
-                .ok_or("Conversation has no generation")?;
-            let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
-            let digest = crate::storage::digest(thread_id.as_bytes());
-            let sent = send(
-                starter,
-                &format!("return-{}-{generation}", &digest[..16]),
-                None,
-                command,
-            );
-            // A later assignment already moved the route; the dead worker's slot still releases.
-            if let Err(error) = sent {
-                if error.to_string().contains("Conversation route changed") {
-                    continue;
-                }
-                return Err(error);
-            }
-        }
-        Ok(())
-    };
-    if generated::trust_alert(&facts, child.is_some(), true) {
-        let agent = record["agent"].as_str().and_then(ac_agents::agent);
-        let detected = record["pane"]
-            .as_str()
-            .and_then(|p| overlord::screen(&base, p).ok())
-            .is_some_and(|screen| agent.is_some_and(|a| a.trust_prompt(&screen)));
-        if generated::trust_alert(&facts, child.is_some(), detected) {
-            trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
-        }
-    }
-    if act != Act::Exit && files.join("exit-refusals").exists() {
-        let _ = reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-        let _ = fs::remove_file(files.join("exit-refusals"));
-    }
-    if standing == generated::Standing::LeftWork {
-        let _ = reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree);
-    }
-    let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
-    match (act, record["pane"].as_str(), certain) {
-        (Act::Register, _, Some(session)) => {
-            let thread = conversation(&view, &record["task"], name)?;
-            apply(
-                "register",
-                json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
-            )?;
-            let scope = json!({"kind":"target","key":format!("task:{}", record["task"].as_str().unwrap_or_default())});
-            apply(
-                "grant",
-                json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
-            )?;
-            if thread["session"] != json!(name) {
-                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
-                send(starter, "assign", None, assign)?;
-            }
-            credentials::key(store, Some(name))?;
-        }
-        (Act::Exit, Some(pane), _) => {
-            let agent = record["agent"].as_str().unwrap_or_default();
-            let exit = if agent == "muse" {
-                "/exit"
-            } else if agent == "opencode" {
-                "exit"
-            } else {
-                ac_agents::agent(agent)
-                    .ok_or("AGENT is not a known agent")?
-                    .exit()
-            };
-            let session = named(&view["sessions"], "id", &json!(name));
-            let session = session.and_then(|session| session["provider_session"].as_str());
-            let mut refusal: Option<String> = None;
-            let refused = match (&status, session) {
-                (None, Some(session)) => {
-                    let refused =
-                        overlord::keys(&base, pane, Some(session), &format!("{id}-exit"), exit)?;
-                    typed = json!(refused.as_deref().unwrap_or(exit));
-                    if let Some(reason) = refused {
-                        refusal = Some(reason);
-                    }
-                    refusal.is_some()
-                }
-                _ => status.is_none(),
-            };
-            if !refused {
-                reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
-                fs::write(files.join("exit"), "")?;
-            } else {
-                let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
-                if reclaim::record_exit_refusal(
-                    &files, endpoint, starter, name, acting, &view, pane, &reason,
-                ) {
-                    act = Act::Look;
-                    says = format!("Look: {}", reclaim::exit_summary(name, pane, &reason));
-                }
-            }
-        }
-        (Act::Close, Some(pane), _) => {
-            if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
-                return Err("The pane changed; nothing was closed".into());
-            }
-            return_threads()?;
-            overlord::close(&base, pane)?;
-        }
-        (Act::Release, ..) => {
-            let live = reclaim::live_in_slot(
-                &base,
-                record["cwd"].as_str().unwrap_or_default(),
-                &tree.display().to_string(),
-            )?;
-            if let Some((pane_id, agent_name)) = live {
-                let _ = reclaim::show_live_agent(
-                    endpoint,
-                    starter,
-                    name,
-                    acting,
-                    &view,
-                    &pane_id,
-                    &agent_name,
-                );
-                act = Act::Look;
-                says = format!(
-                    "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
-                );
-            } else {
-                return_threads()?;
-                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
-                    apply(
-                        "revoke",
-                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
-                    )?;
-                }
-                let _ = reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
-                let _ = reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-                let _ = reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
-                // Return a dead, taken, unreported task to ready, keeping its reports.
-                let phase = task.map(|task| task["state"]["phase"].as_str());
-                if facts.taken
-                    && !facts.reported
-                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
-                    && let Some(task) = task
-                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
-                    && let Some(revision) = task["revisions"]
-                        .as_array()
-                        .and_then(|revisions| revisions.last())
-                {
-                    reclaim::return_to_ready(endpoint, starter, name, task, thread, revision)?;
-                }
-                if let Some(pane_id) = record["pane"].as_str()
-                    && overlord::sessions(&base)?.iter().any(|p| here(&p))
-                {
-                    overlord::close(&base, pane_id)?;
-                }
-                let _ = fs::remove_file(credentials::path(store, Some(name))?);
-                slots::release(&token, false)?;
-                let _ = fs::remove_dir_all(&files);
-            }
-        }
-        _ => {}
-    }
-    Ok(
-        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
-    )
-}
-
 fn enter(name: &str) -> Result<()> {
     let (_, tree, files, record) = held(name)?;
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
@@ -469,14 +408,18 @@ pub fn run(args: &[String]) -> Result<()> {
             Path::new(store),
             endpoint,
             [key, name, task, agent, target],
+            false,
             None,
-        )?,
+        )
+        .map_err(|failure| failure.message)?,
         ["start", store, endpoint, key, name, task, target] => start(
             Path::new(store),
             endpoint,
             [key, name, task, "", target],
+            false,
             None,
-        )?,
+        )
+        .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
         ["--help" | "-h"] => {

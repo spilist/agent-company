@@ -118,15 +118,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "write daily retros",
         super::retro::tick,
     );
-    every(
-        5,
-        state.root.clone(),
-        "write daily retros",
-        super::retro::tick,
-    );
-    let overlord = std::env::var("AC_OVERLORD")
-        .ok()
-        .filter(|base| !base.is_empty());
+    let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {
@@ -143,15 +135,23 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     });
     push::start(state.clone());
     let worker_endpoint = format!("http://{address}/agent-company");
+    let resume_endpoint = worker_endpoint.clone();
     every(
         2,
         state.root.clone(),
         "resume waiting workers",
-        move |store| super::worker::resume::configured(store, &worker_endpoint),
+        move |store| super::worker::resume::configured(store, &resume_endpoint),
     );
     every(2, state.root.clone(), "integrate reported work", |store| {
         super::landing::supervisor::configured(store)
     });
+    let seat_endpoint = worker_endpoint.clone();
+    every(
+        2,
+        state.root.clone(),
+        "start workers for fresh work",
+        move |store| super::worker::seat::configured(store, &seat_endpoint),
+    );
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))

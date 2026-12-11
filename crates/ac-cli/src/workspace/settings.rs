@@ -336,6 +336,7 @@ pub(super) fn check(path: &Path) -> usize {
     } else {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
+    problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
         && peers.is_empty()

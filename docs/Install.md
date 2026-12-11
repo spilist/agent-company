@@ -236,6 +236,18 @@ tmux kill-session -t factory
 ac slot release TOKEN
 ```
 
+## macOS (mc) and the seat loop
+
+The seat loop runs inside the workspace server process (`every` tick), so there is no separate timer or unit to install on any machine: when the server runs, the loop is ready, and the commander switch (`seat_loop` operation) turns it on or off. On macOS the server itself must run under launchd, like overlord does on Linux under systemd:
+
+- Keep the workspace under the user's home (`~/codes/agent-company`), the store under `~/Library/Application Support` or `~/.local/share/agent-company`, and `worker-agents.json` under `~/.config/agent-company`.
+- Run overlord as a launchd user agent in `~/Library/LaunchAgents`, and the workspace server the same way. No `/usr/sbin/ac` binary is used; `ac` is the user-built `~/.cargo/bin/ac` on `PATH`.
+- `ac workspace init` writes the machine file the same way as Linux. Deltas: launchd reaps `~/Library/LaunchAgents` instead of `systemctl --user`, and `tailscale serve` permissions follow the macOS operator model.
+
+The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key for following. A started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. `ac workspace init --check` names a missing seat or resume key and an unreadable `worker-agents.json`. After a main rotation, each key file whose session is stale is followed by the store's own copy (`<STORE>/credentials/<main>.key`, minted with `ac workspace key STORE <main>`), so the loop follows the new main without a service restart. When that file does not exist yet, the tick states the reason and the check names it; run `ac workspace key STORE <main>` once, then restart the service. The launchd unit would be `~/Library/LaunchAgents/com.agent-company.workspace.plist` running the workspace server the same way as the Linux service; nothing is installed on mc from here. Mc is not connected from this machine: main connects it. Until main connects mc, the loop cannot run there; that is the blocker, and the enabling step above is main's.
+
+That is all mc needs for the same loop; enabling the loop itself is main's step (`AC_SEAT_KEY`/`AC_SEAT_TARGET` plus the resume key, then the commander switch), not this page's.
+
 ## What does not exist yet
 
 These gaps required the manual steps named below for the remote handoff.

@@ -322,6 +322,21 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
+pub(crate) fn held_owners() -> Result<Vec<String>> {
+    let root = root()?;
+    let bytes = match fs::read(root.join("state.json")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let state: State = serde_json::from_slice(&bytes)?;
+    Ok(state
+        .slots
+        .iter()
+        .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
+        .collect())
+}
+
 pub(crate) fn list() -> Result<Value> {
     let root = root()?;
     locked(&root, |state| {

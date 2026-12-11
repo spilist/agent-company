@@ -77,6 +77,7 @@ pub struct TaskStats {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
+    pub wasted: u64,
     /// Delivered reports whose summary marks itself partial, by report id.
     pub partial_reports: Vec<String>,
 }
@@ -97,6 +98,7 @@ pub struct Totals {
     pub waiting: u64,
     pub uncertain: u64,
     pub without_report: u64,
+    pub wasted: u64,
     pub partial_reports: u64,
     pub wait_gaps: u64,
 }
@@ -112,7 +114,7 @@ pub struct Stats {
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
-pub fn project(journal: &Journal) -> Stats {
+pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
         .tasks
         .iter()
@@ -186,6 +188,18 @@ pub fn project(journal: &Journal) -> Stats {
                 waiting,
                 uncertain,
                 without_report,
+                wasted: task
+                    .sorties
+                    .iter()
+                    .filter(|s| task.reports.iter().all(|r| r.sortie != s.id))
+                    .filter(|s| Some(&s.id) != task.current_sortie.as_ref())
+                    .count() as u64
+                    + starts
+                        .iter()
+                        .filter(|(task_id, name)| {
+                            task_id == &task.id && !task.sorties.iter().any(|s| &s.owner == name)
+                        })
+                        .count() as u64,
                 partial_reports,
             }
         })
@@ -227,6 +241,7 @@ pub fn project(journal: &Journal) -> Stats {
             waiting: sum(|t| t.waiting),
             uncertain: sum(|t| t.uncertain),
             without_report: sum(|t| t.without_report),
+            wasted: sum(|t| t.wasted),
             partial_reports: sum(|t| t.partial_reports.len() as u64),
             wait_gaps: gaps.len() as u64,
         },
@@ -312,7 +327,7 @@ mod tests {
             tasks: vec![task(vec![("take-1", 0)], vec![])],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.totals.sorties, 1);
         assert_eq!(stats.totals.without_report, 1);
         let sortie = &stats.tasks[0].sorties[0];
@@ -335,7 +350,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.tasks[0].waiting, 1);
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.gaps.len(), 1);
@@ -367,7 +382,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal);
+        let stats = project(&journal, &[]);
         assert_eq!(stats.tasks[0].partial_reports, ["report-1"]);
         assert_eq!(stats.totals.partial_reports, 1);
         // The latest linked report is the end kind.
@@ -375,5 +390,49 @@ mod tests {
             stats.tasks[0].sorties[0].ended_by.as_deref(),
             Some("report")
         );
+    }
+
+    #[test]
+    fn wasted_counts_no_report_sorties_and_never_took_starts() {
+        let journal = Journal {
+            schema: "ac.journal.v1",
+            store: "test".into(),
+            observed_at: stamp(59),
+            missions: vec![],
+            tasks: vec![task(
+                vec![("take-1", 0), ("take-2", 10)],
+                vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
+            )],
+            entries: vec![],
+        };
+        let starts = vec![
+            ("task-a".to_owned(), "worker".to_owned()),
+            ("task-a".to_owned(), "ghost".to_owned()),
+            ("task-missing".to_owned(), "ghost".to_owned()),
+        ];
+        let stats = project(&journal, &starts);
+        assert_eq!(stats.tasks[0].without_report, 1);
+        assert_eq!(stats.tasks[0].wasted, 2);
+        assert_eq!(stats.totals.wasted, 2);
+    }
+
+    #[test]
+    fn a_still_running_sortie_is_not_wasted() {
+        let mut ended = task(
+            vec![("take-1", 0), ("take-2", 10)],
+            vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
+        );
+        ended.current_sortie = Some("take-1".to_owned());
+        let journal = Journal {
+            schema: "ac.journal.v1",
+            store: "test".into(),
+            observed_at: stamp(59),
+            missions: vec![],
+            tasks: vec![ended],
+            entries: vec![],
+        };
+        let stats = project(&journal, &[]);
+        assert_eq!(stats.tasks[0].without_report, 1);
+        assert_eq!(stats.tasks[0].wasted, 0);
     }
 }
