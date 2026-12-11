@@ -311,6 +311,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
+    let devices = format!("{:?}", super::push::devices::count_readonly(root));
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -325,7 +326,8 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{files:?}").as_bytes(),
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{devices}{files:?}")
+            .as_bytes(),
     ))
 }
 

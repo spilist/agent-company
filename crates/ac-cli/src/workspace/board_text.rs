@@ -81,7 +81,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         .filter(|q| q["state"].as_str() == Some("waiting"))
         .count();
     lines.push(format!(
-        "decisions yours {} questions current {} yours {} waiting {} {}",
+        "decisions {} questions current {} yours {} waiting {} {}",
         len(&view["decisions"]),
         current.len(),
         yours,
@@ -134,6 +134,10 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         .iter()
         .filter(|c| c["level"].as_str() == Some("unknown"))
         .count();
+    let ok = conditions
+        .iter()
+        .filter(|c| c["level"].as_str() == Some("ok"))
+        .count();
     let open_conditions: Vec<Value> = conditions
         .iter()
         .filter(|c| c["level"].as_str() != Some("ok"))
@@ -143,7 +147,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         "conditions attention {} unknown {} ok {} {}",
         attention,
         unknown,
-        conditions.len() - attention - unknown,
+        ok,
         drill(
             endpoint,
             credential,
@@ -211,7 +215,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     let active: Vec<Value> = threads
         .iter()
         .filter(|thread| {
-            if thread["session"].is_null() {
+            if thread["session"].is_null() || thread["target"]["kind"].as_str() != Some("task") {
                 return false;
             }
             let task = thread["target"]["id"].as_str().unwrap_or("");
@@ -238,7 +242,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         &active,
         endpoint,
         credential,
-        ".threads[] | select(.session)",
+        ".threads[] | select(.session and .target.kind == \"task\")",
         TEXT_CAP,
         |thread| {
             format!(
@@ -307,7 +311,8 @@ mod tests {
             ]},
             "threads": [
                 {"id": "t1", "session": "s1", "target": {"kind": "task", "id": "task1"}, "status": {"label": "Waiting"}},
-                {"id": "t2", "session": "s2", "target": {"kind": "task", "id": "task9"}, "status": {"label": "Complete"}}
+                {"id": "t2", "session": "s2", "target": {"kind": "task", "id": "task9"}, "status": {"label": "Complete"}},
+                {"id": "t3", "session": "s3", "target": {"kind": "document", "id": "doc1"}, "status": {"label": "Conversation"}}
             ],
             "sessions": [],
             "push_devices": 0,
@@ -320,7 +325,7 @@ mod tests {
     fn zero_decisions_with_open_questions_stays_visible_with_drill_commands() {
         let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
         let all = lines.join("\n");
-        assert!(all.contains("decisions yours 0 questions current 1"));
+        assert!(all.contains("decisions 0 questions current 1"));
         assert!(all.contains("push devices 0"));
         assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
         assert!(all.contains("blocked waiting_tasks 1 held 0"));

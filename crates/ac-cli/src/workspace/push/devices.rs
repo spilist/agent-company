@@ -196,13 +196,14 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
 }
 
 /// The registered device count without side effects, or unknown when the device
-/// store is missing or unreadable. A read never creates the file or directory.
+/// store is unreadable. An absent file means nothing was ever registered, so it
+/// reads as zero. A read never creates the file or directory.
 /// No busy timeout on purpose: a locked device file stays unknown instead of
 /// waiting behind a writer.
 pub fn count_readonly(root: &Path) -> Option<u64> {
     let path = root.join("push-devices.sqlite3");
     if !path.is_file() {
-        return None;
+        return Some(0);
     }
     let db =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -266,7 +267,7 @@ mod tests {
     #[test]
     fn read_only_count_is_unknown_without_side_effects_until_a_device_exists() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(count_readonly(dir.path()), None);
+        assert_eq!(count_readonly(dir.path()), Some(0));
         assert!(!dir.path().join("push-devices.sqlite3").exists());
         put(
             dir.path(),

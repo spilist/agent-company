@@ -292,6 +292,8 @@ pub fn run(args: &[String]) -> Result<()> {
                 .and_then(|s| s["slots"].as_array())
                 .map(|slots| slots.iter().filter(|s| s["owner"].is_null()).count());
             let mut lines = board_text::board_lines(&view, endpoint, credential);
+            let offer_drill =
+                format!("ac workspace show {endpoint} {credential} | jq '.idle_offer'");
             match free {
                 Some(count) => {
                     lines.push(format!("empty slots {count} (ac slot list, this machine)"))
@@ -309,7 +311,7 @@ pub fn run(args: &[String]) -> Result<()> {
                         for candidate in goal["candidates"].as_array().into_iter().flatten() {
                             if slot_known && !slot_free {
                                 lines.push(format!(
-                                    "candidate {} {} withheld: no empty slot on this machine idle {seconds} since {} goal {}",
+                                    "candidate {} {} withheld: no empty slot on this machine idle {seconds} since {} goal {} {offer_drill}",
                                     candidate["task"].as_str().unwrap_or("?"),
                                     candidate["title"].as_str().unwrap_or(""),
                                     goal["idle_since"].as_str().unwrap_or("기록 없음"),
@@ -317,7 +319,7 @@ pub fn run(args: &[String]) -> Result<()> {
                                 ));
                             } else {
                                 lines.push(format!(
-                                    "candidate {} {} idle {seconds} since {} goal {}",
+                                    "candidate {} {} idle {seconds} since {} goal {} {offer_drill}",
                                     candidate["task"].as_str().unwrap_or("?"),
                                     candidate["title"].as_str().unwrap_or(""),
                                     goal["idle_since"].as_str().unwrap_or("기록 없음"),
@@ -327,22 +329,20 @@ pub fn run(args: &[String]) -> Result<()> {
                         }
                     }
                 }
-                _ => lines.push("candidate 없음".to_owned()),
+                _ => lines.push(format!("candidate 없음 {offer_drill}")),
             }
             match offer["held"].as_array() {
                 Some(held) if !held.is_empty() => {
                     for item in held {
                         lines.push(format!(
-                            "held {} {} grounds {} by {} resume {}",
+                            "held {} {} by {} {offer_drill}",
                             item["task"].as_str().unwrap_or("?"),
                             item["title"].as_str().unwrap_or(""),
-                            item["grounds"].as_str().unwrap_or("기록 없음"),
                             item["by"].as_str().unwrap_or("기록 없음"),
-                            item["resume_when"].as_str().unwrap_or("기록 없음"),
                         ));
                     }
                 }
-                _ => lines.push("held 없음".to_owned()),
+                _ => lines.push(format!("held 없음 {offer_drill}")),
             }
             println!("{}", lines.join("\n"));
         }
