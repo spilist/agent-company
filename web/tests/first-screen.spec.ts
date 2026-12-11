@@ -1,0 +1,266 @@
+import { test, expect, type Page } from '@playwright/test';
+import { Fixture } from './workspace-fixture.ts';
+
+/** One open goal with two tasks (guard: the second) and a conversation, matching whiteboards.spec.ts. */
+async function company(f: Fixture, page: Page) {
+  await f.connect(page);
+  const thread = await f.say(page, 'Make first use work without my help.');
+  await f.enroll();
+  const source = f.show().comments[0].source;
+  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
+  const work = (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
+  await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.');
+  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+}
+
+const order = async (page: Page) => page.evaluate(() => {
+  const pick = (sel: string) => document.querySelector(`main ${sel}`);
+  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
+  const ordered = seq.filter(Boolean) as HTMLElement[];
+  return ordered.length >= 4 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+});
+
+test('level 0 is ordered: new request, decisions, goals, waiting, promises, boards', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    // A genuine wait (reported) so the Waiting section exists between Goals and boards.
+    const goalId = f.show().goals[0].mission;
+    const thread = f.show().threads[0].id;
+    const reported = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title: 'Reported for order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toBeVisible();
+    expect(await order(page), 'sections follow the work order').toBe(true);
+  } finally { await f.close(); }
+});
+
+test('a new request can be written at level 0 and the sent conversation opens', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
+    const form = page.getByRole('form', { name: 'New request composer', exact: true });
+    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('A new request at level 0.');
+    await form.getByRole('button', { name: /^Send/, exact: false }).click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+    await expect(page.locator('.pane-body').getByText('A new request at level 0.')).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('goals show squares and standing words with no tap; decisions live in Decisions, not Waiting', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    await expect(goals).toContainText('First use works');
+    await expect(goals.locator('[data-square]')).not.toHaveCount(0);
+    await expect(goals).toContainText('Observe the journey');
+    // A question makes a decision card; Waiting must not repeat it.
+    const thread = f.show().threads[0].id;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(page.locator('[data-decision]')).not.toHaveCount(0);
+    await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
+    // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
+    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
+    // Ready work is general status in Goals, not a wait.
+    await expect(goals).toContainText('Observe the journey');
+  } finally { await f.close(); }
+});
+
+test('waiting lists only genuine waits with the person who can move them; running work stays in Goals', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    const goalId = f.show().goals[0].mission;
+    // Create three kinds of work beside the ready one: running, reported, waiting.
+    const make = async (title: string) => {
+      const thread = f.show().threads[0].id;
+      return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title, requirements: title + '.', consumer: 'fixture-claude', session: null })).result.object as string;
+    };
+    const running = await make('Running repair task');
+    const reported = await make('Reported repair task');
+    const waiting = await make('Waiting repair task');
+    const takeRunning = await f.apply('fixture-codex', { operation: 'take', task: running, expected: f.thread(running).basis.task!.expected });
+    void takeRunning;
+    const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
+    const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    await expect(goals).toContainText('Running repair task');
+    await expect(goals).toContainText('Reported repair task');
+    await expect(goals).toContainText('Waiting repair task');
+    // Running work must not be named as waiting on anybody.
+    await expect(waits).not.toContainText('Running repair task');
+    // Genuine waits are listed with the person who can move them.
+    await expect(waits).toContainText('Reported repair task');
+    await expect(waits).toContainText('Waiting repair task');
+    // Reported waits for its judge; waiting waits for its resume subject (main), not the judge.
+    await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
+    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
+    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
+    // One task, one row: work rows count matches the two genuine waits.
+    const workRows = await waits.locator('.row[data-kind="work"]').count();
+    expect(workRows, 'one row per genuinely waiting task').toBe(2);
+  } finally { await f.close(); }
+});
+
+test('a main handoff moves the waiting row to the bound session', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    const goalId = f.show().goals[0].mission;
+    const thread0 = f.show().threads[0].id;
+    const waiting = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Waiting for main handoff', requirements: 'Handoff.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: take.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-codex');
+    // Bind the second enrolled session as main; the row follows the bound session.
+    const commission = f.show().commissions.find(c => c.role === 'main' && !c.revoked_at)!;
+    await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-claude');
+  } finally { await f.close(); }
+});
+
+test('a tall waiting list does not push Goals off the phone first screen', async ({ browser }) => {
+  test.setTimeout(90000);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await company(f, page);
+    // Five owed replies plus one genuine work wait so the old order pushed Goals past the first screen.
+    for (let i = 0; i < 5; i++) {
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
+    }
+    const goalId = f.show().goals[0].mission;
+    const thread0 = f.show().threads[0].id;
+    const reported = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Reported for tall order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const takeTall = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeTall.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+    await page.goto(`${f.origin}/agent-company/`);
+    const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
+    await expect(goals).toContainText('First use works');
+    // Goal rows themselves fit on the first screen at phone portrait, not just the header.
+    const goalsBox = await goals.locator('[data-goal]').first().boundingBox();
+    expect(goalsBox && goalsBox.y + goalsBox.height <= 844, 'goal row fits the 844px first screen').toBe(true);
+    const pos = await page.evaluate(() => {
+      const order = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? r.top : 1e9; };
+      const d = order(document.querySelector('main [aria-label="Decisions waiting for you"]'));
+      const g = order(document.querySelector('main [aria-label="Goals"]'));
+      const w = order(document.querySelector('main [aria-label="Waiting"]'));
+      const o = order(document.querySelector('main [aria-label="Messages waiting for a reply"]'));
+      return { d, g, w, o };
+    });
+    expect(pos.g, 'goals after decisions').toBeGreaterThan(pos.d);
+    expect(pos.w, 'waiting after goals').toBeGreaterThan(pos.g);
+    expect(pos.o, 'owed after goals').toBeGreaterThan(pos.g);
+    void decisions; void waits; void owed;
+  } finally { await context.close(); await f.close(); }
+});
+
+test('toolbar labels are readable and Home returns to level 0 from any view', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const toolbar = page.getByRole('toolbar', { name: 'Views', exact: true });
+    await expect(toolbar.locator('.tab-label').first()).toContainText('Home');
+    const labels = await toolbar.locator('.tab-label').evaluateAll(els => els.map(el => el.textContent?.trim()));
+    expect(labels).toContain('Home'); expect(labels).toContain('Boards'); expect(labels).toContain('Recent');
+    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); expect(labels).toContain('Collapse');
+    // Links then Home: the first screen comes back in one tap.
+    await toolbar.getByRole('button', { name: 'Main links', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Main links', exact: true })).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('toolbar labels fit the narrow phone rail', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const overflow = await page.getByRole('toolbar', { name: 'Views', exact: true }).locator('button').evaluateAll(els =>
+      els.map(el => {
+        const b = el.getBoundingClientRect(); const label = el.querySelector('.tab-label');
+        return label ? { name: (label.textContent ?? '').trim(), fits: label.scrollWidth <= b.width + 1 && label.getBoundingClientRect().right <= b.right + 1 } : null;
+      }).filter(Boolean));
+    for (const entry of overflow as { name: string; fits: boolean }[]) expect(entry.fits, `label ${entry.name} fits the rail`).toBe(true);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Home stays in place across terminal-mode switches and is tappable from a conversation', async ({ browser }) => {
+  test.setTimeout(60000);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const home = page.getByRole('button', { name: 'Home', exact: true });
+    await expect(home).toBeVisible();
+    const before = (await home.boundingBox())!;
+    const terminal = page.getByRole('button', { name: 'Show terminal sessions', exact: true });
+    if (await terminal.isVisible()) {
+      await terminal.click();
+      const during = (await home.boundingBox())!;
+      expect(Math.abs(during.y - before.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(during.x - before.x)).toBeLessThanOrEqual(1);
+      await page.getByRole('button', { name: 'Show whiteboards', exact: true }).click();
+      const after = (await home.boundingBox())!;
+      expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    }
+    // Home is visible and tappable while a conversation covers the rail.
+    await f.say(page, 'Open a conversation for Home.');
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+    const paneHome = page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Home', exact: true });
+    await expect(paneHome).toBeVisible();
+    await paneHome.tap();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeHidden();
+    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});
+
+test('desktop collapsed sidebar still shows decisions in the stage', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await expect(page.locator('main [data-decision], [data-decision]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
+    // Even collapsed, the stage renders the decisions section (possibly empty).
+    await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
+    await expect(page.locator('nav.side [data-decision]')).toHaveCount(0);
+  } finally { await f.close(); }
+});

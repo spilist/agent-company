@@ -10,14 +10,17 @@
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
   import Sidebar from '../Sidebar.svelte';
+  import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
+  import Goals from '../Goals.svelte';
+  import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, keyOfTarget, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Board, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, keyOfTarget, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -35,6 +38,8 @@
   // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
+  let sideMode = $state<'boards' | 'terminals'>('boards');
+  let sideKey = $state(0);
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = data?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
@@ -242,13 +247,14 @@
     if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
     return result;
   }
-  function compose(board: Board) { selected = ''; zoomed = board.key; }
+
   function open(id: string) { selected = id; menu = false; }
   const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollTo({ top: 0 }); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollTo({ top: 0 }); }
+  function goHome() { company(); view = 'boards'; sideMode = 'boards'; lost = false; ++sideKey; }
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
@@ -318,10 +324,14 @@
   // has an image attached, or its virtual keyboard is open (even when empty).
   function editingComposer(): HTMLTextAreaElement | null {
     const forms = Array.from(document.querySelectorAll('.composer'));
+    // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
+    for (const form of forms) {
+      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
+      if (ta && document.activeElement === ta) return ta;
+    }
     for (const form of forms) {
       const ta = form.querySelector<HTMLTextAreaElement>('textarea');
       if (!ta) continue;
-      if (document.activeElement === ta) return ta;
       if (ta.value.trim() !== '') return ta;
       if (form.querySelector('.thumb')) return ta;
       if (form.querySelector('[role="group"][aria-label="Virtual keyboard"]')) return ta;
@@ -366,27 +376,35 @@
   {/if}
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    <Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} />
+    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage">
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
+        {#if !zoomedBoard}
+          <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
+          <Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />
+          <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+        {/if}
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}
+        <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
+        <Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />
+        <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
+        <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
         <Retro {data} {open} />
-        {#if !wide}<Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />{/if}
         {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
         {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
         {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
         <Promises {data} {open} />
         <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
       {:else}
-        <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {compose} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
+        <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason }); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion }).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
   {/if}

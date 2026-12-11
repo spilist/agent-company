@@ -12,24 +12,20 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     const f = await started(page);
     try {
       await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(1);
       const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
-      if (!touch) await expect(note).toBeFocused();
-      else { await note.tap(); await expect(fresh.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
+      await expect(note).toBeVisible();
+      if (touch) { await note.tap(); await expect(fresh.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
       expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
-      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
-      await expect(fresh).toBeHidden();
-      await f.fresh(page);
+      // The board input is always open now: no button tap is needed to reach it.
+      await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Whiteboards', exact: true }).focus();
-      await page.getByRole('button', { name: 'New post-it on Everything else', exact: true }).click();
       await expect(fresh, 'a board that holds something written keeps its input').toBeVisible();
-      if (!touch) await expect(note, 'and the button leads to it').toBeFocused();
 
       await open(page, 'Alpha plan');
       const form = pane(page).getByRole('form', { name: 'Message composer', exact: true });
@@ -93,7 +89,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await f.apply('commander', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Alpha plan, amended' });
       await page.reload();
       await open(page, 'Alpha plan, amended');
-      const sized: [string, Locator][] = [['New post-it', page.getByRole('button', { name: 'New post-it on Everything else', exact: true })], ['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
+      const sized: [string, Locator][] = [['Close', page.getByRole('button', { name: 'Close conversation', exact: true })]];
       const button = (label: string) => pane(page).getByRole('button', { name: label, exact: true });
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
       const attached = pane(page).locator('.thumb img');
@@ -128,17 +124,13 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   });
 });
 
-test('an empty board shows its open input or none, and the button toggles it', async ({ page }) => {
+test('an empty board shows its open input without a toggle', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
     await f.zoom(page);
-    const add = page.getByRole('button', { name: 'New post-it on Everything else', exact: true });
-    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
-    await add.click();
-    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeFocused();
-    await add.click();
-    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 
