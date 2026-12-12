@@ -1,5 +1,5 @@
 Two checks on the wiki landing tree compared different states because their fixtures did not establish which event they were measuring.
-Both failures were reproduced in a work slot with the [isolated launcher](../../../tools/isolated.rs), private HOME at `/tmp/home` and PATH set to `/guard:/usr/bin:/bin`.
+Both failures were reproduced in a work slot under [test isolation](<Test Isolation.md>), private HOME at `/tmp/home` and PATH set to `/guard:/usr/bin:/bin`.
 
 ## Home after resize
 

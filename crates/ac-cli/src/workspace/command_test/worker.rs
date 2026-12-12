@@ -72,11 +72,7 @@ fn pass_command(w: &Workspace) -> Command {
 }
 
 fn pass(w: &Workspace) -> Value {
-    pass_standing(pass_command(w))
-}
-
-fn pass_standing(mut command: Command) -> Value {
-    let output = command.output().unwrap();
+    let output = pass_command(w).output().unwrap();
     let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
     let fine = !standing.is_null() && standing["act"] != "look";
     let said = String::from_utf8_lossy(&output.stderr);
@@ -373,12 +369,9 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let (listener, base, closing) = Overlord::unreachable(vec![shell(&home, json!({}))]);
     closing.then(vec![]);
     Overlord::run(listener, closing.clone());
-    let close_pass = || {
-        let mut command = pass_command(&w);
-        command.env("AC_OVERLORD", &base);
-        command
-    };
-    refused(close_pass(), "The pane changed; nothing was closed");
+    let mut changed = pass_command(&w);
+    changed.env("AC_OVERLORD", &base);
+    refused(changed, "The pane changed; nothing was closed");
     {
         let seen = closing.0.lock().unwrap();
         assert_eq!(seen.observations, 2);
@@ -386,7 +379,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     }
     assert_eq!(typed().len(), 2);
     closing.set(vec![shell(&home, json!({}))]);
-    assert_eq!(pass_standing(close_pass()), "ended");
+    let ended = pass_command(&w).env("AC_OVERLORD", &base).output().unwrap();
+    assert_eq!(super::super::success(ended)["standing"], "ended");
     let close = [
         json!({"pane":"%5","key":"C-b"}),
         json!({"pane":"%5","text":"x"}),
