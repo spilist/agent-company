@@ -5,7 +5,7 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 To use ac in another repository without changing ac, follow the [installation draft](Installation.md) instead; it needs neither Lean nor Java.
 
-Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with tar, Linux `flock` and Java 11 or newer available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with tar, gzip, Linux `flock` and Java 11 or newer available:
 
 ```sh
 cargo xtask bootstrap
@@ -24,6 +24,7 @@ Git permits deliberate bypass with `--no-verify`, so this is a local guard rathe
 `cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
 For the daemon, `cargo xtask overlord-web` builds the dashboard with the npm lockfile and `cargo xtask overlord-build` embeds it in the locked Rust release.
+The runner invokes the installed Svelte checker, TypeScript compiler and Vite directly, then verifies the 100 KiB compressed index limit with gzip.
 Use `cargo xtask install-overlord "$PWD/target/staged"` to build and install only `bin/overlord` under that prefix.
 Omitting the argument uses `PREFIX` or defaults to `~/.local`.
 Use a staging prefix for an existing service and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).

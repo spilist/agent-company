@@ -30,6 +30,12 @@ pub fn job_passes(run: bool, docs_profile: bool, docs_job: bool, success: bool, 
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn dashboard_fits(compressed: u64) -> bool {
+    (0 < compressed) && (compressed <= 102400)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn prune_cache(main: bool, lean: bool, verify: bool, closed_pull: bool, newer: u64) -> bool {
     closed_pull || (main && ((lean && (2 <= newer)) || (verify && (1 <= newer))))
 }
@@ -44,6 +50,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "ci_seed" => ci_seed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "docs_only" => docs_only(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "job_passes" => job_passes(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "dashboard_fits" => dashboard_fits(Case::read(&args[0])).show(),
         "prune_cache" => prune_cache(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         _ => return None,
     })

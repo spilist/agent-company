@@ -3,6 +3,12 @@ use super::*;
 pub fn cases() -> Result {
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
+    let assets = dir.join("assets");
+    fs::create_dir(&assets)?;
+    assert!(crate::overlord::check_bundle(&assets).is_err());
+    fs::write(assets.join("index-fixture.js"), "export default 1")?;
+    crate::overlord::check_bundle(&assets)?;
+    assert!(dashboard_fits(102400) && !dashboard_fits(102401));
     let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
     git(&["init", "-q"])?;
     let commit = |path: &str, content: &str| -> Result<String> {

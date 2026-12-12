@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, run, rust_tests, web::npm};
+use super::{Result, command, generated::dashboard_fits, run, rust_tests, web::npm};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -28,7 +28,48 @@ pub fn dashboard() -> Result {
         SOURCE,
         &["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
     )?;
-    npm(SOURCE, &["run", "build"])
+    let dir = env::current_dir()?.join(SOURCE);
+    for (tool, args) in [
+        (
+            "svelte-check",
+            &["--tsconfig", "./tsconfig.json", "--fail-on-warnings"][..],
+        ),
+        ("tsrs", &["--noEmit"][..]),
+        ("vite", &["build"][..]),
+    ] {
+        let bin = dir.join("node_modules/.bin").join(tool);
+        run(command(bin.to_str().ok_or("Invalid dashboard path")?)
+            .current_dir(&dir)
+            .args(args))?;
+    }
+    check_bundle(&dir.join("web/dist/assets"))
+}
+
+pub fn check_bundle(assets: &Path) -> Result {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(assets)? {
+        let path = entry?.path();
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("index-") && n.ends_with(".js"))
+        {
+            files.push(path);
+        }
+    }
+    if files.is_empty() {
+        return Err("Missing dashboard index bundle".into());
+    }
+    let output = command("gzip").arg("-c").args(files).output()?;
+    if !output.status.success() {
+        return Err("Could not compress dashboard index bundle".into());
+    }
+    let bytes = output.stdout.len() as u64;
+    eprintln!("Dashboard index bundle: {bytes} gzip bytes");
+    if !dashboard_fits(bytes) {
+        return Err("Dashboard index bundle outside size budget".into());
+    }
+    Ok(())
 }
 
 pub fn build() -> Result {

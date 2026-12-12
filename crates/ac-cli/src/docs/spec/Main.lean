@@ -27,6 +27,7 @@ rust_module buildRules where
   emit_fn ciSeed
   emit_fn docsOnly
   emit_fn jobPasses
+  emit_fn dashboardFits
   emit_fn pruneCache
 
 def buildPath := "tools/xtask/generated.rs"

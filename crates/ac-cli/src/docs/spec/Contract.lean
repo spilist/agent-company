@@ -22,6 +22,9 @@ def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
 def workflowAllowed (hasRun directCargo shellOverride : Bool) : Bool :=
   !shellOverride && (!hasRun || directCargo)
 
+def dashboardFits (compressed : Nat) : Bool :=
+  0 < compressed && compressed ≤ 102400
+
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
 

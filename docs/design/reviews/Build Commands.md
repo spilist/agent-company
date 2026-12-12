@@ -107,3 +107,14 @@ The rehearsed commands restored the previous release, settings and PATH binary a
 A compiler failure left the previous files in place.
 These checks used disposable files, simulated service control and a stand-in for the restored board.
 Live installation and confirmation remain with the operator.
+
+## Dashboard dependency
+
+The native observer baseline printed an explicit shell command for the gzip limit in the [vendored build script](../../../vendor/overlord/package.json).
+The source inventory counts that package as legacy code.
+A passing inventory therefore could not establish which of its scripts the new ac build actually invoked.
+The [dashboard runner](../../../tools/xtask/overlord.rs) now installs locked dependencies with scripts disabled and starts the Svelte checker, TypeScript compiler, Vite and gzip directly.
+It checks the gzip exit status and applies the [translated limit](../../../crates/ac-cli/src/docs/spec/Contract.lean).
+The local dashboard build measured 36,897 compressed bytes.
+The CI cases cover a missing index, a small bundle and both sides of the 102,400 byte boundary.
+The independent vendored commands remain in the legacy inventory.
