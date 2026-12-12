@@ -350,7 +350,7 @@
     .thread-composer:has(.kept-list :global(.keyboard-open)) .kept-list { position: static; max-height: min(240px, calc(var(--app-height, 100dvh) * .32)); }
     .thread-composer:has(.kept-list :global(.keyboard-open)) > :is(.text, .row, .thumbs) { display: none; }
     .thread-composer:has(:global(.vkb)) > .thumbs { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
-    .thread-composer:has(:global(.vkb)) .kept-list:not(.editing) { position: static; min-height: var(--tap); }
+    .thread-composer:has(:global(.vkb)) .kept-list { position: static; min-height: var(--tap); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); }
   }
   .thread-composer .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }

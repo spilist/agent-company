@@ -5,6 +5,13 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 const longBoard = ['Alpha plan', ...Array.from({ length: 8 }, (_, i) => 'More work ' + i)];
 const scroll = (box: Locator) => box.evaluate(el => Math.round(el.scrollTop));
 
+async function attachImage(page: Page) {
+  await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({
+    name: 'attachment.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 80 } }),
+  });
+  await expect(pane(page).locator('.thumb img')).toBeVisible();
+}
+
 async function docked(page: Page) {
   const row = page.locator('.vkb-bottom');
   await expect(row).toHaveCount(1);
@@ -77,6 +84,11 @@ test.describe('phone workspace', () => {
       await expect(answer).toBeFocused();
       await pane(page).locator('.vkb-letters button').first().tap();
       await expect(answer).toHaveValue('q');
+      await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+      await expect(keys).toHaveCount(0);
+      await expect(message(page)).toBeVisible();
+      await expect(answer).toHaveValue('q');
+      await answer.tap();
       await pane(page).getByRole('button', { name: 'Redo this decision instead' }).tap();
       const redo = pane(page).getByLabel('Why should this be redone?', { exact: true });
       await redo.tap();
@@ -105,13 +117,25 @@ test.describe('phone workspace', () => {
     try {
       await open(page, 'Alpha plan');
       await message(page).tap();
-      await message(page).fill('Draft for review');
-      await pane(page).locator('.write').tap();
+      for (let i = 0; i < 4; i++) {
+        await message(page).fill('Draft for review ' + i + '\n' + 'Earlier words.\n'.repeat(4));
+        await pane(page).locator('.write').tap();
+        await expect(kept(page)).toHaveCount(i + 1);
+      }
+      await attachImage(page);
       const keys = pane(page).locator('.vkb-bottom');
       await docked(page);
       const position = await keys.boundingBox();
-      await kept(page).getByRole('button', { name: 'Edit', exact: true }).tap();
-      const edit = kept(page).getByLabel('Edit written message', { exact: true });
+      const first = kept(page).first();
+      await first.getByRole('button', { name: 'Edit', exact: true }).tap();
+      const edit = first.getByLabel('Edit written message', { exact: true });
+      // The reader and the first edit field must be reachable even before the keys change hands.
+      for (const box of [pane(page).locator('.pane-body'), edit]) {
+        expect(await box.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        })).toBe(true);
+      }
       await edit.tap();
       await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
@@ -120,7 +144,7 @@ test.describe('phone workspace', () => {
       expect(await keys.boundingBox()).toEqual(position);
       await kept(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
       await expect(keys).toHaveCount(0);
-      await expect(kept(page)).toContainText('Draft for review');
+      await expect(first).toContainText('Draft for review 0');
     } finally { await f.close(); }
   });
 
@@ -185,10 +209,7 @@ test.describe('phone workspace', () => {
       await field.press('Control+Enter');
       await expect(kept(page)).toHaveCount(1);
       await field.fill('Check this message.\nA second line\nA third line');
-      await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({
-        name: 'attachment.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 80 } }),
-      });
-      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await attachImage(page);
       await field.tap();
       await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       const line = pane(page).locator('article.message .prose').last();
@@ -266,6 +287,7 @@ test.describe('phone workspace', () => {
       expect(await scroll(page.locator('.stage'))).toBeGreaterThan(100);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(board.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await shot(page, info, browserName + '-board-focused');
       await page.locator('.stage').evaluate(el => el.scrollTop = el.scrollHeight);
       const last = page.getByRole('button', { name: 'Open conversation: More work 7', exact: true });
       expect(await last.evaluate(el => {

@@ -80,3 +80,14 @@ The reader ended at 413 px and the answer started at 430 px in both engines.
 Letting the new focus take precedence in `reading.ts` restored the existing hit tests for the field and Send answer.
 The board needed a separate end test because a successful partial scroll left the final post-it under the fixed composer.
 The test scrolls to the limit and checks the hit target at the last post-it.
+
+## Entering a written edit
+
+At 32270bde, shipment review challenged the gap between pressing Edit and tapping the first edit field.
+The list in `Composer.svelte:345–355` switched back to absolute positioning as soon as editing began.
+Its 520 px maximum could exceed all remaining space above Message, and the rule putting the edit back in flow required a second tap.
+With four written messages the list covered the reader in both engines.
+An attached image then moved the first textarea to −53 through 10 px.
+The single-item test had checked the end of the transition only.
+The list now stays bounded throughout, and the test hit-checks both surfaces before changing the keyboard owner.
+The first-use review also added a visible Hide keyboard action and a check that dismissing it preserves an unfinished answer.

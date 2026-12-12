@@ -132,6 +132,7 @@ The board and Message composers keep the keys at their bottom edge, above the sa
 The stage reserves the height of its fixed board composer so the last post-it can scroll clear of it.
 Answers, redo requests, report replies and message edits send their keys to a separate row below the reader, or below the frame for a board edit.
 The field stays in context and scrolls into view once when the keyboard opens.
+Use Hide keyboard beside an answer or edit to return to the conversation without submitting.
 Recovery actions stay available when the ordinary Message controls are hidden.
 Covering the board releases its keyboard.
 For a system keyboard, a focused system input and a height loss greater than both 120 px and one fifth of the full height select the visible rectangle even in standalone mode.

@@ -3,6 +3,7 @@
   import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet } = $props();
+  const id = $props.id();
   const dock = keyboardDock();
   const open = $derived(dock.current?.flush === flush);
   let touch = false;
@@ -60,21 +61,34 @@
     await tick();
     if (open) editor.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
+  function hide() { flush(); dock.release(flush); editor.blur(); }
   export function flush() { keyboard?.flush(); }
   onDestroy(() => { flush(); dock.release(flush); });
 </script>
-<label class:keyboard-open={open}>{label}<textarea bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
-{#if !open}<button type="button" class="keyboard-toggle" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={show}>⌨</button>{/if}
+<div class:keyboard-open={open}>
+  <div class="field-head">
+    <label for={id}>{label}</label>
+    {#if open}
+      <button type="button" class="keyboard-toggle" onclick={hide}>Hide keyboard</button>
+    {:else}
+      <button type="button" class="keyboard-toggle" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} onclick={show}>⌨</button>
+    {/if}
+  </div>
+  <textarea {id} bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea>
+</div>
 {@render children?.()}
 {#if problem}<p role="alert">{problem}</p>{/if}
 {#if open && dock.local}{@render keys()}{/if}
 {#snippet keys()}
   <div {@attach keyboardSurface}>
-  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); dock.release(flush); editor.blur(); }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
+  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={hide} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
   </div>
 {/snippet}
 
 <style>
+  .field-head { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); }
+  .keyboard-toggle { min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-ui); flex: none; }
+  textarea { display: block; }
   textarea:focus::placeholder { color: transparent; }
-  @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
+  @media (pointer: fine) { :not(.keyboard-open) > .field-head .keyboard-toggle { display: none; } }
   @media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>
