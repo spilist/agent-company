@@ -330,9 +330,9 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     fs::create_dir(root.join("crates")).unwrap();
     let mut manifest = String::new();
     for file in [
-        "vendor/overlord/src/file_state/input_box/row.rs",
-        ".codex/hooks.json",
         ".claude/settings.json",
+        ".codex/hooks.json",
+        "vendor/overlord/src/file_state/input_box/row.rs",
         "Makefile",
         "Cargo.toml",
         "Cargo.lock",

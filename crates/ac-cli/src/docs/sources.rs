@@ -11,7 +11,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Counts = BTreeMap<String, u64>;
 const FILE: &str = "tools/non-rust.tsv";
-const PREDECESSOR: &str = "e15b38e7d712f83cfdb2baec1900542551f72d0a";
+const PREDECESSOR: &str = "0fa2b74104ffb2f3f56851c51ce201774b865cde";
 
 fn git(args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git").args(args).output()?;
@@ -107,15 +107,13 @@ fn commands(path: &str, text: &str) -> Result<u64> {
                 Value::Array(items) => commands.extend(items),
                 Value::Object(map) => {
                     if let Some(v) = map.get("command")
-                        && !matches!(
-                            v.as_str(),
-                            Some(
-                                "ac conversations launch codex"
-                                    | "ac conversations launch claude"
-                                    | "ac conversations pending codex"
-                                    | "ac conversations pending claude"
-                            )
-                        )
+                        && !v.as_str().is_some_and(|cmd| {
+                            ac_agents::ids().any(|id| {
+                                ["launch", "pending"]
+                                    .iter()
+                                    .any(|action| cmd == format!("ac conversations {action} {id}"))
+                            })
+                        })
                     {
                         bad += 1;
                     }
@@ -269,11 +267,6 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
         if path.contains(['\n', '\r', '\t']) || path != row && !mode.starts_with(['1', '0']) {
             return Err("invalid inventory path or mode".into());
         }
-        if matches!(path, ".claude/skills/member" | ".claude/skills/relieve")
-            && mode.starts_with("120000")
-        {
-            continue;
-        }
         let mut executable = mode.starts_with("100755") || mode.starts_with("120000");
         let bytes = if let Some(rev) = revision {
             git(&["show", &format!("{rev}:{path}")])?
@@ -284,12 +277,20 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
                 Err(e) => return Err(e.into()),
             };
             executable |= meta.permissions().mode() & 0o111 != 0 || !meta.is_file();
-            if meta.is_file() {
+            if meta.is_symlink() {
+                fs::read_link(path)?.as_os_str().as_encoded_bytes().to_vec()
+            } else if meta.is_file() {
                 fs::read(path)?
             } else {
                 vec![]
             }
         };
+        if mode.starts_with("120000")
+            && let Some((_, skill)) = path.split_once("/skills/")
+            && bytes == format!("../../.agents/skills/{skill}").as_bytes()
+        {
+            continue;
+        }
         let n = violations(path, executable, &bytes)?;
         if n > 0 {
             counts.insert(path.into(), n);

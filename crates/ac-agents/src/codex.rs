@@ -22,6 +22,9 @@ const INTERACTIVE: &str =
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
 
 impl Agent for Codex {
+    fn hook_settings(&self) -> &'static str {
+        ".codex/hooks.json"
+    }
     fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
         crate::trust::codex_config(home)
     }

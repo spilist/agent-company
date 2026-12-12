@@ -30,6 +30,7 @@ crates/ac-cli/src/workspace/command_test/upgrade_test.rs	2	replace process stubs
 crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/conversation_fold.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delegation.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/main_history.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/nudge.sql	1	generate storage operations from formal schema
@@ -123,6 +124,7 @@ web/look.mjs	1	Rust browser driver for installed captures
 web/package.json	2	Rust browser probes and lint driver
 web/playwright.config.ts	1	Rust browser probes and lint driver
 web/scripts/company-stats.mjs	1	replace historical snapshot generator with Rust collector
+web/scripts/visual-rules.mjs	1	port visual source checks to Rust
 web/static/sw.js	1	move browser entry to Svelte or compiled Rust
 web/static/theme-init.js	1	move browser entry to Svelte or compiled Rust
 web/tests/addresses.spec.ts	1	Rust browser probes and lint driver
@@ -131,6 +133,7 @@ web/tests/comment-keep.spec.ts	1	Rust browser probes and lint driver
 web/tests/comment-layout.spec.ts	1	Rust browser probes and lint driver
 web/tests/comment-ux.spec.ts	1	Rust browser probes and lint driver
 web/tests/company-stats.spec.ts	1	Rust browser probes and lint driver
+web/tests/conversation-fold.spec.ts	1	Rust browser probes and lint driver
 web/tests/decision-rich.spec.ts	1	Rust browser probes and lint driver
 web/tests/decisions.spec.ts	1	Rust browser probes and lint driver
 web/tests/first-screen.spec.ts	1	Rust browser probes and lint driver
@@ -138,6 +141,7 @@ web/tests/frame-currency.spec.ts	1	Rust browser probes and lint driver
 web/tests/input-status.spec.ts	1	Rust browser probes and lint driver
 web/tests/journal.spec.ts	1	Rust browser probes and lint driver
 web/tests/look.spec.ts	1	Rust browser driver for installed captures
+web/tests/mobile-conversation.spec.ts	1	Rust browser probes and lint driver
 web/tests/one-question.spec.ts	1	Rust browser probes and lint driver
 web/tests/orch-style.spec.ts	1	Rust browser probes and lint driver
 web/tests/partitions.spec.ts	1	Rust browser probes and lint driver
@@ -145,6 +149,7 @@ web/tests/phone-find.spec.ts	1	Rust browser probes and lint driver
 web/tests/phone-keyboard.spec.ts	1	Rust browser probes and lint driver
 web/tests/phone-layout.spec.ts	1	Rust browser probes and lint driver
 web/tests/push-settings.spec.ts	1	Rust browser probes and lint driver
+web/tests/reading.spec.ts	1	Rust browser probes and lint driver
 web/tests/report-preview.spec.ts	1	Rust browser probes and lint driver
 web/tests/repositories.spec.ts	1	Rust browser probes and lint driver
 web/tests/repository-files.spec.ts	1	Rust browser probes and lint driver

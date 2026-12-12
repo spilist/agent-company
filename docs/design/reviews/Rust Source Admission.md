@@ -39,5 +39,5 @@ The operations review identified the remaining handwritten failure decision and 
 The repairs use the existing formal translator and CLI tests.
 An isolated loopback probe used real slot claims, the Rust runner and workspace with stand-ins for case enumeration and Cargo.
 It checked mutation in the claimed tree and restoration before release across survivor, successful, early failure, manual, build failure, apply failure and release failure runs.
-The two runners produced identical modified bytes for all 533 mutations of the same generated sources after the failure predicate moved to Lean.
-This compares mutations, without claiming 533 test executions or deployment to an installed service.
+The two runners produced identical modified bytes for all 537 mutations of the same generated sources after the failure predicate moved to Lean.
+This compares mutations, without claiming 537 test executions or deployment to an installed service.

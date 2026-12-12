@@ -63,12 +63,15 @@ fn sources() -> Result<String> {
             gather(&dir.join("src"), &mut files)?;
         }
     }
+    files.extend(
+        ac_agents::ids()
+            .filter_map(ac_agents::agent)
+            .map(|a| PathBuf::from(a.hook_settings())),
+    );
     files.sort();
     files.extend(
         [
             "vendor/overlord/src/file_state/input_box/row.rs",
-            ".codex/hooks.json",
-            ".claude/settings.json",
             "Makefile",
             "Cargo.toml",
             "Cargo.lock",
@@ -134,9 +137,7 @@ fn run(provider: &str, pending: bool) -> Result<()> {
         return Ok(());
     }
     let cwd = env::current_dir()?;
-    let project = env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|_| provider == "claude")
-        .map(PathBuf::from);
+    let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
     let root = project
         .as_deref()
         .or_else(|| cwd.ancestors().find(|d| d.join(".git").exists()))

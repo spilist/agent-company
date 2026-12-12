@@ -106,6 +106,11 @@ fn told(prompt: &Path) -> OsString {
 }
 
 pub trait Agent: Sync {
+    fn hook_settings(&self) -> &'static str;
+    fn hook_project(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Folder roots whose trust may be consulted at startup or when entering the checkout.
     fn trust_paths(&self, tree: &Path) -> Vec<PathBuf> {
         let cwd = self.interactive(tree, Path::new("prompt.txt")).cwd;

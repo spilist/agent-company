@@ -164,7 +164,7 @@ The [Lean rule](../crates/ac-cli/src/docs/spec/Contract.lean) requires an exact 
 The [scanner](../crates/ac-cli/src/docs/sources.rs) compares the worktree to the checked-out revision and the pull request base or push predecessor.
 Locally it uses the merge base with `origin/main`, using the first parent on main.
 Missing history fails the check.
-For the first change only, the scanner measures the pre-migration tree at `e15b38e7` when the base predates the inventory.
+For the first change only, the scanner measures the pre-migration tree at `0fa2b741` when the base predates the inventory.
 
 The scanner reads tracked and nonignored untracked files, including executable modes, shebangs and unknown file types.
 It counts whole scripts, Make files and SQL files by path, and recognizes individual workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
