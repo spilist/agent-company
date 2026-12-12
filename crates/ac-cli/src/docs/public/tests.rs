@@ -1,0 +1,149 @@
+use super::*;
+use crate::storage::digest;
+
+const NOTE: &str = "note.md";
+const OLD: &str = concat!("old@", "example.invalid");
+
+struct Repo(tempfile::TempDir);
+
+impl Repo {
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(self.0.path())
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                concat!("user.email=test@", "example.invalid"),
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn write(&self, file: &str, value: &str) {
+        let path = self.0.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, value).unwrap();
+    }
+
+    fn exception(&self, value: &str) {
+        self.write(NOTE, value);
+        self.write(
+            FILE,
+            &format!("{NOTE}\temail\t{}\tmain\n", digest(value.as_bytes())),
+        );
+    }
+
+    fn commit(&self) -> String {
+        self.git(&["add", "."]);
+        self.git(&["commit", "-qm", "fixture"]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn new() -> Self {
+        let repo = Self(tempfile::tempdir().unwrap());
+        repo.git(&["init", "-qb", "main"]);
+        repo.exception(OLD);
+        repo.commit();
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo
+    }
+
+    fn admitted(&self, tip: &str) -> Result<bool> {
+        push(self.0.path(), tip)
+    }
+}
+
+#[test]
+fn private_classes_are_named_without_echoing_values() {
+    let mut scanner = Scanner::from_settings("MACHINE=desk-42");
+    for (kind, text) in [
+        ("home", concat!("/home/", "sample")),
+        ("home", concat!("/Users/", "sample/x")),
+        ("email", concat!("user+tag@", "example.invalid")),
+        ("machine", "ssh DESK-42"),
+        ("tailnet", concat!("node.sample.", "ts.net:42")),
+    ] {
+        let hits = scanner.inspect(text.as_bytes());
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].1, kind);
+        assert!(!hits[0].2.contains(text));
+    }
+}
+
+#[test]
+fn public_check_covers_cleaned_history_and_both_manuscripts() {
+    for name in [
+        "Commander Remarks.md",
+        "Company Architecture.md",
+        "other.md",
+    ] {
+        let repo = Repo::new();
+        repo.write("guide.md", "safe");
+        let clean = repo.commit();
+        assert!(repo.admitted(&clean).unwrap());
+        let path = format!("docs/wiki/{name}");
+        repo.write(&path, "synthetic");
+        repo.commit();
+        repo.git(&["rm", &path]);
+        let tip = repo.commit();
+        let error = repo.admitted(&tip).unwrap_err();
+        assert!(error.to_string().contains(&path));
+        repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
+        assert!(
+            Check::new(repo.0.path())
+                .unwrap()
+                .history(&clean, &tip)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn public_inventory_rejects_substitution_growth_and_stale_rows() {
+    let repo = Repo::new();
+    repo.exception(concat!("other@", "example.invalid"));
+    assert!(!repo.admitted(&repo.commit()).unwrap());
+    let repo = Repo::new();
+    repo.write(NOTE, &format!("{OLD}\n{OLD}"));
+    let row = fs::read_to_string(repo.0.path().join(FILE)).unwrap();
+    repo.write(FILE, &row.repeat(2));
+    assert!(!repo.admitted(&repo.commit()).unwrap());
+    let repo = Repo::new();
+    repo.write(NOTE, "clean");
+    assert!(!repo.admitted(&repo.commit()).unwrap());
+    let repo = Repo::new();
+    repo.git(&["rm", FILE]);
+    let error = repo.admitted(&repo.commit()).unwrap_err();
+    assert!(error.to_string().contains(FILE));
+}
+
+#[test]
+fn public_inventory_cannot_return_after_cleanup_even_on_a_merge() {
+    let repo = Repo::new();
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.write(NOTE, "clean");
+    repo.write(FILE, "");
+    let cleaned = repo.commit();
+    assert!(repo.admitted(&cleaned).unwrap());
+    repo.exception(OLD);
+    assert!(!repo.admitted(&repo.commit()).unwrap());
+    let merged = repo.git(&[
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        &base,
+        "-p",
+        &cleaned,
+        "-m",
+        "merge",
+    ]);
+    assert!(!repo.admitted(&merged).unwrap());
+}

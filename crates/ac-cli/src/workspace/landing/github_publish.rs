@@ -196,6 +196,35 @@ fn lookup_impl(
     Ok(None)
 }
 
+fn push_report(
+    repo: &str,
+    checkout: &Path,
+    git: &Path,
+    commit: &str,
+    reference: &str,
+) -> Result<()> {
+    if repo.eq_ignore_ascii_case("spilist/agent-company")
+        && !crate::docs::public::push(checkout, commit)?
+    {
+        return Err("Report commit failed public repository admission".into());
+    }
+    run(
+        git,
+        checkout,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "push",
+            "--porcelain",
+            &format!("--force-with-lease={reference}:"),
+            "origin",
+            &format!("{commit}:{reference}"),
+        ],
+        &[],
+    )?;
+    Ok(())
+}
+
 /// Returns a validated PR after observing it. None means an effect was attempted and a later
 /// observation must confirm it. A failed or timed-out remote operation has unknown outcome.
 pub fn publish(
@@ -256,22 +285,7 @@ pub fn publish(
         &[],
     )?)?;
     if listed.is_empty() {
-        let lease = format!("--force-with-lease={reference}:");
-        let refspec = format!("{commit}:{reference}");
-        run(
-            git,
-            &checkout,
-            &[
-                "-c",
-                "core.hooksPath=/dev/null",
-                "push",
-                "--porcelain",
-                &lease,
-                "origin",
-                &refspec,
-            ],
-            &[],
-        )?;
+        push_report(repo, &checkout, git, commit, &reference)?;
         return Ok(None);
     }
     if listed.trim() != format!("{commit}\t{reference}") {
@@ -308,11 +322,14 @@ pub fn publish(
 }
 
 #[cfg(test)]
+mod public_test;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
 
     const COMMIT: &str = "1111111111111111111111111111111111111111";
+
     fn script(path: &Path, body: &str) {
         fs::write(path, body).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
