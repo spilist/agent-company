@@ -87,6 +87,26 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 
+test('a named quota can be exhausted while the weekly pie is healthy', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const now = Date.now();
+  await connectOverlord(page, route => route.fulfill({ json: {
+    updated_at: now, accounts: [{ id: 'one', provider: 'codex', updated_at: now, windows: [
+      { label: '7d', remaining: 86, resets_at: null },
+      { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
+      { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
+    ] }],
+  } }));
+  await page.getByRole('button', { name: 'Tokens' }).click();
+  const row = page.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) });
+  await expect(row.getByRole('img', { name: '86% remaining' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('named-390.png') });
+  await expect(row).toContainText('Spark 5h', { timeout: 1000 });
+  await expect(row.getByRole('img', { name: '0% remaining' })).toBeVisible();
+  await expect(row).toContainText('3h');
+  await expect(row).not.toContainText('Expired');
+});
+
 test('a missed refresh marks the cached quota bar stale until recovery', async ({ page }) => {
   await page.clock.install();
   let fail = false;

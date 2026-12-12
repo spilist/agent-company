@@ -76,7 +76,7 @@
 {#snippet tokens()}
   {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
     {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
-    <QuotaBar snapshots={[quotas]} now={quotaNow} columns="min(35%, 110px) repeat(4, minmax(0, 1fr))" />
+    <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, 110px) repeat(4, minmax(0, 1fr))" />
   {:else}
     <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
   {/if}

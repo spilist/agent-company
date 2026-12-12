@@ -67,6 +67,7 @@ A new or edited message restores the card. A question needing you or a kept draf
 This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
 When Overlord is configured, Tokens opens its [quota bar](../vendor/overlord/web/src/QuotaBar.svelte) on the folded rail and the expanded panel shows it inline.
 Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
+A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses the quota display before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
