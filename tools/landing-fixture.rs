@@ -28,7 +28,34 @@ fn github(dir: &Path, args: &[&str]) {
         panic!("unexpected gh arguments {args:?}");
     };
     let path = url.strip_prefix("repos/spilist/agent-company/").unwrap();
+    let queue = env::var_os("SERIAL_FIXTURE").is_some();
     let key = match (*method, path, rest) {
+        ("GET", query, []) if queue && query.starts_with("pulls?") => {
+            let branch = query
+                .split_once("%3A")
+                .unwrap()
+                .1
+                .split('&')
+                .next()
+                .unwrap();
+            if let Ok(pr) = fs::read_to_string(dir.join(branch)) {
+                print!("[{pr}]");
+            } else {
+                print!("[]");
+            }
+            return;
+        }
+        ("POST", "pulls", ["--input", "-"]) if queue => {
+            io::copy(&mut io::stdin(), &mut append(&dir.join("created"))).unwrap();
+            exit(1);
+        }
+        ("GET", query, []) if queue && query.starts_with("git/commits/") => "commit",
+        ("GET", query, [])
+            if queue
+                && query.starts_with("actions/workflows/verify.yml/runs?event=pull_request&") =>
+        {
+            "ci"
+        }
         ("GET", "pulls/7", []) => {
             if dir.join("sent").exists() {
                 "merged"
@@ -59,7 +86,12 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
         ("GET", "actions/runs/8/jobs?per_page=100", []) => "push",
         ("PUT", "pulls/7/merge", ["--input", "-"]) => {
-            assert!(dir.join("hold").metadata().unwrap().len() > 0);
+            let hold = if queue {
+                "builtin-checkout/.git/ac-landing-pending"
+            } else {
+                "hold"
+            };
+            assert!(dir.join(hold).metadata().unwrap().len() > 0);
             io::copy(&mut io::stdin(), &mut append(&dir.join("sent"))).unwrap();
             exit(1);
         }
@@ -268,6 +300,28 @@ fn main() {
         "unit-status" => println!(
             "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
         ),
+        "git" if args.starts_with(&["remote", "get-url"]) => {
+            println!("https://github.com/spilist/agent-company.git")
+        }
+        "git" => exit(
+            std::process::Command::new("/usr/bin/git")
+                .args(&args)
+                .status()
+                .unwrap()
+                .code()
+                .unwrap(),
+        ),
+        "fake-systemd-run" => exit(
+            std::process::Command::new(args[6])
+                .args(&args[7..])
+                .status()
+                .unwrap()
+                .code()
+                .unwrap(),
+        ),
+        "gh" if env::var_os("SERIAL_FIXTURE").is_some() => {
+            github(Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()), &args)
+        }
         "gh" => github(path.parent().unwrap(), &args),
         "systemctl" => systemctl(path.parent().unwrap(), &args),
         program => build(program, &args),

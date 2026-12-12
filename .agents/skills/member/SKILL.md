@@ -71,7 +71,7 @@ When the task cannot be taken, comment why (show-only) and stop.
 
 ## Finish
 
-1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit, leave a clean branch and follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
+1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. When the starting prompt explicitly names the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff), follow that section instead of pushing, opening a PR or waiting for its external review. Otherwise follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
 2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
    Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
    Run any claim that can be run; what cannot be run is not a pass.

@@ -3,8 +3,8 @@ use crate::workspace::{client, worker};
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
-const REPO: &str = "spilist/agent-company";
-const PENDING: &str = ".git/ac-landing-pending";
+pub(super) const REPO: &str = "spilist/agent-company";
+pub(super) const PENDING: &str = ".git/ac-landing-pending";
 
 fn github() -> GitHub<'static> {
     GitHub {
@@ -41,6 +41,16 @@ fn pull(gh: &GitHub, number: u64, head: &str) -> Result<Value> {
     Ok(pr)
 }
 
+#[derive(Debug)]
+pub(super) struct Blocker(String);
+
+impl std::fmt::Display for Blocker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Blocker {}
+
 struct Receipt {
     evidence: Value,
     legacy: Value,
@@ -69,12 +79,12 @@ fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Receipt> 
     }
     let id = comment["id"].as_u64().ok_or("Missing review identity")?;
     if !review.passed() {
-        return Err(format!(
+        return Err(Blocker(format!(
             "Reviewed head: {head}, Blocker {}, {} answered. See PR #{number} comment {id}. {}",
             review.blockers,
             review.answers.len(),
             review.samples.join("\n")
-        )
+        ))
         .into());
     }
     let digest = crate::storage::digest(comments[review.index].body.as_bytes());
@@ -265,7 +275,7 @@ fn verify(gh: &GitHub, sha: &str, pr: Option<(u64, &str)>, red: &Path) -> Result
     Ok(None)
 }
 
-fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
+pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     let actor = field(view, "actor")?;
     let entry = rows(&view["journal"], "tasks")?
         .iter()
@@ -293,6 +303,7 @@ fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     Ok(report)
 }
 
+#[cfg(test)]
 fn decision(
     view: &Value,
     task: &str,
@@ -300,10 +311,28 @@ fn decision(
     screens: &Value,
     requested: bool,
 ) -> Result<bool> {
+    decision_for(
+        view,
+        task,
+        report,
+        screens,
+        requested,
+        field(report, "commit")?,
+    )
+}
+
+fn decision_for(
+    view: &Value,
+    task: &str,
+    report: &Value,
+    screens: &Value,
+    requested: bool,
+    head: &str,
+) -> Result<bool> {
     let target = json!({"kind":"task","id":task});
     let mut pending = false;
     let mut answer = None;
-    let expected = format!("Install {}", field(report, "commit")?);
+    let expected = format!("Install {head}");
     for q in rows(view, "questions")? {
         let direct = q["thread"] == task;
         let related = direct || rows(q, "affects")?.contains(&target);
@@ -349,7 +378,26 @@ fn attempt(
     task: &str,
     number: u64,
     requested: bool,
-    state: impl Fn() -> Result<Value>,
+    state: impl FnMut() -> Result<Value>,
+) -> Result<Value> {
+    submit(gh, pending, task, number, requested, None, state)
+}
+
+pub(super) struct Integration<'a> {
+    pub work: &'a super::Work,
+    pub head: &'a str,
+    pub base: &'a str,
+    pub tree: &'a str,
+}
+
+pub(super) fn submit(
+    gh: &GitHub,
+    pending: &Path,
+    task: &str,
+    number: u64,
+    requested: bool,
+    integration: Option<&Integration<'_>>,
+    mut state: impl FnMut() -> Result<Value>,
 ) -> Result<Value> {
     let red = pending.with_extension("red");
     if red.try_exists()? {
@@ -362,11 +410,20 @@ fn attempt(
     }
     let first = state()?;
     let original = report(&first, task)?;
-    let head = field(original, "commit")?;
+    let reported = field(original, "commit")?;
+    let head = integration.map_or(reported, |i| i.head);
     let pr = pull(gh, number, head)?;
     let base = field(&pr["base"], "sha")?;
+    if let Some(i) = integration
+        && (i.work.commit != reported || i.work.report != original["id"] || i.base != base)
+    {
+        return Err("Integration no longer matches this report and base".into());
+    }
     let screen = screen_files(gh, number, &pr)?;
     let tested = verify(gh, head, Some((number, base)), &red)?.ok_or("Missing tested merge")?;
+    if integration.is_some_and(|i| i.tree != tested.tree) {
+        return Err("Verify tree differs from the reviewed integration".into());
+    }
     let pair = screens::Pair {
         base,
         head,
@@ -379,7 +436,7 @@ fn attempt(
     let latest = pull(gh, number, head)?;
     let view = state()?;
     let current = report(&view, task)?;
-    let clear = decision(&view, task, current, &screens, requested)?;
+    let clear = decision_for(&view, task, current, &screens, requested, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
     let recorded = rows(current, "evidence")?;
@@ -387,6 +444,9 @@ fn attempt(
         .then(|| receipt(gh, number, head, &latest))
         .transpose()?;
     let reviewed = refreshed.as_ref().is_some_and(|last| {
+        if integration.is_some() {
+            return last.matches(&first_review.evidence);
+        }
         recorded
             .iter()
             .any(|row| first_review.matches(row) && last.matches(row))
@@ -402,7 +462,11 @@ fn attempt(
         return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}",current == original).into());
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
-    let reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});
+    let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});
+    if integration.is_some() {
+        reservation["reported"] = json!(reported);
+        reservation["tree"] = json!(tested.tree);
+    }
     reserve(pending, &reservation)?;
     let outcome = gh.merge_head(number, head);
     let sha = confirmed(gh, &reservation)?;
@@ -445,6 +509,19 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
         .then(|| field(&reservation["screens"], "tree").map(str::to_owned))
         .transpose()?;
     let actual = commit["tree"]["sha"].as_str().map(str::to_owned);
+    if !reservation["reported"].is_null() {
+        let tree = field(reservation, "tree")?;
+        if !oid(tree) || actual.as_deref() != Some(tree) {
+            return Err("Merge tree differs from the verified integration".into());
+        }
+        let mut reviewed = pr.clone();
+        reviewed["base"]["sha"] = reservation["base"].clone();
+        if !receipt(gh, number, field(reservation, "head")?, &reviewed)?
+            .matches(&reservation["review"])
+        {
+            return Err("Integrated review changed after reservation".into());
+        }
+    }
     if !generated::captured_tree(&expected, &actual) {
         return Err("Merge tree differs from the photographed tree. Keep landing held".into());
     }
@@ -472,7 +549,7 @@ pub fn merged() -> Result<Value> {
     check_merged(&github(), Path::new(PENDING))
 }
 
-fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {
+pub(super) fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {
     let red = pending.with_extension("red");
     if red.try_exists()? {
         return Err("Main was red. Human clearance required".into());

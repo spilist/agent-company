@@ -44,8 +44,11 @@ fn executable(path: &Path, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn builtin_provider_flow(mode: u8) {
-    let mut w = Workspace::new();
+#[path = "serial_queue.rs"]
+mod serial_queue;
+
+fn workspace() -> Workspace {
+    let w = Workspace::new();
     w.open();
     let records = [
         json!({"type":"session_meta","payload":{"id":"builtin-source"}}),
@@ -59,6 +62,11 @@ fn builtin_provider_flow(mode: u8) {
     let source = json!({"session":"builtin-source","event":"builtin-event","snapshot":snapshot});
     w.apply("builtin-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
     w.apply("builtin-bind","worker-b",json!({"operation":"bind","commission":"builtin-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    w
+}
+
+fn builtin_provider_flow(mode: u8) {
+    let mut w = workspace();
     if mode == 0 {
         w.apply("foreign-repo", "commander", json!({"operation":"repository","slug":"foreign","remote":"https://github.com/other/repo.git","reason":"Fixture"}));
         w.apply("foreign", "commander", json!({"operation":"open","title":"Foreign","body":"Other repository","requirements":"Other work","session":"worker-a","consumer":"commander","repository":"foreign"}));

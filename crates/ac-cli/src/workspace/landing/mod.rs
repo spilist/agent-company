@@ -1,5 +1,4 @@
-//! Landing decisions use observations from an explicitly configured provider. No production
-//! provider is supplied: the provider must atomically compare base and head during merge.
+//! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod bounded;
 pub mod external;
 pub mod generated;
@@ -10,6 +9,7 @@ pub mod installer;
 pub(super) mod manual;
 pub mod repair;
 pub(super) mod screens;
+pub(super) mod serial;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 A newly relieved main can launch, follow, merge and install a task in `spilist/agent-company` from the primary checkout.
-For repository changes the worker publishes its own pull request.
+By default the worker publishes its own pull request.
 Use one main and one checkout for all merges and installations, including after relief.
-Leave the [automatic provider](../crates/ac-cli/src/workspace/landing/Provider.md) off.
+The [automatic queue](#automatic-queue-handoff) is off by default.
 
 ## Start or resume
 
@@ -69,6 +69,110 @@ For mixed work, deliver private material here and use [worker publication](#work
 A report or assessment can supersede an in-progress proposal.
 After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
 The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
+
+## Automatic queue handoff
+
+Use only with an explicit queue prompt for a public ac change.
+Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
+Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
+Leave the clean branch in the shared repository and report that full commit with a passing gate.
+The supervisor owns the push, PR and external review.
+Skip the manual publication steps, including the worker receipt.
+Include exactly one additional evidence row in the report.
+
+```json
+{"reference":"ac:queue","observation":"routine"}
+```
+
+Use `decision` instead of `routine` for motion, interactions, states or data outside the twelve stills, other visible effects or any reserved judgment.
+Explain how to exercise them and supply the relevant evidence on the task.
+When uncertain use `decision`.
+Never include the row for private work or when publication is forbidden.
+A report without this handoff stays outside the queue, including PRs opened before activation.
+
+### Enable for the first run
+
+Only main enables this after installing a version containing the queue.
+Use one trusted local checkout shared with workers and one writer to main.
+Finish manual landings first and resolve existing holds, reservations and old provider attempts.
+Ensure the service can run Git, authenticated gh, Cargo, Node and the user service manager with its configured PATH.
+Confirm the repository's external reviewer covers ready PRs from `ac-report-*` branches.
+The [provider](../crates/ac-cli/src/workspace/landing/Provider.md) has only been exercised against doubles for GitHub and systemd.
+Run **Start or resume** through the board check in the primary checkout.
+For the standard service file and settings, use this Bash block once.
+
+```sh
+test "$(git branch --show-current)" = main
+test -z "$(git status --porcelain)"
+test ! -e .git/ac-landing-pending
+test ! -e .git/ac-landing-pending.red
+test ! -e "$STORE/landing-install.json"
+test "$AC_SETTINGS" = "$HOME/.config/agent-company/workspace.env"
+if grep -q '^AC_LANDING_' "$AC_SETTINGS"; then exit 1; fi
+printf '%s\n' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
+  AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
+  "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS"
+set -a
+. "$AC_SETTINGS"
+set +a
+systemctl --user restart agent-company-workspace.service
+"$AC" workspace look "$ENDPOINT" "$KEY"
+```
+
+Start one trusted routine worker with the exported settings.
+Check its prompt names the automatic queue handoff.
+New shells must repeat **Start or resume** so the worker launcher sees the same settings.
+Never run manual land or install alongside the queue.
+
+```sh
+journalctl --user -u agent-company-workspace.service -f
+```
+
+Watch the task conversation and the journal for the integrated PR number and head.
+Check that the PR head has current main and the report commit as parents.
+The queue reads the external Ready review on that head and base without running an internal reviewer.
+Check the Verify tree stamp against the integration tree.
+For web inputs, follow **Decision and merge** to fetch the trial and run `worker screens` after inspecting the code.
+Use the integrated PR head as `head` throughout the comparison and question, replacing the manual report lookup.
+The queue waits for those photographs and requires an illustrated decision for changed pixels.
+Identical stills cannot establish how a tap behaves or how a transition looks.
+A `decision` handoff still requires approval even with no pixel changes.
+Include the exercised states and observations in the grounds.
+Main asks the question and the queue rechecks the exact `Install <integrated head>` answer.
+Stop before the manual `worker land` command.
+
+Inspect `.git/ac-landing-pending` for both heads, base, tree, receipt and screen evidence.
+Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
+Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+Inspect installed captures and assess as under **Install the held merge**.
+The queue removes its own holds on confirmation and may start the next report before assessment.
+Only after assessment remove the local worker branch and comparison folder and close any superseded integration PRs.
+
+### Hold or disable
+
+A fresh main before reservation produces a fresh integration and invalidates old review and approval.
+Only a Git conflict or outstanding review blocker uses the existing bounded repair path.
+Main investigates failed checks and missing evidence on the integrated PR.
+For an uncertain PR creation inspect the corresponding `landing-github-pr-create-*` file in the store and the remote branch before any retry.
+On a lost merge reply the queue only reads back the held PR.
+A mismatched merge, older push, red marker or unknown unit cannot release the queue.
+Follow **Installation and recovery** for investigation.
+Preserve the holds across service restarts.
+GitHub can only condition the request on the head, so an outside writer during the request can require manual reconciliation.
+After a confirmed rejection clear the pending file only once no merge is outstanding.
+After confirmed installation and a recorded done result, remove any leftover matching reservation and hold if cleanup was interrupted.
+
+To pause the queue, remove the six settings added above and restart the service.
+An already launched installer runs independently, so wait for its result before making changes to the checkout or switching workflows.
+Keep the same main and resume with the same settings to reconcile held effects.
+For normal shutdown drain the queue before removing the settings.
+
+```sh
+sed -i '/^AC_LANDING_/d' "$AC_SETTINGS"
+unset AC_LANDING_PROVIDER AC_LANDING_GITHUB_REPO AC_LANDING_GITHUB_SLUG \
+  AC_LANDING_GITHUB_CHECKOUT AC_LANDING_MANAGED_INSTALL AC_LANDING_KEY
+systemctl --user restart agent-company-workspace.service
+```
 
 ## Worker publication
 
