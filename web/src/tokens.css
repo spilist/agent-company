@@ -7,6 +7,9 @@
 :root {
   color-scheme: dark;
   --ui-scale: 1;
+  --agent-claude: oklch(0.66 0.06 45);
+  --agent-codex: oklch(0.66 0.06 168);
+  --agent-agy: oklch(0.66 0.06 245);
   --work: oklch(0.7 0.16 250);
   --accent-strong: oklch(0.48 0.14 250);
   --termbg: oklch(0.155 0.008 250);
@@ -157,7 +160,7 @@
   --space-safe: max(var(--g1), var(--sb));
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
-  --width-tokens: min(320px, 100% - var(--rail) - var(--sr));
+  --width-tokens: min(320px, 100vw - var(--width-rail) - var(--sl) - var(--sr));
   --width-sidebar: 340px;
   --width-rail: 46px;
   --width-collapsed: 52px;

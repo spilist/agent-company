@@ -1,7 +1,8 @@
 <script lang="ts">
   import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
-  import { parseQuotas, quotaRows, resetIn, type Quotas } from '../../vendor/overlord/web/src/quotas';
+  import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
+  import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { addressOf, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
@@ -62,24 +63,24 @@
     void poll();
     return () => { stopped = true; if (timer) clearTimeout(timer); };
   });
-  const quotaLine = $derived.by(() => {
-    if (!data.overlord) return '';
-    if (!quotas) return quotaError ? 'Tokens: not connected' : 'Tokens: …';
-    const now = Date.now();
-    const rows = quotaRows([quotas], now).filter(r => r.account);
-    if (!rows.length) return 'Tokens: not connected';
-    const line = rows.map(r => {
-      const a = r.account!;
-      const win = a.windows.filter(w => w.resetsAt === null || w.resetsAt * 1000 > now).sort((x, y) => x.remaining - y.remaining)[0];
-      if (!win) return `${r.label}: ${a.error || 'unavailable'}`;
-      const stale = a.error !== '' || now - a.updatedAt > 25 * 60 * 1000;
-      const seg = `${r.label} ${win.label} ${Math.floor(win.remaining)}% left · resets in ${resetIn(win.resetsAt, now)}`;
-      return stale ? `${seg} · stale` : seg;
-    }).join(' · ');
-    return quotaError && quotas ? `${line} · stale` : line;
+  let quotaNow = $state(Date.now());
+  $effect(() => {
+    if (!data.overlord || !quotas) return;
+    quotaNow = Date.now();
+    const clock = setInterval(() => { quotaNow = Date.now(); }, 30_000);
+    return () => clearInterval(clock);
   });
   $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
 </script>
+
+{#snippet tokens()}
+  {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
+    {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
+    <QuotaBar snapshots={[quotas]} now={quotaNow} columns="min(35%, 110px) repeat(4, minmax(0, 1fr))" />
+  {:else}
+    <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
+  {/if}
+{/snippet}
 
 {#snippet row(board: Whiteboard)}
   <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span></a></div>
@@ -92,7 +93,7 @@
   {#if expanded}
     <div class="panel">
     {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
-    {#if quotaLine}<p class="tokens" role="status">{quotaLine}</p>{/if}
+    {#if data.overlord}<div class="tokens" role="status">{@render tokens()}</div>{/if}
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>
@@ -112,9 +113,9 @@
     </div>
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
-    {#if !expanded && quotaLine}
+    {#if !expanded && data.overlord}
       <button popovertarget="token-usage"><span class="glyph" aria-hidden="true">%</span><span class="tab-label">Tokens</span></button>
-      <p class="tokens" id="token-usage" popover="auto" role="status">{quotaLine}</p>
+      <div class="tokens" id="token-usage" popover="auto" role="status">{@render tokens()}</div>
     {/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
@@ -131,7 +132,12 @@
   .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }
   .find { padding: var(--g3) var(--g4) var(--g1); }
-  .tokens { max-height: 25%; overflow: auto; margin: 0; padding: var(--g2) var(--g4); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
+  .tokens { max-height: 25%; overflow: auto; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
+  .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
+  .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }
+  .tokens :global(.label), .tokens :global(.window) { padding-right: 0; }
+  .tokens :global(.window:has([aria-label="0% remaining"])) { color: var(--err); opacity: 1; font-weight: 700; }
   .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 var(--g4); }
   h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   .board, .last { display: grid; gap: var(--g0) var(--g3); align-items: baseline; padding: var(--g2) var(--g4); min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
