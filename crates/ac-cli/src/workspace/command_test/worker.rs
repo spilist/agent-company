@@ -362,13 +362,17 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
 
     std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
     stands(vec![agent("idle", json!({}))], "left_work");
-    stand.set(vec![shell(&home, json!({}))]);
-    stand.then(vec![]);
-    assert_eq!(
-        pass(&w),
-        Value::Null,
-        "a pane that changed before the close is not closed"
-    );
+    // Only this pass may consume the two observations. The server also
+    // polls the normal stand for delivery while the worker is starting up.
+    let (listener, base, changing) = Overlord::unreachable(vec![shell(&home, json!({}))]);
+    changing.then(vec![]);
+    Overlord::run(listener, changing.clone());
+    let key = w.credential(STARTER);
+    let mut close = worker(&w, "", &["pass", w.store.to_str().unwrap(), &w.endpoint, key.to_str().unwrap(), "w5"]);
+    close.env("AC_OVERLORD", base);
+    refused(close, "The pane changed");
+    assert_eq!(changing.0.lock().unwrap().observations, 2);
+    assert!(changing.posts(200).is_empty());
     assert_eq!(typed().len(), 2);
     stands(vec![shell(&home, json!({}))], "ended");
     let close = [

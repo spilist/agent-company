@@ -102,3 +102,17 @@ The earlier unrelated draft and cursor movement tests missed this collision.
 The daemon rechecks the screen on guarded input, so the consumer exercises the same rule as session observation.
 OpenCode, Pi and agy lack this composer signal and remain outside this check.
 The review concerns the deployment fork. Upstream has no equivalent guarded input path.
+
+## Worker lifecycle fixture
+
+The isolated worker lifecycle test twice returned `left_work` where it expected a pane change before close.
+The intended sequence is a matching shell at first read, no pane at recheck and no close request.
+The server and worker pass shared one scripted session feed.
+In a diagnostic run, three seconds without starting the pass advanced its read counter from 37 to 43 and consumed the transition.
+The [stand-in](../../../crates/ac-cli/src/workspace/command_test/delivery.rs) at line 108 advances on any watcher request.
+The delivery poller therefore let the pass see an absent pane on its first read.
+Ordinary stable fixtures tolerate repeated reads.
+Only the [worker close test](../../../crates/ac-cli/src/workspace/command_test/worker.rs) at line 365 scripts a one-read transition.
+The previous null check also accepted an unrelated error.
+The repaired fixture gives this pass an exclusive listener and checks for two observations, the specific changed-pane refusal and zero successful input requests.
+This changes no product behavior.
