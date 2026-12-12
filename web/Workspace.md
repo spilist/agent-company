@@ -140,7 +140,9 @@ The company panel shows current main ownership and authority; agents administer 
 
 The [workspace shell](src/routes/+page.svelte) stays in document flow and the document stays still.
 The notice takes its own row above the frame.
-The frame fills the remaining height and anchors the rail, board keyboard, menu, file viewer and conversation.
+The frame anchors the rail, board composer, menu, file viewer and conversation.
+On phones the shell gives the on-page keyboard one full-width row below the frame.
+The frame fills the space above that row and takes it back when the keyboard closes.
 
 | While using | What scrolls | What stays in place |
 | --- | --- | --- |
@@ -156,7 +158,10 @@ Only the visible view is pressed in the rail.
 Tapping Links from the menu reveals Links in one tap, even if it was already underneath.
 An attachment or saved text alone cannot summon the system keyboard when the menu closes.
 Long drafts, written messages and attachment lists have their own bounded space inside the composer.
-With the Message keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
+With the Message keyboard open, the pane reserves one eighth of the fitted app height for the reader up to 120 px.
+On shorter phones the quota table scrolls and thumbnails sit beside the draft.
+With Tokens open on a short portrait screen the title yields space to the active editor.
+At heights up to 500 px the title and tabs return on keyboard dismissal and the reader has a 30 px minimum.
 The written list shares composer space while typing a new message.
 Editing a written item with the keyboard open gives that list a bounded row above the keys.
 A swipe in the reader stops at its ends.
@@ -164,10 +169,11 @@ A swipe in the reader stops at its ends.
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
 Standalone mode uses the full CSS height at rest, including when the on-page keyboard is open.
 The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
-Changing fields commits pending composition before handing off the keys.
-The board and Message composers keep the keys at their bottom edge, above the safe inset.
-The stage reserves the height of its fixed board composer so the last post-it can scroll clear of it.
-Answers, redo requests, report replies and message edits send their keys to a separate row below the reader, or below the frame for a board edit.
+Changing fields or crossing the 900 px breakpoint commits pending composition before handing off the keys.
+Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, redo requests, report replies and edits.
+The key rows use Overlord’s side insets and the shell takes the bottom safe inset once.
+The stage and rail reserve only the height of the fixed board composer above the keys so the last post-it and rail controls stay reachable.
+At desktop widths the ordinary composers keep their own keys and a field in scrolling content uses the bottom of its pane or shell.
 The field stays in context and scrolls into view once when the keyboard opens.
 Use Hide keyboard beside an answer or edit to return to the conversation without submitting.
 Recovery actions stay available when the ordinary Message controls are hidden.

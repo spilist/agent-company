@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
+import { standalone, started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
@@ -10,7 +11,7 @@ async function keyboardContext(browser: Browser, scheme: 'light' | 'dark') {
   const f = await started(page);
   await open(page, 'Alpha plan');
   await message(page).tap();
-  const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+  const kbd = page.getByRole('group', { name: 'Virtual keyboard' });
   await expect(kbd).toBeVisible();
   return { context, page, f, kbd };
 }
@@ -158,7 +159,7 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
   try {
     const form = await f.fresh(page);
     await form.getByRole('textbox', { name: 'New post-it', exact: true }).tap();
-    await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
     const board = await page.evaluate(() => {
       const form = document.querySelector('[data-board] form.composer') as HTMLElement;
       const r = form.getBoundingClientRect();
@@ -166,7 +167,7 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
     });
     expect(board.bottom, 'the board composer ends at the visible bottom').toBeLessThanOrEqual(844);
     expect(board.top, 'the board composer does not cover the board head').toBeGreaterThan(0);
-    const key = form.locator('.vkb-letters button').first();
+    const key = page.locator('.vkb-letters button').first();
     const touch = await key.evaluate(el => el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })));
     expect(touch).toBe(false);
     const note = form.getByRole('textbox', { name: 'New post-it', exact: true });
@@ -174,9 +175,9 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
     await note.selectText();
     expect(await note.evaluate(el => (el as HTMLTextAreaElement).selectionEnd)).toBe(13);
     await form.getByRole('button', { name: 'Send', exact: true }).tap();
-    await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
     await message(page).tap();
-    await pane(page).locator('.vkb-letters .vkb-key').first().tap();
+    await page.locator('.vkb-letters .vkb-key').first().tap();
     await expect(message(page)).not.toHaveValue('');
   } finally { await context.close(); await f.close(); }
 });
@@ -214,7 +215,7 @@ test.describe('phone workspace', () => {
       await page.locator('.stage').evaluate(el => el.scrollBy(0, 180));
       expect(await page.locator('.stage').evaluate(el => el.scrollTop)).toBeGreaterThan(100);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      await expect(board.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       await shot(page, info, browserName + '-board-focused');
       await page.locator('.stage').evaluate(el => el.scrollTop = el.scrollHeight);
       const last = page.getByRole('button', { name: 'Open conversation: More work 7', exact: true });
@@ -267,4 +268,153 @@ test('a mouse can still discover the shortcuts', async ({ page }) => {
       await expect(button.getByRole('tooltip')).toContainText('Enter');
     }
   } finally { await f.close(); }
+});
+
+// Check both edges without Playwright scrolling the target into view for us.
+async function reachable(target: Locator) {
+  await expect(target).toBeInViewport({ ratio: 1 });
+  expect(await target.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [r.top + 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  })).toBe(true);
+}
+
+async function panel(page: Page, field: Locator) {
+  await expect(field).toBeFocused();
+  await reachable(field);
+  const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+  await expect(keys).toHaveCount(1);
+  const bounds = await keys.evaluate(el => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const dock = rect('.shell > .keyboard');
+    const rows = ['.vkb-mid', '.vkb-letters', '.vkb-bottom'].map(rect);
+    return {
+      edges: [dock.left, dock.right, dock.bottom],
+      space: [rect('.frame').bottom, rect('.toolbar').bottom].every(y => y <= dock.top),
+      // Overlord leaves three pixels on each side. A wide wrapper with narrow keys fails.
+      widths: rows.map(r => [r.left, r.right]),
+      bottom: rows[2].bottom,
+      hits: rows.every(r => [4, innerWidth - 4].every(x => el.contains(document.elementFromPoint(x, r.top + r.height / 2)))),
+    };
+  });
+  expect(bounds).toEqual({
+    edges: [0, 390, 844], space: true, widths: [[3, 387], [3, 387], [3, 387]], bottom: 802, hits: true,
+  });
+}
+
+test.describe('standalone keyboard', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const theme of ['light', 'dark'] as const) test(`one phone panel for every editor in ${theme} app mode`, async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, theme);
+      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+      const close = async (button: Locator) => {
+        await button.tap();
+        await expect(page.locator('.vkb')).toHaveCount(0);
+        await expect.poll(() => page.locator('.frame').evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      };
+      async function capture(name: string, field: Locator) {
+        await field.tap();
+        if (name === 'opinion' || name === 'request') {
+          await tokens.tap();
+          await expect(page.locator('.token-row .quota').last()).toBeInViewport({ ratio: 1 });
+        }
+        await panel(page, field);
+        await shot(page, info, theme + '-' + name);
+      }
+
+      const request = page.getByRole('textbox', { name: 'New request', exact: true });
+      await capture('request', request);
+      await tokens.tap();
+      await close(page.locator('.keyboard-toggle[aria-pressed=true]'));
+
+      await page.locator('.decision .grounds').first().tap();
+      const opinion = pane(page).getByLabel('Your answer', { exact: true });
+      await capture('opinion', opinion);
+      await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+      await expect(opinion).toHaveValue('ㅎ');
+      const actions = pane(page).locator('.question .actions button');
+      await expect(actions).toHaveCount(3);
+      for (const action of await actions.all()) await reachable(action);
+      expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
+      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
+      await tokens.tap();
+      await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
+      await expect(opinion).toHaveValue('ㅎ');
+
+      await capture('conversation', message(page));
+      await message(page).fill('Check the board before the next review.');
+      await pane(page).locator('.write').tap();
+      await kept(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+      const edit = kept(page).getByLabel('Edit written message', { exact: true });
+      await capture('edit', edit);
+      await reachable(kept(page).getByRole('button', { name: 'Save', exact: true }));
+      await close(kept(page).getByRole('button', { name: 'Save', exact: true }));
+
+      const board = await f.fresh(page);
+      const field = board.getByRole('textbox', { name: 'New post-it' });
+      await capture('board', field);
+      await page.locator('.vkb-letters button').first().tap();
+      await expect(field).not.toHaveValue('');
+      await close(board.locator('.keyboard-toggle'));
+      await expect(field).not.toHaveValue('');
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+
+  test('a pending syllable survives moving the keyboard between phone and desktop', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, 'light');
+      await page.locator('.decision .grounds').first().tap();
+      const field = message(page);
+      await field.tap();
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+      await keys.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await expect(pane(page).locator('.vkb')).toBeVisible();
+      await expect(field).toHaveValue('하');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator('.shell > .keyboard')).toBeVisible();
+      await panel(page, field);
+      await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+      await expect(field).toHaveValue('하ㄴ');
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+
+  test('a shorter phone keeps the decision and draft controls in reach with Tokens open', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, 'light');
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.locator('.decision .grounds').first().tap();
+      const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await answer.tap();
+      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+      await tokens.tap();
+      await reachable(answer);
+      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
+      await tokens.tap();
+      await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+      const field = message(page);
+      await field.fill('Earlier line\n'.repeat(14));
+      await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
+      const image = pane(page).locator('.thumb img');
+      await expect(image).toBeVisible();
+      await field.tap();
+      await tokens.tap();
+      await shot(page, info, 'short-draft');
+      await reachable(field);
+      await reachable(send(page));
+      await expect(image).toBeInViewport({ ratio: 1 });
+      expect(await pane(page).locator('.pane-body').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(83);
+      await tokens.tap();
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await reachable(field);
+      await reachable(send(page));
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
 });

@@ -150,7 +150,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await touch.setViewportSize({ width: 390, height: 664 });
     await pane.getByLabel('Your answer', { exact: true }).tap();
-    const keyboard = pane.getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = touch.getByRole('group', { name: 'Virtual keyboard' });
     expect(await keyboard.evaluate(el => el.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();

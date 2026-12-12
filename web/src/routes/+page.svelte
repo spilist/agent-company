@@ -29,7 +29,7 @@
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
-  const dock = setContext(KeyboardDock, new KeyboardDock());
+  const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   let token = $state('');
   let connected = $state(false);
@@ -57,7 +57,7 @@
   $effect(() => { updateFavicon(waiting > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
-  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => wide = query.matches; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
+  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) dock.current?.flush(); wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false);
   let menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
@@ -405,9 +405,9 @@
   {#if data}
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
-    <div hidden={needsLogin} class="frame" class:collapsed class:quotas={!!data.overlord} class:withTokens={inlineTokens && tokensOpen}>
+    <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:quotas={!!data.overlord} class:withTokens={inlineTokens && tokensOpen}>
     {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
       {#if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
       {:else}
@@ -437,7 +437,7 @@
     {/if}
     {/key}
   {/if}
-  {#if !dock.pane && !covered && !needsLogin && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
+  {#if !needsLogin && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
@@ -451,8 +451,16 @@
   .workspace > button { min-height: var(--tap); }
   .frame.withTokens { grid-template-rows: min-content minmax(0, 1fr); }
   @media (max-width: 899px) {
+    .shell > .keyboard { padding: 0 0 var(--space-dock); }
+    .frame:has(+ .keyboard) :global(.toolbar) { padding-bottom: var(--g1); }
+    .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }
+    .shell > .keyboard :global(.vkb) { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
+    .frame :global(.side:not(.menu)) { height: calc(100% - var(--board-dock)); }
     .frame .reading { grid-area: 1 / 2 / -1 / -1; }
     .frame.quotas :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
+  }
+  @media (max-width: 650px) and (max-height: 740px) {
+    .frame:has(+ .keyboard) :global(.token-row .tokens) { max-height: var(--tap); }
   }
   @media (min-width: 651px) and (max-width: 899px) {
     .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }

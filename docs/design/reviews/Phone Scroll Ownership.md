@@ -180,3 +180,34 @@ The [first-screen test](../../../web/tests/phone-find.spec.ts) now checks the re
 The added status row exposed a separate rounding issue in both engines.
 The Links heading began at 46.516 px against a 47 px scrollport edge.
 Using its existing 4 px margin as scroll margin in `Links.svelte` moved the heading to 50.516 px and preserved the full intersection check.
+
+## Width of the phone keyboard
+
+At 4aab5197 the [dock](../../../web/src/keyboard.svelte.ts) already handed composition to one editor at a time.
+The board and Message composers drew their own keys at `Composer.svelte:83,335`, while edits and opinions could put keys inside the pane at `ThreadPane.svelte:128`.
+When quotas were available, `routes/+page.svelte:450–455` put that pane in the grid column beside the rail.
+The form and pane padding further reduced the width.
+The bottom check at `phone-layout.spec.ts:224–229` tested the last row’s vertical position only.
+At `phone-find.spec.ts:279–288` the decision check stopped at Send answer.
+It missed the next control and the additional quota line that reduced the space above the keys.
+
+In Chromium and Mac WebKit with a 390×844 standalone viewport and simulated 47 and 34 px insets, the last row ended at 802 px for every editor.
+The letter rows measured 360 px on New request and New post-it, but only 314 px on Message, a written edit and an opinion.
+With an extra weekly quota line, the answer actions wrapped into 98 px and Redo ended near 593 px in a reader ending at 573 px.
+With the ordinary table Redo just fit.
+The Linux launcher used its private home and guarded path.
+WebKit used a temporary home with the pinned Node and system tools against disposable stores.
+
+The [phone panel checks](../../../web/tests/phone-keyboard.spec.ts) now require the frame and rail to end above the shared shell row.
+They measure the number, letter and bottom rows and hit both edges independently of the wrapper.
+All five editors have 384 px rows with Overlord’s 3 px gutters.
+The narrower attachment control preserves its accessible label and lets the three actions fit on one line.
+The probe checks the entire Redo button before any automatic scrolling.
+Dismissal restores the frame to 844 px.
+
+Design review identified two other dependencies on the old placement.
+Checking for nested keys no longer protects the Message reader, and the presence of a key snippet no longer distinguishes a scrolling editor from a fixed board form.
+The active composer now reserves reading space and only a fixed board composer contributes its measured height above the keys.
+Switching the keyboard between phone and desktop commits pending composition before moving the keys.
+The isolated catalogue keeps local rendering.
+An OS keyboard raised by Find still uses the separate viewport fit.
