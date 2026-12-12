@@ -80,7 +80,7 @@
     if (keyboardOpen) { finishInput(); dock.release(finishInput); editor.blur(); }
     else {
       rememberCursor();
-      dock.show({ editor, flush: finishInput, keys: report ? keys : undefined });
+      dock.show({ editor, flush: finishInput, keys, composer: !report });
       if (report) void tick().then(() => editor?.scrollIntoView({ block: 'center' }));
     }
   }
@@ -332,7 +332,7 @@
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-  {#if keyboardOpen && (!report || dock.local)}{@render keys()}{/if}
+  {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
 </form>
 {#snippet keys()}
     <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
@@ -349,8 +349,8 @@
   @media (max-width: 899px) {
     .thread-composer:has(.kept-list :global(.keyboard-open)) .kept-list { position: static; max-height: min(240px, calc(var(--app-height, 100dvh) * .32)); }
     .thread-composer:has(.kept-list :global(.keyboard-open)) > :is(.text, .row, .thumbs) { display: none; }
-    .thread-composer:has(:global(.vkb)) > .thumbs { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
-    .thread-composer .kept-list.editing, .thread-composer:has(:global(.vkb)) .kept-list { position: static; min-height: var(--tap); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); }
+    .thread-composer.keyboard-open > .thumbs { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
+    .thread-composer .kept-list.editing, .thread-composer.keyboard-open .kept-list { position: static; min-height: var(--tap); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); }
   }
   .thread-composer .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
@@ -359,6 +359,15 @@
   .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--app-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: var(--g4); }
   .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 var(--g2); font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: var(--g0) var(--g5); font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; }
   input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  @media (max-height: 740px) and (max-width: 899px) {
+    .composer.keyboard-open:has(> .thumbs) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)); }
+    .composer.keyboard-open > :not(.text, .thumbs) { grid-column: 1 / -1; }
+  }
+  @media (max-height: 500px) and (min-width: 651px) and (max-width: 899px) {
+    .composer.keyboard-open { grid-template-columns: minmax(0, 1fr) auto; }
+    .composer.keyboard-open:has(> .thumbs) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)) auto; }
+    .composer.keyboard-open > .row { grid-column: -2; }
+  }
   @media (max-height: 500px) and (pointer: coarse) {
     .board-keyboard :global(.vkb) { --kh: 44px; --kf: 16px; --khint: 9px; }
   }

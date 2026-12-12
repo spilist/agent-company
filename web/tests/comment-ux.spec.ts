@@ -285,7 +285,7 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await own.getByRole('button', { name: 'Edit', exact: true }).tap();
     const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
     await editor.fill(''); await editor.tap();
-    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await own.getByRole('button', { name: 'Save edit', exact: true }).tap();
