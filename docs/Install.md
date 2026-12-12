@@ -35,14 +35,14 @@ Run on `NEW`.
 
 ```sh
 tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Peer[] | {HostName, Online}]}'
-git --version; tmux -V; node --version; jq --version; cargo --version
+git --version; tmux -V; make --version; node --version; jq --version; cargo --version
 gh auth status
 git config --get user.name; git config --get user.email
 ```
 
 - Tailscale must show `NEW` and `MAIN` and a MagicDNS suffix; HTTPS certificates must be enabled for the tailnet.
 - tmux must be 3.2 or newer; Ubuntu 22.04's 3.2a is enough.
-- `gh auth status` must show a login that can read `corca-ai/overlord` and `spilist/agent-company`, which are private.
+- `gh auth status` must show a login that can read the private `spilist/agent-company` repository.
 - Install what is missing with the system's package manager and [rustup](https://rustup.rs); change nothing that is already there.
 - A task that commits needs a Git name and email configured on `NEW`.
 - Allow about 6 GB for the two builds.
@@ -55,14 +55,17 @@ Overlord is how ac finds and types into the coding CLI in a tmux window; it runs
 
 ```sh
 mkdir -p ~/src && cd ~/src
-git clone https://github.com/corca-ai/overlord.git
-cd overlord
-npm ci --ignore-scripts --no-audit --no-fund && npm run build && cargo build --release
-OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN scripts/install.sh --no-statusline
+git clone https://github.com/spilist/agent-company.git
+cd agent-company
+make overlord-build
+OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN vendor/overlord/scripts/install.sh --no-statusline
 ```
 
 `COMMANDER_LOGIN` is the commander's Tailscale login, the one `tailscale status` prints beside `NEW`.
-The build took 2 minutes 14 seconds on two cores.
+Use the Node version in `.node-version`.
+The build embeds the dashboard and compiles the daemon from this checkout.
+Run the service installer only for a new service.
+For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
 `--no-statusline` leaves the coding CLI's settings alone.
 The script installs `~/.local/bin/overlord` and the user service `dev.overlord.daemon`, which listens on `127.0.0.1:7378`, and then runs `tailscale serve --https=7377`.
 If that last step prints `serve config denied`, take the Tailscale serve row of the table above; nothing else is left to run.
@@ -102,9 +105,7 @@ curl -s -H 'X-Overlord: ac' http://127.0.0.1:7378/api/peers
 ## Build ac
 
 ```sh
-cd ~/src
-git clone https://github.com/spilist/agent-company.git
-cd agent-company
+cd ~/src/agent-company
 cargo install --locked --path crates/ac-cli
 ac --help
 ```
@@ -131,7 +132,7 @@ ac slot list
 
 The seat loop discovers installed CLIs and their logged-in accounts on `NEW`.
 [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also requires an enabled Overlord observer and a matching positive usage reading.
-Use an [Overlord build with native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
+Verify the [native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
 To list recognized CLI names without starting workers, run this in the workspace service environment.
 
 ```sh

@@ -49,7 +49,7 @@ Availability of a specific model within a subscription remains the CLI's decisio
 | opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` by default on automatic starts |
 | agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
 
-When Pi and OpenCode use separate Go logins, install an Overlord daemon with [multi-account collection](https://github.com/corca-ai/overlord/pull/35).
+The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
@@ -152,7 +152,7 @@ The offered list, capacity, the check and its occurrence, the transcript import 
 
 ## Native observation
 
-Install the [compatible daemon](<../../../../../docs/design/reviews/Native Worker Observations.md>) before upgrading ac.
+Install the [daemon built by this checkout](<../../../../../docs/design/reviews/Native Worker Observations.md>) before upgrading ac.
 The built-in Muse, Muse quota and OpenCode adapters supersede older extension files at startup and reload.
 The existing enabled flags still apply.
 No per-CLI observer installation or Python runtime is needed.

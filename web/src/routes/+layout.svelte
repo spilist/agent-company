@@ -1,5 +1,13 @@
 <script lang="ts">
   import '../tokens.css';
+  import { onMount } from 'svelte';
+  onMount(() => {
+    const device = matchMedia('(prefers-color-scheme: light)');
+    const sync = () => document.documentElement.toggleAttribute('data-system-light', device.matches);
+    sync();
+    device.addEventListener('change', sync);
+    return () => device.removeEventListener('change', sync);
+  });
   let { children } = $props();
 </script>
 {@render children()}

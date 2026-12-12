@@ -162,6 +162,7 @@ jobs:
       - uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
+          node: 'true'
       - name: Install the pinned tools
         run: make .tools/bin/elan-init
       - name: Install the Lean toolchain

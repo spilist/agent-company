@@ -1,3 +1,4 @@
+@import '../../vendor/overlord/web/src/theme.css' layer(overlord);
 /* The design tokens of overlord, so that this page and overlord's read as one product, in a dark and a light mode.
    Source: github.com/corca-ai/overlord, the same ladder of cool-slate greys (hue 250); the light mode inverts it.
    Colour carries three meanings only: --need (a person must look), --err (something is wrong) and --accent-bg (the main action).
@@ -30,7 +31,7 @@
   --sel: oklch(0.24 0.025 250);
   --on: oklch(0.32 0.06 250);
   --page: oklch(0.13 0.008 250);
-  --shade: 0 4px 14px oklch(0 0 0 / 0.6);
+  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.6);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
@@ -56,7 +57,7 @@
     --sel: oklch(0.93 0.02 250);
     --on: oklch(0.89 0.03 250);
     --page: oklch(0.94 0.005 250);
-    --shade: 0 4px 14px oklch(0 0 0 / 0.18);
+    --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
   }
 }
 :root[data-theme='dark'] {
@@ -82,7 +83,7 @@
   --sel: oklch(0.24 0.025 250);
   --on: oklch(0.32 0.06 250);
   --page: oklch(0.13 0.008 250);
-  --shade: 0 4px 14px oklch(0 0 0 / 0.6);
+  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.6);
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -107,7 +108,7 @@
   --sel: oklch(0.93 0.02 250);
   --on: oklch(0.89 0.03 250);
   --page: oklch(0.94 0.005 250);
-  --shade: 0 4px 14px oklch(0 0 0 / 0.18);
+  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
 }
 :root {
   --st: env(safe-area-inset-top, 0px);

@@ -12,9 +12,8 @@ forward deliberately; a generally useful fix can be offered upstream separately.
 
 The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
 Overlord alone decides whether input is clear.
-The Go quota collector in this copy also carries [upstream PR 35](https://github.com/corca-ai/overlord/pull/35) at `9bc3772`.
-The native observers and Muse quota collector follow [upstream PR 36](https://github.com/corca-ai/overlord/pull/36) at `65fd8e3`, plus Muse input checks in the deployment fork.
-The ac build does not install the Overlord daemon.
+This repository carries the deployed `install-vkb` changes through `93c6f7664e7409620413755fdba4f762fbb90362`, native Muse and OpenCode observers, Muse quota collection and separate Go accounts.
+From the repository root, `make install-overlord PREFIX="$PWD/target/staged"` builds and installs the daemon without fetching another repository or changing the user service.
 See the [deployment and qualification record](<../../docs/design/reviews/Native Worker Observations.md>).
 The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.
 

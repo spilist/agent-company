@@ -81,10 +81,10 @@ fn subprocess_output_is_collected_and_a_hung_child_is_killed() {
     );
     // The child exits at once but leaves a descendant holding its stdout.
     let started = Instant::now();
-    let out = output_within(&mut sh("echo ready; sleep 30 & exit 0"), Duration::from_secs(10)).unwrap();
+    let out = output_within(&mut sh("echo ready; sleep 3 & exit 0"), Duration::from_secs(10)).unwrap();
     assert_eq!(out.stdout, b"ready\n");
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_millis(2500),
         "an inherited pipe is not awaited"
     );
 }

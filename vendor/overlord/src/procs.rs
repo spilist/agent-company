@@ -207,10 +207,11 @@ mod tests {
     }
     #[test]
     fn argv_survives_arguments_larger_than_the_usual_buffer() {
-        // The shell stays alive (two commands), so its argv is the one inspected.
+        // Keep the shell waiting on its own input pipe without leaving a child behind.
         let long = "x".repeat(100_000);
         let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 5; :", "overlord-test", &long])
+            .args(["-c", "read hold", "overlord-test", &long])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         // Linux can still show the spawning process's command line for an instant after spawn.
@@ -224,7 +225,7 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let args = args.expect("argv of a live child");
-        assert_eq!(&args[1..4], &v(&["-c", "sleep 5; :", "overlord-test"])[..]);
+        assert_eq!(&args[1..4], &v(&["-c", "read hold", "overlord-test"])[..]);
         assert_eq!(args[4].len(), long.len());
     }
 }

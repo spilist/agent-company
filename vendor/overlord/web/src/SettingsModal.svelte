@@ -26,11 +26,12 @@
     hosts?: readonly HostEntry[];
     desktop?: boolean;
     showPush?: boolean;
+    showTheme?: boolean;
     onchange: (next: AppSettings) => void;
     onclose: () => void;
     children?: Snippet;
   }
-  let { settings, syncNote, hosts = [], desktop = false, showPush = true, onchange, onclose, children }: Props = $props();
+  let { settings, syncNote, hosts = [], desktop = false, showPush = true, showTheme = true, onchange, onclose, children }: Props = $props();
 
   type SectionId = 'general' | 'voice' | 'extensions';
   const SECTIONS: readonly { id: SectionId; label: string }[] = [
@@ -299,17 +300,19 @@
             </button>
           </div>
 
-          <div class="setting-row">
-            <div class="setting-info">
-              <span class="setting-title">Appearance</span>
-              <span class="setting-sub">System follows this device</span>
+          {#if showTheme}
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-title">Appearance</span>
+                <span class="setting-sub">System follows this device</span>
+              </div>
+              <div class="theme-seg" role="group" aria-label="Appearance">
+                {#each THEME_MODES as mode (mode)}
+                  <button type="button" class:active={settings.theme === mode} aria-pressed={settings.theme === mode} onclick={() => { setTheme(mode); }}>{THEME_LABEL[mode]}</button>
+                {/each}
+              </div>
             </div>
-            <div class="theme-seg" role="group" aria-label="Appearance">
-              {#each THEME_MODES as mode (mode)}
-                <button type="button" class:active={settings.theme === mode} aria-pressed={settings.theme === mode} onclick={() => { setTheme(mode); }}>{THEME_LABEL[mode]}</button>
-              {/each}
-            </div>
-          </div>
+          {/if}
 
           {#if !editingDesktop}
             <div class="setting-row">

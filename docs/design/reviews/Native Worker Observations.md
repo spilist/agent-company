@@ -1,42 +1,147 @@
 One Overlord daemon observes the five [worker CLIs](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) without installing an observer per CLI.
 The seat loop still requires a matching, current balance.
-[Overlord 35](https://github.com/corca-ai/overlord/pull/35) separates Go profiles.
-[Overlord 36](https://github.com/corca-ai/overlord/pull/36) adds native Muse and OpenCode observations and Muse quota collection.
+[This checkout](../../../vendor/overlord/AC-INTEGRATION.md) supplies the complete daemon, including independent Go profiles.
+Upstream changes and releases have no role in the installation.
 
 ## Installed source and upgrade
 
-The running executable, the service executable and the retained release build all had SHA-256 `6611e7c24071c6d5bd2993258f10066816bbb8d54e21e715aecf499e5ac85852`.
+On 2026-12-12 the executable behind the user unit `dev.overlord.daemon.service`, its installed file and the retained release all had SHA-256 `6611e7c24071c6d5bd2993258f10066816bbb8d54e21e715aecf499e5ac85852`.
 The retained checkout was clean on `install-vkb` at `93c6f7664e7409620413755fdba4f762fbb90362`.
-This identifies the artifact independently of the current upstream branch or the vendored base.
-The service deploys a separate executable and ac's upgrade never replaces it.
-Record the release revision and binary digest together at deployment and check the running executable again after restart.
+A binary match identifies the artifact, while the retained source is inferred from its build directory.
+Checking the other checkout's current branch or searching the executable for a board string alone missed this distinction.
 
-For the installation owner, the following sequence preserves the deployment branch's board, keyboard and guarded input changes.
-Use a clean build checkout of the retained revision and set `AC_TREE` to the ac checkout with this change.
-The patch includes the native observers and the fork's draft checks.
-Apply the Go change once first.
-The upstream observer PR does not contain the fork's input box.
+The original subtree at `d8f061b7` lacked changes in 90 paths from that deployment.
+Comparing `git diff -U0` with just file headers and added and removed lines (`grep -E '^(diff |[+-])'`) gave the same SHA-256 `401ccf9c0a7c7f4731e878c40309d6d22488f3f0f3823aa4ff9dc3911a08c847` for the deployed delta and the import from `0fa2b741:vendor/overlord` to `1bca6f6a:vendor/overlord`.
+The same comparison on the native adapter changes from `e15b38e7` to `e9ea46ce` matched the integration from `1bca6f6a` to `c9ec7b81`.
+The shared App import keeps both board routing and ac push enrollment.
+The resulting tree retains the deployment's recent links, file navigation and preview, board return and fonts, light and dark modes, design atlas, terminal contrast and keyboard feedback.
+It also retains the ac pane tree, keyboard preview, guarded input and external push routes.
+The board loads the shared palette below its own tokens and keeps its local appearance control.
+No missing deployed feature was identified.
+Repeat the comparison for any different baseline before replacing it.
 
-```sh
-git switch -c native-workers 93c6f7664e7409620413755fdba4f762fbb90362
-git fetch https://github.com/corca-ai/overlord.git refs/pull/35/head
-git cherry-pick 9bc377275bb65f6a73a970890b1a6f844d5f6d3b
-git -C "$AC_TREE" diff -U1 1cb8e9af HEAD -- vendor/overlord/src | git apply -p3
-npm ci && npm run build && cargo build --locked --release
-cargo clippy --all-targets -- -D warnings && cargo test --locked
+### Existing Linux service
+
+Only the installation owner runs these commands.
+A restart briefly disconnects the dashboard.
+Keep tmux running, keep the seat loop off and retain the legacy observer until a new turn is observed.
+Use a separate Bash shell on the host, the clean reviewed checkout, and an idle Muse session you started for this check, for example `muse --provider echo handoff` in its own tmux pane.
+Set `pane` to that pane's ID from `tmux display-message -p '#{pane_id}'`.
+Use the unit's actual loopback port, executable and extension root.
+The following procedure is specific to the recorded host with one legacy directory, `muse`.
+Stop before switching on a different digest, missing session, disabled observer, unexpected legacy directory, changed unit or missing feature.
+
+```bash
+set -eu -o pipefail
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+unit=dev.overlord.daemon.service
+bin="$HOME/.local/bin/overlord"
+ext="$HOME/.config/overlord/extensions"
+api() { curl -fsS --max-time 5 -H 'X-Overlord: ac' "http://127.0.0.1:7378/api/$1"; }
+running() { systemctl --user is-active --quiet "$unit" && cmp "$bin" "/proc/$(systemctl --user show "$unit" -p MainPID --value)/exe"; }
+systemctl --user cat "$unit"
+test -z "$(git status --porcelain)"
+test -d "$ext/muse" && test ! -L "$ext/muse" || exit 1
+test ! -e "$ext/muse-quota"
+test ! -e "$ext/opencode"
+save=$(mktemp -d "$HOME/.local/bin/.handoff.XXXXXXXX")
+echo "Keep this rollback directory: $save"
+make install-overlord PREFIX="$save"
+git rev-parse HEAD > "$save/revision"
+sha256sum "$save/bin/overlord" > "$save/new.sha256"
+api peers | jq -eS 'select(.board | length > 0)' > "$save/peers"
+api sessions | jq -e --arg pane "${pane:?set pane first}" '
+  [.sessions[] | select(.pane == $pane and .agent == "muse" and .state_source == "ext_cli"
+    and .state_approx == false and (.session_id | length > 0) and (.state_at | type == "number"))]
+  | select(length == 1) | .[0] | {pane,session_id,state_at}' > "$save/before"
+running
+echo "6611e7c24071c6d5bd2993258f10066816bbb8d54e21e715aecf499e5ac85852  $bin" | sha256sum -c -
+ln "$bin" "$save/previous"
 ```
 
-Pin the ac side of the diff to this change if later commits touch the vendor tree.
-Compare the resulting source before deploying.
-The combined release built with the actual frontend assets and passed the fork's Rust tests on Linux with a non-hidden temporary directory.
-A hidden parent in the system temporary path causes two unrelated hidden-file fixtures to fail.
+Keep the rollback directory and the shell variables for the whole handoff.
+The old binary stays linked even after replacement.
+Define the checks and recovery first.
 
-Keep the old binary for rollback, replace the service executable atomically and restart the Overlord user service with the existing settings.
-Verify the running digest, then check `/api/capabilities` for a single enabled built-in entry each for `muse`, `opencode` and `muse-quota`.
-Before upgrading ac, check the local quota feed and session identities.
-After upgrading, inspect `ac worker list` in the service environment before enabling seats.
-Old manifests can remain for rollback.
-Restore the two previous binaries together if a required worker loses observation.
+```bash
+observe() {
+  api sessions | jq -e --slurpfile old "$save/before" --arg source "$1" --argjson after "$2" '
+    [.sessions[] | select(.pane == $old[0].pane and .session_id == $old[0].session_id
+      and .agent == "muse" and .state_source == $source and .state_approx == false
+      and (.state_at | type == "number") and .state_at > $after)] | length == 1'
+}
+health() {
+  running && api peers | jq -S . | cmp - "$save/peers"
+}
+native() {
+  health && cmp "$bin" "$save/bin/overlord" &&
+  api capabilities | jq -e '
+    [.extensions[] | select(.id == "muse" or .id == "opencode" or .id == "muse-quota")]
+    | (map(.id) | sort) == ["muse","muse-quota","opencode"] and all(.builtin and .enabled)' &&
+  observe muse_session "$1"
+}
+rollback() {
+  if test -d "$save/muse"; then
+    test ! -e "$ext/muse" && mv "$save/muse" "$ext/muse" || return 1
+  fi
+  test -d "$ext/muse" &&
+  ln "$save/previous" "$save/restore" && mv -f "$save/restore" "$bin" &&
+  systemctl --user restart "$unit" && sleep 2 && health &&
+  cmp "$bin" "$save/previous" && observe ext_cli 0
+}
+```
+
+Switch just the executable, preserving the unit and all drop-ins.
+If a post-switch check fails, restore the observer before restarting the previous executable.
+
+```bash
+sha256sum -c "$save/new.sha256"
+running
+cmp "$bin" "$save/previous"
+ln "$save/bin/overlord" "$save/next"
+mv -f "$save/next" "$bin"
+if ! (systemctl --user restart "$unit" && sleep 2 && native 0); then
+  rollback
+  exit 1
+fi
+after=$(date +%s%3N)
+```
+
+Enter one new message in the same disposable echo session and wait for its reply.
+Confirm the board link and terminal on the dashboard.
+Run `rollback` immediately if either is missing.
+A capability alone, a Python observation or an unchanged timestamp cannot pass the next check.
+Move the old directory outside discovery only after proof.
+Keep the enablement settings for rollback.
+
+```bash
+if ! (native "$after" && mv "$ext/muse" "$save/muse" && native "$after"); then
+  rollback
+  exit 1
+fi
+api quotas | jq '.accounts | map({provider,error,windows})'
+```
+
+Check the expected accounts and allowances before enabling workers.
+Then follow the [workspace upgrade](../../../web/Workspace.md#run-behind-tailscale) with `make upgrade` and inspect `ac worker list` in the service environment.
+If the workspace upgrade fails, restore ac from its own backup as described there before reverting the daemon.
+For a daemon rollback run `rollback` in the prepared shell.
+If the shell is lost, set `save` to the printed directory and restore the variable and function definitions above without repeating staging or publication.
+Keep the echo session alive until both installations have been checked.
+If it has ended, verify the restored observer on a new session.
+Neither the binary installer nor an ac upgrade removes installed observers.
+
+### Rehearsal
+
+A temporary HOME, a PATH with private tmux and Python wrappers ahead of system tools, and an isolated tmux socket held one real Muse Code 1.4.28 session using the offline echo provider.
+The previous release plus the installed manifest and observer returned `ext_cli`.
+The staged release reported `muse_session` for the same pane and session.
+An unchanged turn failed the freshness check, including when the first Enter left a draft.
+The next submitted turn advanced the timestamp.
+The Python wrapper count stayed at three through verification, archive, registry reload and restart without the extension.
+Restoring the directory and previous binary returned `ext_cli` for the same session and advanced the count to four.
+The board link on the staged dashboard pointed to the configured destination in Chromium at widths 390 and 1280.
+This rehearsal exercised executable and observer changes, leaving the real unit, workspace and seat switch untouched.
 
 ## Measurements and limits
 

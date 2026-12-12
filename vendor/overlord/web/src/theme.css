@@ -213,6 +213,7 @@
   --tone-15-10-a85: oklch(0.15 0.01 250 / 0.85);
   --tone-46-13: oklch(0.46 0.013 250);
 }
+:root[data-system-light]:not([data-theme]),
 [data-theme='light'] {
   color-scheme: light;
   --termbg: oklch(0.985 0.004 250);

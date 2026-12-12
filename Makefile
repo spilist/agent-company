@@ -4,7 +4,7 @@ NPM := npm exec --yes --package=npm@$(NPM_VERSION) -- npm
 export PATH := $(CURDIR)/.tools/bin:$(HOME)/.elan/bin:$(PATH)
 ISOLATED := "$(CURDIR)/target/isolated"
 RUST_HOST = $(shell rustc -vV | sed -n 's/^host: //p')
-CARGO_TEST = RUST_TEST_THREADS=$${RUST_TEST_THREADS:-6} cargo test --locked --target "$(RUST_HOST)" --config 'target.$(RUST_HOST).runner=[$(ISOLATED)]'
+CARGO_TEST = RUST_TEST_THREADS=$${RUST_TEST_THREADS:-6} cargo test --locked --target "$(RUST_HOST)" --config 'target.$(RUST_HOST).runner=[$(ISOLATED)$(1)]'
 SPEC_DIR := crates/ac-cli/src/docs/spec
 DOCSPEC := $(SPEC_DIR)/.lake/build/bin/docspec
 CONVERSATION_SPEC_DIR := crates/ac-cli/src/conversations/spec
@@ -51,6 +51,21 @@ context-hook-build: tools-own
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
+
+.PHONY: overlord-web overlord-build install-overlord
+overlord-web:
+	cd vendor/overlord && $(NPM) ci --ignore-scripts --no-audit --no-fund && $(NPM) run build
+
+overlord-build: overlord-web
+	cd vendor/overlord && cargo build --locked --release --target-dir target
+
+# Publish only the executable. Service restart and observer handoff belong to the operator.
+install-overlord: overlord-build
+	@set -eu; bin="$${PREFIX:-$$HOME/.local}/bin"; mkdir -p "$$bin"; \
+	test ! -d "$$bin/overlord"; tmp=$$(mktemp "$$bin/.overlord.XXXXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	install -m 755 vendor/overlord/target/release/overlord "$$tmp"; \
+	mv -f "$$tmp" "$$bin/overlord"
 
 # Installs the checked-out revision on this host's workspace; see web/Workspace.md.
 upgrade:
@@ -250,10 +265,9 @@ mutation:
 	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
 .PHONY: worker-observers
-worker-observers: target/isolated
-	mkdir -p vendor/overlord/web/dist/assets
-	test -f vendor/overlord/web/dist/index.html || touch vendor/overlord/web/dist/index.html
-	$(CARGO_TEST) --manifest-path vendor/overlord/Cargo.toml -- muse opencode native_worker_commands
+OVERLORD_TMP := ,"env","TMPDIR=/tmp/home","OVERLORD_CONFIG_DIR=/tmp/home/fixture"
+worker-observers: target/isolated overlord-web
+	$(call CARGO_TEST,$(OVERLORD_TMP)) --manifest-path vendor/overlord/Cargo.toml
 	cargo build --locked --manifest-path vendor/overlord/Cargo.toml
 	$(CARGO_TEST) --test workspace-command seat_tick_test::go_profiles -- --ignored
 

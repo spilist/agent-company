@@ -166,7 +166,7 @@ On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "d
 
 ## Deliver input through overlord
 
-The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
+The controller types a conversation's unread input into the receiver's CLI through the [vendored Overlord](../docs/Install.md#overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.

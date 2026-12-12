@@ -19,6 +19,10 @@ make company-view
 
 `make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
+For the daemon, `make install-overlord PREFIX="$PWD/target/staged"` builds the dashboard with the npm lockfile, embeds it in the locked Rust release and installs only `bin/overlord` under that prefix.
+Omitting the prefix writes to `~/.local/bin`.
+Use a staging prefix for an existing service and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Neither `make install` nor `make upgrade` restarts Overlord.
 Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
 
 The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
