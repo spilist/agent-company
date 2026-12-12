@@ -111,6 +111,38 @@ test('a named quota can be exhausted while the weekly pie is healthy', async ({ 
   await expect(row).not.toContainText('Expired');
 });
 
+test('new quota providers and fields leave local and shared usage visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  let codex = 75, claude = 42;
+  await connectOverlord(page, route => {
+    const now = Date.now();
+    const account = (id: string, provider: string, percent: number) => ({
+      id, provider, updated_at: now, plan: 'new', windows: [{ label: '7d', remaining: percent, extra: true }],
+    });
+    return route.fulfill({ json: {
+      updated_at: now, extra: {},
+      accounts: [account('one', 'codex', codex), account('other', 'future-local', 10)],
+      shared_accounts: [
+        { ...account('one', 'future-shared', 99), updated_at: now + 1 },
+        account('two', 'claude', claude),
+      ],
+    } });
+  });
+  await page.getByRole('button', { name: 'Tokens' }).click();
+  const checkUsage = async (name: string, percent: number) => {
+    const row = page.locator('.quota').filter({ has: page.getByRole('img', { name, exact: true }) });
+    await expect(row.getByRole('img', { name: `${percent}% remaining`, exact: true })).toBeVisible();
+  };
+  await checkUsage('Codex 1', 75);
+  await checkUsage('Claude Code', 42);
+  codex = 63;
+  claude = 31;
+  await page.clock.fastForward(601_000);
+  await checkUsage('Codex 1', 63);
+  await checkUsage('Claude Code', 31);
+});
+
 test('a missed refresh marks the cached quota bar stale until recovery', async ({ page }) => {
   await page.clock.install();
   let fail = false;
