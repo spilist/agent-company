@@ -168,6 +168,15 @@ pub struct Question {
     pub evidence_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawal: Option<Withdrawal>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Withdrawal {
+    pub actor: String,
+    pub reason: String,
+    pub recorded_at: String,
 }
 
 #[derive(Debug, Serialize)]

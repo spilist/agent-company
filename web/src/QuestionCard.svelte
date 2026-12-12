@@ -53,6 +53,7 @@
     if (!mendReason.trim()) return;
     if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
   }
+  const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
   const redoReason = $derived.by(() => {
     if (!question.supersedes) return '';
     const old = data.questions.find(q => q.id === question.supersedes);
@@ -73,7 +74,11 @@
 </script>
 <section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
-  {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
+  {:else if question.state === 'withdrawn' && question.withdrawal}
+    <p class="muted" role="status">Withdrawn by {actorName(data, question.withdrawal.actor)}</p>
+    <p class="prose reason">{question.withdrawal.reason}</p>
+  {:else if question.state === 'superseded'}
+    <p class="muted">{replacement ? actorName(data, replacement.actor) : 'The asker'} replaced this decision{replacement?.thread === question.thread ? ' with a later question in this conversation' : ' in a later conversation'}.</p>
   {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
@@ -118,6 +123,7 @@
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
 </section>
 <style>
+  .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
   input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .redone { margin: 4px 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: 10px; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }

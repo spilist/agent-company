@@ -139,7 +139,7 @@ ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
---grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; asking again supersedes the thread's stale or redone question.
+--grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox. To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.

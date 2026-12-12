@@ -262,6 +262,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let (every, asked) = whole
         .as_ref()
         .map_or((&threads, &questions), |(all, asked)| (all, asked));
+    let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, every, asked)?;
     let mut goals = super::board::goals(&journal, every, asked);
     let decisions = super::board::decisions(&journal, every, asked);
     let mut conditions = super::readings::all(&tx)?;
@@ -348,7 +349,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
-    let main_brief = super::brief::project(&tx, &journal)?;
+    let main_brief = super::brief::project(&tx, &journal, possible_answers)?;
     let push_devices = super::push::devices::count_readonly(root);
     let perf = super::perf::status(root);
     Ok(View {
