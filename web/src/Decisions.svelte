@@ -61,12 +61,13 @@
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
-  .grounds:hover, .grounds:focus-visible { background: var(--fg); color: var(--bg); }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
+  .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .mending-card { border-left-color: var(--line-strong); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   .facts a, .facts b { overflow-wrap: anywhere; }
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  @media (max-width: 650px), (pointer: coarse) { .facts span { display: flex; align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
+  @media (max-width: 650px), (pointer: coarse) { .facts span { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>

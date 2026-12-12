@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
-import { started, open, pane, message } from './comment-fixture.ts';
+import { test, expect, type Page, type Locator } from '@playwright/test';
+import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('the rail shows only the buttons of its own width', async ({ browser }) => {
@@ -79,8 +79,8 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
   } finally { await context.close(); await f.close(); }
 });
 
-/** Installed PWA (stand-alone): the document scrolls by finger and keeps its place when a writing field is focused. */
-test('installed PWA lets the document scroll and keeps its place on focus', async ({ browser, browserName }) => {
+/** Installed PWA (stand-alone): the board scrolls by finger and keeps its place when a writing field is focused. */
+test('installed PWA lets the board scroll and keeps its place on focus', async ({ browser, browserName }) => {
   test.setTimeout(120000);
   for (const [w, h] of [[390, 844], [844, 390]] as const) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, colorScheme: 'light' });
@@ -94,17 +94,18 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
     const f = new Fixture();
     await f.start();
     for (const body of ['Alpha plan', 'Beta plan', 'Gamma plan', 'Delta plan', 'Epsilon plan', 'Zeta plan', 'Eta plan', 'Theta plan']) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-    await f.connect(page); 
-    const y = () => page.evaluate(() => Math.round(window.scrollY));
+    await f.connect(page);
+    const stage = page.locator('.stage');
+    const y = () => stage.evaluate(el => Math.round(el.scrollTop));
     try {
-      const room = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+      const room = await stage.evaluate(el => el.scrollHeight - el.clientHeight);
       expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
-      await page.evaluate(() => window.scrollTo(0, 400));
+      await stage.evaluate(el => el.scrollTo(0, 400));
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(500);
       const afterScript = await y();
       expect(afterScript, 'scripted scroll sticks in the installed PWA').toBeGreaterThanOrEqual(300);
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await stage.evaluate(el => el.scrollTo(0, 0));
       await page.waitForTimeout(300);
       await test.step('finger swipe via Chrome DevTools Protocol', async step => {
         step.skip(browserName !== 'chromium', 'CDP requires Chromium');
@@ -118,14 +119,14 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
         await page.waitForTimeout(900);
         const afterSwipe = await y();
         expect(afterSwipe, 'a finger swipe scrolls in the installed PWA').toBeGreaterThan(100);
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await stage.evaluate(el => el.scrollTo(0, 0));
       });
-      await f.zoom(page); await open(page, 'Alpha plan');
-      await page.evaluate(() => window.scrollTo(0, 400));
-      await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
-      await page.waitForTimeout(400);
+      await f.zoom(page);
+      await stage.evaluate(el => el.scrollTo(0, 400));
+      await stage.getByRole('button', { name: 'Open conversation: Alpha plan', exact: true }).evaluate(el => (el as HTMLElement).click());
       const baseline = await y();
       expect(baseline, 'the board is scrolled before the field is focused').toBeGreaterThan(100);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
       await message(page).focus();
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(700);
@@ -139,13 +140,8 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
         (window.visualViewport as unknown as EventTarget).dispatchEvent(new Event('resize'));
       }, h - occluded);
       await page.waitForTimeout(300);
-      const docked = await page.evaluate(() => {
-        const field = document.querySelector('textarea[aria-label="Message"]');
-        const r = field?.getBoundingClientRect();
-        return { keyboard: getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim(), bottom: r ? Math.round(r.bottom) : null, visible: r ? r.bottom : null };
-      });
-      expect(Number.parseFloat(docked.keyboard), 'the keyboard zone is measured').toBeGreaterThan(0);
-      expect(docked.visible, 'the focused field stays inside the visible viewport').toBeLessThanOrEqual(h - occluded + 8);
+      await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+      expect(await message(page).evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(h - occluded + 1);
       await page.waitForTimeout(600);
       const afterOccluded = await y();
       expect(Math.abs(afterOccluded - baseline), 'the keyboard occlusion keeps the board place too').toBeLessThanOrEqual(10);
@@ -165,8 +161,7 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
   const page = await context.newPage();
   const f = await started(page);
   try {
-    const rest = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
-    expect(rest, 'a 59px status-bar inset at rest is not a keyboard').toBe('0px');
+    await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
     const bar = await page.evaluate(() => {
       const toolbar = document.querySelector('.side .toolbar');
       const r = toolbar ? toolbar.getBoundingClientRect() : null;
@@ -181,8 +176,15 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
     });
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
-    const occluded = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
-    expect(Number.parseFloat(occluded)).toBe(300);
+    await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+    await page.evaluate(() => {
+      Object.assign(window.visualViewport!, { offsetTop: 51 });
+      window.visualViewport!.dispatchEvent(new Event('scroll'));
+    });
+    const menu = await page.locator('.side.menu').boundingBox();
+    expect(menu?.y).toBe(51);
+    expect(menu?.height).toBe(544);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -207,4 +209,265 @@ test('the phone board has no horizontal overflow or bar overlap', async ({ brows
     expect(layout.toolbarBottom).toBeLessThanOrEqual(844);
     expect(layout.hit, 'the side bar must not cover board content').toBe(false);
   } finally { await context.close(); await f.close(); }
+});
+
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const scroll = (box: Locator) => box.evaluate(el => Math.round(el.scrollTop));
+
+async function attachImage(page: Page) {
+  await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({
+    name: 'attachment.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 80 } }),
+  });
+  await expect(pane(page).locator('.thumb img')).toBeVisible();
+}
+
+async function docked(page: Page) {
+  const row = page.locator('.vkb-bottom');
+  await expect(row).toHaveCount(1);
+  await expect(row).toBeInViewport({ ratio: 1 });
+  expect(await row.evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8);
+}
+
+async function move(page: Page, reader: Locator, direction: number, chromium: boolean) {
+  const { x, y } = await reader.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    for (const dy of [-44, 0, 44]) {
+      if (!el.contains(document.elementFromPoint(x, y + dy))) throw new Error('Reader covered');
+    }
+    return { x, y };
+  });
+  if (!chromium) {
+    // Mobile WebKit exposes neither swipes nor wheel input in Playwright.
+    await reader.evaluate((el, dy) => el.scrollBy(0, dy), direction * 88);
+    return;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const point = (i: number) => [{ x, y: y + direction * (44 - i * 11) }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) });
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(i) });
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(120);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await cdp.detach(); }
+}
+
+test.describe('phone workspace', () => {
+  test.use(phone);
+  test('a decision and its redo share one keyboard below the scrolling conversation', async ({ page, browserName }, info) => {
+    const f = await started(page);
+    try {
+      const thread = f.show().comments[0].thread;
+      await f.enroll();
+      await f.frame(thread);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(45) });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
+      await page.reload();
+      await open(page, 'First use, without the friction');
+      const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await expect(answer).toHaveAttribute('placeholder', 'Your opinion (optional)');
+      await answer.tap();
+      await docked(page);
+      expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).toBe('rgba(0, 0, 0, 0)');
+      const keys = pane(page).locator('.vkb-bottom');
+      await expect(keys).toBeVisible();
+      await shot(page, info, browserName + '-decision');
+      await expect(answer).toBeFocused();
+      await expect(answer).toBeInViewport({ ratio: 1 });
+      await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
+      await expect(pane(page).locator('.pane-body .vkb')).toHaveCount(0);
+      await expect(keys).toBeInViewport({ ratio: 1 });
+      const reader = pane(page).locator('.pane-body');
+      const top = await keys.boundingBox();
+      const behind = await scroll(page.locator('.stage'));
+      const previous = await scroll(reader);
+      await move(page, reader, -1, browserName === 'chromium');
+      await expect.poll(() => scroll(reader)).toBeLessThan(previous - 24);
+      expect(await keys.boundingBox()).toEqual(top);
+      expect(await scroll(page.locator('.stage'))).toBe(behind);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      await expect(pane(page).getByRole('button', { name: 'Move now' })).toBeInViewport({ ratio: 1 });
+      await expect(answer).toBeFocused();
+      await pane(page).locator('.vkb-letters button').first().tap();
+      await expect(answer).toHaveValue('q');
+      await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+      await expect(keys).toHaveCount(0);
+      await expect(message(page)).toBeVisible();
+      await expect(answer).toHaveValue('q');
+      await answer.tap();
+      await pane(page).getByRole('button', { name: 'Redo this decision instead' }).tap();
+      const redo = pane(page).getByLabel('Why should this be redone?', { exact: true });
+      await redo.tap();
+      await expect(keys).toHaveCount(1);
+      await pane(page).locator('.vkb-letters button').first().tap();
+      await expect(redo).toHaveValue('q');
+      await expect(answer).toHaveValue('q');
+      await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await expect(keys).toHaveCount(0);
+      await expect(message(page)).toBeVisible();
+
+      // A lost receipt must still be recoverable when the ordinary composer is hidden.
+      await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
+      await message(page).fill('Unconfirmed');
+      await send(page).tap();
+      const retry = page.getByRole('button', { name: 'Retry saved submission' });
+      await expect(retry).toBeEnabled();
+      await answer.tap();
+      await docked(page);
+      await expect(retry).toBeInViewport({ ratio: 1 });
+    } finally { await f.close(); }
+  });
+
+  test('editing a written message takes over the same bottom row', async ({ page, browserName }, info) => {
+    const f = await started(page);
+    try {
+      await open(page, 'Alpha plan');
+      await message(page).tap();
+      for (let i = 0; i < 4; i++) {
+        await message(page).fill('Draft for review ' + i + '\n' + 'Earlier words.\n'.repeat(4));
+        await pane(page).locator('.write').tap();
+        await expect(kept(page)).toHaveCount(i + 1);
+      }
+      await attachImage(page);
+      const keys = pane(page).locator('.vkb-bottom');
+      await docked(page);
+      const position = await keys.boundingBox();
+      const first = kept(page).first();
+      await first.getByRole('button', { name: 'Edit', exact: true }).tap();
+      const edit = first.getByLabel('Edit written message', { exact: true });
+      // The reader and edit stay reachable on both sides of the handoff.
+      const reachable = async () => {
+        for (const box of [pane(page).locator('.pane-body'), edit]) {
+          expect(await box.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          })).toBe(true);
+        }
+      };
+      await reachable();
+      await edit.tap();
+      await shot(page, info, browserName + '-written-edit');
+      await expect(edit).toBeFocused();
+      await expect(edit).toBeInViewport({ ratio: 1 });
+      await expect(kept(page).locator('.vkb')).toHaveCount(0);
+      expect(await keys.boundingBox()).toEqual(position);
+      await edit.fill('A changed draft');
+      await first.getByRole('button', { name: 'Hide keyboard' }).tap();
+      await expect(keys).toHaveCount(0);
+      await expect(edit).toHaveValue('A changed draft');
+      await reachable();
+      await first.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await expect(first).toContainText('Draft for review 0');
+    } finally { await f.close(); }
+  });
+
+  test('a board edit releases the keys when a conversation covers it', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+    const f = await started(page);
+    try {
+      const board = await f.fresh(page);
+      const field = board.getByRole('textbox', { name: 'New post-it' });
+      await field.tap();
+      await docked(page);
+      await field.fill('Board draft');
+      await board.locator('.write').tap();
+      await board.getByRole('button', { name: 'Edit', exact: true }).tap();
+      const edit = board.getByLabel('Edit written message', { exact: true });
+      await edit.tap();
+      await docked(page);
+      await expect(board.locator('.vkb')).toHaveCount(0);
+      await expect(edit).toBeFocused();
+      await edit.fill('');
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
+      await expect(edit).toHaveValue('하');
+      await field.tap();
+      await docked(page);
+      await expect(edit).toHaveValue('하');
+      await edit.tap();
+      await open(page, 'Alpha plan');
+      await expect(page.locator('.vkb')).toHaveCount(0);
+      await message(page).tap();
+      await docked(page);
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await expect(page.locator('.vkb')).toHaveCount(0);
+      await expect(edit).toHaveValue('하');
+    } finally { await f.close(); }
+  });
+
+  test('only the conversation scrolls while typing, including at both ends', async ({ page, browserName }, info) => {
+    const f = await started(page, longBoard);
+    try {
+      const thread = f.show().comments[0].thread;
+      const lines = Array.from({ length: 50 }, (_, i) => 'Message line ' + (i + 1) + ' · Read the earlier discussion.');
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: printf "Check the project status"\n' + lines.join('\n') });
+      await page.route('**/api/state', async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const state = await response.json();
+        await route.fulfill({ response, json: { ...state, overlord: f.origin }, headers: { ...response.headers(), etag: '' } });
+      });
+      await page.reload();
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--st', '47px');
+        document.documentElement.style.setProperty('--sb', '34px');
+      });
+      await open(page, 'Alpha plan');
+      await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
+      await expect(pane(page).locator('.command')).toBeVisible();
+      const stage = page.locator('.stage');
+      const behind = await scroll(stage);
+      const box = pane(page).locator('.pane-body');
+      const field = message(page);
+      await field.fill('Earlier draft\n'.repeat(15));
+      await field.press('Control+Enter');
+      await expect(kept(page)).toHaveCount(1);
+      await field.fill('Check this message.\nA second line\nA third line');
+      await attachImage(page);
+      await field.tap();
+      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      const line = pane(page).locator('article.message .prose').last();
+      const start = await scroll(box);
+      const top = (await line.boundingBox())!.y;
+      expect(await box.evaluate(el => el.clientHeight)).toBeGreaterThan(100);
+      const moveReader = (direction: number) => move(page, box, direction, browserName === 'chromium');
+      const stable = async () => {
+        await expect(field).toBeFocused();
+        expect(await scroll(stage)).toBe(behind);
+        await expect(stage).toHaveCSS('overflow-y', 'hidden');
+        expect(await page.evaluate(() => {
+          window.scrollBy(0, 300);
+          const outer = Array.from(document.querySelectorAll('.shell, .frame, .pane, .reader'));
+          return [scrollY, document.documentElement.scrollHeight - innerHeight, ...outer.map(el => el.scrollTop)];
+        })).toEqual([0, 0, 0, 0, 0, 0]);
+      };
+      await moveReader(-1);
+      await expect.poll(() => scroll(box)).toBeLessThan(start - 24);
+      await page.waitForTimeout(550);
+      expect((await line.boundingBox())!.y).toBeGreaterThan(top + 24);
+      await stable();
+      const previous = await scroll(box);
+      await moveReader(-1);
+      await expect.poll(() => scroll(box)).toBeLessThan(previous - 24);
+      await shot(page, info, browserName + '-reading-focused');
+      const longDraft = 'Long draft\n'.repeat(12);
+      await field.fill(longDraft);
+      await pane(page).locator('.vkb-letters button').first().tap();
+      await expect(field).toHaveValue(longDraft + 'q');
+      await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(pane(page).locator('.thumb img')).toBeInViewport({ ratio: 1 });
+      expect(await box.evaluate(el => el.clientHeight)).toBeGreaterThan(100);
+      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      for (const direction of [-1, 1]) {
+        await box.evaluate((el, sign) => el.scrollTo(0, sign * el.scrollHeight), direction);
+        await moveReader(direction);
+        await stable();
+      }
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await expect(stage).toHaveCSS('overflow-y', 'auto');
+      expect(await scroll(stage)).toBe(behind);
+    } finally { await f.close(); }
+  });
 });

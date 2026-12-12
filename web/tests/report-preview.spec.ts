@@ -47,6 +47,12 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
     // A reply on the card binds to that report and shows on the card only.
     const reply = ready.getByRole('textbox', { name: `Reply on report ${reportA}` });
+    if (touch) {
+      await reply.tap();
+      await expect(reply).toBeFocused();
+      await expect(ready.locator('.vkb')).toHaveCount(0);
+      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+    }
     await reply.fill('Looks right at this commit.');
     await ready.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(ready.getByText('Looks right at this commit.')).toBeVisible();

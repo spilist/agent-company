@@ -1,4 +1,4 @@
-use super::Result;
+use super::{Result, types::Command};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -44,6 +44,34 @@ pub fn read(root: &Path, id: &str) -> Result<(String, Vec<u8>)> {
         return Err("Preserved image does not match its digest".into());
     }
     Ok((mime, bytes))
+}
+
+pub(super) fn message_content(
+    db: &Connection,
+    command: &Command,
+    ids: &[String],
+) -> Result<Vec<Value>> {
+    let mut images = content(db, ids)?;
+    let releases = match command {
+        Command::Discuss { image_releases, .. }
+        | Command::Comment { image_releases, .. }
+        | Command::Answer { image_releases, .. } => image_releases.as_deref(),
+        _ => None,
+    };
+    if let Some(releases) = releases {
+        if releases.len() != images.len() {
+            return Err("Provide one client release or null per image".into());
+        }
+        for (image, release) in images.iter_mut().zip(releases) {
+            if let Some(release) = release {
+                if release.len() != 40 || !release.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return Err("The client release must be a full Git revision".into());
+                }
+                image["client_release"] = json!(release);
+            }
+        }
+    }
+    Ok(images)
 }
 
 pub fn content(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {

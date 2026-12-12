@@ -16,5 +16,5 @@
 </section>{/if}
 <style>
   .promises { margin: var(--g5) 0; }
-  h2 { font-size: var(--fs-read); margin: 0 0 var(--g2); } ul { list-style: none; margin: 0; padding: 0; } li + li { border-top: 1px solid var(--line); } button { text-align: left; background: none; color: inherit; padding: var(--g2) 0; width: 100%; overflow-wrap: anywhere; font-size: var(--fs-ui); } button:hover { text-decoration: underline; }
+  h2 { font-size: var(--fs-read); margin: 0 0 var(--g2); } ul { list-style: none; margin: 0; padding: 0; } li + li { border-top: 1px solid var(--line); } button { text-align: left; background: none; color: inherit; padding: var(--g2) 0; width: 100%; overflow-wrap: anywhere; font-size: var(--fs-ui); } @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { button:hover { text-decoration: underline; } }
 </style>
