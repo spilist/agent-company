@@ -347,6 +347,13 @@ test('a failed version check retries, and a new edit during a slow check protect
     await page.waitForTimeout(150);
     expect(loads).toBe(0);
     await expect(reason).toHaveValue('More room for the next goal');
+    await page.getByPlaceholder('Why this schedule').fill('Set review time');
+    const saved = page.waitForResponse('**/api/commands');
+    await page.getByRole('button', { name: 'Save schedule' }).click();
+    expect((await saved).ok()).toBe(true);
+    await page.waitForTimeout(400);
+    expect(loads).toBe(0);
+    await expect(reason).toHaveValue('More room for the next goal');
     const reload = page.waitForEvent('load');
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await reload;
