@@ -41,11 +41,27 @@ fn pull(gh: &GitHub, number: u64, head: &str) -> Result<Value> {
     Ok(pr)
 }
 
-fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Value> {
+struct Receipt {
+    evidence: Value,
+    legacy: Value,
+    clear: bool,
+}
+
+impl Receipt {
+    fn matches(&self, recorded: &Value) -> bool {
+        self.evidence == *recorded
+            || self.legacy == *recorded
+            || (self.clear
+                && review_key(&self.evidence).is_some_and(|key| review_key(recorded) == Some(key)))
+    }
+}
+
+fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Receipt> {
     let items = gh.issue_comments(number)?;
     let author = field(&pr["user"], "login")?;
     let comments = external::comments_from_api(&items);
-    let review = external::review_for(head, Some(field(&pr["base"], "sha")?), &comments, author)
+    let base = field(&pr["base"], "sha")?;
+    let review = external::review_for(head, Some(base), &comments, author)
         .ok_or("No complete Independent review · Ready for this head and base yet")?;
     let comment = &items[review.index];
     if comment["user"]["login"] != "spilist" {
@@ -62,15 +78,36 @@ fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Value> {
         .into());
     }
     let digest = crate::storage::digest(comments[review.index].body.as_bytes());
-    Ok(json!({
-        "reference": format!("https://github.com/{REPO}/pull/{number}#issuecomment-{id}"),
-        "observation": format!("Reviewed head: {head}, Blocker {}, answers {}, review SHA256 {digest}",review.blockers,serde_json::to_string(&review.answers)?)
-    }))
+    let answers = serde_json::to_string(&review.answers)?;
+    let observation = format!(
+        "Reviewed head: {head}, Blocker {}, answers {answers}",
+        review.blockers
+    );
+    let evidence = |scope: &str| {
+        json!({
+            "reference": format!("https://github.com/{REPO}/pull/{number}#issuecomment-{id}"),
+            "observation": format!("{observation}{scope}, review SHA256 {digest}")
+        })
+    };
+    Ok(Receipt {
+        evidence: evidence(&format!(", Base: {base}")),
+        legacy: evidence(""),
+        clear: review.blockers == 0,
+    })
+}
+
+fn review_key(receipt: &Value) -> Option<(&str, &str)> {
+    let reference = receipt["reference"].as_str()?;
+    let (observation, digest) = receipt["observation"]
+        .as_str()?
+        .rsplit_once(", review SHA256 ")?;
+    (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some((reference, observation))
 }
 
 pub fn review(number: u64, head: &str) -> Result<Value> {
     let gh = github();
-    receipt(&gh, number, head, &pull(&gh, number, head)?)
+    Ok(receipt(&gh, number, head, &pull(&gh, number, head)?)?.evidence)
 }
 
 fn get(gh: &GitHub, path: &str) -> Result<Value> {
@@ -311,16 +348,22 @@ fn attempt(
     let screen = screen_files(gh, number, &pr)?;
     let tested = verify(gh, head, Some((number, base)), &red)?;
     let green = verify(gh, base, None, &red)?;
-    let evidence = receipt(gh, number, head, &pr)?;
+    let first_review = receipt(gh, number, head, &pr)?;
     let latest = pull(gh, number, head)?;
     let view = state()?;
     let current = report(&view, task)?;
     let clear = decision(&view, task, current, screen, requested)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == green;
-    let reviewed = same_base
-        && rows(current, "evidence")?.contains(&evidence)
-        && receipt(gh, number, head, &latest)? == evidence;
+    let recorded = rows(current, "evidence")?;
+    let refreshed = same_base
+        .then(|| receipt(gh, number, head, &latest))
+        .transpose()?;
+    let reviewed = refreshed.as_ref().is_some_and(|last| {
+        recorded
+            .iter()
+            .any(|row| first_review.matches(row) && last.matches(row))
+    });
     if !generated::manual_clear(
         current == original,
         clear,
@@ -331,8 +374,8 @@ fn attempt(
     ) {
         return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}",current == original).into());
     }
-    let reservation =
-        json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base});
+    let refreshed = refreshed.ok_or("Missing final review")?.evidence;
+    let reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed});
     reserve(pending, &reservation)?;
     let outcome = gh.merge_head(number, head);
     let sha = confirmed(gh, &reservation)?;
@@ -342,7 +385,7 @@ fn attempt(
         return Err("Conflicting merge observations. Keep landing held".into());
     }
     Ok(
-        json!({"merged":sha,"next":"Run ac worker merged before installation. Keep the hold through upgrade."}),
+        json!({"merged":sha,"review":refreshed,"next":"Run ac worker merged before installation. Keep the hold through upgrade."}),
     )
 }
 

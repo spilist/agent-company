@@ -135,7 +135,8 @@ gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
 For example, `External answered: #1 The linked test exercises the stopped path and verifies zero writes.`
 Only use an answer that the evidence supports.
 Repeat the check and append its successful JSON object unchanged to the report evidence.
-It binds the PR comment, review text digest, reviewed head, blocker count and answers to the report commit.
+The receipt identifies the PR comment, reviewed head, base, blocker count and answers.
+Its SHA256 records the review text at collection.
 Use `wait` with the commit on a real block, including unavailable publication or review, and give main the PR and missing evidence.
 An older report without this evidence needs a new worker report.
 
@@ -188,14 +189,24 @@ gh pr checks "$PR" --watch
 "$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE"
 ```
 
-Land rechecks the main identity, reported commit and passing local gate, PR identity, exact review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
+Land rechecks the main identity, reported commit and passing local gate, PR identity, review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
 The run's PR association must match the current head and base.
 The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
 After refreshing the PR and workspace, land reads the review again as its last remote check.
-A changed receipt or new blocker stops the attempt before reservation.
+Both readings must be complete Ready reviews by the recognized account for the tested head and base.
+One worker receipt must match both reads.
+For a review with zero blockers and an explicit matching base, only the review SHA256 may differ.
+Land automatically records the latest receipt in the pending file and the successful command's `review` field, preserving the worker report and its installation decision.
+To inspect the latest receipt without merging, run `"$AC" worker review "$PR" "$head"`.
+
+Older receipts without a separate base and reviews with any blockers still require an exact match, including the digest.
+A new finding can replace an old one without changing the count.
+Recheck the substance of each finding and require answers posted after the latest edit.
+A different answer, changed count, replacement comment or missing current review stops the attempt before reservation.
+Follow [Repair after release](#repair-after-release) for a changed review that needs new worker evidence.
 Land writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
 Main must serialize changes to the report, decisions and base through the operation.

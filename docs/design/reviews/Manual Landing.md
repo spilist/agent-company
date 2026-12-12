@@ -23,7 +23,7 @@ The receipt kept the comment ID and count, so a different finding in the same co
 |---|---|---|
 | `landing/external.rs:94` | The fixture only covered order in the list | Preserve timestamps from the API at line 215 and require a later creation time for each answer |
 | `landing/manual.rs:48` | A different base could reuse a head review | Match both revisions |
-| `landing/manual.rs:64` | Same count and ID could hide new text | Include the body digest and compare the fresh evidence at line 275 |
+| `landing/manual.rs:64` | Same count and ID could hide new text | The original fix compared the entire digest at line 275. [Receipt refresh](#refreshing-an-edited-review) retains it for audit on clear reviews with an explicit base. |
 
 The edited-review fixture now rejects the earlier answer and a different base, and changed text yields different evidence.
 The manual merge fixtures check for zero merge writes on missing approval or review, recovery after a lost reply and a held red main after a green rerun.
@@ -91,7 +91,7 @@ The [fixture](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) hold
 Each refusal leaves no reservation or merge request.
 The matching case still recovers a lost merge reply.
 
-The review receipt already binds the base, and the final PR read checks it again against green main.
+The adapter checks the review base against the PR and the final PR base against green main.
 Post-merge parent checks protect installation separately.
 The disabled automatic provider has its own [qualification limits](../../../crates/ac-cli/src/workspace/landing/Provider.md), which main must revisit before enabling it.
 This manual check assumes a trusted workflow and a single merger.
@@ -106,10 +106,53 @@ The existing report change fixture at `manual_tests.rs:243–254` varied the rep
 In the worker slot with a temporary HOME and PATH limited to sh, cat and dirname, `review_edit_during_final_workspace_read_stops_before_reservation` added a blocker during the second workspace read.
 The uncorrected gate returned a simulated merged result.
 The adapter now reads the receipt again after both refreshes and supplies the match to the existing Lean clearance rule.
-The fixture checks both a new blocker and a changed clear review for zero reservations and merge requests.
+The original fixture required zero reservations and merge requests for both a new blocker and a changed clear review.
 This narrows the interval for late edits.
 Neither the single operator nor the post-merge parent checks can freeze review edits after the last read.
 The [operator procedure](../../Landing.md) covers that remaining limit.
+
+## Refreshing an edited review
+
+On [PR 272](https://github.com/spilist/agent-company/pull/272#issuecomment-7643897059) a Ready review with zero blockers was edited after the report.
+The review still covered the head and base.
+At `c6260f89` the isolated fixture in `manual_tests.rs` changed only the clear review text during the final workspace read.
+Requiring a successful merge instead of the old refusal failed with “review evidence matches=false” while every other clearance was true.
+The launcher set HOME to `/tmp/home` and PATH to `/guard:/usr/bin:/bin` in the test namespace.
+
+The verifier compared more than the decision required.
+The [adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) at lines 64–68 included a digest of the whole comment in the evidence.
+Lines 321–323 compared the complete JSON at the report handoff and again after the last refresh.
+The test at lines 184–215 treated the false hold as success.
+The missing check was that a wording edit preserves an approved report through both reads.
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Require answer coverage, the tested pair and all six clearances | Existing [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
+| Match one worker row to both live receipts | Handwritten Rust adapter | The two serialized formats come from the CLI and journal. The existing Lean manualClear rule requires the match. | Switch legacy rows between reads |
+| Allow the terminal SHA256 to differ only on a clear review with an explicit matching base | Handwritten Receipt::matches | This Rust-only change keeps format compatibility in the adapter. A future model could take explicit base presence and finding count as inputs. | Edit before and during landing, vary the base, finding and answer independently |
+| Save the final receipt with the reservation | Handwritten Rust adapter | File persistence precedes the remote request | Inspect the saved receipt and the pinned request after a lost reply |
+
+[Review of the first repair](https://github.com/spilist/agent-company/pull/282#issuecomment-7646749595) identified two cases where the digest carried more than wording.
+At `5e378098`, lines 330–338 of the adapter discarded the digest for every receipt.
+A current review could replace a different base in the report or substitute a finding with the same count and fresh matching answer.
+Both inputs produced simulated merges when the isolated fixture required refusal.
+Testing only a change of base during landing missed a base that moved before the first read.
+
+New receipts name the base explicitly.
+Both live readings must match the same worker evidence row.
+Only a zero-blocker receipt with that explicit base can survive a digest change.
+The old format lacks a separate base, so the adapter reconstructs it with the current digest and requires equality.
+Reviews with findings also require an exact match because a finding can span multiple lines.
+The [fixtures](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) require zero reservations and merge requests for both counterexamples and for a switch between two legacy receipts.
+An unchanged legacy receipt and an unchanged answered review still pass.
+The automatic provider shares the answer checks and has no manual receipt comparison.
+The [operator procedure](../../Landing.md#decision-and-merge) retains the human check on the substance of each answer.
+
+The fixture observes one pinned merge request, the original report and the final digest in the hold and output after a lost merge reply.
+A changed head, base, verdict, comment or blocker count holds before any merge request, including a newly answered blocker during refresh.
+Replies predating the edit still fail, and fresh answers cannot authorize a change of finding.
+The fixtures establish the manual adapter behavior only.
+Production installation and late edits after the last read remain with the operator.
 
 ## Large PR file lists
 
