@@ -11,6 +11,8 @@ mod decisions;
 mod grounds;
 #[path = "intent.rs"]
 mod intent;
+#[path = "one_question.rs"]
+mod one_question;
 #[path = "partition_tests.rs"]
 mod partition_tests;
 #[path = "promise_tests.rs"]

@@ -115,15 +115,26 @@ Images are authenticated, content-addressed stored bytes linked to the preserved
 Neither operation erases previous interpretations or manufactures human acceptance.
 `question` appends an assistant proposal with a named respondent and alternatives; `answer` binds its exact subject and the question's subject premise, so it is accepted while the subject holds even if new text arrived since.
 `question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text, and an answer refused because the question is being redone names that refusal from the answer command itself.
-The choice buttons send the chosen alternative first, then the opinion after a blank line; a written answer without an alternative is still accepted, and an opinion sent alone is a `comment`, and only `answer` closes the question.
+The choice buttons send the chosen alternative first, then the opinion after a blank line; a written answer without an alternative is still accepted, and an opinion sent alone is a `comment`, and only `answer` records a binding response.
 `request_mend` asks the asker, with a reason, to redo one open question.
 While it is redone the question holds its answers, stays on `decisions` with a redoing badge, and reads `mending`.
 A new question with `supersedes` for it ends the redo and is asked like any decision.
-One re-ask supersedes one stale or redone question at a time; a second waiting question needs its own superseding question.
+A conversation holds at most one unsettled question across all respondents.
+Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
+An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
+On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.
+Explicit links between retro periods take precedence.
+The same projection checks old answer links, decision lists, push capture and goal conditions.
 If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
 The redoing card reads `mending` while the thread carries that stale signal.
-A thread may hold more than one open question; the same text without supersedes only deduplicates against a current question with the same evidence.
-The same thread and text with the same respondent, alternatives and evidence while a question is still open posts one decision.
+Without an explicit replacement, identical text, respondent, alternatives, affected targets and evidence reuse a question still awaiting an answer.
+`withdraw_question` requires `manage` on the conversation, its unsettled question ID and a nonblank reason.
+It ends any redo and keeps the actor, reason and time in `withdrawal` on the question.
+A withdrawn question stays closed across later asks and retro periods.
+It records no answer and triggers no new decision push.
+The current main sees `main_brief.possible_answers` in both `show` and `inbox`, including conversations assigned to workers.
+Each entry links a waiting commander question to a subsequent commander `comment` on that conversation by message order and includes its latest text even after acknowledgement.
+A comment leaves the choice open for human judgment and the suggestion leaves the brief when the question leaves the active decisions.
 A repeated request key with the same content replays the original receipt with its basis and supersedes choice left out of the comparison.
 A new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
@@ -133,7 +144,7 @@ Running state — comments, amendments, `assign` (which re-uploads identical con
 A change in requirement content (`revise` with different requirements or consumer, or a mission-driven adoption), a mission revision, or a new adopted conclusion makes it stale (`stale` on the question, `question_stale` on the conversation, label `Question must be asked again`), and it leaves `decisions` until a new question supersedes it.
 A stale question still counts as undecided for its goal's conditions and reads `question_stale` with `needs_me` true, shown beside the decisions as `also_needs_me` to main only.
 Cancellation is not stale visibility: a question on cancelled work simply leaves `decisions`.
-New text alone does not invalidate the answer — main writing "ignore these options" does not cancel the question, and the commander's pressed option is still accepted, so main who changes his mind must supersede.
+New text alone does not invalidate the answer — main writing "ignore these options" does not cancel the question, and the commander's pressed option is still accepted, so main who changes his mind must replace or withdraw it.
 A notification goes out once per question inside the push eviction window (a superseding question is a new decision).
 For `answer`, the `basis`, `covered` and `previous` guards all mean subject equality (old `response_basis` and a fresh basis both pass while the subject holds); `covered` is not an exact coverage-prefix check there, while `frame`, `question`, `interpret`, `work`, `propose` and `publish` keep the exact basis check.
 The asker (main) replaces a stale question with `supersedes`; the commander opens the conversation from the `also` link.

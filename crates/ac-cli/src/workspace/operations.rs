@@ -135,6 +135,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         | Command::Question { .. }
         | Command::Answer { .. }
         | Command::RequestMend { .. }
+        | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
         | Command::Work { .. }
         | Command::Reconcile { .. } => super::conversation::execute(db, root, request, at),

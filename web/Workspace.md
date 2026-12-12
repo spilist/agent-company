@@ -51,7 +51,11 @@ A written answer is given in the post-it, so a question without choices shows **
 A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
 One tap answers and cannot be withdrawn.
 When the server refuses the choice because the question changed or was answered elsewhere, the list is read again and the card's place says **This question changed; open the conversation**.
-Each decision card holds an opinion box beside its choices: a choice sends the opinion together with the choice, and **Opinion only** leaves the question open as a comment in the conversation, so only a sent answer closes it.
+Each decision card holds an opinion box beside its choices.
+A choice sends the opinion with the choice, and **Opinion only** leaves the decision open.
+A new question replaces the open one in that conversation.
+The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
+When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 A question may carry Markdown grounds and up to eight images, shown on the card and in full from **Read grounds large**; links in grounds open in a new tab and images enlarge on tap.
 A decision being redone stays on the list with a redoing badge and a link to the conversation, and the re-asked card names the redo reason and counts the wait from the original question; the respondent can ask for a redo from the card itself.
 A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the changed one is shown beside the decisions as Question must be asked again, and a question asked again is listed last with its new waiting time.
@@ -65,6 +69,15 @@ Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
 ## Reply from a delegated CLI
+
+Main can review possible answers from commander comments with `ac workspace look ENDPOINT KEY` and read their text in `.main_brief.possible_answers` in `show` or `inbox`.
+If the comment settles the choice, copy its `thread` and `question` into a request with a new key and give the reason.
+Send the saved file with `ac workspace apply ENDPOINT KEY REQUEST.json`.
+The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) covers replacement, replay and authority.
+
+```json
+{"key":"withdraw-schedule","command":{"operation":"withdraw_question","thread":"planning","question":"schedule","reason":"The commander confirmed the current schedule in the conversation."}}
+```
 
 For a conversation assigned to main, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment. `ac workspace ask THREAD "TEXT"` posts a level-0 decision (`--option TEXT` for choices, `--grounds TEXT` or `--grounds-file FILE` for Markdown grounds, `--evidence-file FILE` for an HTML evidence page shown inside the decision, `--image` or `--image-file` for pictures); to ask the commander to decide use `ask` (ask needs manage), otherwise use `reply`. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the observed text in `owed_replies` needs no reply. If the text changes before the request commits, resolution is refused. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. If the conversation was reassigned or main changed, set the original endpoint and session credential explicitly for that retry. Keep the credential file private.
 

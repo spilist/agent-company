@@ -153,11 +153,12 @@ theorem unrelated_work_is_not_concerned (names : List String) (journal : List Wo
 
 /-- How a question reads to the one looking at it. -/
 inductive Asking where
-  | answered | superseded | mending | stale | waiting | yours
+  | answered | withdrawn | superseded | mending | stale | waiting | yours
   deriving Repr, DecidableEq
 
-def asking (answered superseded current mending mine : Bool) : Asking :=
+def asking (answered withdrawn superseded current mending mine : Bool) : Asking :=
   if answered then .answered
+  else if withdrawn then .withdrawn
   else if superseded then .superseded
   else if mending then .mending
   else if !current then .stale
@@ -165,16 +166,16 @@ def asking (answered superseded current mending mine : Bool) : Asking :=
   else .yours
 
 theorem only_the_respondent_of_a_current_open_question_is_asked
-    (answered superseded current mending mine : Bool) :
-    asking answered superseded current mending mine = .yours ↔
-      (answered = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true) := by
-  cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> decide
+    (answered withdrawn superseded current mending mine : Bool) :
+    asking answered withdrawn superseded current mending mine = .yours ↔
+      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true) := by
+  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> decide
 
-theorem an_answered_or_superseded_question_never_reads_as_mending
-    (answered superseded current mending mine : Bool) (done : answered = true ∨ superseded = true) :
-    asking answered superseded current mending mine = .mending ↔
-      answered = false ∧ superseded = false ∧ mending = true := by
-  cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;>
+theorem a_closed_question_never_reads_as_mending
+    (answered withdrawn superseded current mending mine : Bool) (done : answered = true ∨ withdrawn = true ∨ superseded = true) :
+    asking answered withdrawn superseded current mending mine = .mending ↔
+      answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = true := by
+  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;>
     simp [asking] at done ⊢ <;> try decide
 
 /-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
@@ -182,11 +183,11 @@ whose work, if it has any, was not cancelled. -/
 def decides (state : Asking) (work : Option Phase) : Bool := state == .yours && !(work == some .cancelled)
 
 theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_stands
-    (answered superseded current mending mine : Bool) (work : Option Phase) :
-    decides (asking answered superseded current mending mine) work = true ↔
-      answered = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true ∧
+    (answered withdrawn superseded current mending mine : Bool) (work : Option Phase) :
+    decides (asking answered withdrawn superseded current mending mine) work = true ↔
+      answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true ∧
         work ≠ some .cancelled := by
-  cases answered <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> cases work <;>
+  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> cases work <;>
     simp [decides, asking] <;> decide
 
 theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
@@ -253,10 +254,42 @@ theorem a_condition_is_met_only_when_its_task_is_accepted_and_nothing_is_undecid
     conditionSquare phase undecided = .met ↔ phase = .accepted ∧ undecided = false := by
   cases phase <;> cases undecided <;> simp [conditionSquare]
 
-/-- A question nobody has settled: neither answered nor replaced by a later one. -/
+/-- A question nobody has settled: still awaiting a response or a new proposal. -/
 def unsettled : Asking → Bool
-  | .answered | .superseded => false
+  | .answered | .withdrawn | .superseded => false
   | _ => true
+
+/-- An explicit link can cross retro periods. Older stores also have unlinked questions. -/
+def successor (answered withdrawn : Bool) (linked later : Option String) : Option String :=
+  if withdrawn then none
+  else if linked.isSome then linked
+  else if answered then none
+  else later
+
+def canWithdraw (sameThread : Bool) (state : Asking) : Bool :=
+  sameThread && unsettled state
+
+inductive Replacement where
+  | refuse | reuse | replace | fresh
+  deriving Repr, DecidableEq
+
+/-- A correction can still cite the last answered question when no other ask intervened. -/
+def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Replacement :=
+  if explicit then
+    if matchesLast && (unsettled state || state == .answered) then .replace else .refuse
+  else if !unsettled state then .fresh
+  else if sameContent && (state == .waiting || state == .yours) then .reuse
+  else .replace
+
+def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
+  main && commander && state == .waiting && !(work == some .cancelled)
+
+def possibleAnswer (commander comment sameThread later : Bool) : Bool :=
+  commander && comment && sameThread && later
+
+theorem withdrawal_settles_the_question (current mending mine : Bool) :
+    unsettled (asking false true false current mending mine) = false := by
+  simp [asking, unsettled]
 
 /-- Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
 about that work or names the work among what it affects. The work's phase plays no part, so a
@@ -267,7 +300,7 @@ def undecided (task : String) (target : Option String) (affects : List String) (
 theorem work_is_undecided_exactly_by_an_unsettled_question_about_it (task : String)
     (target : Option String) (affects : List String) (state : Asking) :
     undecided task target affects state = true ↔
-      state ≠ .answered ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by
+      state ≠ .answered ∧ state ≠ .withdrawn ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by
   cases state <;> cases target <;> simp [undecided, unsettled, @eq_comm _ task]
 
 /-- How much of a goal's work its consumer accepted, and how much was cancelled. -/
@@ -567,6 +600,12 @@ rust_module rules where
   emit_type Square "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn conditionSquare
   emit_fn unsettled
+  emit_fn successor
+  emit_fn canWithdraw
+  emit_type Replacement
+  emit_fn replacement
+  emit_fn reviewAnswers
+  emit_fn possibleAnswer
   emit_fn undecided
   emit_fn met
   emit_fn dropped
