@@ -4,7 +4,7 @@
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { addressOf, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { disclosure?: { expanded: boolean; toggle: () => void }; data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -86,7 +86,7 @@
   <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span></a></div>
 {/snippet}
 
-<nav class="side" class:menu={!wide && menu} aria-label="Whiteboards">
+<nav class="side" class:spanning={disclosure?.expanded} class:menu={!wide && menu} aria-label="Whiteboards">
   {#if wide}
     <button class="fold" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} title={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-expanded={expanded} onclick={toggle}><svg aria-hidden="true" viewBox="0 0 20 20"><path d={collapsed ? 'M7 4l6 6-6 6' : 'M13 4l-6 6 6 6'}/></svg></button>
   {/if}
@@ -114,8 +114,8 @@
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
     {#if !expanded && data.overlord}
-      <button popovertarget="token-usage"><span class="glyph" aria-hidden="true">%</span><span class="tab-label">Tokens</span></button>
-      <div class="tokens" id="token-usage" popover="auto" role="status">{@render tokens()}</div>
+      <button popovertarget={disclosure ? undefined : 'token-usage'} aria-expanded={disclosure?.expanded} onclick={disclosure?.toggle}><span class="glyph" aria-hidden="true">%</span><span class="tab-label">Tokens</span></button>
+      {#if !disclosure}<div class="tokens" id="token-usage" popover="auto" role="status">{@render tokens()}</div>{/if}
     {/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
@@ -125,6 +125,9 @@
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
   </div>
 </nav>
+{#if disclosure?.expanded}
+  <div class="board-stack token-row"><div class="tokens" role="status">{@render tokens()}</div></div>
+{/if}
 
 <style>
   .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--shade); }
@@ -153,10 +156,14 @@
   .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: 0; }
   .home { margin-top: auto; }
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
+  .side.spanning { grid-row: 1 / 3; }
+  .token-row { grid-column: 2; padding-block: var(--space-inset-top) 0; }
+  .token-row .tokens { max-height: 60dvh; }
+  .token-row :global(.quotas) { padding-inline: 0; }
   .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
-  .toolbar button[aria-pressed='true'] .tab-label { color: var(--fg); font-weight: 700; }
+  .toolbar button:is([aria-pressed='true'], [aria-expanded='true']) .tab-label { color: var(--fg); font-weight: 700; }
   .toolbar svg { width: var(--width-icon); height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
   .toolbar button[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--fg); }
   .toolbar .narrow { display: none; }

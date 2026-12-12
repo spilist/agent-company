@@ -309,11 +309,23 @@
 
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
+    tokenReturn = null;
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+  }
+  let tokenReturn = $state<number | null>(null);
+  const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
+  $effect(() => { if (!inlineTokens) tokenReturn = null; });
+  async function toggleTokens() {
+    const previous = tokenReturn;
+    tokenReturn = previous === null ? window.scrollY : null;
+    const restore = window.scrollY === 0;
+    await tick();
+    if (previous === null) window.scrollTo(0, 0);
+    else if (restore) window.scrollTo(0, previous);
   }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function scrollToStart() { tokenReturn = null; scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
@@ -323,6 +335,7 @@
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
   function arrive(parts: string[]) {
+    tokenReturn = null;
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
     const decision = new URLSearchParams(location.search).get('decision');
@@ -428,6 +441,7 @@
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (e.key === 'Escape' && tokenReturn !== null) { void toggleTokens(); return; }
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -438,8 +452,8 @@
   {/if}
   {#if data}
     {#key data.actor}
-    <div hidden={needsLogin} class="frame" class:collapsed>
-    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    <div hidden={needsLogin} class="frame" class:collapsed class:withTokens={inlineTokens && tokenReturn !== null}>
+    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokenReturn !== null, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokenReturn = null; view = v; }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
@@ -479,6 +493,14 @@
   .top { position: sticky; top: 0; z-index: 35; }
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); align-items: start; }
   .workspace > button { min-height: var(--tap); }
+  .frame.withTokens { grid-template-rows: min-content 1fr; }
+  .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
+  .frame.withTokens :global(.pane) { position: sticky; bottom: auto; grid-row: 1 / 3; grid-column: 3; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); width: 100%; min-width: 0; }
+  @media (max-width: 650px) {
+    .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: min-content minmax(0, 1fr); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
+    .frame.withTokens .reading { display: none; }
+    .frame.withTokens :global(.pane) { position: static; grid-row: 2; grid-column: 2; height: 100%; min-height: 0; border-left: 0; }
+  }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
   .stage { grid-column: 2; min-width: 0; }

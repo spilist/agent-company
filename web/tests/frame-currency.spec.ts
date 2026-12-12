@@ -167,7 +167,32 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   const usage = page.getByRole('button', { name: 'Tokens' });
   await usage.tap();
   await checkQuotas();
+  const composer = page.locator('main .composer').first();
+  const decisions = page.getByRole('region', { name: 'Decisions waiting for you' });
+  const edges = await bar.boundingBox();
+  for (const peer of [composer, decisions]) {
+    const rect = await peer.boundingBox();
+    expect(edges!.y + edges!.height).toBeLessThanOrEqual(rect!.y);
+    expect([edges!.x, edges!.width]).toEqual([rect!.x, rect!.width]);
+  }
+  await expect(bar).toHaveCSS('border-width', '0px 0px 1px');
+  for (const target of [composer.getByRole('textbox'), decisions.getByText('Decisions', { exact: true })]) {
+    await target.tap({ trial: true });
+  }
+  await expect(usage).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
+  await expect(usage).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 390, height: 480 });
+  const scrolled = await page.evaluate(() => { window.scrollTo(0, 200); return window.scrollY; });
+  expect(scrolled).toBeGreaterThan(0);
+  await usage.tap();
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await usage.tap();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
+  await usage.tap();
+  await page.getByRole('button', { name: 'Boards and decisions' }).tap();
+  await expect(bar).toHaveCount(1);
+  await page.getByRole('button', { name: 'Boards and decisions' }).tap();
   await expect(page.locator('.tokens')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('Collapse the sidebar').click();
@@ -217,6 +242,19 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.note-content').first().click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await usage.tap();
+  await bar.locator('.headings .banked').tap({ trial: true });
+  const landscape = await bar.boundingBox();
+  const reader = page.getByLabel('Selected conversation');
+  expect(landscape!.x + landscape!.width).toBeLessThanOrEqual((await reader.boundingBox())!.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const portrait = await bar.boundingBox();
+  expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
+  await page.keyboard.press('Escape');
+  await expect(bar).toBeHidden();
+  await expect(page.getByLabel('Selected conversation')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('Collapse the sidebar').click();
   await usage.click();
   await page.keyboard.press('Escape');
