@@ -1,9 +1,10 @@
 <script lang="ts">
+  import DecisionSubject from './DecisionSubject.svelte';
   import { onMount, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; root: string; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
   let composing = $state('');
@@ -96,6 +97,7 @@
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
+  <DecisionSubject {root} {data} {question} />
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}

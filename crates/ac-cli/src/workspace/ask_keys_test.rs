@@ -183,3 +183,32 @@ fn ask_validation_errors_carry_no_retry_hint() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--option requires a value"));
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn ask_validates_subject_and_replaces_only_when_it_changes() {
+    let w = Workspace::new();
+    w.open();
+    commissioned(&w);
+    let thread = "ws-request-task";
+    let send = |key, args: &[&str]| {
+        ask(&w, thread, "worker-a", Some(key), args)
+            .status
+            .success()
+    };
+    for (key, subject) in [
+        ("unknown", "thread:absent"),
+        ("unpublished", "wiki:absent"),
+        ("invalid", "other:absent"),
+    ] {
+        assert!(!send(key, &["Proceed?", "--about", subject]));
+    }
+    assert!(send("plain", &["Proceed?"]));
+    let args = ["Proceed?", "--about", "thread:ws-request-task"];
+    assert!(send("related", &args));
+    assert!(send("again", &args));
+    let state = w.show();
+    let questions = state["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 2);
+    assert_eq!(questions[1]["supersedes"], "plain");
+    assert_eq!(questions[1]["about"], json!({"kind":"thread","id":thread}));
+}

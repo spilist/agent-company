@@ -168,11 +168,9 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
         if threads.iter().any(|t| t.id == publication.thread) {
-            let (file, html) = match files::observe(root, &publication.path, &publication.digest) {
-                Ok(found) => (
-                    Some(found.state),
-                    found.content.map(|s| render(&s, true)).transpose()?,
-                ),
+            let (file, content) = match files::observe(root, &publication.path, &publication.digest)
+            {
+                Ok(found) => (Some(found.state), found.content),
                 Err(e) => {
                     problem = Some(e.to_string());
                     (None, None)
@@ -196,7 +194,22 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 && super::covered(db, &publication.thread, publication.basis.as_ref())?
                 && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
             let proposal_row = super::load(db, &publication.proposal)?;
-            let decisions = super::decisions_for(db, &publication.thread)?;
+            let mut decisions = vec![];
+            let mut html = None;
+            if state == "published"
+                && let Some(text) = content
+            {
+                let recorded =
+                    super::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
+                let appendix = super::canonical_appendix(&publication.thread, &recorded);
+                let article = if let Some(body) = text.strip_suffix(&appendix) {
+                    decisions = recorded;
+                    body
+                } else {
+                    &text
+                };
+                html = Some(render(article, true)?);
+            }
             let raised = raised_for(db, &proposal_row, threads)?;
             publications.push(PublicationView {
                 current: is_current,
@@ -261,10 +274,14 @@ pub fn download(root: &Path, id: &str) -> Result<String> {
         root.join("journal.sqlite3"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
-    let publication: Publication = journal::store::load(
-        &db,
+    let publication = published(&db, id)?;
+    files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
+}
+
+pub(in crate::workspace) fn published(db: &Connection, id: &str) -> Result<Publication> {
+    journal::store::load(
+        db,
         "SELECT document FROM workspace_publications WHERE id=?1 AND state='published'",
         id,
-    )?;
-    files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
+    )
 }

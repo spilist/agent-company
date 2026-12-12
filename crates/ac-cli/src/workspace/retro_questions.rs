@@ -51,6 +51,7 @@ pub fn ask_retro(
         affects: vec![],
         supersedes: supersedes.map(str::to_string),
         recorded_at: at.into(),
+        about: None,
         grounds: String::new(),
         images: vec![],
         evidence_html: String::new(),

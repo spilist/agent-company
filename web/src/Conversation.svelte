@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { mentions } from './wikiLinks.ts';
   import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
   import { actorName, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
@@ -56,9 +57,8 @@
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
           <div class="acts"><button type="submit" disabled={(!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
         </form>
-      {:else if message.amended}<p class="prose">{message.body}</p>
-      {:else if question?.body_html}<div class="prose body-html">{@html question.body_html}</div>
-      {:else}<p class="prose">{message.body}</p>{/if}
+      {:else if !message.amended && question?.body_html}<div class="prose body-html">{@html question.body_html}</div>
+      {:else}<p class="prose">{#each mentions(data, root, message.body) as part}{#if part.href}<a data-sveltekit-reload href={part.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>{/if}
       {@render receipt?.(message)}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
@@ -73,7 +73,7 @@
           <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
       {/if}
-      {#if question}<QuestionCard {reading} {data} {question} {send} {disabled} {visit} {upload} {loadImage} {loadEvidence} />{/if}
+      {#if question}<QuestionCard {root} {reading} {data} {question} {send} {disabled} {visit} {upload} {loadImage} {loadEvidence} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
     {:else if entry.kind === 'opening'}
       {@const opening = entry.value}

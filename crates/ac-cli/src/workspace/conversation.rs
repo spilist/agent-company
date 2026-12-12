@@ -139,6 +139,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             respondent,
             affects,
             supersedes,
+            about,
             grounds,
             images,
             evidence_html,
@@ -152,6 +153,15 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 nonblank(option, "Alternative")?;
             }
             validate_links(db, affects)?;
+            match about {
+                Some(QuestionSubject::Wiki(id)) => {
+                    wiki::published(db, id)?;
+                }
+                Some(QuestionSubject::Thread(id)) => {
+                    threads::target(db, id)?;
+                }
+                None => {}
+            }
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             let evidence_text = evidence_html.clone().unwrap_or_default();
@@ -178,6 +188,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     && stored.respondent == *respondent
                     && stored.options == *options
                     && stored.affects == *affects
+                    && stored.about == *about
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text;
@@ -212,6 +223,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 affects: affects.clone(),
                 supersedes: replaces.clone(),
                 recorded_at: at.into(),
+                about: about.clone(),
                 grounds: grounds_text,
                 images: image_ids,
                 evidence_html: evidence_text,
