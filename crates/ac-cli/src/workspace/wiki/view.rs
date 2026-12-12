@@ -48,6 +48,10 @@ pub fn verbatim(text: &str) -> String {
 }
 
 pub fn markdown(body: &str) -> String {
+    sanitized_markdown(body, &[])
+}
+
+fn sanitized_markdown(body: &str, code_classes: &[&str]) -> String {
     let parser = pulldown_cmark::Parser::new_ext(
         body,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
@@ -56,6 +60,7 @@ pub fn markdown(body: &str) -> String {
     pulldown_cmark::html::push_html(&mut html, parser);
     ammonia::Builder::default()
         .rm_tags(&["img"])
+        .add_allowed_classes("code", code_classes)
         .url_relative(ammonia::UrlRelative::Deny)
         .url_schemes(HashSet::from(["http", "https"]))
         .link_rel(Some("noopener noreferrer"))
@@ -101,9 +106,9 @@ pub fn markdown_grounds(body: &str) -> String {
         .to_string()
 }
 
-fn render(content: &str) -> Result<String> {
+fn render(content: &str, code_classes: &[&str]) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
-    Ok(markdown(body))
+    Ok(sanitized_markdown(body, code_classes))
 }
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
@@ -126,7 +131,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let raised = raised_for(db, &proposal, threads)?;
             proposals.push(ProposalView {
                 current,
-                html: render(&proposal.content)?,
+                html: render(&proposal.content, &[])?,
                 review_ready,
                 status: generated::proposal_label(standing, current, review_ready),
                 critique_status: generated::critique_label(
@@ -159,7 +164,10 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let (file, html) = match files::observe(root, &publication.path, &publication.digest) {
                 Ok(found) => (
                     Some(found.state),
-                    found.content.map(|s| render(&s)).transpose()?,
+                    found
+                        .content
+                        .map(|s| render(&s, &["language-mermaid"]))
+                        .transpose()?,
                 ),
                 Err(e) => {
                     problem = Some(e.to_string());

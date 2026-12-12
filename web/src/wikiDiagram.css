@@ -1,0 +1,9 @@
+.wiki-measure { position: fixed; inset: 0; visibility: hidden; overflow: hidden; }
+.wiki-diagram { overflow-x: auto; overscroll-behavior-x: contain; text-align: right; }
+.wiki-diagram button { position: sticky; right: 0; font: var(--fs-meta) var(--sans); min-height: var(--tap); }
+.wiki-diagram img { display: block; margin-inline: auto; max-width: 100%; }
+.wiki-diagram.enlarged img { max-width: none; min-width: 125%; }
+:root[data-theme='dark'] .wiki-diagram img { filter: invert(1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .wiki-diagram img { filter: invert(1); }
+}
