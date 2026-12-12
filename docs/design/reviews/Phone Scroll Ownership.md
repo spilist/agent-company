@@ -180,3 +180,83 @@ The [first-screen test](../../../web/tests/phone-find.spec.ts) now checks the re
 The added status row exposed a separate rounding issue in both engines.
 The Links heading began at 46.516 px against a 47 px scrollport edge.
 Using its existing 4 px margin as scroll margin in `Links.svelte` moved the heading to 50.516 px and preserved the full intersection check.
+
+## Width of the phone keyboard
+
+At 4aab5197 the [dock](../../../web/src/keyboard.svelte.ts) already handed composition to one editor at a time.
+The board and Message composers drew their own keys at `Composer.svelte:83,335`, while edits and opinions could put keys inside the pane at `ThreadPane.svelte:128`.
+When quotas were available, `routes/+page.svelte:450–455` put that pane in the grid column beside the rail.
+The form and pane padding further reduced the width.
+The bottom check at `phone-layout.spec.ts:224–229` tested the last row’s vertical position only.
+At `phone-find.spec.ts:279–288` the decision check stopped at Send answer.
+It missed the next control and the additional quota line that reduced the space above the keys.
+
+In Chromium and Mac WebKit with a 390×844 standalone viewport and simulated 47 and 34 px insets, the last row ended at 802 px for every editor.
+The letter rows measured 360 px on New request and New post-it, but only 314 px on Message, a written edit and an opinion.
+With an extra weekly quota line, the answer actions wrapped into 98 px and Redo ended near 593 px in a reader ending at 573 px.
+With the ordinary table Redo just fit.
+The Linux launcher used its private home and guarded path.
+WebKit used a temporary home with the pinned Node and system tools against disposable stores.
+
+The [phone panel checks](../../../web/tests/phone-keyboard.spec.ts) now require the frame and rail to end above the shared shell row.
+They measure the number, letter and bottom rows and hit both edges independently of the wrapper.
+All five editors have 384 px rows with Overlord’s 3 px gutters.
+The narrower attachment control preserves its accessible label and lets the three actions fit on one line.
+The probe checks the entire Redo button before any automatic scrolling.
+Dismissal restores the frame to 844 px.
+
+Design review identified two other dependencies on the old placement.
+Checking for nested keys no longer protects the Message reader, and the presence of a key snippet no longer distinguishes a scrolling editor from a fixed board form.
+The active composer now reserves reading space and only a fixed board composer contributes its measured height above the keys.
+Switching the keyboard between phone and desktop commits pending composition before moving the keys.
+The isolated catalogue keeps local rendering.
+An OS keyboard raised by Find still uses the separate viewport fit.
+
+At 99ca2cd8 independent review found that opening Boards over a conversation left its keyboard below Find.
+The pane exemption for a covered board at `routes/+page.svelte:124,440` kept rendering keys outside the menu overlay.
+The earlier Find test checked focus on menu open but never tapped Find while the draft was hidden.
+In both browsers a tap on a consonant after entering a search changed the hidden draft and left the search untouched.
+Opening the menu now commits the pending syllable and suspends the panel until the editor is visible.
+The [menu probe](../../../web/tests/phone-find.spec.ts) checks the covered state and types again after returning.
+The panel check also requires actual buttons at both edges and checks that the rail and stage regain their previous heights.
+
+At bc7272c0 the same stimulus through Settings changed the hidden Message in both engines.
+The menu guard at `routes/+page.svelte:440` missed the Settings backdrop inside the frame.
+The shared coverage check now includes Settings and the file viewer and flushes the editor before unmounting the keys.
+The phone tests open both Find and Settings, edit the covering field, verify that the draft stays intact without workspace keys and type again after closing.
+
+## Installed viewport and home indicator
+
+An installed 390×844 page on 4aab5197 cut off Settings and the last row of keys.
+The rail divider began 47 px below the top of the screen and the last row started near y808.
+Even a zero bottom inset with a correctly fitted shell would leave the last row fully visible.
+If the page starts below a 47 px status bar and still uses an 844 px shell, the 41 px last row starts at 47 + 844 − 34 − 8 − 41 = 808.
+This explains the clipping with a working 34 px bottom inset.
+The original device values are unknown.
+
+[WebKit issue 316008](https://bugs.webkit.org/show_bug.cgi?id=316008) describes this height error in home screen apps installed without a translucent status bar.
+The workspace had viewport-fit=cover at app.html:5 but lacked the installation metadata used by Overlord.
+Its viewport.ts:18 selects 100vh for a standalone page without a system keyboard.
+At 9bd1293d the shell at routes/+page.svelte:451 used that same unit as its ceiling.
+The bottom inset from tokens.css:114 already reached the toolbar padding and keyboard dock, but both were inside an oversized frame.
+The stage at routes/+page.svelte:473 also had no independent bottom clearance at rest.
+
+The previous walk substituted top and bottom insets and gave the dynamic and large viewport units the same height.
+It checked positions relative to a surface assumed to fill the screen.
+With 100dvh simulated at 797 px, 100vh at 844 px and insets of 0 and 34, Chromium and Mac WebKit both reproduced local ends of 844 for the stage, 810 for Settings and 802 for the last row.
+The lower 47 px fall outside that installation’s visible surface.
+
+New installations request the same status bar style as Overlord.
+Existing installations also need the shell to fit their origin.
+The [shell](../../../web/src/routes/+page.svelte) caps height at the dynamic viewport plus the top safe inset, never above 100vh.
+The stage reserves the bottom inset while no panel is present.
+The rail and board release their clearance to the keyboard when it opens.
+Find still fits to the shorter visual viewport when the system keyboard appears.
+The menu and file viewer stay within the same frame.
+
+The [phone checks](../../../web/tests/phone-keyboard.spec.ts) use an independent screen origin and require the stage and Settings to end at screen y810 and the last keys at y802.
+They verify both the below-bar launch and a translucent launch with the same short dynamic viewport, including hits on the space bar and side keys.
+Another check leaves the stylesheet untouched and compares the actual environment values with the visible controls and the [Settings reading](../../../web/src/ViewportReading.svelte).
+Chromium supplied 47 and 34 through the browser protocol.
+Mac WebKit supplied zero on both edges, which cannot establish iPhone behavior.
+To distinguish a different installation, open Settings on the phone in portrait with the keyboard closed and read the single Viewport line under Client release.

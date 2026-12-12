@@ -18,7 +18,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
       const note = fresh.getByRole('textbox', { name: 'New post-it', exact: true });
       await expect(note).toBeVisible();
-      if (touch) { await note.tap(); await expect(fresh.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
+      if (touch) { await note.tap(); await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
       expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
       // The board input is always open now: no button tap is needed to reach it.
       await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
@@ -33,7 +33,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(1);
       // A keyboard device is ready to type; a touch screen keeps its keyboard down until the input is touched.
       await expect(touch ? pane(page).getByRole('heading', { level: 2 }) : message(page)).toBeFocused();
-      if (touch) { await message(page).tap(); await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await form.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
+      if (touch) { await message(page).tap(); await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await form.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
       await expect.poll(async () => {
         const p = await box(pane(page)); const c = await box(form); const b = await box(pane(page).locator('.pane-body'));
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
