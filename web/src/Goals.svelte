@@ -8,7 +8,9 @@
 
 {#if open.length}
   <section class="goals" aria-label="Goals">
-    <p class="head"><strong>Goals</strong><span class="count">{open.length}</span></p>
+    <p class="head"><strong>Goals</strong><span class="count">{open.length}</span>
+      <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
+    </p>
     {#each open as goal (goal.mission)}
       <div class="goal" data-goal={goal.mission}>
         <p class="goal-head">
@@ -33,6 +35,8 @@
   .goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); column-gap: var(--g5); padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
   .head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0 0 6px; }
   strong { font-size: var(--fs-read); letter-spacing: .03em; }
+  .jump { display: none; margin-left: auto; font-size: var(--fs-ui); background: none; text-decoration: underline; min-height: var(--tap); }
+  :global(.stage:has(.waiting)) .jump { display: block; }
   .count { color: var(--dim); }
   .goal { min-width: 0; padding: 6px 0; border-top: 1px solid var(--line); }
   .goal-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g4); font-weight: 700; }

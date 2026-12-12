@@ -182,6 +182,8 @@ test('a tall waiting list does not push Goals off the phone first screen', async
     expect(pos.g, 'goals after decisions').toBeGreaterThan(pos.d);
     expect(pos.w, 'waiting after goals').toBeGreaterThan(pos.g);
     expect(pos.o, 'owed after goals').toBeGreaterThan(pos.g);
+    await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
+    await expect(waits.locator('.head')).toBeInViewport();
     void decisions; void waits; void owed;
   } finally { await context.close(); await f.close(); }
 });

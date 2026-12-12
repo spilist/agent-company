@@ -149,7 +149,7 @@
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) { if (!thread && !ready) keyboardOpen = false; void outbox.sendAll(); } }); }}>
+<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) { if (!ready && (!thread || matchMedia('(max-height: 500px)').matches)) keyboardOpen = false; void outbox.sendAll(); } }); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}

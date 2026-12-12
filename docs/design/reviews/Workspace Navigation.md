@@ -31,7 +31,8 @@ The terminal itself and the native phone keyboard are separate surfaces.
 | Width, panel visibility and rail geometry | Handwritten CSS and Svelte own browser dimensions and local menu state | Collapse, cross 900 pixels, open Boards and return |
 | Quota disclosure and dismissal | Handwritten native popover uses the existing parsed quota line | Fresh, stale and forbidden reads, outside click and Escape with a conversation open |
 | Decision count and layout | Handwritten presentation counts the rendered cards in scope | One decision, none, and landscape choices |
-| Age of a task wait | Handwritten formatting reads the journal's latest report ID and timestamp | Both waiting and reported work, with unknown time preserved if missing |
+| Source of a wait and its age | The journal sets latest_report when recording the wait. Handwritten display uses that report for both the existing resume subject lookup and elapsed time | Both waiting and reported work, with unknown time preserved if missing |
+| Jump to Waiting | Handwritten browser scroll to the first rendered waiting list | Tap from Goals with a long list |
 | Board input, scrolling and return address | Handwritten DOM layout, scroll containers and browser URL | Send, reply, return from a deep goal and inspect the terminal link |
 | Touch defaults | Handwritten listener on the mounted keyboard surface | Long hold, typing, context menu and editor selection |
 

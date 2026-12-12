@@ -48,8 +48,10 @@ On desktop, Collapse and Expand change the width of that list.
 When Overlord is configured, Tokens opens the current quota line on the folded rail and the expanded panel displays that same line directly.
 Escape dismisses the quota display before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
+The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 Waiting shows elapsed time from the same journal report and identifies a missing time explicitly.
 The board input precedes its work history and stays behind an open conversation.
+After Send saves the draft, the virtual keys close on boards and on short screens if the field is still empty.
 Only the virtual keyboard surface suppresses the browser's touch and context menu defaults, leaving the editor available for text selection.
 
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
