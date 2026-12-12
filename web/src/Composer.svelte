@@ -4,7 +4,7 @@
   import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
-  import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
+  import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
   let body = $state('');
   const dock = keyboardDock();
@@ -230,9 +230,9 @@
   }
   async function keep(posting: boolean) {
     if (!ready) return !uploading;
-    const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
+    const held = { id: crypto.randomUUID(), body, images }; const files = attachments(images);
     keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = '';
-    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
+    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, ...files, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, ...files }, held.id, posting);
     outbox.writes.set(held.id, writing);
     try { return await finish(held, writing); }
     finally { outbox.writes.delete(held.id); }

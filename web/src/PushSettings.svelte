@@ -48,7 +48,7 @@
   }
 </script>
 
-<section aria-label="Notifications">
+<section aria-label="Notifications" aria-busy={busy}>
   <h3>Notifications</h3>
   <p>Choose how this device receives Agent Company notifications. On iPhone or iPad, add this page to your Home Screen, open it there, then choose Agent Company and allow notifications.</p>
   <label>Delivery

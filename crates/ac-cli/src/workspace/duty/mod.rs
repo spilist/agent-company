@@ -206,6 +206,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
                 thread: thread.clone(),
                 body: body.clone(),
                 images: None,
+                image_releases: None,
                 in_reply_to: None,
                 outcome: None,
                 reason: None,

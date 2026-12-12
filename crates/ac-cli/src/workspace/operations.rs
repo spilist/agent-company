@@ -208,6 +208,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             body,
             session,
             images,
+            ..
         } => {
             threads::validate_target(db, target)?;
             if let Some(session) = session {

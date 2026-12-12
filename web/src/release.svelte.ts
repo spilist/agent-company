@@ -1,0 +1,145 @@
+import { version } from '$app/env';
+import type { ImageRef } from './workspace.ts';
+
+const attemptKey = 'ac.release.attempt';
+const positionKey = 'ac.release.position';
+type View = 'boards' | 'recent' | 'links';
+
+function origin(box: Element) {
+  return box.matches('.pane-body') ? 0 : box.getBoundingClientRect().top;
+}
+
+function position(selector: string) {
+  const box = document.querySelector(selector);
+  if (!box || (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1)) return;
+  const top = box.getBoundingClientRect().top;
+  const anchor = Array.from(box.querySelectorAll<HTMLElement>('[data-entry], [data-thread]'))
+    .find(el => el.getBoundingClientRect().bottom > top);
+  return { scroll: box.scrollTop, id: anchor?.dataset.entry ?? anchor?.dataset.thread,
+    offset: anchor && anchor.getBoundingClientRect().top - origin(box) };
+}
+
+function restore(selector: string, saved: ReturnType<typeof position>) {
+  const box = document.querySelector(selector);
+  if (!box || !saved) return;
+  const id = saved.id && CSS.escape(saved.id);
+  const anchor = id && box.querySelector(`[data-entry="${id}"], [data-thread="${id}"]`);
+  box.scrollTop = anchor && saved.offset !== undefined
+    ? box.scrollTop + anchor.getBoundingClientRect().top - origin(box) - saved.offset
+    : saved.scroll;
+  box.dispatchEvent(new Event('scroll'));
+}
+
+export class PageRelease {
+  ready = $state(false);
+  private uploads = 0;
+  private editor: Element | null = null;
+  private settingsEdits = new WeakMap<Element, number>();
+  private pressing = false;
+  private choosing = false;
+  private checking?: AbortController;
+  private navigating = false;
+
+  readonly version = version;
+  constructor(private root: string, private writing: () => boolean, private view: () => View) {}
+
+  async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
+    if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
+    ++this.uploads;
+    try {
+      const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file, signal: AbortSignal.timeout(30000) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
+      return { ...result, client_release: this.version };
+    } finally { --this.uploads; }
+  }
+
+  restore(setView: (view: View) => void) {
+    const raw = sessionStorage.getItem(positionKey);
+    if (!raw) return;
+    sessionStorage.removeItem(positionKey);
+    let saved;
+    try { saved = JSON.parse(raw); } catch { return; }
+    if (saved?.url !== location.href) return;
+    setView(saved.view);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (saved.url !== location.href) return;
+      restore('.stage', saved.stage);
+      restore('.pane-body', saved.pane);
+    }));
+  }
+
+  private async check() {
+    this.checking?.abort();
+    if (document.hidden || this.navigating) return;
+    const controller = this.checking = new AbortController();
+    try {
+      const response = await fetch(`${this.root}_app/version.json`, {
+        cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2800)])
+      });
+      if (!response.ok) return;
+      const next = (await response.json()).version;
+      if (controller.signal.aborted || document.hidden || typeof next !== 'string' || !/^[a-f0-9]{40}$/.test(next)) return;
+      this.ready = next !== this.version;
+      const pair = this.version + ':' + next;
+      if (sessionStorage.getItem(attemptKey) === pair) return;
+      sessionStorage.removeItem(attemptKey);
+      if (!this.ready || this.pressing || this.choosing || this.uploads || this.writing()) return;
+      const active = document.activeElement;
+      if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
+      if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
+      if (document.querySelector('.amend, .mend-form, [aria-busy=true]')) return;
+      sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, view: this.view(),
+        stage: position('.stage'), pane: position('.pane-body') }));
+      sessionStorage.setItem(attemptKey, pair);
+      this.navigating = true;
+      location.reload();
+    } catch { /* @recovery The next poll retries after a restart or an incomplete response. */ }
+  }
+
+  async saving(form: HTMLFormElement, result: Promise<boolean>) {
+    const edit = this.settingsEdits.get(form);
+    const saved = await result;
+    if (saved && this.settingsEdits.get(form) === edit) this.settingsEdits.delete(form);
+    return saved;
+  }
+
+  settled(sent = false) {
+    if (sent && this.editor instanceof HTMLTextAreaElement && !this.editor.value) this.editor = null;
+    if (this.ready && !this.pressing && !this.writing() && this.editor !== document.activeElement) void this.check();
+  }
+
+  watch() {
+    const events = new AbortController();
+    const options = { signal: events.signal, capture: true };
+    const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
+    const edit = (event: Event) => {
+      const field = event.target;
+      if (!(field instanceof Element)) return;
+      const form = event.type === 'input' && field.closest('.company-settings form');
+      if (form) this.settingsEdits.set(form, (this.settingsEdits.get(form) ?? 0) + 1);
+      if (field.matches('textarea, input:not([type=file]), [contenteditable=true]')) this.editor = field;
+    };
+    document.addEventListener('input', edit, options);
+    document.addEventListener('click', event => {
+      if (event.target instanceof HTMLInputElement && event.target.type === 'file') this.choosing = true;
+      else edit(event);
+    }, options);
+    const picked = () => { this.choosing = false; };
+    document.addEventListener('change', picked, options);
+    document.addEventListener('cancel', picked, options);
+    document.addEventListener('keydown', edit, options);
+    document.addEventListener('compositionstart', edit, options);
+    document.addEventListener('pointerdown', event => { this.pressing = true; edit(event); }, options);
+    const release = () => { this.pressing = false; this.settled(); };
+    document.addEventListener('pointerup', () => setTimeout(release, 0), options);
+    document.addEventListener('pointercancel', release, options);
+    document.addEventListener('focusout', () => { if (!this.pressing) this.settled(); }, options);
+    document.addEventListener('visibilitychange', wake, options);
+    window.addEventListener('pageshow', wake, options);
+    window.addEventListener('online', wake, options);
+    const timer = setInterval(wake, 3000);
+    wake();
+    return () => { events.abort(); this.checking?.abort(); clearInterval(timer); };
+  }
+}
