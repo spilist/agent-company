@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { started, open, pane, shot } from './comment-fixture.ts';
+import { started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {
@@ -303,7 +303,7 @@ test.describe('first screen', () => {
   });
 });
 
-for (const width of [390, 1280]) test.describe(`client release at ${width}`, () => {
+for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 'near-bottom']] as const) test.describe(`client release at ${width}${trial && ` ${trial}`}`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
 
@@ -329,7 +329,12 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await field.fill('Still writing');
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
-      await box.evaluate(el => el.scrollTop = 186);
+      await afterLayout(page);
+      // Match the live bottom before the test thumbnail grows from 20 to 56 px.
+      const target = trial === 'near-bottom' ? await box.evaluate(el => el.scrollHeight - el.clientHeight - 36) : 186;
+      await box.evaluate((el, y) => el.scrollTop = y, target);
+      const original = await readingPosition(page, box);
+      expect(original.scroll).toBe(target);
       const url = page.url();
       let changed = true;
       let navigations = 0;
@@ -339,20 +344,34 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
         : route.continue());
       await expect(notice).toBeVisible({ timeout: 6000 });
       await expect(field).toBeFocused();
-      await shot(page, info, `release-${width}-editing`);
+      await shot(page, info, `release-${width}-editing${trial && `-${trial}`}`);
       changed = false;
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
       expect(navigations).toBe(0);
+      expect(await readingPosition(page, box)).toEqual(original);
       changed = true;
-      await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(notice).toBeVisible();
-      await field.blur();
+      if (phone) {
+        const moving = trial === 'scrolling';
+        if (moving) {
+          await box.evaluate(el => el.scrollTop = el.scrollHeight);
+          await afterLayout(page);
+        }
+        await blurOnNotice(field, moving ? original.scroll : undefined);
+      } else {
+        await growThumbnailOnReload(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(notice).toBeVisible();
+        expect((await readingPosition(page, box)).scroll).toBeGreaterThan(original.scroll);
+        await field.blur();
+      }
       await expect.poll(() => navigations).toBe(1);
       await expect(field).toHaveValue('Still writing');
       await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
+      if (!phone) await expect(pane(page).locator('.thumb')).toHaveAttribute('style', /height: 56px/);
       await expect(page).toHaveURL(url);
-      await expect.poll(() => box.evaluate(el => el.scrollTop)).toBe(186);
+      expect(await readingPosition(page, box)).toEqual(original);
       await field.fill('Send once');
       changed = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
