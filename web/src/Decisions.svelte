@@ -73,17 +73,18 @@
   <p class="changed" role="status">This question changed; {#if lost}<a href={addressOf(data, root, placeOf(data, lost), lost.id)} onclick={e => inside(e, () => { open(lost.id); changed = null; })}>open the conversation</a>{:else}open the conversation{/if}</p>
 {/snippet}
 
-<section class="decisions" aria-label="Decisions waiting for you">
-  <p class="head"><strong>Decisions</strong>{#if !cards.length}<span class="none">No decision is waiting for you.</span>{/if}</p>
+<section class="decisions board-section" aria-label="Decisions waiting for you">
+  <p class="head section-title"><strong>Decisions</strong>{#if !cards.length}<span class="none">No decision is waiting for you.</span>{/if}</p>
   {#each cards as { question, thread, goal, repository: home }, place (question.id)}
+    {@const collapsible = question.body_html && question.body.length > 180}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const post = addressOf(data, root, placeOf(data, thread), thread.id)}
     {#if changed?.place === place}{@render refused()}{/if}
-    <article class="decision" class:mending-card={question.state === 'mending'} data-decision={question.id} aria-label={`Decision: ${question.body}`}>
+    <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       {#if question.state === 'mending'}<p class="mending" role="status">Redoing this decision with {actorName(data, question.actor)}.</p>{#if thread.status.state === 'question_stale'}<p class="redone">Its premise also changed: it must be asked again.</p>{/if}{/if}
       {#if redoReason(question)}<p class="redone">Redo requested: {redoReason(question)}</p>{/if}
-      {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
-      {#if question.body_html && question.body.length > 180}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
+      {#if question.body_html}<div class="body-html" class:clamped={collapsible && !bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
+      {#if collapsible}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
       {#if question.grounds_html}<div class="grounds-html body-html" class:clamped={!bodies[`${question.id}-g`]}>{@html question.grounds_html}</div><button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[`${question.id}-g`]} onclick={() => bodies = { ...bodies, [`${question.id}-g`]: !bodies[`${question.id}-g`] }}>{bodies[`${question.id}-g`] ? 'Hide grounds' : 'Read grounds here'}</button>{/if}
       {#if question.evidence_present || (question.images?.length ?? 0)}<a class="grounds-note" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); void tick().then(() => document.querySelector(`[data-decision-target="${CSS.escape(question.id)}"]`)?.scrollIntoView({ block: 'start' })); })}>This decision has {question.evidence_present ? 'a static evidence page' : ''}{question.evidence_present && (question.images?.length ?? 0) ? ' and ' : ''}{question.images?.length ? `${question.images!.length} ${question.images!.length === 1 ? 'ground image' : 'ground images'}` : ''}: read them large in the conversation before you answer.</a>{/if}
       {#if question.state === 'mending'}
@@ -104,32 +105,32 @@
 </section>
 
 <style>
-  .decisions { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0; }
-  strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .none { color: var(--dim); }
-  .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
+  .decision { border-left: 6px solid var(--need); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
   .body-html { font-size: var(--fs-read); color: var(--fg); overflow-wrap: anywhere; }
-  .body-html.clamped { max-height: 4.5em; overflow: hidden; }
-  .body-html :global(p) { margin: 8px 0; }
+  .body-html.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .body-html :global(:is(p, ul, ol, h1, h2, h3, h4, h5, h6)) { margin: var(--g3) 0; }
+  .body-html :global(:is(h1, h2, h3, h4, h5, h6)) { font-size: var(--fs-read); }
+  .body-html :global(:is(ul, ol)) { padding-left: var(--g8); }
+  .body-html :global(:first-child) { margin-top: 0; }
   .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .body-toggle { font-size: var(--fs-ui); padding: 10px 12px; min-height: 44px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .body-toggle { font-size: var(--fs-ui); padding: var(--g4) var(--g5); min-height: 44px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--line-strong); }
   .grounds-note { margin: 0; font-size: var(--fs-ui); color: var(--dim); }
   .mending-card { border-left-color: var(--line-strong); }
   .mending { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); font-weight: 600; }
   .redone { margin: 0; font-size: var(--fs-ui); color: var(--fg); }
-  .mend button, .mend-form .options button { font-size: var(--fs-ui); padding: 6px 12px; min-height: var(--tap); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .mend button, .mend-form .options button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); min-height: var(--tap); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .mend-form { display: grid; gap: var(--g3); }
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .opinion { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-body); padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--row); color: var(--fg); }
+  .opinion { font-size: var(--fs-body); field-sizing: content; min-height: var(--tap); max-height: 10lh; }
   .options { display: flex; flex-wrap: wrap; gap: var(--g3); min-width: 0; }
-  .options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
+  .options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }
   .answer { color: var(--fg); text-decoration: underline; }
   .facts { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
-  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
-  .changed { max-width: 720px; margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
-  .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
+  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
+  .changed { margin: var(--g3) 0 0; padding: var(--g2) var(--g5); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); font-size: var(--fs-ui); }
+  .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  @media (max-width: 650px), (pointer: coarse) { .options button { min-height: var(--tap); }.answer, .facts a, .changed a { display: inline-flex; align-items: center; min-height: var(--tap); }.facts { row-gap: 0; }.also { padding-top: 13px; padding-bottom: 13px; } }
+  @media (max-width: 650px), (pointer: coarse) { .opinion { font-size: var(--fs-input); }.options button { min-height: var(--tap); }.answer, .facts a, .changed a { display: inline-flex; align-items: center; min-height: var(--tap); }.facts { row-gap: 0; }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>

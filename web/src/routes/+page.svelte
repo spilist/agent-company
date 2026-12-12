@@ -378,7 +378,7 @@
   {#if data}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage">
+    <main class="workspace stage board-stack">
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
@@ -414,24 +414,22 @@
 
 <style>
   .top { position: sticky; top: 0; z-index: 35; }
-  .frame { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; }
+  .frame { display: grid; grid-template-columns: var(--width-rail) minmax(0, 1fr); align-items: start; }
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
-  .stage { min-width: 0; }
   @media (min-width: 900px) {
-    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
-    .frame.collapsed { grid-template-columns: 52px minmax(0, 1fr) auto; }
+    .frame { grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame.collapsed { grid-template-columns: var(--width-collapsed) minmax(0, 1fr) auto; }
     .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
-  .workspace { padding: 12px 16px 36px; }
-  .files-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
-  .files-bar button { min-height: var(--tap); padding: 6px 12px; text-decoration: underline; text-underline-offset: .12em; }
-  .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-settings h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
-  .notice { width: 100%; padding: 6px 10px; background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
-  .send-written { position: fixed; bottom: 12px; left: calc(var(--side-w, 340px) + 16px); z-index: 10; }
+  .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
+  .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
+  .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
+  .welcome { max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
+  .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
+  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
+  .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
   @media (max-width: 650px) { .send-written { display: none; } }
-  .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  @media (max-width: 650px) { .workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
+  .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
+  @media (max-width: 650px) { .notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
 </style>

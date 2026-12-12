@@ -73,6 +73,6 @@
 </section>
 
 <style>
-  section label { display: block; margin: 8px 0; font-size: var(--fs-body); }
+  section label { display: block; margin: var(--g3) 0; font-size: var(--fs-body); }
   section p { font-size: var(--fs-body); overflow-wrap: anywhere; }
 </style>

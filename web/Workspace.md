@@ -312,6 +312,6 @@ Historical files remain readable, while missing or externally changed files are 
 
 The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) specifies separate evidence-backed status for a conversation input and its linked work.
 
-The [visual language](<../docs/design/Workspace Visual Language.md>) is overlord's: the page is dark and takes every colour, type size and control size from `src/tokens.css`, a copy of overlord's variables that names its commit.
-The commander's "스타일 자체는 오버로드 UI 스타일로" of 2026-12-09 replaced the white background he asked for on 2026-12-08.
-`/agent-company/design/` shows each board component from sample records, beside overlord's `/design`; a component's style uses a token and never a colour of its own, and a new token is first a value found in overlord's sheets.
+The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
+Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
+Run `npm --prefix web run lint` to check component styles and `make web-verify` to check the rendered page.

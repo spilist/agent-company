@@ -65,8 +65,8 @@
   </div>
 {/if}
 <style>
-  .terminal-action { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 12px; font-size: var(--fs-ui); }
-  button { min-height: var(--tap); padding: 4px 10px; }
+  .terminal-action { display: flex; align-items: center; flex-wrap: wrap; gap: var(--g2); margin: var(--g1) var(--g5); font-size: var(--fs-ui); }
+  button { min-height: var(--tap); padding: var(--g1) var(--g4); }
   code { flex: 1 1 180px; min-width: 0; max-width: 100%; max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   p { flex-basis: 100%; margin: 0; color: var(--need); overflow-wrap: anywhere; }
 </style>

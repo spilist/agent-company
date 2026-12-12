@@ -71,7 +71,7 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
+<section class="question board-card" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
   {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
@@ -118,17 +118,17 @@
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
 </section>
 <style>
-  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
-  .redone { margin: 4px 0 0; font-size: var(--fs-ui); color: var(--fg); }
-  .grounds-toggle { margin-top: 10px; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
-  .grounds { margin-top: 10px; padding: 12px 16px; background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
-  .grounds-html :global(p) { margin: 8px 0; }
+  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+  .redone { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
+  .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .grounds { margin-top: var(--g4); padding: var(--g5) var(--g7); background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
+  .grounds-html :global(p) { margin: var(--g3) 0; }
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
+  .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
-  .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: 10px; }
-  .grounds-pic { display: block; width: 100%; margin-top: 10px; }
-  .mend { margin-top: 10px; }
-  .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
+  .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
+  .mend { margin-top: var(--g4); }
+  .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>

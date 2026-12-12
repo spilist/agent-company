@@ -11,5 +11,5 @@
   </div>
 <style>
   .input-status { flex-shrink: 0; min-height: 2.8em; color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; }
-  p { margin: 2px 0; min-height: 1.4em; } .compact p:first-child { height: 1.4em; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } p:last-child { min-height: 2.8em; }.compact p:last-child { min-height: 1.4em; }.empty { visibility: hidden; }
+  p { margin: var(--g0) 0; min-height: 1.4em; } .compact p:first-child { height: 1.4em; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } p:last-child { min-height: 2.8em; }.compact p:last-child { min-height: 1.4em; }.empty { visibility: hidden; }
 </style>

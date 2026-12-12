@@ -13,6 +13,66 @@ async function company(f: Fixture, page: Page) {
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 }
 
+async function checkStack(page: Page, atlas = false) {
+  const stack = page.locator(atlas ? '[data-area="stack"] .board-stack' : 'main.workspace');
+  for (const selector of ['.composer .text', '[data-decision]', '[data-goal]', ...(atlas ? ['.waiting .row', '[data-owed]'] : [])]) {
+    await expect(stack.locator(selector).first()).toBeVisible();
+  }
+  const layout = await stack.evaluate(root => {
+    const style = getComputedStyle(root);
+    const left = root.getBoundingClientRect().left + parseFloat(style.paddingLeft);
+    const right = root.getBoundingClientRect().left + root.clientWidth - parseFloat(style.paddingRight);
+    const canvas = getComputedStyle(document.body).backgroundColor;
+    const sample = document.createElement('span');
+    sample.style.background = 'var(--row)';
+    root.append(sample);
+    const card = getComputedStyle(sample).backgroundColor;
+    sample.remove();
+    const errors: string[] = [];
+    if (style.backgroundColor !== canvas) errors.push('stage background');
+    const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
+    for (const el of peers) {
+      const rect = el.getBoundingClientRect();
+      if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);
+      const paint = getComputedStyle(el);
+      if (el.matches('[data-decision], [data-goal], [data-owed]')) {
+        if (paint.backgroundColor !== card) errors.push(`${el.className} card background`);
+      } else if (!el.matches('.changed') && ![canvas, 'rgba(0, 0, 0, 0)'].includes(paint.backgroundColor)) {
+        errors.push(`${el.className} canvas background`);
+      }
+      if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
+    }
+    return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
+  });
+  if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
+  expect(layout.overflow).toBe(0);
+  expect(layout.errors).toEqual([]);
+}
+
+test('the first screen in the atlas shares edges and surfaces at phone and desktop widths', async ({ browser }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390 });
+      for (const theme of ['light', 'dark']) {
+        await page.goto(`${f.origin}/agent-company/design/?only=stack&capture=1&theme=${theme}`);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await checkStack(page, true);
+        await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
+        if (width === 390) {
+          const form = page.getByRole('form', { name: 'New request composer' });
+          await form.locator('.text').tap();
+          await expect(form).toHaveCSS('position', 'fixed');
+          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+          await expect(form).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
+        }
+      }
+      await page.close();
+    }
+  } finally { await f.close(); }
+});
+
 const order = async (page: Page) => page.evaluate(() => {
   const pick = (sel: string) => document.querySelector(`main ${sel}`);
   const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
@@ -68,10 +128,16 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     await expect(goals).toContainText('Observe the journey');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.locator('[data-decision]')).not.toHaveCount(0);
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await checkStack(page);
+      const body = page.locator('[data-decision] .body-html').first();
+      expect(await body.evaluate(el => el.scrollHeight - el.clientHeight), 'a short decision has no expand button').toBeLessThanOrEqual(1);
+    }
     // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
     // Ready work is general status in Goals, not a wait.

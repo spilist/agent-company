@@ -45,24 +45,24 @@
 </section>
 
 <style>
-  .zoom { padding: 4px 0 24px; width: 100%; }
-  .crumb-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 4px 0 8px; }
-  .crumbs { display: flex; align-items: baseline; gap: 0 8px; }
+  .zoom { padding: var(--g1) 0 var(--g9); width: 100%; }
+  .crumb-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--g3); margin: var(--g1) 0 var(--g3); }
+  .crumbs { display: flex; align-items: baseline; gap: 0 var(--g3); }
   .crumbs a { font-size: var(--fs-title); line-height: 1.3; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: .12em; }
   .crumbs .sep { font-size: var(--fs-title); line-height: 1.3; color: var(--dim); }
   h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
-  h2 { margin: 18px 0 6px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
-  h2.secondary { margin-top: 12px; font-size: var(--fs-ui); color: var(--dim); border-bottom: none; padding-bottom: 0; }
+  h2 { margin: var(--g8) 0 var(--g2); font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: var(--g0); }
+  h2.secondary { margin-top: var(--g5); font-size: var(--fs-ui); color: var(--dim); border-bottom: none; padding-bottom: 0; }
   h2.conversations-heading { font-size: var(--fs-read); font-weight: 600; border-bottom: none; padding-bottom: 0; }
-  .work { margin: 12px 0 22px; }
-  .doing { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; margin: 0 0 2px; }
+  .work { margin: var(--g5) 0 var(--g9); }
+  .doing { display: flex; flex-wrap: wrap; gap: 0 var(--g4); align-items: baseline; margin: 0 0 var(--g0); }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); }
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
-  .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 6px; align-items: baseline; }
+  .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
+  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: baseline; }
   .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .products { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .canvas { padding: 6px 0; }
+  .canvas { padding: var(--g2) 0; }
 </style>

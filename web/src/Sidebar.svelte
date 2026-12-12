@@ -109,43 +109,43 @@
 
 <style>
   .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line-strong); background: var(--bg); }
-  .find { padding: 8px 10px 4px; }
-  .tokens { margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
-  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 10px; }
-  h2 { margin: 8px 0 0; padding: 5px 10px; background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
-  .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 10px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
-  .board-entry { margin: 0 0 4px; }
+  .find { padding: var(--g3) var(--g4) var(--g1); }
+  .tokens { margin: 0; padding: var(--g2) var(--g4); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 var(--g4); }
+  h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  .board, .last { display: grid; gap: var(--g0) var(--g3); align-items: baseline; padding: var(--g2) var(--g4); min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
+  .board-entry { margin: 0 0 var(--g1); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
-  .number { margin-right: .3em; }
+  .number { margin-right: var(--space-number); }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  details { margin-top: 4px; color: var(--dim); }
-  summary { padding: 5px 10px; }
-  .toolbar { display: flex; gap: 2px; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); border-top: 1px solid var(--line-strong); background: var(--bg); }
-  .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 2px; }
+  details { margin-top: var(--g1); color: var(--dim); }
+  summary { padding: var(--g2) var(--g4); }
+  .toolbar { display: flex; gap: var(--g0); padding: var(--g1) var(--sr) var(--space-safe) var(--sl); border-top: 1px solid var(--line-strong); background: var(--bg); }
+  .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: var(--g1) var(--g0); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
   .toolbar button[aria-pressed='true'] .tab-label { color: var(--fg); font-weight: 700; }
-  .toolbar svg { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
+  .toolbar svg { width: var(--width-icon); height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
   .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
   .toolbar .wide { margin-left: auto; }
-  .waiting-badge { font-size: var(--fs-meta); color: var(--need); font-weight: 700; align-self: center; margin-left: 4px; }
+  .waiting-badge { font-size: var(--fs-meta); color: var(--need); font-weight: 700; align-self: center; margin-left: var(--g1); }
   .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { width: 46px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
+    .side { width: var(--width-rail); position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .side:not(.menu) .find, .side:not(.menu) .tokens, .side:not(.menu) .list { display: none; }
-    .side .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); }
+    .side .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: var(--g1) var(--sr) var(--space-safe) var(--sl); }
     .toolbar button { min-width: var(--tap); padding: 0; }
     .tab-label { font-size: 8px; }
     .toolbar .wide { display: none; }
     .toolbar .narrow { display: flex; }
     .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: calc(var(--keyboard, 0px) + max(0px, env(safe-area-inset-bottom, 0px))); left: 0; right: 0; width: auto; height: auto; z-index: 25; }
-    .side.menu .toolbar { position: absolute; left: 0; bottom: 0; width: 46px; margin-top: 0; padding-bottom: max(4px, var(--sb)); z-index: 2; }
-    .side.menu .find, .side.menu .tokens, .side.menu .list { margin-left: 46px; }
+    .side.menu .toolbar { position: absolute; left: 0; bottom: 0; width: var(--width-rail); margin-top: 0; padding-bottom: var(--space-safe); z-index: 2; }
+    .side.menu .find, .side.menu .tokens, .side.menu .list { margin-left: var(--width-rail); }
   }
-  @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
+  @media (min-width: 900px) { .side.collapsed { width: var(--width-collapsed); } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
   @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
 </style>
