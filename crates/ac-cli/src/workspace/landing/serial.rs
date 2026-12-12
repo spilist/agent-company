@@ -87,18 +87,18 @@ fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
-fn fetch(repo: &Path) -> Result<String> {
+pub(super) fn fetch_ref(repo: &Path, reference: &str) -> Result<()> {
     let mut command = Command::new("git");
     command
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "fetch",
-            "--no-tags",
-            "origin",
-            "refs/heads/main:refs/remotes/origin/main",
-        ]);
+        .args(["fetch", "--no-tags", "origin", reference]);
     super::bounded_for(command, &[], std::time::Duration::from_secs(60))?;
+    Ok(())
+}
+
+fn fetch(repo: &Path) -> Result<String> {
+    fetch_ref(repo, "refs/heads/main:refs/remotes/origin/main")?;
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
@@ -210,10 +210,9 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
     match result {
         Err(error) if error.is::<manual::Blocker>() => Ok(json!({
                 "review":"blocker","review_detail":format!("{label}. {error}")})),
-        Err(error) => {
-            eprintln!("Queue {label} held. {error}");
-            Ok(json!({"review_detail":label}))
-        }
+        Err(error) => Ok(json!({"review_detail":label,
+            "hold_reason":format!("Queue {label} held. {error}")})),
+        Ok(progress) if progress["captured"].is_string() => Ok(json!({"review_detail":label})),
         Ok(merged) => Ok(json!({"review":"pass",
             "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
     }
@@ -310,12 +309,13 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work) -> Result<Value> {
     let observe = |result: Result<Value>| match result {
         Ok(value) => value,
         Err(error) => {
-            eprintln!("Queue report {} held. {error}", work.report);
-            if error.is::<manual::Blocker>() {
+            let mut facts = if error.is::<manual::Blocker>() {
                 json!({"review":"blocker","review_detail":error.to_string()})
             } else {
                 json!({})
-            }
+            };
+            facts["hold_reason"] = json!(format!("Queue report {} held. {error}", work.report));
+            facts
         }
     };
     let mut held = pending.try_exists()?;

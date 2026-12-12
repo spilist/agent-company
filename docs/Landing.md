@@ -95,7 +95,9 @@ A report without this handoff stays outside the queue, including PRs opened befo
 Only main enables this after installing a version containing the queue.
 Use one trusted local checkout shared with workers and one writer to main.
 Finish manual landings first and resolve existing holds, reservations and old provider attempts.
-Ensure the service can run Git, authenticated gh, Cargo, Node and the user service manager with its configured PATH.
+Ensure the service can run Git, authenticated gh, Cargo, Node, npm and the user service manager with its configured PATH.
+Queue only trusted changes since the service builds both revisions locally for web comparisons.
+Keep one work slot available and prepare the [browser dependencies](Development.md#looking-at-the-installed-build) in the primary checkout or set `AC_LOOK_WEB_DIR` in the service environment to a trusted driver directory.
 Confirm the repository's external reviewer covers ready PRs from `ac-report-*` branches.
 The [provider](../crates/ac-cli/src/workspace/landing/Provider.md) has only been exercised against doubles for GitHub and systemd.
 Run **Start or resume** through the board check in the primary checkout.
@@ -147,9 +149,13 @@ Watch the task conversation and the journal for the integrated PR number and hea
 Check that the PR head has current main and the report commit as parents.
 The queue reads the external Ready review on that head and base without running an internal reviewer.
 Check the Verify tree stamp against the integration tree.
-For web inputs, follow **Decision and merge** to fetch the trial and run `worker screens` after inspecting the code.
-Use the integrated PR head as `head` throughout the comparison and question, replacing the manual report lookup.
-The queue waits for those photographs and requires an illustrated decision for changed pixels.
+For web inputs the queue fetches the PR merge after green Verify and a passing Ready review.
+It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
+The next pass checks Verify and review again and validates the saved evidence.
+With identical stills and a clear routine report, the queue continues through installation on its own.
+For changed pixels, inspect the directory named in the hold and use the difference sheets and question from **Decision and merge**.
+Start with `trial` set to the directory's merge ID and `head` set to the integrated PR head.
+Skip the manual fetch and capture.
 Identical stills cannot establish how a tap behaves or how a transition looks.
 A `decision` handoff still requires approval even with no pixel changes.
 Include the exercised states and observations in the grounds.
@@ -164,6 +170,14 @@ The queue removes its own holds on confirmation and may start the next report be
 Only after assessment remove the local worker branch and comparison folder and close any superseded integration PRs.
 
 ### Hold or disable
+
+The service logs a queue hold once while the reason and integration or report stay the same.
+Polling continues and a restart logs the current hold again.
+An unavailable slot or failed build leaves the comparison pending.
+Each automatic Cargo or npm step has fifteen minutes.
+Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-entry limit and any abandoned slot.
+Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
+The queue never replaces an existing comparison.
 
 A fresh main before reservation produces a fresh integration and invalidates old review and approval.
 Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.

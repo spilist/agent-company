@@ -141,9 +141,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "resume waiting workers",
         move |store| super::worker::resume::configured(store, &resume_endpoint),
     );
-    every(2, state.root.clone(), "integrate reported work", |store| {
-        super::landing::supervisor::configured(store)
-    });
+    clock::landing(&state.root);
     let seat_endpoint = worker_endpoint.clone();
     every(
         2,

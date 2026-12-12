@@ -100,7 +100,7 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
     Err("The disposable server did not start listening within 15 seconds".into())
 }
 
-fn web_dir() -> Result<PathBuf> {
+fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("AC_LOOK_WEB_DIR") {
         let dir = PathBuf::from(dir);
         if dir.join("look.mjs").is_file() {
@@ -108,13 +108,15 @@ fn web_dir() -> Result<PathBuf> {
         }
         return Err(format!("AC_LOOK_WEB_DIR {} holds no look.mjs", dir.display()).into());
     }
-    let mut dir = std::env::current_dir()?;
+    let mut dir = checkout
+        .map(Path::to_owned)
+        .map_or_else(std::env::current_dir, Ok)?;
     loop {
         let web = dir.join("web");
         if web.join("look.mjs").is_file() && web.join("package.json").is_file() {
             return Ok(web);
         }
-        match dir.parent() {
+        match dir.parent().filter(|_| checkout.is_none()) {
             Some(parent) => dir = parent.to_path_buf(),
             None => {
                 return Err(
@@ -206,7 +208,7 @@ pub(super) fn serve_and_capture(
     assets: &Path,
     out: &Path,
     scratch: &Path,
-    repositories: Option<&Path>,
+    fixture: Option<(&Path, &Path)>,
 ) -> Result<()> {
     let copy = scratch.join("store");
     copy_store(store, &copy)?;
@@ -223,7 +225,7 @@ pub(super) fn serve_and_capture(
         .env("AC_OVERLORD", "")
         .env_remove("AC_OVERLORD_PAGE")
         .stdout(Stdio::piped());
-    if let Some(file) = repositories {
+    if let Some((file, _)) = fixture {
         command
             .env_clear()
             .env("HOME", scratch)
@@ -239,7 +241,7 @@ pub(super) fn serve_and_capture(
     let outcome = (|| -> Result<()> {
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
-        let web = web_dir()?;
+        let web = web_dir(fixture.map(|(_, repo)| repo))?;
         let status = Command::new("node")
             .arg(web.join("look.mjs"))
             .current_dir(&web)
@@ -248,6 +250,9 @@ pub(super) fn serve_and_capture(
             .env("AC_LOOK_TOKEN", &token)
             .status()?;
         if !status.success() {
+            if fixture.is_some() {
+                return Err(format!("The comparison driver exited with {status}").into());
+            }
             return Err(format!(
                 "The capture script exited with {status}; the photographs in {} are incomplete",
                 out.display()

@@ -162,6 +162,53 @@ fn one_pixel_requires_the_difference_on_the_latest_approval() {
 }
 
 #[test]
+fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    files(dir, &["web/src/reading.ts"]);
+    let evidence = photos(dir, true);
+    let work = crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let hold = dir.join("hold");
+    let submit_view = |view: &Value| {
+        submit(
+            &github(&dir.join("gh")),
+            &hold,
+            "task",
+            7,
+            false,
+            Some(&candidate),
+            || Ok(view.clone()),
+        )
+    };
+    let blocked = |view: &Value| {
+        let error = submit_view(view).unwrap_err().to_string();
+        assert!(error.contains("decision clear=false"), "{error}");
+        assert!(!hold.exists() && !dir.join("sent").exists());
+    };
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    blocked(&view);
+    approve(&mut view);
+    blocked(&view);
+    view["questions"][0]["images"] = json!([evidence["images"][0]["id"]]);
+    view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
+    blocked(&view);
+    view["comments"][0]["body"] = json!(format!("Install {HEAD}"));
+    assert_eq!(submit_view(&view).unwrap()["screens"], evidence);
+}
+
+#[test]
 fn stale_and_incomplete_evidence_never_clear_a_web_change() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

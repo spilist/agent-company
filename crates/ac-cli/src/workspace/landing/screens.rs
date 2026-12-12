@@ -5,6 +5,7 @@ use std::{fs, io::Cursor, path::Path};
 
 mod capture;
 pub use capture::capture;
+pub(super) use capture::prepare;
 
 const PAGES: [&str; 6] = [
     "level0",
@@ -156,6 +157,11 @@ fn record(dir: &Path, pair: &Pair) -> Result<Value> {
         serde_json::to_vec_pretty(&evidence)?,
     )?;
     Ok(evidence)
+}
+
+pub(super) fn missing(git: &Path, pair: &Pair, web: bool) -> Result<bool> {
+    Ok(!generated::screens_ready(web, None)
+        && !git.join("ac-screens").join(pair.merge).try_exists()?)
 }
 
 pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
