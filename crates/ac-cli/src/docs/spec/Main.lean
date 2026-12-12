@@ -4,6 +4,10 @@ import Translate
 open Lean AcDocs
 
 rust_module translated where
+  emit_fn sourceAllowed
+  emit_fn inventoryAccepts
+  emit_fn publishMutation
+  emit_fn mutationSucceeded
   emit_fn lengthAccepts
   emit_type Relations.Kind
   emit_fn Relations.vocabulary

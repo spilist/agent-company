@@ -4,6 +4,22 @@ namespace AcDocs
 
 open Lean
 
+def sourceAllowed (rust formal installShell svelte : Bool) : Bool :=
+  rust || formal || installShell || svelte
+
+def inventoryAccepts (found listed previous : Nat) : Bool :=
+  found == listed && listed ≤ previous
+
+theorem inventory_cannot_grow (found listed previous : Nat)
+    (ok : inventoryAccepts found listed previous = true) : found ≤ previous := by
+  simp [inventoryAccepts] at ok
+  exact ok.1 ▸ ok.2
+
+def publishMutation (requested fresh : Bool) : Bool := requested && fresh
+
+def mutationSucceeded (runnerOk fresh applied released : Bool) : Bool :=
+  runnerOk && fresh && applied && released
+
 def lengthAccepts (lines : Nat) (record : Option Nat) : Bool :=
   match record with
   | none => lines ≤ 500

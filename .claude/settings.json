@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/context-hook.sh\" claude",
+            "command": "ac conversations launch claude",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/pending-hook.sh\" claude",
+            "command": "ac conversations pending claude",
             "timeout": 5
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/pending-hook.sh\" claude",
+            "command": "ac conversations pending claude",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/context-hook.sh\" claude",
+            "command": "ac conversations launch claude",
             "timeout": 30
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.codex/pending-hook.sh\" claude",
+            "command": "ac conversations pending claude",
             "timeout": 5
           }
         ]

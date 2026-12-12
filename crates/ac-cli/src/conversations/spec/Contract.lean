@@ -1,5 +1,12 @@
 namespace AcConversations
 
+def launchHook (pending matched verified fresh compatible : Bool) : Bool :=
+  (!pending || matched) && verified && (fresh || compatible)
+
+theorem no_unverified_hook (pending matched fresh compatible : Bool) :
+    launchHook pending matched false fresh compatible = false := by
+  simp [launchHook]
+
 inductive Disposition where
   | insert
   | replay

@@ -252,3 +252,94 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
 
 #[path = "command_test/sources.rs"]
 mod sources;
+
+#[test]
+fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
+    use sha2_10::{Digest, Sha256};
+    use std::{io::Write, os::unix::fs::symlink, process::Stdio};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join(".tools/context-generations/gen.test");
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::create_dir(root.join("nested")).unwrap();
+    symlink(
+        "context-generations/gen.test",
+        root.join(".tools/context-current"),
+    )
+    .unwrap();
+    let binary = dir.join("ac-context");
+    let seal = || {
+        let hash = Sha256::digest(fs::read(&binary).unwrap());
+        fs::write(
+            dir.join("binary.manifest"),
+            format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n"),
+        )
+        .unwrap();
+    };
+    let run = |provider: &str, prompt: &str| {
+        let settings = if provider == "codex" {
+            include_str!("../../../../.codex/hooks.json")
+        } else {
+            include_str!("../../../../.claude/settings.json")
+        };
+        let config: Value = serde_json::from_str(settings).unwrap();
+        let args = config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        assert_eq!(args, ["ac", "conversations", "launch", provider]);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(&args[1..])
+            .current_dir(root.join("nested"))
+            .env("HOME", root)
+            .env("XDG_STATE_HOME", root)
+            .env("CLAUDE_PROJECT_DIR", root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(prompt.as_bytes());
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(run("codex", "").contains("unavailable"));
+    fs::copy("/bin/true", &binary).unwrap();
+    seal();
+    fs::copy("/bin/false", &binary).unwrap();
+    assert!(run("codex", "").contains("failed verification"));
+    assert!(!root.join(".tools/context-verified").exists());
+    seal();
+    assert!(run("codex", "").contains("cannot report a stale build"));
+    assert!(root.join(".tools/context-verified").exists());
+    fs::copy("/bin/true", &binary).unwrap();
+    assert!(run("codex", "").contains("failed verification"));
+    fs::copy(env!("CARGO_BIN_EXE_ac"), &binary).unwrap();
+    assert!(
+        Command::new("strip")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    seal();
+    for agent in ["codex", "claude"] {
+        assert!(run(agent, "invalid").contains("may not be captured"));
+        let event = json!({"hook_event_name":"UserPromptSubmit","session_id":agent,"turn_id":"t","prompt":"captured","transcript_path":root.join("transcript")});
+        let result = run(agent, &event.to_string());
+        assert!(result.contains("last verified"), "{agent}: {result}");
+        let db =
+            rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
+        let text: String = db
+            .query_row(
+                "SELECT text FROM input_event WHERE session=?1",
+                [agent],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(text, "captured");
+    }
+    assert!(!root.join("target").exists());
+}

@@ -1,0 +1,160 @@
+.githooks/pre-commit	1	bootstrap Rust guard before first commit
+.githooks/test-pre-commit	1	bootstrap Rust guard before first commit
+.github/actions/verify-setup/action.yml	1	build and CI decision pending
+.github/scripts/ci-scope-test.sh	1	build and CI decision pending
+.github/scripts/ci-scope.sh	1	build and CI decision pending
+.github/scripts/prune-caches.sh	1	build and CI decision pending
+.github/workflows/prune.yml	1	build and CI decision pending
+.github/workflows/verify.yml	32	build and CI decision pending
+Makefile	1	build and CI decision pending
+crates/ac-cli/src/conversations/containers.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/conversations/occurrence_lookup.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/conversations/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/conversations/selection.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/issues/command_test.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/journal/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/amend.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/command_test.rs	3	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/builtin_github_test.rs	12	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/command_test/duty.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/go_profiles.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/landing.rs	8	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/command_test/landing_parallel.rs	1	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/command_test/seat_discovery.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/seat_holds.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/seat_refusal.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/seat_tick_test.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/serve.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/settings.rs	2	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/upgrade_test.rs	2	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/delegation.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/delivery/main_history.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/delivery/nudge.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/delivery/overlord.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/delivery/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/drafts/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/duty/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/hold.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/landing/github.rs	1	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/landing/github_publish.rs	2	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/landing/github_tests.rs	5	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/landing/installer.rs	5	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/landing/tests.rs	6	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/look.rs	1	Rust browser driver for installed captures
+crates/ac-cli/src/workspace/partition.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/promise_outcome.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/promises.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/provider.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/readings.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/report_anchor.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/report_gate.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/repositories.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/retro.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/returns.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/schedule/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/source_observations.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/terminal.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/wiki/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/wiki_dismiss.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/wip.sql	1	generate storage operations from formal schema
+docs/design/Workspace Concept.html	1	retire executable prototype or use Svelte
+extensions/muse-quota/collect.py	1	seat-agents observers and quota
+extensions/muse-quota/extension.json	1	seat-agents observers and quota
+extensions/muse-quota/test_collect.py	1	seat-agents observers and quota
+extensions/muse/extension.json	1	seat-agents observers and quota
+extensions/muse/observe.py	1	seat-agents observers and quota
+extensions/muse/test_observe.py	1	seat-agents observers and quota
+extensions/opencode/extension.json	1	seat-agents observers and quota
+extensions/opencode/observe.py	1	seat-agents observers and quota
+extensions/opencode/test_observe.py	1	seat-agents observers and quota
+tools.mk	1	build and CI decision pending
+tools/isolated.rs	1	replace launcher descriptor redirection and fixtures
+tools/isolated/tests.rs	3	replace launcher descriptor redirection and fixtures
+vendor/overlord/.githooks/pre-commit	1	seat-agents upstream review
+vendor/overlord/.githooks/pre-push	1	seat-agents upstream review
+vendor/overlord/.github/workflows/ci.yml	11	seat-agents upstream review
+vendor/overlord/.github/workflows/release.yml	5	seat-agents upstream review
+vendor/overlord/assets/pi-request-preview.ts	1	seat-agents upstream review
+vendor/overlord/crates/overlord-core/src/runner.rs	1	seat-agents upstream review
+vendor/overlord/package.json	9	seat-agents upstream review
+vendor/overlord/scripts/check-cognitive-complexity.ts	1	seat-agents upstream review
+vendor/overlord/scripts/check-oklch.sh	1	seat-agents upstream review
+vendor/overlord/scripts/deploy.sh	1	seat-agents upstream review
+vendor/overlord/scripts/install-voice.sh	1	seat-agents upstream review
+vendor/overlord/scripts/install.sh	1	seat-agents upstream review
+vendor/overlord/scripts/vendor-font.sh	1	seat-agents upstream review
+vendor/overlord/scripts/vendor-ghostty.sh	1	seat-agents upstream review
+vendor/overlord/scripts/vendor-symbols.sh	1	seat-agents upstream review
+vendor/overlord/scripts/voice-server.py	1	seat-agents upstream review
+vendor/overlord/src/daemon/tailnet.rs	1	seat-agents upstream review
+vendor/overlord/src/daemon/tests.rs	1	seat-agents upstream review
+vendor/overlord/src/procs.rs	1	seat-agents upstream review
+vendor/overlord/src/procs/linux.rs	1	seat-agents upstream review
+vendor/overlord/src/quota_collect/transport.rs	1	seat-agents upstream review
+vendor/overlord/src/quota_statusline.rs	1	seat-agents upstream review
+vendor/overlord/tests/ansi.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/controls.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/detail-logic.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/extensions.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/file-drawer.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/gestures.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/host-state.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/layout.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/links.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/live-screen.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/pane-tree.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/pi-request.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/preview.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/protocol.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/settings.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/telemetry.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/terminal-input.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/terminal-swipe.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/virtual-keyboard.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/vkb-arc-menu.test.ts	1	seat-agents upstream review
+vendor/overlord/tests/voice.test.ts	1	seat-agents upstream review
+vendor/overlord/web/vendor/ghostty-web-0.4.0/__vite-browser-external-2447137e.js	1	seat-agents upstream review
+vendor/overlord/web/vendor/ghostty-web-0.4.0/ghostty-web.js.gz	1	seat-agents upstream review
+web/look.mjs	1	Rust browser driver for installed captures
+web/package.json	2	Rust browser probes and lint driver
+web/playwright.config.ts	1	Rust browser probes and lint driver
+web/scripts/company-stats.mjs	1	replace historical snapshot generator with Rust collector
+web/static/sw.js	1	move browser entry to Svelte or compiled Rust
+web/static/theme-init.js	1	move browser entry to Svelte or compiled Rust
+web/tests/addresses.spec.ts	1	Rust browser probes and lint driver
+web/tests/comment-fixture.ts	1	Rust browser probes and lint driver
+web/tests/comment-keep.spec.ts	1	Rust browser probes and lint driver
+web/tests/comment-layout.spec.ts	1	Rust browser probes and lint driver
+web/tests/comment-ux.spec.ts	1	Rust browser probes and lint driver
+web/tests/company-stats.spec.ts	1	Rust browser probes and lint driver
+web/tests/decision-rich.spec.ts	1	Rust browser probes and lint driver
+web/tests/decisions.spec.ts	1	Rust browser probes and lint driver
+web/tests/first-screen.spec.ts	1	Rust browser probes and lint driver
+web/tests/frame-currency.spec.ts	1	Rust browser probes and lint driver
+web/tests/input-status.spec.ts	1	Rust browser probes and lint driver
+web/tests/journal.spec.ts	1	Rust browser probes and lint driver
+web/tests/look.spec.ts	1	Rust browser driver for installed captures
+web/tests/one-question.spec.ts	1	Rust browser probes and lint driver
+web/tests/orch-style.spec.ts	1	Rust browser probes and lint driver
+web/tests/partitions.spec.ts	1	Rust browser probes and lint driver
+web/tests/phone-find.spec.ts	1	Rust browser probes and lint driver
+web/tests/phone-keyboard.spec.ts	1	Rust browser probes and lint driver
+web/tests/phone-layout.spec.ts	1	Rust browser probes and lint driver
+web/tests/push-settings.spec.ts	1	Rust browser probes and lint driver
+web/tests/report-preview.spec.ts	1	Rust browser probes and lint driver
+web/tests/repositories.spec.ts	1	Rust browser probes and lint driver
+web/tests/repository-files.spec.ts	1	Rust browser probes and lint driver
+web/tests/review-bound.spec.ts	1	Rust browser probes and lint driver
+web/tests/search.spec.ts	1	Rust browser probes and lint driver
+web/tests/seat-loop.spec.ts	1	Rust browser probes and lint driver
+web/tests/send-shift.spec.ts	1	Rust browser probes and lint driver
+web/tests/structure.spec.ts	1	Rust browser probes and lint driver
+web/tests/terminal-command.spec.ts	1	Rust browser probes and lint driver
+web/tests/theme.spec.ts	1	Rust browser probes and lint driver
+web/tests/whiteboards.spec.ts	1	Rust browser probes and lint driver
+web/tests/workspace-fixture.ts	1	Rust browser probes and lint driver
+web/tests/workspace.spec.ts	1	Rust browser probes and lint driver

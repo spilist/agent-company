@@ -93,6 +93,30 @@ pub const RULES: &str = "Metadata is optional for ordinary documents; the ADR pr
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn source_allowed(rust: bool, formal: bool, install_shell: bool, svelte: bool) -> bool {
+    ((rust || formal) || install_shell) || svelte
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn inventory_accepts(found: u64, listed: u64, previous: u64) -> bool {
+    (found == listed) && (listed <= previous)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn publish_mutation(requested: bool, fresh: bool) -> bool {
+    requested && fresh
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn mutation_succeeded(runner_ok: bool, fresh: bool, applied: bool, released: bool) -> bool {
+    ((runner_ok && fresh) && applied) && released
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn length_accepts(lines: u64, record: Option<u64>) -> bool {
     match record {
         None => lines <= 500,
@@ -200,6 +224,10 @@ impl crate::test_lean::Case for Kind {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "source_allowed" => source_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "inventory_accepts" => inventory_accepts(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "publish_mutation" => publish_mutation(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "mutation_succeeded" => mutation_succeeded(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
         "vocabulary" => vocabulary().show(),
         "kind_name" => kind_name(Case::read(&args[0])).show(),
