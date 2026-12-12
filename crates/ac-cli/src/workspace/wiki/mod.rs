@@ -23,6 +23,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
+pub(super) use view::published;
 pub use view::{download, markdown, markdown_grounds, project, verbatim};
 
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
@@ -35,35 +36,38 @@ pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-fn comment_body(db: &Connection, id: &str) -> Result<String> {
-    let body: String = db.query_row(
-        "SELECT COALESCE((SELECT a.body FROM workspace_amendments a WHERE a.comment=?1 ORDER BY a.sequence DESC LIMIT 1), body) FROM workspace_comments WHERE id=?1",
-        [id],
-        |row| row.get(0),
-    )?;
-    Ok(body)
+pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::DecisionMade>> {
+    decisions_before(db, thread, None)
 }
 
-pub fn decisions_for(db: &Connection, thread: &str) -> Result<Vec<types::DecisionMade>> {
+fn decisions_before(
+    db: &Connection,
+    thread: &str,
+    proposal: Option<&str>,
+) -> Result<Vec<types::DecisionMade>> {
     let mut stmt = db.prepare(
-        "SELECT q.id, a.id FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id WHERE q.thread=?1 ORDER BY q.sequence",
+        "WITH cutoff AS (SELECT sequence FROM workspace_requests WHERE key=?2)
+         SELECT q.id, a.id, COALESCE((
+             SELECT m.body FROM workspace_amendments m JOIN workspace_requests r ON r.key=m.id
+             WHERE m.comment=q.id AND (?2 IS NULL OR r.sequence < (SELECT sequence FROM cutoff))
+             ORDER BY m.sequence DESC LIMIT 1), asked.body), answered.body
+         FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id
+         JOIN workspace_comments asked ON asked.id=q.id
+         JOIN workspace_comments answered ON answered.id=a.id
+         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=a.id) < (SELECT sequence FROM cutoff))
+         ORDER BY q.sequence",
     )?;
-    let rows = stmt
-        .query_map([thread], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    Ok(stmt
+        .query_map(params![thread, proposal], |row| {
+            Ok(types::DecisionMade {
+                thread: thread.into(),
+                question: row.get(0)?,
+                answer: row.get(1)?,
+                question_body: row.get(2)?,
+                answer_body: row.get(3)?,
+            })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut out = Vec::new();
-    for (question, answer) in rows {
-        out.push(types::DecisionMade {
-            thread: thread.into(),
-            question_body: comment_body(db, &question)?,
-            answer_body: comment_body(db, &answer)?,
-            question,
-            answer,
-        });
-    }
-    Ok(out)
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn strip_decisions_section(markdown: &str) -> String {

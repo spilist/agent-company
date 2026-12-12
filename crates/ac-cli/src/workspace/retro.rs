@@ -467,6 +467,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             respondent: "commander".into(),
             affects: vec![],
             supersedes: prior.clone(),
+            about: None,
             grounds: None,
             images: None,
             evidence_html: None,

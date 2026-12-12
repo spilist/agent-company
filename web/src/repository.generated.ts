@@ -5,4 +5,8 @@ export type Segment = typeof segments[number];
 export function segment(listed: boolean, board: boolean): Segment {
   return segments[Number(listed) * 2 + Number(board)]!;
 }
+const inferred = [false, true, false, false] as const;
+export function inferPage(explicitSubject: boolean, uniqueTitle: boolean): boolean {
+  return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;
+}
 export const home = 'ac';
