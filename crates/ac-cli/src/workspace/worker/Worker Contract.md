@@ -193,8 +193,10 @@ A retained balance keeps its original timestamp and cannot authorize pickup afte
 When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
-Each status shows the last real report date when available.
-Select a cell for the full timestamp, automatic pickup, tests and task links.
+A filled circle means ready, an empty ring means at limit, a dash means missing, an exclamation mark signals a service lookup failure and a question mark covers other unavailable readings.
+A date beside the mark identifies the last real report.
+Select a cell to read the reason, then expand that line for the full timestamp, automatic pickup, tests and task links.
+The [selection follows its visible cell](<../../../../../docs/design/reviews/Machine Evidence.md#selection-follows-the-visible-cell>) as readings change.
 The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 

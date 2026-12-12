@@ -88,7 +88,7 @@
 {#snippet tokens()}
   {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
     {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
-    <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, 110px) repeat(4, minmax(0, 1fr))" />
+    <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, var(--width-quota-label)) repeat(4, minmax(0, 1fr))" />
   {:else}
     <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
   {/if}
@@ -182,7 +182,7 @@
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
   .side.spanning { grid-row: 1 / 3; }
   .rail-row { grid-area: 1 / 2; z-index: 1; padding-block: var(--space-inset-top) 0; }
-  .rail-row :global(.quotas) { padding-inline: 0; }
+  .rail-row :global(.quotas), .rail-row :global(.machines) { padding-inline: 0; }
   .display[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; color: var(--dim); white-space: nowrap; }
