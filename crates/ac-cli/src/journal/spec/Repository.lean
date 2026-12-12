@@ -94,6 +94,12 @@ rust_module rules where
   emit_fn repositoryOf
   emit_fn areaKey
 
+/-- Only an unambiguous page name can stand in for an omitted decision subject. -/
+def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject && uniqueTitle
+
+theorem an_explicit_subject_never_falls_back_to_text (uniqueTitle : Bool) :
+    inferPage true uniqueTitle = false := by simp [inferPage]
+
 def bools : List Bool := [false, true]
 
 def tsSource : String :=
@@ -103,6 +109,9 @@ def tsSource : String :=
   "/** What the first segment of an address is: a registered repository, a board of an old address, or neither. */\n" ++
   "export function segment(listed: boolean, board: boolean): Segment {\n" ++
   "  return segments[Number(listed) * 2 + Number(board)]!;\n}\n" ++
+  "const inferred = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.map fun u => toString (inferPage e u)) ++ "] as const;\n" ++
+  "export function inferPage(explicitSubject: boolean, uniqueTitle: boolean): boolean {\n" ++
+  "  return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;\n}\n" ++
   "export const home = '" ++ home ++ "';\n"
 
 def rustSource : String :=

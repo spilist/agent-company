@@ -117,7 +117,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace reply THREAD TEXT
-       ac workspace ask THREAD TEXT [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]...
+       ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
@@ -139,6 +139,7 @@ ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
+--about links the decision to a published wiki revision or a conversation.
 --grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox. To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
@@ -255,74 +256,7 @@ pub fn run(args: &[String]) -> Result<()> {
             )?)?;
         }
         ["ask", thread, body, tail @ ..] => {
-            let thread_str = *thread;
-            let body_str = *body;
-            let mut options: Vec<String> = Vec::new();
-            let mut images: Vec<String> = Vec::new();
-            let mut image_files: Vec<String> = Vec::new();
-            let mut grounds: Option<String> = None;
-            let mut grounds_file: Option<String> = None;
-            let mut evidence_file: Option<String> = None;
-            let mut i = 0;
-            while i < tail.len() {
-                if tail[i] != "--option"
-                    && tail[i] != "--grounds"
-                    && tail[i] != "--grounds-file"
-                    && tail[i] != "--evidence-file"
-                    && tail[i] != "--image"
-                    && tail[i] != "--image-file"
-                {
-                    return Err(format!("Unknown ask argument: {}", tail[i]).into());
-                }
-                if i + 1 >= tail.len() {
-                    return Err(format!("{} requires a value", tail[i]).into());
-                }
-                match tail[i] {
-                    "--option" => options.push(tail[i + 1].to_string()),
-                    "--grounds" => grounds = Some(tail[i + 1].to_string()),
-                    "--grounds-file" => grounds_file = Some(tail[i + 1].to_string()),
-                    "--evidence-file" => evidence_file = Some(tail[i + 1].to_string()),
-                    "--image" => images.push(tail[i + 1].to_string()),
-                    "--image-file" => image_files.push(tail[i + 1].to_string()),
-                    _ => unreachable!(),
-                }
-                i += 2;
-            }
-            if options.len() > 8 {
-                return Err("Keep a question to at most eight alternatives; written answers are always available".into());
-            }
-            if grounds.is_some() && grounds_file.is_some() {
-                return Err("Pass either --grounds or --grounds-file, not both".into());
-            }
-            let grounds_text = match (&grounds, &grounds_file) {
-                (Some(text), None) => Some(text.clone()),
-                (None, Some(path)) => Some(
-                    std::fs::read_to_string(path)
-                        .map_err(|e| format!("Cannot read --grounds-file {path}: {e}"))?,
-                ),
-                _ => None,
-            };
-            let evidence_text = match &evidence_file {
-                Some(path) => Some(
-                    std::fs::read_to_string(path)
-                        .map_err(|e| format!("Cannot read --evidence-file {path}: {e}"))?,
-                ),
-                None => None,
-            };
-            if let Some(text) = &evidence_text
-                && text.len() > 262144
-            {
-                return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
-            }
-            ask_command::run(
-                thread_str,
-                body_str,
-                &options,
-                grounds_text.as_deref(),
-                evidence_text.as_deref(),
-                &images,
-                &image_files,
-            )?;
+            ask_command::run(thread, body, tail)?;
         }
         ["ask", ..] => {
             return Err(HELP.into());

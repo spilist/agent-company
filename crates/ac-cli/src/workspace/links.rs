@@ -179,15 +179,20 @@ pub fn all(boards: &Boards, wiki: &Wiki, repositories: &[Shown]) -> Vec<Link> {
             prompts(&shown.record.slug, &root, &mut links);
         }
     }
-    links.extend(wiki.publications.iter().filter(|p| p.head).map(|p| Link {
-        group: "Wiki",
-        repository: None,
-        title: p.publication.title.clone(),
-        text: p.publication.path.clone(),
-        board: None,
-        page: None,
-        path: None,
-    }));
+    links.extend(
+        wiki.publications
+            .iter()
+            .filter(|p| p.head && p.state == "published")
+            .map(|p| Link {
+                group: "Wiki",
+                repository: None,
+                title: p.publication.title.clone(),
+                text: p.status.clone(),
+                board: None,
+                page: Some(format!("?wiki={}", p.publication.id)),
+                path: None,
+            }),
+    );
     links
 }
 
