@@ -67,6 +67,7 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
         const form = page.getByRole('form', { name: 'New request composer' });
         if (width === 1280) {
           await form.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+          await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
           await checkStack(page, true);
         } else {
           await form.locator('.text').tap();
