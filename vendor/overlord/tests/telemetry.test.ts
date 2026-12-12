@@ -61,7 +61,13 @@ const snapshot = (accounts: unknown[]) => parseQuotas({ updated_at: now, account
 
 test('quota snapshots survive localStorage serialization and reload without losing account metadata', () => {
   for (const muse of [
-    { ...account('muse', 'muse'), windows: [{ label: 'window', remaining: 42 }, { label: 'weekly', remaining: 7 }] },
+    {
+      ...account('muse', 'muse'),
+      windows: [
+        { label: 'window', remaining: 42 },
+        { label: 'weekly', remaining: 7 },
+      ],
+    },
     { ...account('muse', 'muse'), windows: [], error: 'usage unavailable' },
   ]) {
     const parsed = snapshot([account('one', 'google'), account('local'), muse]);

@@ -613,7 +613,7 @@
   :root:not([data-theme]) .vkb-cube-key.vkb-punct .vkb-cube-front,
   :root:not([data-theme]) .vkb-cube-key.vkb-mod .vkb-cube-front,
   :root:not([data-theme]) .vkb-key.vkb-mod,
-:root:not([data-theme]) .vkb-mod {
+  :root:not([data-theme]) .vkb-mod {
     background: linear-gradient(180deg, oklch(0.94 0.008 250), oklch(0.9 0.01 250));
     color: oklch(0.38 0.012 250);
   }
