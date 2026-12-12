@@ -29,8 +29,11 @@ Only the installation owner runs these commands.
 A restart briefly disconnects the dashboard.
 Keep tmux running, keep the seat loop off and retain the legacy observer until a new turn is observed.
 Use a separate Bash shell on the host, the clean reviewed checkout, and an idle Muse session you started for this check, for example `muse --provider echo handoff` in its own tmux pane.
+Wait for the first echo reply and an idle prompt before starting the switch.
+If the pane opened without a prompt, send a baseline message yourself and wait for its echo.
 Set `pane` to that pane's ID from `tmux display-message -p '#{pane_id}'`.
-Use the unit's actual loopback port, executable and extension root.
+Use the unit's actual loopback port, executable, extension root and quota path.
+If the unit sets `OVERLORD_SOCK`, the quota file is beside that socket.
 The following procedure is specific to the recorded host with one legacy directory, `muse`.
 Stop before switching on a different digest, missing session, disabled observer, unexpected legacy directory, changed unit or missing feature.
 
@@ -40,6 +43,7 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u)
 unit=dev.overlord.daemon.service
 bin="$HOME/.local/bin/overlord"
 ext="$HOME/.config/overlord/extensions"
+cache="$HOME/.overlord/quotas.json"
 api() { curl -fsS --max-time 5 -H 'X-Overlord: ac' "http://127.0.0.1:7378/api/$1"; }
 running() { systemctl --user is-active --quiet "$unit" && cmp "$bin" "/proc/$(systemctl --user show "$unit" -p MainPID --value)/exe"; }
 systemctl --user cat "$unit"
@@ -52,11 +56,16 @@ echo "Keep this rollback directory: $save"
 make install-overlord PREFIX="$save"
 git rev-parse HEAD > "$save/revision"
 sha256sum "$save/bin/overlord" > "$save/new.sha256"
+test -f "$cache" && test ! -L "$cache" || exit 1
+cp -p "$cache" "$save/quotas.json"
+jq -e '.accounts | all(.provider != "muse")' "$save/quotas.json"
 api peers | jq -eS 'select(.board | length > 0)' > "$save/peers"
 api sessions | jq -e --arg pane "${pane:?set pane first}" '
   [.sessions[] | select(.pane == $pane and .agent == "muse" and .state_source == "ext_cli"
-    and .state_approx == false and (.session_id | length > 0) and (.state_at | type == "number"))]
-  | select(length == 1) | .[0] | {pane,session_id,state_at}' > "$save/before"
+    and .state_approx == false and (.session_id | length > 0) and .state == "idle"
+    and (.task.started_at | type == "number") and (.task.finished_at | type == "number")
+    and .task.finished_at >= .task.started_at)]
+  | select(length == 1) | .[0] | {pane,session_id,task}' > "$save/before"
 running
 echo "6611e7c24071c6d5bd2993258f10066816bbb8d54e21e715aecf499e5ac85852  $bin" | sha256sum -c -
 ln "$bin" "$save/previous"
@@ -64,6 +73,7 @@ ln "$bin" "$save/previous"
 
 Keep the rollback directory and the shell variables for the whole handoff.
 The old binary stays linked even after replacement.
+Rollback restores its saved quota cache while the daemon is stopped because the older dashboard rejects Muse entries.
 Define the checks and recovery first.
 
 ```bash
@@ -90,7 +100,10 @@ rollback() {
   fi
   test -d "$ext/muse" &&
   ln "$save/previous" "$save/restore" && mv -f "$save/restore" "$bin" &&
-  systemctl --user restart "$unit" && sleep 2 && health &&
+  cp -p "$save/quotas.json" "$save/restored-cache" &&
+  systemctl --user stop "$unit" &&
+  mv -f "$save/restored-cache" "$cache" &&
+  systemctl --user start "$unit" && sleep 2 && health &&
   cmp "$bin" "$save/previous" && observe ext_cli 0
 }
 ```
@@ -109,6 +122,10 @@ if ! (systemctl --user restart "$unit" && sleep 2 && native 0); then
   exit 1
 fi
 after=$(date +%s%3N)
+if ! jq -e --argjson after "$after" '.task.finished_at <= $after' "$save/before"; then
+  rollback
+  exit 1
+fi
 ```
 
 Enter one new message in the same disposable echo session and wait for its reply.
@@ -163,6 +180,7 @@ The [shared parser](../../../vendor/overlord/web/src/quotas.ts) rejected the ent
 The daemon-to-seat fixture checked the selection path alone.
 Both views now accept the local Muse observation while retaining their existing subscription rows.
 The separate shared-account filter still limits peer broadcasts to the existing dashboard providers.
+With the repaired release, Chromium exposed the 76% remaining indicator at both widths with the failed Muse reading present.
 The [phone fixture](../../../web/tests/frame-currency.spec.ts) checks a failed Muse account beside fresh and stale balances.
 
 ## Measurements and limits
