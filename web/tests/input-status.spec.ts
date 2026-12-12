@@ -205,7 +205,7 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const thread = opened.result.object;
     const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: f.thread(thread).basis.task!.expected });
     const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: f.thread(thread).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
-    await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Accepted independently.' }] });
+    await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Counterexample: The earlier message is missing.\nRuled out by reading its source event.' }] });
     const card = page.locator(`article[data-thread="${thread}"]`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await f.zoom(page, 'Completed earlier work', thread);

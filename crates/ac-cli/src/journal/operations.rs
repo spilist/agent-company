@@ -18,6 +18,25 @@ pub fn evidence(items: &[Evidence]) -> bool {
             .all(|item| !item.reference.trim().is_empty() && !item.observation.trim().is_empty())
 }
 
+pub(crate) fn numbered_condition(line: &str) -> Option<&str> {
+    let (number, text) = line.split_once(". ")?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| text.trim())
+}
+
+fn counterexample(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("Counterexample:").map(str::trim)
+}
+
+fn disproof(item: &Evidence) -> Option<String> {
+    let mut lines = item.observation.trim().lines();
+    let wrong = counterexample(lines.next()?)?;
+    let how = lines.next()?.trim().strip_prefix("Ruled out by ")?;
+    if matches!(wrong, "" | "<wrong outcome>") || matches!(how.trim(), "" | "<observed result>") {
+        return None;
+    }
+    Some(wrong.to_owned())
+}
+
 fn checkpoint(commit: &Option<String>) -> Result<()> {
     if let Some(commit) = commit
         && !((commit.len() == 40 || commit.len() == 64)
@@ -83,6 +102,20 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 && same_basis(r.basis, *expected)
         }),
         evidence: has_evidence,
+        counterexample: match &request.command {
+            Command::Assess { evidence, .. } => generated::counterexamples_covered(
+                &task
+                    .requirements()
+                    .requirements
+                    .lines()
+                    .filter_map(numbered_condition)
+                    .filter_map(counterexample)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                &evidence.iter().filter_map(disproof).collect::<Vec<_>>(),
+            ),
+            _ => false,
+        },
     };
     let transition = transition(
         task.state,

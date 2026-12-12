@@ -236,7 +236,15 @@ fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_
         owner["threads"][0]["status"],
         json!({"state":"work","label":"Work · Needs consumer assessment","needs_me":false,"also_needs_me":false})
     );
-    let assessment = json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"I recovered the original.","evidence":[{"reference":"workspace:request","observation":"Read the preserved original."}]});
+    let mut assessment = json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"I recovered the original.","evidence":[{"reference":"workspace:request","observation":"Read the preserved original."}]});
+    w.reject("generic-accept", "commander", assessment.clone());
+    assessment["evidence"][0]["observation"] =
+        "Counterexample:  \nRuled out by comparing bytes.".into();
+    w.reject("blank-counterexample", "commander", assessment.clone());
+    assessment["evidence"][0]["observation"] =
+        "Counterexample: <wrong outcome>\nRuled out by <observed result>".into();
+    w.reject("copied-template", "commander", assessment.clone());
+    assessment["evidence"][0]["observation"] = "Counterexample: Whitespace lost.\nRuled out by comparing the original bytes after restart.".into();
     w.reject("self-accept", "worker-a", assessment.clone());
     w.apply("accept", "commander", assessment);
     assert_eq!(

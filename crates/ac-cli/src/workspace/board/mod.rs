@@ -18,9 +18,8 @@ const READINGS_AREA: &str = "company";
 pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
     let mut found: Vec<String> = vec![];
     for line in requirements.lines() {
-        let digits = line.chars().take_while(char::is_ascii_digit).count();
-        if digits > 0 && line[digits..].starts_with(". ") {
-            found.push(line[digits + 2..].trim().to_owned());
+        if let Some(condition) = crate::journal::numbered_condition(line) {
+            found.push(condition.to_owned());
         } else if let Some(last) = found.last_mut()
             && !line.trim().is_empty()
         {

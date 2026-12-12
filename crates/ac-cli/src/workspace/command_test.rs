@@ -485,7 +485,7 @@ impl Workspace {
             json!({"operation":"take","task":"ws-request-task","expected":self.basis()}),
         );
         self.apply("report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":self.basis(),"sortie":"ws-pickup","summary":"Recovered the original.","evidence":[{"reference":"fixture","observation":"Compared bytes after restart."}]}));
-        self.apply("accepted", "commander", json!({"operation":"assess","task":"ws-request-task","expected":self.basis(),"report":"ws-report","verdict":"accept","summary":"Original recovered.","evidence":[{"reference":"fixture","observation":"Read the preserved original."}]}));
+        self.apply("accepted", "commander", json!({"operation":"assess","task":"ws-request-task","expected":self.basis(),"report":"ws-report","verdict":"accept","summary":"Original recovered.","evidence":[{"reference":"fixture","observation":"Counterexample: Edited text replaces the original.\nRuled out by reading the preserved original."}]}));
     }
     fn proposal(&self, title: &str, previous: Option<&str>) -> Value {
         let mut basis = self.show()["threads"][0]["basis"].clone();

@@ -8,12 +8,12 @@ Describe the problem, affected consumer, and constraints that make this decision
 
 ## Existing practice
 
-Say how the legacy runtime or an existing tool already handles this problem and what is taken from it.
-When none was found, say so and where you looked.
+Start with the existing implementation, what you can reuse and what that lets you delete.
+If reuse fails, show the gap or where you looked and found nothing.
 
 ## Comparison
 
-Compare the proposal with at least 2 other alternatives using relevant evidence and costs; consider reuse or a manual approach where useful.
+Compare the proposal with at least 2 other alternatives on evidence and cost, evaluating reuse first.
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
@@ -41,4 +41,5 @@ Explain the choice and the assumption most likely to change it; link the origina
 
 ## Acceptance
 
-Describe the smallest observation or experiment that can validate the choice for its consumer.
+From the original request, name a wrong outcome that would still meet the written conditions.
+Describe the smallest observation that rules it out for the consumer.

@@ -150,7 +150,10 @@ For changed work use a fresh PR and report, then main closes the superseded PR a
 
 ## Decision and merge
 
-Main reads the latest delivered report, inspects the change and independent review and checks the consumer conditions before merging.
+Before forwarding a result, requesting an install decision or merging, main compares the latest report, change and independent verdicts with the original request and its corrections.
+Check that the plan's counterexample tests those words and that the existing implementation was reused or shown inadequate.
+Reject a contradiction, needless duplicate or missing technical observation before it reaches the commander.
+Keep judgments reserved to the commander open for the decision below.
 Keep the task in `reported` through installation.
 Use `MODE=decision` for any screen effect or other judgment reserved to the commander, including changes outside the web tree.
 Only use `MODE=routine` after ruling those out.
@@ -248,9 +251,15 @@ Set `CAPTURES` to a fresh temporary directory before running the block.
 Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
+To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
+Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
 
 ## Open work
+
+For `open`, `work` and `revise`, derive a numbered completion condition from the original words and any later corrections.
+Start it with `1. Counterexample: <wrong outcome>` naming a result that could meet the other conditions.
+On the next line state what must be preserved and how to distinguish it, including any existing implementation to reuse.
 
 For work in an existing mission, set `THREAD` to the originating conversation, `MISSION` to the goal ID, `TITLE` to the task title and `REQUIREMENTS` to the file with original words, problem, evidence and desired result.
 Use a fresh stable `REQUEST` and a new file `FILE` outside the checkout.

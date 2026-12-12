@@ -9,8 +9,16 @@ inductive Action where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence
+  | mission | owner | consumer | report | evidence | counterexample
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
+
+def counterexamplesCovered (required observed : List String) : Bool :=
+  !observed.isEmpty && required.all fun wrong => observed.contains wrong
+
+theorem each_counterexample_is_addressed (required observed : List String)
+    (covered : counterexamplesCovered required observed = true) :
+    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
+  simpa [counterexamplesCovered, List.all_eq_true] using covered
 
 structure Rule where
   action : Action
@@ -25,7 +33,7 @@ def Action.rule : Action → Rule
   | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
   | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
-  | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence], false, false, false⟩
+  | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
@@ -146,9 +154,10 @@ theorem an_advanced_number_stays_within_the_limit (n next : Nat) (h : bump n tru
 
 theorem acceptance_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (consumer : facts .consumer = true)
-    (report : facts .report = true) (evidence : facts .evidence = true) :
+    (report : facts .report = true) (evidence : facts .evidence = true)
+    (counterexample : facts .counterexample = true) :
     step ⟨.reported, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ =
       some ⟨.accepted, revision, generation⟩ := by
-  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence]
+  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence, counterexample]
 
 end AcJournal

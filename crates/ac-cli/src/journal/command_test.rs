@@ -19,12 +19,19 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::for_request(
+            "  Preserve this request.\nAnd its context.  ",
+            "The consumer can recover the original request.",
+        )
+    }
+
+    fn for_request(original: &str, requirements: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("original.jsonl");
         let lines = [
             json!({"type":"session_meta","payload":{"id":"test-session"}}),
             json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{
-                "type":"message","id":"original","role":"user","content":[{"type":"input_text","text":"  Preserve this request.\nAnd its context.  "}],
+                "type":"message","id":"original","role":"user","content":[{"type":"input_text","text":original}],
                 "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":"user"}}]}}}),
         ];
         fs::write(&log, lines.map(|line| format!("{line}\n")).concat()).unwrap();
@@ -46,7 +53,7 @@ impl Fixture {
         };
         f.ok("mission", "officer", json!({"operation":"mission","title":"Preserve outcomes","intent":"Trace one delivered improvement.","source":f.source}));
         f.ok("task", "officer", json!({"operation":"task","mission":"mission","mission_revision":1,
-            "title":"Improve ac","requirements":"The consumer can recover the original request.","consumer":"reviewer",
+            "title":"Improve ac","requirements":requirements,"consumer":"reviewer",
             "authority":"Commander delegated technical verification to reviewer.","reference":"https://example.test/issue/1"}));
         f
     }
@@ -71,7 +78,7 @@ impl Fixture {
         success(self.run(key, actor, command))
     }
 
-    fn reject(&self, key: &str, actor: &str, command: Value) {
+    fn reject(&self, key: &str, actor: &str, command: Value) -> String {
         let before = self.show();
         let output = self.run(key, actor, command);
         assert_eq!(
@@ -85,6 +92,7 @@ impl Fixture {
         for field in ["missions", "tasks", "entries"] {
             assert_eq!(before[field], after[field]);
         }
+        String::from_utf8(output.stderr).unwrap()
     }
 
     fn show(&self) -> Value {
@@ -122,6 +130,7 @@ impl Fixture {
         command["verdict"] = "accept".into();
         command["summary"] = "Recovered the request as the consuming reader.".into();
         command["evidence"] = evidence();
+        command["evidence"][0]["observation"] = "Counterexample: The reader sees a paraphrase.\nRuled out by comparing the exact text and source identity.".into();
         command
     }
 
@@ -142,6 +151,72 @@ impl Fixture {
 
 fn evidence() -> Value {
     json!([{"reference":"file:///tmp/observed.json","observation":"Exact original text and source identity were recovered."}])
+}
+
+#[test]
+fn acceptance_must_answer_the_current_counterexample() {
+    for (original, condition, wrong, distraction, observed) in [
+        (
+            "Keep the web keyboard and compose locally.",
+            "Make typing faster.",
+            "The device keyboard replaces the web keyboard.",
+            "Slow typing.\nRuled out by timing native input.",
+            "tapping the same web keyboard offline and seeing the composed text.",
+        ),
+        (
+            "Rotate across all supported clients, including the newly added one.",
+            "Start a client on this host.",
+            "A stand-in counts as real pickup for the missing client.",
+            "Launch failure.\nRuled out by starting a stub.",
+            "observing real pickup on a second host with the missing client installed.",
+        ),
+        (
+            "Run only Rust backend code, including extensions.",
+            "Build the Rust executable.",
+            "A child observer needs a Python runtime.",
+            "Compilation failure.\nRuled out by building the Rust binary.",
+            "tracing observer startup and finding only the Rust process tree.",
+        ),
+        (
+            "Use the shared quota display.",
+            "Show usage.",
+            "A second renderer duplicates the quota bar.",
+            "Missing values.\nRuled out by comparing displayed totals.",
+            "following both views to the same component after deleting the duplicate.",
+        ),
+    ] {
+        let f = Fixture::for_request(
+            original,
+            &format!("1. {condition}\n2. Counterexample: {wrong}\nCheck the delivered behavior."),
+        );
+        f.ok("claim", "worker", f.change("claim"));
+        let mut report = f.report("claim");
+        report["summary"] = condition.into();
+        report["evidence"] = json!([{"reference":"trial","observation":distraction}]);
+        f.ok("candidate", "worker", report.clone());
+        let mut assessment = f.assess("candidate");
+        assessment["summary"] = "Inspected the candidate.".into();
+        for (key, observation) in [
+            ("generic", "Checks passed.".to_owned()),
+            ("unrelated", format!("Counterexample: {distraction}")),
+            (
+                "no-proof",
+                format!("Counterexample: {wrong}\nRuled out by  \t"),
+            ),
+        ] {
+            assessment["evidence"][0]["observation"] = observation.into();
+            let refusal = f.reject(key, "reviewer", assessment.clone());
+            assert!(refusal.contains("Counterexample:"), "{refusal}");
+        }
+        assert_eq!(f.show()["tasks"][0]["state"]["phase"], "reported");
+        report["evidence"][0]["observation"] = observed.into();
+        f.ok("corrected", "worker", report);
+        assessment["report"] = "corrected".into();
+        assessment["evidence"][0]["observation"] =
+            format!("Counterexample: {wrong}\nRuled out by {observed}").into();
+        f.ok("accepted", "reviewer", assessment);
+        assert_eq!(f.show()["tasks"][0]["state"]["phase"], "accepted");
+    }
 }
 
 #[test]
@@ -306,6 +381,7 @@ fn rejected_assessment_releases_owner_and_fences_a_new_sortie_on_the_same_revisi
     f.ok("first-report", "worker", stale.clone());
     let mut assessment = f.assess("first-report");
     assessment["verdict"] = "reject".into();
+    assessment["evidence"] = evidence();
     assessment["summary"] = "The reader still needs a usable view.".into();
     f.ok("rejected", "reviewer", assessment);
     assert!(f.show()["tasks"][0]["current_sortie"].is_null());

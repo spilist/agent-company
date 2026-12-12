@@ -12,7 +12,7 @@ def Action.name : Action → String
 
 def Guard.name : Guard → String
   | .mission => "mission" | .owner => "owner" | .consumer => "consumer"
-  | .report => "report" | .evidence => "evidence"
+  | .report => "report" | .evidence => "evidence" | .counterexample => "counterexample"
 
 def Guard.meaning : Guard → String
   | .mission => "The expected mission revision must match the current mission."
@@ -20,8 +20,9 @@ def Guard.meaning : Guard → String
   | .consumer => "The actor must be the consumer named in the current task revision."
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
+  | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
 
-def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence]
+def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample]
 
 def readable : String :=
   "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n" ++
@@ -56,6 +57,7 @@ rust_module translated where
   emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Guard
   emit_facts Guard
+  emit_fn counterexamplesCovered
   emit_type Rule
   emit_fn Action.rule
   emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"
