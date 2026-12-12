@@ -169,7 +169,7 @@ A swipe in the reader stops at its ends.
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
 Standalone mode requests the full CSS height at rest, including when the on-page keyboard is open.
 The shell caps it at the smaller of 100vh and the dynamic viewport height plus the top safe inset.
-This accounts for an [installed page starting below the status bar](../docs/design/reviews/Phone%20Scroll%20Ownership.md#installed-viewport-and-home-indicator) even when 100vh counts that bar.
+This accounts for an [installed page starting below the status bar](<../docs/design/reviews/Phone Scroll Ownership.md#installed-viewport-and-home-indicator>) even when 100vh counts that bar.
 On phones, Settings shows the viewport measurements under Client release.
 At rest the rail pads its controls above the bottom inset and the stage ends above it.
 When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
