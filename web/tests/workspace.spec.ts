@@ -152,7 +152,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     const basis = f.thread(thread).basis;
     const markdown = [
       'The installer owns one canonical instruction. New contrary input requires review.',
-      '\n```mermaid\nflowchart LR\nA[Install] --> B[Review]\n```',
+      '\n```mermaid\nflowchart LR\nA[Install] --> B[Review] --> C[Approve] --> D[Publish] --> E[Download]\n```',
       '\n```mermaid\ninvalid diagram\n```',
       '\n```mermaid\nsequenceDiagram\nA->>B: Done\n```',
       '\n```text\nflowchart TD\nC --> D\n```',
@@ -191,7 +191,10 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const figure = article.locator('pre').first();
     await figure.getByRole('button', { name: 'Zoom in' }).click();
-    expect(await figure.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await figure.evaluate(el => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft > 0 && el.querySelector('button')!.getBoundingClientRect().left >= el.getBoundingClientRect().left;
+    })).toBe(true);
     await figure.getByRole('button', { name: 'Fit to width' }).click();
     expect(await figure.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('knowledge-mobile.png'), fullPage: true });
