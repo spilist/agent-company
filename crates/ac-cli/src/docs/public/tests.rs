@@ -195,3 +195,19 @@ fn public_rollout_checks_history_before_the_inventory_existed() {
             .contains("deleted")
     );
 }
+
+#[test]
+fn batched_hits_keep_their_paths_line_numbers_and_configured_labels() {
+    let mut scanner = Scanner::from_settings("MAIN=sample-runner");
+    let samples: &[&[u8]] = &[
+        b"plain",
+        b"text\nSAMPLE-RUNNER",
+        OLD.as_bytes(),
+        b"\0\xff",
+        b"also plain",
+    ];
+    let files: Vec<_> = samples.iter().copied().cycle().take(67).collect();
+    let batched = scanner.batch(&files);
+    let expected: Vec<_> = files.iter().map(|file| scanner.inspect(file)).collect();
+    assert_eq!(batched, expected);
+}

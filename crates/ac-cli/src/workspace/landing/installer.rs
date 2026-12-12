@@ -1,10 +1,26 @@
 //! Standalone installation job. The caller must run it in a separate supervised unit, not as a
-//! child of the workspace service that `make upgrade` stops. This module does not enqueue units.
+//! child of the workspace service that `./install.sh` stops. This module does not enqueue units.
 use super::Result;
 use std::{path::Path, process::Command};
 
+/// A reused install slot can still have the last worker's links. Only detach
+/// those links. The installer builds its own tools and stages the web separately.
+pub(super) fn private_tools(tree: &Path) -> Result<()> {
+    let root = tree.join(".tools");
+    if root.is_symlink() {
+        std::fs::remove_file(root)?;
+    } else {
+        for path in [root.join("bin"), root.join("lib")] {
+            if path.is_symlink() {
+                std::fs::remove_file(path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Refuse a moved or dirty checkout immediately before executing the upgrade.
-pub fn job(checkout: &Path, commit: &str, make: &Path) -> Result<()> {
+pub fn job(checkout: &Path, commit: &str) -> Result<()> {
     if !super::oid(commit) {
         return Err("Installer needs a full lowercase commit ID".into());
     }
@@ -28,14 +44,14 @@ pub fn job(checkout: &Path, commit: &str, make: &Path) -> Result<()> {
     if !git(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty() {
         return Err("Installer checkout has uncommitted files".into());
     }
-    if !Command::new(make)
+    if !Command::new(checkout.join("install.sh"))
         .current_dir(checkout)
-        .arg("upgrade")
+        .env("AC_UPGRADE_REVISION", commit)
         .status()?
         .success()
     {
         return Err(
-            "make upgrade failed; inspect the install and its backup before retrying".into(),
+            "./install.sh failed; inspect the install and its backup before retrying".into(),
         );
     }
     Ok(())
@@ -43,7 +59,7 @@ pub fn job(checkout: &Path, commit: &str, make: &Path) -> Result<()> {
 
 /// Recheck the durable report fence at the actual job boundary. Database triggers keep the
 /// task and its mission unchanged until the supervisor confirms installation.
-pub fn fenced_job(store: &Path, checkout: &Path, commit: &str, make: &Path) -> Result<()> {
+pub fn fenced_job(store: &Path, checkout: &Path, commit: &str) -> Result<()> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let task: Option<String> = rusqlite::OptionalExtension::optional(db.query_row("SELECT f.task FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0)))?;
     let task = task.ok_or("Installer has no current fenced report")?;
@@ -59,7 +75,7 @@ pub fn fenced_job(store: &Path, checkout: &Path, commit: &str, make: &Path) -> R
     {
         return Err("Installer main lacks current authority".into());
     }
-    job(checkout, commit, make)
+    job(checkout, commit)
 }
 
 /// Reserve once before invoking systemd-run. A lost response or manager restart is uncertain and
@@ -172,14 +188,36 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{fs, os::unix::fs::symlink};
+
+    fn fixture(path: &Path) {
+        symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
+            path,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn private_install_slot_detaches_only_the_worker_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join(".tools");
+        let main = temp.path().join("main");
+        fs::create_dir_all(root.join("lib")).unwrap();
+        fs::create_dir(&main).unwrap();
+        fs::write(main.join("bin"), "kept").unwrap();
+        symlink(main.join("bin"), root.join("bin")).unwrap();
+        private_tools(temp.path()).unwrap();
+        assert!(!root.join("bin").is_symlink());
+        assert!(root.join("lib").is_dir());
+        assert_eq!(fs::read_to_string(main.join("bin")).unwrap(), "kept");
+    }
 
     #[test]
     fn timed_out_unit_command_keeps_the_reservation_and_returns() {
         let temp = tempfile::tempdir().unwrap();
         let runner = temp.path().join("slow-systemd");
-        fs::write(&runner, "#!/bin/sh\nsleep 10 &\nwait\n").unwrap();
-        fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+        fixture(&runner);
         let start = std::time::Instant::now();
         assert!(
             launch(
@@ -213,9 +251,10 @@ mod tests {
                 .success()
         );
         fs::write(repo.join("input"), "one").unwrap();
+        fixture(&repo.join("install.sh"));
         assert!(
             Command::new("git")
-                .args(["add", "input"])
+                .args(["add", "input", "install.sh"])
                 .current_dir(&repo)
                 .status()
                 .unwrap()
@@ -243,26 +282,13 @@ mod tests {
             .output()
             .unwrap();
         let rev = String::from_utf8(rev.stdout).unwrap().trim().to_owned();
-        let make = temp.path().join("make");
-        let ran = temp.path().join("ran");
-        fs::write(
-            &make,
-            format!("#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n", ran.display()),
-        )
-        .unwrap();
-        fs::set_permissions(&make, fs::Permissions::from_mode(0o700)).unwrap();
-        job(&repo, &rev, &make).unwrap();
-        assert_eq!(fs::read_to_string(&ran).unwrap(), "upgrade");
+        job(&repo, &rev).unwrap();
+        assert_eq!(fs::read_to_string(temp.path().join("ran")).unwrap(), rev);
         fs::write(repo.join("input"), "changed").unwrap();
-        assert!(job(&repo, &rev, &make).is_err());
+        assert!(job(&repo, &rev).is_err());
         let fake = temp.path().join("systemd-run");
         let args = temp.path().join("args");
-        fs::write(
-            &fake,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display()),
-        )
-        .unwrap();
-        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        fixture(&fake);
         let unit = launch(
             temp.path(),
             "report",
@@ -289,14 +315,13 @@ mod tests {
             )
             .is_err()
         );
-        let ctl = temp.path().join("systemctl");
-        fs::write(&ctl, "#!/bin/sh\nprintf 'LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0\n'\n").unwrap();
-        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
+        let ctl = temp.path().join("unit-status");
+        fixture(&ctl);
         assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
         fs::create_dir_all(temp.path().join("runtime/current")).unwrap();
         fs::write(temp.path().join("runtime/current/revision"), &rev).unwrap();
         assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "installed");
-        fs::write(&ctl, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::remove_file(&ctl).unwrap();
         assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
     }
 }

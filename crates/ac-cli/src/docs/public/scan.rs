@@ -10,6 +10,7 @@ const MACHINES: [&str; 5] = [
     "e53072b306cece212992c8ace4ea90a9f9a5a14df26900ca5ae195e5abef98bd",
 ];
 
+#[derive(Clone)]
 pub(super) struct Scanner {
     patterns: [(&'static str, Regex); 3],
     label: Regex,
@@ -65,6 +66,32 @@ impl Scanner {
         let found = MACHINES.contains(&digest(&token).as_str());
         known.insert(token, found);
         found
+    }
+
+    pub(super) fn batch(&mut self, files: &[&[u8]]) -> Vec<super::Hits> {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(16);
+        if workers == 1 || files.len() < 16 {
+            return files.iter().map(|file| self.inspect(file)).collect();
+        }
+        let mut results = vec![super::Hits::new(); files.len()];
+        let pending = std::sync::Mutex::new(files.iter().zip(&mut results));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let mut scanner = self.clone();
+                let pending = &pending;
+                scope.spawn(move || {
+                    loop {
+                        let Some((file, hits)) = pending.lock().unwrap().next() else {
+                            break;
+                        };
+                        *hits = scanner.inspect(file);
+                    }
+                });
+            }
+        });
+        results
     }
 
     pub(super) fn inspect(&mut self, bytes: &[u8]) -> Vec<(usize, &'static str, String)> {

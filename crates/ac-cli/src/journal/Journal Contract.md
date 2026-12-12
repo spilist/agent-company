@@ -179,5 +179,5 @@ Receipt replay is a stuttering step in that model; SQL atomicity and identity de
 The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bounded model checking, not a proof of SQLite, the generator, the operating system or arbitrary distributed execution.
 A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.
 
-Use `make generate` after changing the formal definition and `make verify` for its consumers, proofs, concurrency model and adapter boundaries.
+Use `cargo xtask generate` after changing the formal definition and `cargo xtask verify` for its consumers, proofs, concurrency model and adapter boundaries.
 The [shared view](../../../../web/Journal.md) renders a consistent observed snapshot from `ac journal show`; it does not infer acceptance from a merge, a report or passing checks.

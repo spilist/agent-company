@@ -311,6 +311,15 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
         &serde_json::json!({"before":base,"pull_request":{"base":{"sha":base}}}).to_string(),
     );
     assert!(check("push").status.success());
+    write(
+        "runner.rs",
+        "command(\"sh\").arg(\"-c\"); suite(\"/usr/bin/bash\", false); run(\"sh\", &[]);",
+    );
+    let helpers = check("pull_request");
+    assert_eq!(helpers.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&helpers.stderr).contains("runner.rs\t3\tRust required"));
+    write("runner.rs", "command(\"git\");");
+    assert!(check("pull_request").status.success());
     write("web/src/+page.ts", "console.log(1)");
     write("probe.service", "[Service]\n  ExecStart=/bin/sh -c true\n");
     write("web/src/tool.mjs", "export default 1");

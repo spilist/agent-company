@@ -1,0 +1,305 @@
+use super::{Result, command, env, fs, generated::*, git, output, run};
+use serde_json::{Value, json};
+use std::{io::Write, path::Path, process::Stdio};
+
+fn api(path: &str) -> Result<Value> {
+    let repo = env::var("GITHUB_REPOSITORY")?;
+    Ok(serde_json::from_str(&output(
+        command("gh").args(["api", &format!("repos/{repo}/{path}")]),
+    )?)?)
+}
+
+fn oid(text: &str) -> bool {
+    text.len() == 40
+        && text.bytes().all(|b| b.is_ascii_hexdigit())
+        && text.bytes().any(|b| b != b'0')
+}
+
+#[derive(Default)]
+struct Proof {
+    green: bool,
+    same: bool,
+}
+
+fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
+    if !oid(head) || !oid(base) || !oid(tree) {
+        return Ok(Proof::default());
+    }
+    let pulls = get("pulls?state=closed&sort=updated&direction=desc&per_page=30")?;
+    let pr = pulls
+        .as_array()
+        .ok_or("No pull requests")?
+        .iter()
+        .find(|p| {
+            p["merge_commit_sha"] == head
+                && p["merged_at"].is_string()
+                && p["base"]["ref"] == "main"
+        })
+        .ok_or("No merged pull request")?;
+    let number = pr["number"].as_u64().ok_or("Missing PR number")?;
+    let sha = pr["head"]["sha"]
+        .as_str()
+        .filter(|s| oid(s))
+        .ok_or("Missing PR head")?;
+    let runs = get(&format!(
+        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=20"
+    ))?;
+    let latest = runs["workflow_runs"]
+        .as_array()
+        .and_then(|runs| {
+            runs.iter()
+                .filter(|r| r["name"] == "Verify" && r["head_sha"] == sha)
+                // Merged runs may lose their PR list. Never look past an
+                // unassigned newer failure. Success still needs both stamps.
+                .filter(|run| {
+                    run["pull_requests"].as_array().is_none_or(|links| {
+                        links.is_empty() || links.iter().any(|p| p["number"] == number)
+                    })
+                })
+                .max_by_key(|r| r["id"].as_u64())
+        })
+        .ok_or("Missing Verify run")?;
+    let id = latest["id"].as_u64().ok_or("Invalid run ID")?;
+    let green = latest["status"] == "completed" && latest["conclusion"] == "success";
+    if !green {
+        return Ok(Proof::default());
+    }
+    let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
+    let mut aggregates = jobs["jobs"]
+        .as_array()
+        .ok_or("Missing jobs")?
+        .iter()
+        .filter(|j| j["name"] == "verify");
+    let job = aggregates.next().ok_or("Missing aggregate")?;
+    if aggregates.next().is_some() || job["conclusion"] != "success" {
+        return Ok(Proof::default());
+    }
+    let steps = job["steps"].as_array().ok_or("Missing steps")?;
+    let unique = |prefix: &str| {
+        let mut matches = steps.iter().filter_map(|s| {
+            let value = s["name"].as_str()?.strip_prefix(prefix)?;
+            Some((value, s["conclusion"] == "success"))
+        });
+        match (matches.next(), matches.next()) {
+            (Some((value, true)), None) => Some(value),
+            _ => None,
+        }
+    };
+    let same = unique("Verified tree ") == Some(tree)
+        && unique("Record tree for PR ")
+            .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
+            .is_some_and(oid);
+    Ok(Proof { green, same })
+}
+
+fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
+    if !oid(base) || !oid(head) {
+        return Err("Invalid revision".into());
+    }
+    let mut git = command("git");
+    git.current_dir(dir);
+    run(git.args(["merge-base", "--is-ancestor", base, head]))?;
+    let paths = output(command("git").current_dir(dir).args([
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        base,
+        head,
+        "--",
+    ]))?;
+    Ok(paths.split_terminator('\0').map(String::from).collect())
+}
+
+fn plain(dir: &Path, head: &str, path: &str) -> bool {
+    (matches!(path, "AGENTS.md" | "README.md")
+        || (path.starts_with("docs/") && path.ends_with(".md")))
+        && !path
+            .split('/')
+            .any(|s| matches!(s, "fixtures" | "prompts" | "skills" | "specs" | "tests"))
+        && ![".spec.md", ".fixture.md", ".test.md"]
+            .iter()
+            .any(|s| path.ends_with(s))
+        && command("git")
+            .current_dir(dir)
+            .args(["grep", "-q", "-F", "-e", path, head, "--", ":!*.md"])
+            .status()
+            .is_ok_and(|s| s.code() == Some(1))
+}
+
+fn lean(path: &str) -> bool {
+    path == "lean-toolchain"
+        || (path.starts_with("crates/ac-cli/")
+            && path.contains("/spec/")
+            && (path.ends_with(".lean")
+                || path.ends_with("/lakefile.toml")
+                || path.ends_with("/lake-manifest.json")))
+}
+
+fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, proof: Proof) -> Value {
+    let pull = event == "pull_request";
+    let skip = ci_skip(event == "push", proof.green, proof.same);
+    let run = ci_run(pull && draft, skip);
+    let paths = changed(dir, base, head).ok();
+    let files = paths.as_deref().unwrap_or_default();
+    let docs = docs_only(
+        pull,
+        paths.is_some(),
+        !files.is_empty(),
+        run && files.iter().all(|p| plain(dir, head, p)),
+    );
+    let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
+    json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
+}
+
+pub fn plan() -> Result {
+    let get = |key| env::var(key).unwrap_or_default();
+    let event = get("CI_EVENT");
+    let head = get("CI_HEAD_SHA");
+    let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
+    let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
+        proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
+            eprintln!("No matching verification ({e}). Running full CI.");
+            Proof::default()
+        })
+    } else {
+        Proof::default()
+    };
+    let mut result = classify(
+        Path::new("."),
+        &event,
+        get("CI_DRAFT") == "true",
+        &get("CI_BASE_SHA"),
+        &head,
+        verified,
+    );
+    result["tree"] = json!(tree);
+    println!("{result}");
+    if let Some(path) = env::var_os("GITHUB_OUTPUT") {
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        for (k, v) in result.as_object().unwrap() {
+            writeln!(
+                file,
+                "{k}={}",
+                v.as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| v.to_string())
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn require(jobs: &Value) -> Result {
+    let plan = &jobs["plan"];
+    if plan["result"] != "success" {
+        return Err("Plan failed".into());
+    }
+    let outputs = &plan["outputs"];
+    let run = outputs["execute"]
+        .as_str()
+        .ok_or("Missing run")?
+        .parse::<bool>()?;
+    let docs = match outputs["profile"].as_str() {
+        Some("docs-only") => true,
+        Some("full") => false,
+        _ => return Err("Invalid profile".into()),
+    };
+    for name in ["formal", "rust", "web", "docs"] {
+        let status = &jobs[name]["result"];
+        if !job_passes(
+            run,
+            docs,
+            name == "docs",
+            *status == "success",
+            *status == "skipped",
+        ) {
+            return Err(format!("Unexpected {name} result {status}").into());
+        }
+    }
+    Ok(())
+}
+
+pub fn aggregate() -> Result {
+    require(&serde_json::from_str(&env::var("CI_NEEDS")?)?)
+}
+
+pub fn record() -> Result {
+    let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
+    if tree != env::var("TREE")? {
+        return Err("Checked-out tree differs from plan".into());
+    }
+    println!("Verified tree {tree}");
+    Ok(())
+}
+
+fn deletions(mut caches: Vec<Value>, closed: impl Fn(u64) -> bool) -> Result<Vec<(u64, String)>> {
+    caches.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
+    let (mut lean, mut verify) = (0, 0);
+    let mut ids = Vec::new();
+    for row in caches {
+        let reference = row["ref"].as_str().ok_or("Invalid cache ref")?;
+        let key = row["key"].as_str().ok_or("Invalid cache key")?;
+        let id = row["id"].as_u64().ok_or("Invalid cache id")?;
+        let bytes = row["size_in_bytes"].as_u64().ok_or("Invalid cache size")?;
+        if !row["created_at"].is_string() {
+            return Err("Missing cache timestamp".into());
+        }
+        let main = reference == "refs/heads/main";
+        let pull = reference
+            .strip_prefix("refs/pull/")
+            .and_then(|s| s.strip_suffix("/merge"))
+            .and_then(|n| n.parse().ok());
+        let is_lean = key.starts_with("lean-");
+        let is_verify = key.starts_with("verify-");
+        let newer = if is_lean { &mut lean } else { &mut verify };
+        if prune_cache(main, is_lean, is_verify, pull.is_some_and(&closed), *newer) {
+            ids.push((id, format!("{id} {key} {reference} {bytes} bytes")));
+        }
+        if main && (is_lean || is_verify) {
+            *newer += 1;
+        }
+    }
+    Ok(ids)
+}
+
+pub fn prune() -> Result {
+    let repo = env::var("GITHUB_REPOSITORY")?;
+    let mut caches = Vec::new();
+    for page in 1..=100 {
+        let response = api(&format!("actions/caches?per_page=100&page={page}"))?;
+        let rows = response["actions_caches"]
+            .as_array()
+            .ok_or("Invalid cache list")?;
+        caches.extend(rows.iter().cloned());
+        let total = response["total_count"].as_u64().ok_or("Invalid total")?;
+        if caches.len() as u64 == total {
+            break;
+        }
+        if rows.is_empty() || page == 100 {
+            return Err("Incomplete cache listing".into());
+        }
+    }
+    let ids = deletions(caches, |n| {
+        api(&format!("pulls/{n}")).is_ok_and(|p| p["state"] == "closed")
+    })?;
+    for (id, entry) in ids {
+        println!("Delete {entry}");
+        run(command("gh")
+            .args([
+                "api",
+                "-X",
+                "DELETE",
+                &format!("repos/{repo}/actions/caches/{id}"),
+            ])
+            .stdout(Stdio::null()))?;
+    }
+    Ok(())
+}
+
+#[path = "ci_tests.rs"]
+mod tests;
+pub use tests::cases;

@@ -47,6 +47,14 @@ impl Snapshot {
         }
     }
 
+    fn scan_files(&mut self, scanner: &mut Scanner, files: &mut Vec<(&str, Vec<u8>)>) {
+        let contents: Vec<_> = files.iter().map(|(_, bytes)| bytes.as_slice()).collect();
+        let hits = scanner.batch(&contents);
+        for ((path, _), hits) in files.drain(..).zip(hits) {
+            self.add(path, &hits);
+        }
+    }
+
     fn validate(&self, rev: &str, prior: &Inventory) -> Result<bool> {
         let listed = self
             .listed
@@ -154,6 +162,8 @@ impl<'a> Check<'a> {
         let mut result = Snapshot::default();
         let mut pending = Vec::new();
         let mut requests = tempfile::tempfile()?;
+        let mut files = Vec::new();
+        let mut size = 0;
         for row in std::str::from_utf8(&rows)?.split_terminator('\0') {
             let (meta, path) = if rev.is_some() {
                 row.split_once('\t').ok_or("bad Git tree")?
@@ -196,10 +206,16 @@ impl<'a> Check<'a> {
                 if path == FILE {
                     result.listed = Some(inventory(&bytes)?);
                 } else {
-                    result.add(path, &self.scanner.inspect(&bytes));
+                    size += bytes.len();
+                    files.push((path, bytes));
+                    if size >= 8 * 1024 * 1024 || files.len() >= 2048 {
+                        result.scan_files(&mut self.scanner, &mut files);
+                        size = 0;
+                    }
                 }
             }
         }
+        result.scan_files(&mut self.scanner, &mut files);
         if !pending.is_empty() {
             requests.rewind()?;
             let output = Command::new("git")
@@ -211,7 +227,8 @@ impl<'a> Check<'a> {
                 return Err("cannot read Git objects".into());
             }
             let mut bytes = output.stdout.as_slice();
-            for (path, oid) in pending {
+            let mut blobs = Vec::with_capacity(pending.len());
+            for (_, oid) in &pending {
                 let end = bytes
                     .iter()
                     .position(|b| *b == b'\n')
@@ -224,7 +241,9 @@ impl<'a> Check<'a> {
                     .split_at_checked(size)
                     .ok_or("truncated blob")?;
                 bytes = rest.strip_prefix(b"\n").ok_or("truncated Git response")?;
-                let hits = self.scanner.inspect(blob);
+                blobs.push(blob);
+            }
+            for ((path, oid), hits) in pending.into_iter().zip(self.scanner.batch(&blobs)) {
                 result.add(path, &hits);
                 self.cache.insert(oid.into(), hits);
             }

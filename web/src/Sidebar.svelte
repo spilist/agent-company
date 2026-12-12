@@ -137,7 +137,7 @@
 {/if}
 
 <style>
-  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--shade); }
+  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--popover-shadow); }
   .fold svg { width: var(--width-icon); height: 17px; stroke: currentColor; stroke-width: 2; fill: none; }
   .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }
@@ -178,6 +178,8 @@
   @media (max-width: 899px) {
     .tab-label { font-size: 8px; }
     .toolbar .narrow { display: flex; }
+    .side:not(.menu) { height: calc(100% - var(--board-dock, 0px)); }
+    :global(.frame:has(+ .keyboard)) .toolbar { padding-bottom: var(--g1); }
     .side.menu { position: absolute; inset: 0; z-index: 25; }
   }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */

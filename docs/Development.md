@@ -5,44 +5,53 @@ The [document](<../crates/ac-cli/src/docs/Document Contract.md>), [conversation]
 
 To use ac in another repository without changing ac, follow the [installation draft](Installation.md) instead; it needs neither Lean nor Java.
 
-Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with Make, curl, tar, shasum, Linux `flock` and Java 11 or newer available:
+Install rustup and the Node.js version in `.node-version`, then run these commands from the repository root with tar, gzip, Linux `flock` and Java 11 or newer available:
 
 ```sh
-make bootstrap
-make verify
-make install
+cargo xtask bootstrap
+cargo xtask verify
+cargo xtask install
 ac --help
-make company-view
+cargo xtask company-view
 ```
 
-`make bootstrap` installs the repository Git hooks.
-Run `make hooks` to install them separately.
+`cargo xtask bootstrap` installs the repository Git hooks.
+Run `cargo xtask hooks` to install them separately.
 The pre-commit hook protects the root `AGENTS.md` and the pre-push hook checks outgoing history under [worker publication](Landing.md#worker-publication).
 If an existing `core.hooksPath` is configured, setup preserves it and you must integrate both hooks there.
 Git permits deliberate bypass with `--no-verify`, so this is a local guard rather than a server-side policy.
 
-`make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
-Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
+`cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
+Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
+For the daemon, `cargo xtask overlord-web` builds the dashboard with the npm lockfile and `cargo xtask overlord-build` embeds it in the locked Rust release.
+The runner invokes the installed Svelte checker, TypeScript compiler and Vite directly, then verifies the 100 KiB compressed index limit with gzip.
+Use `cargo xtask install-overlord "$PWD/target/staged"` to build and install only `bin/overlord` under that prefix.
+Omitting the argument uses `PREFIX` or defaults to `~/.local`.
+Use a staging prefix for an existing service and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Neither `cargo xtask install` nor `./install.sh` restarts Overlord.
+Run `cargo xtask worker-observers` for the native suite and daemon-to-seat tests included in the Rust job.
 Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
 
-The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
+The [tool archive recipes](../tools/xtask/pins.rs) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation with the Python observers, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Isolated tests
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
-Run `make isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
-A missing prerequisite stops verification. On macOS, `make verify` stops at the platform check before running tests. Run the full gate on a Linux host.
+Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
+A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.
 
-`make verify` runs the hook tests, Cargo test binaries, Python observer suites and Playwright through [the test launcher](../tools/isolated.rs).
-Use `make rust-test TEST_ARGS='--test workspace-command upgrade_test'` after `make formal` for a focused run or `make target/isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
-`make test D=...`, `make hook-test` and `make web-verify` use the same launcher for those tests.
-The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and [the preparation tool](../tools/prepare.rs) before running the tests.
-Raw `cargo test`, `npm test`, Python invocations and arbitrary worker commands bypass the Make recipes.
+`cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
+Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace.
+Use `cargo xtask rust-test --test workspace-command upgrade_test` after `cargo xtask formal` for a focused run or `cargo xtask isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
+`cargo xtask test ...`, `cargo xtask hook-test` and `cargo xtask web-verify` use the same launcher for those tests.
+The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and use the current [preparation code](../tools/prepare.rs) compiled into the runner.
+Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
 
@@ -66,8 +75,8 @@ Rebuild proofs and qualify changed tool behavior before accepting an upgrade.
 
 The web checker uses TypeScript 7 diagnostics through `svelte-check --tsgo`.
 TypeScript 6 remains only for Svelte's compiler-API-dependent transformation and tooling; remove it when that integration supports TypeScript 7 directly.
-Make invokes the npm version pinned in `tools.mk` through npm's standard package execution.
-Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto make verify` can use it without changing another project's runtime.
+The runner invokes the npm version pinned in `tools/xtask/pins.rs` through npm's standard package execution.
+Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto cargo xtask verify` can use it without changing another project's runtime.
 
 ## Commands
 
@@ -89,11 +98,11 @@ Choose a dedicated persistent `STORE` directory outside the source repository, s
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
-The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `make workspace-view` to build its SvelteKit assets.
+The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `cargo xtask workspace-view` to build its SvelteKit assets.
 
 ## Phone tests on macOS
 
-Run `make webkit-phone` from the repository root with the pinned Node.js version, npm, rustup, Xcode command line tools and Make on PATH.
+Run `cargo xtask webkit-phone` from the repository root with the pinned Node.js version, npm, rustup, and Xcode command line tools on PATH.
 This separate macOS probe runs directly outside the Linux test launcher.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
@@ -106,39 +115,45 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-After `make upgrade` (land), main photographs the installed build before the commander sees it:
+After `./install.sh` (land), main photographs the installed build before the commander sees it:
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 ```
 
-The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`). The production store and the production service are never written or restarted. Run it from the ac checkout after `make web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/look.mjs`.
+The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`). The production store and the production service are never written or restarted. Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/look.mjs`.
 
-The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `make journal-view STORE=/path/to/store` after recording work.
+The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 
 The [structure view](../web/Structure.md) renders the company vocabulary as standalone HTML; `ac company --help` describes its read-only projection.
 
-The root `Makefile` composes repository verification.
-Run `make generate` after changing Lean contracts, `make rules` to read the derived document rules, and `make format-docs` after editing Markdown.
-Use `make docs-verify` for ordinary prose iteration; it checks document profiles, relations and awiki without rebuilding the browser or running unrelated models.
+The [Cargo alias](../.cargo/config.toml) builds the [Rust runner](../tools/xtask/main.rs) from its own locked manifest under `target/xtask`.
+It can regenerate files even when ac itself does not compile.
+For a branch that still has the root Makefile, keep using its `make verify` and its own checkout hooks until you integrate the change.
+After updating, [refresh the slot dependencies](Landing.md#workers-already-running) and use `cargo xtask verify`.
+Skip `cargo xtask tools-share` in a slot with private tools.
+Use [the installer](Landing.md#installation-and-recovery) for the live service.
+
+Run `cargo xtask generate` after changing Lean contracts, `cargo xtask rules` to read the derived document rules, and `cargo xtask format-docs` after editing Markdown.
+Use `cargo xtask docs-verify` for ordinary prose iteration; it checks document profiles, relations and awiki without rebuilding the browser or running unrelated models.
 Consumed metadata and executable examples also require their affected checks.
 The files profile limits each handwritten source file to 500 physical lines and refuses growth against the merge-base record read from git, with no committed baseline file to reconcile. Vendored code under `vendor/` is counted in totals but not length-enforced.
 Verification prints physical line totals by category without gating those totals.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
-`make test D=slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
-A nested domain is named by its path, as in `make test D=workspace/duty`; its process tests run with the enclosing domain's.
+`cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
+A nested domain is named by its path, as in `cargo xtask test workspace/duty`; its process tests run with the enclosing domain's.
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains only in a domain that has not moved to [translated rules](<design/Proofs Replace Tests.md>).
-`make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+`cargo xtask verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
 Daily mutant runs run separately from per-change verification; only one separate run mutates each translated rule once and records survivors, as described in [Mutation Checking](<design/Mutation Checking.md>).
 A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
-`make model-check` and `make test D=` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
+`cargo xtask model-check` and `cargo xtask test DOMAIN` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
 Generated freshness is checked there once per formal domain.
 A spec lists its rules under `rust_module`, and the [translator](../crates/ac-cli/spec/Translate.lean) emits their Rust from the Lean definitions; it is not proved, so one test per spec, `every_translated_rule_matches_its_lean_definition_on_every_sample`, compares every translated rule with its definition over samples the spec's `cases` command enumerates.
 A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 The translator has an arm only for what a converted rule uses, so a rule that needs another construct adds its arm in the same change.
-`make test D=` rebuilds every spec and runs that comparison along with the domain's own tests.
+`cargo xtask test DOMAIN` rebuilds every spec and runs that comparison along with the domain's own tests.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
@@ -149,7 +164,7 @@ Use the [landing guide](Landing.md) for worker publication, review, main approva
 The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.
 Scale detail to the decision; link existing rationale instead of repeating it.
 The [admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) checks writes made through ac; it does not prevent external GitHub edits.
-The design template is generated with its checks; update the Lean source and run `make generate`.
+The design template is generated with its checks; update the Lean source and run `cargo xtask generate`.
 Start a design note under `docs/design` from `ac docs template design`; `ac docs check --profile design` requires its `profile: design` frontmatter and applies the same admission, as the [design template note](<design/Design Template.md>) explains.
 A design first states the existing practice: how the legacy runtime or an existing tool already handles the problem and what is taken from it, or that none was found and where the author looked.
 For this repository the legacy runtime at `~/.cache/ceal-orchestration` is the first place to look.
@@ -164,7 +179,7 @@ This is the current operational review protocol; it does not claim GitHub branch
 ## Implementation language
 
 Run `ac docs sources` at the checkout root to check the [language decision](Decisions.md#implementation-language).
-Both `make verify` and the full-history CI documentation job run it through `make docs-verify`.
+Both `cargo xtask verify` and the full-history CI documentation job run it through `cargo xtask docs-verify`.
 The [inventory](../tools/non-rust.tsv) records each legacy path, its count and its replacement work.
 Remove the row when retiring the last violation.
 The [Lean rule](../crates/ac-cli/src/docs/spec/Contract.lean) requires an exact measurement and refuses increases against Git history.
@@ -174,14 +189,15 @@ Missing history fails the check.
 For the first change only, the scanner measures the pre-migration tree at `0fa2b741` when the base predates the inventory.
 
 The scanner reads tracked and nonignored untracked files, including executable modes, shebangs and unknown file types.
-It counts whole scripts, Make files and SQL files by path, and recognizes individual workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
+It counts whole scripts, Make files and SQL files by path, and recognizes workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
+Repository workflows and composite actions can invoke the Rust runner directly through `cargo xtask`.
+The two executable Git hooks dispatch directly to Cargo.
 Formal specifications and their checked outputs feed the existing generation checks.
 Svelte components, their referenced TypeScript, route and build entry points are separate from standalone Node tools and browser tests.
-No standalone ac installation script currently needs an exemption.
+Only the root [install.sh](../install.sh) is eligible for the installation shell exception.
 Review changes within listed files, dynamic commands and imports for intent.
 Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
-The upstream Overlord entries need upstream changes coordinated by the seat-agents task.
-The repo-landing task owns the landing path and private scripts.
+The vendored Overlord entries track local migration independently of upstream releases.
 
 ## Working
 
@@ -200,31 +216,31 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
 A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
-In a slot, `make web-share` links packages from the main checkout when its installed lockfile matches the slot.
+In a slot, `cargo xtask web-share` links packages from the main checkout when its installed lockfile matches the slot.
 The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
 When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
-In a slot, `make tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
-Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `make verify` replaces the main checkout's hook with its branch's, and the hook build and `make doctor` refuse it.
+In a slot, `cargo xtask tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
+Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `cargo xtask verify` replaces the main checkout's hook with its branch's, and the hook build and `cargo xtask doctor` refuse it.
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
 Conversation imports keep [one copy of each provider log](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>) and append only its new bytes, so the archive grows with the logs and not with the number of imports; a rewritten log adds one more copy.
 A store from before that holds one file per import until `ac conversations migrate-sources STORE --apply` and then `--drop-originals` are run.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
 Evidence bytes, such as a reviewed source archive, a build output or a capture, go in the workspace store's `evidence` folder and never under `docs`.
-`make docs-verify` runs `ac docs check --profile files docs`, which refuses any archive and any file over 100 KiB there.
+`cargo xtask docs-verify` runs `ac docs check --profile files docs`, which refuses any archive and any file over 100 KiB there.
 
 ## Structural review
 
 Nose's [configuration](../nose.toml) selects syntax and semantic comparison and identifies generated Rust sources.
-Nose is advisory only: `make structural` prints the full-surface report (`nose query crates all`) for the reviewer and never fails on findings, since 2026-12-11 (commander, terminal: "아 그래 목록을 어떻게든 아예 없앴었군. 주석은 어노테이션만 하고.", "즉 nose는 차단 사유가 아니게 하고 리뷰 잘 한다.").
+Nose is advisory only: `cargo xtask structural` prints the full-surface report (`nose query crates all`) for the reviewer and never fails on findings, since 2026-12-11 (commander, terminal: "아 그래 목록을 어떻게든 아예 없앴었군. 주석은 어노테이션만 하고.", "즉 nose는 차단 사유가 아니게 하고 리뷰 잘 한다.").
 The former `nose.ignore.json` exception list held line-position hashes (`family_id`) that had to be rewritten whenever lines moved and conflicted on merge, with 8 of 14 entries already pointing at nothing, so both it and the empty `nose-baseline.json` were removed; ceal retired its blocking duplicate gate the same way (`2f85ee3888`, ceal `docs/implementation-quality-gates.md`: "Source copy detection no longer blocks lint or pre-push").
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use `.tools/bin/nose query crates 'all' id=ID full` to open one finding's source comparison.
-The pinned `nose` binary stays required by `make bootstrap` and `make doctor` only so this report always runs; no finding it prints can fail verification.
+The pinned `nose` binary stays required by `cargo xtask bootstrap` and `cargo xtask doctor` only so this report always runs; no finding it prints can fail verification.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
-Run it through `make web-verify`, which first produces the generated company input and Svelte build.
+Run it through `cargo xtask web-verify`, which first produces the generated company input and Svelte build.
 The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.
 
 Codex and Claude Code sessions in this checkout share one context hook, configured in `.codex/hooks.json` and `.claude/settings.json`.
@@ -237,17 +253,17 @@ A Claude Code prompt that a person queued while a turn ran is shown as a source 
 A Claude Code API error row is no longer shown as the last assistant message.
 A Codex analysis-channel or analysis-phase message is no longer shown as the last assistant message.
 A Claude Code sidechain row among the main thread's ancestors is no longer shown.
-A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `make context-hook-build` runs; rebuild every pinned generation after that revision.
-Run `make context-hook-build` after changes to the CLI; bootstrap and `make verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
+A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `cargo xtask context-hook-build` runs; rebuild every pinned generation after that revision.
+Run `cargo xtask context-hook-build` after changes to the CLI; bootstrap and `cargo xtask verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
 A build keeps the three newest generations, turns each older one into a link to the selected generation so that a path a session cites keeps running, and removes all but the thirty newest of those links.
 The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
 Before building, it drops the crate's accumulated build output once `target` passes six gibibytes.
-On the first switch from the shell hooks, main should stage `make install` from the candidate checkout and check `ac conversations --help` in both CLI environments before updating the active checkout.
+On the first switch from the shell hooks, main should stage `cargo xtask install` from the candidate checkout and check `ac conversations --help` in both CLI environments before updating the active checkout.
 Keep the previous checkout and binary available for rollback.
-Finish or pause sessions that cached the old commands before removing the old paths, run `make context-hook-build` in each updated checkout and reload both CLIs.
+Finish or pause sessions that cached the old commands before removing the old paths, run `cargo xtask context-hook-build` in each updated checkout and reload both CLIs.
 The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
 A session of either CLI that was already running may need to be restarted or resumed to load a changed hook configuration.
 Confirm a test submission is present in `ac conversations inputs SESSION` for each CLI.

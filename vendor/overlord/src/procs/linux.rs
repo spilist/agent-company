@@ -145,7 +145,8 @@ mod tests {
     #[test]
     fn children_are_found_by_both_methods() {
         let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 5; :"])
+            .args(["-c", "read hold"])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let (pid, me) = (child.id() as i32, std::process::id() as i32);

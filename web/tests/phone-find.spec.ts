@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { started, open, pane, shot } from './comment-fixture.ts';
+import { standalone, started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {
@@ -23,7 +23,7 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
       }
       const form = board ? await f.fresh(page) : pane(page);
       const draft = form.getByRole('textbox', { name: board ? 'New post-it' : 'Message', exact: true });
-      const keys = form.getByRole('group', { name: 'Virtual keyboard' });
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       const events = await page.evaluateHandle(() => {
         const log = { focus: [] as string[], touches: [] as string[] };
         document.addEventListener('focusin', e => {
@@ -44,6 +44,7 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
         });
         await expect(form.locator('.thumb img')).toBeVisible();
       }
+      const railPoint = (await menu.boundingBox())!;
       await draft.tap();
       await expect(keys).toBeVisible();
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
@@ -53,9 +54,8 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
       await shot(page, info, prefix + '-typing');
       if (board) {
         await events.evaluate(log => { log.touches.length = 0; });
-        const rect = await menu.boundingBox();
-        if (!rect) throw new Error('Missing menu button');
-        await page.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        // The old menu position now belongs to the left edge of the keyboard.
+        await page.touchscreen.tap(railPoint.x + railPoint.width / 2, railPoint.y + railPoint.height / 2);
       } else {
         // Deliberately bypass hit testing to isolate focus restoration on menu open.
         await toggle();
@@ -77,10 +77,11 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
       expect(state.search).toBe(board ? undefined : 'Alpha');
       if (board) {
         expect(state.log.touches).toEqual([expect.stringMatching(/^keyboard /)]);
-        // A covered button can line up with a consonant that completes the syllable.
+        // The old button position can line up with a consonant that completes the syllable.
         expect(text.normalize('NFD').startsWith('하'.normalize('NFD'))).toBe(true);
         await expect(draft).toBeFocused();
-        await toggle();
+        await menu.tap();
+        await expect(keys).toHaveCount(0);
         await expect(find).toBeVisible();
         await expect(find).toHaveValue('');
         expect((await events.jsonValue()).focus).not.toContain('Find a conversation');
@@ -101,49 +102,9 @@ test.describe('first screen', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   for (const theme of ['light', 'dark'] as const) test(`standalone ${theme} keeps the full Boards menu and request dock clear of the system bars`, async ({ page, browserName }, info) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'standalone', { value: true });
-      const native = window.matchMedia.bind(window);
-      window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
-      localStorage.setItem('overlord:vkb:lang', 'ko');
-    });
-    // Supply the system insets before first layout, including direct env() consumers.
-    await page.route('**/*.css', async route => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)(?:,[^)]*)?\)/g,
-        (_, edge) => edge === 'top' ? '47px' : '34px');
-      await route.fulfill({ response, body });
-    });
     const f = new Fixture();
     try {
-      await f.start();
-      for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
-      const thread = f.show().comments[0].thread;
-      await f.enroll();
-      await f.frame(thread);
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
-      await page.route('**/api/quotas', route => route.fulfill({ json: {
-        updated_at: Date.now(),
-        accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({
-          id: String(i), provider, updated_at: Date.now(), windows: [{ label: '7d', remaining: i * 40, resets_at: null }],
-        })),
-      } }));
-      const areas = Array.from({ length: 23 }, (_, i) => ({
-        key: 'area:review-' + i, kind: 'area', repository: 'ac', title: 'Review area ' + (i + 1), threads: [], goals: [], readings: [],
-      }));
-      await page.route('**/api/state', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
-        const data = await response.json();
-        Object.assign(data.threads[0].status, { also_needs_me: true, label: 'Awaiting judgement' });
-        await route.fulfill({ response, json: { ...data, overlord: f.origin, boards: { ...data.boards, list: [...areas, ...data.boards.list] } }, headers: { ...response.headers(), etag: '' } });
-      });
-      await f.connect(page);
-      await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
-      await expect(page.locator('html')).toHaveCSS('--st', '47px');
-      await expect(page.locator('html')).toHaveCSS('--sb', '34px');
-      expect(await page.evaluate(() => [innerHeight, visualViewport?.height, visualViewport?.offsetTop])).toEqual([844, 844, 0]);
+      await standalone(page, f, theme);
       const resize = (height: number, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
         const view = window.visualViewport!;
         Object.defineProperties(view, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: offsetTop } });
@@ -218,11 +179,12 @@ test.describe('first screen', () => {
       });
       await expect(form.locator('.thumb img')).toBeVisible();
       await field.tap();
-      const row = form.locator('.vkb-bottom');
+      const panel = page.locator('.shell > .keyboard');
+      const row = page.locator('.vkb-bottom');
       await expect(row).toBeVisible();
       await expect(field).toBeFocused();
       await expect(field).toHaveAttribute('inputmode', 'none');
-      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
       await page.evaluate(() => window.scrollTo(0, 390));
       await stage.evaluate(el => el.scrollTo(0, 390));
       await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
@@ -230,11 +192,12 @@ test.describe('first screen', () => {
       await shot(page, info, browserName + '-' + theme + '-request');
       await expect(field).toBeFocused();
       expect(await stage.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47);
-      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe((await panel.boundingBox())!.y);
       expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
       expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      expect(await form.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
+      expect(await panel.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
       const tokens = toolbar.getByRole('button', { name: 'Tokens' });
       const table = page.locator('.token-row .tokens');
       await field.fill('Review the page');
@@ -245,16 +208,17 @@ test.describe('first screen', () => {
       expect((await table.boundingBox())!.y).toBe(47);
       const quotaPixels = await table.screenshot();
       expect((await stage.boundingBox())!.height).toBeGreaterThan(0);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe((await panel.boundingBox())!.y);
       expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
       await tokens.tap();
       await expect(field).toHaveValue('Review the page');
       expect(await stage.evaluate(el => el.scrollTop)).toBe(place);
       // A delayed resize from a system keyboard must not lift the on-page keys.
       await resize(674);
-      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
       await resize(644, 47);
       await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
-      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
       await form.locator('.keyboard-toggle').tap();
 
       // Reopen with the draft attached and check focus recovery.
@@ -274,7 +238,7 @@ test.describe('first screen', () => {
       await page.locator('.decision .grounds').first().tap();
       const opinion = pane(page).getByLabel('Your answer', { exact: true });
       await opinion.tap();
-      const bottom = pane(page).locator('.vkb-bottom');
+      const bottom = page.locator('.vkb-bottom');
       await expect(bottom).toBeVisible();
       const behindPane = await stage.evaluate(el => el.scrollTop);
       await tokens.tap();
@@ -293,7 +257,7 @@ test.describe('first screen', () => {
       expect(await stage.evaluate(el => el.scrollTop)).toBe(behindPane);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await tokens.tap();
-      await pane(page).locator('.vkb-letters button').first().tap();
+      await page.locator('.vkb-letters button').first().tap();
       await expect(opinion).not.toHaveValue('');
       await tokens.tap();
       expect(await tap('Links')).toEqual(['Links']);
@@ -303,7 +267,7 @@ test.describe('first screen', () => {
   });
 });
 
-for (const width of [390, 1280]) test.describe(`client release at ${width}`, () => {
+for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 'near-bottom']] as const) test.describe(`client release at ${width}${trial && ` ${trial}`}`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
 
@@ -329,7 +293,12 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await field.fill('Still writing');
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
-      await box.evaluate(el => el.scrollTop = 186);
+      await afterLayout(page);
+      // Match the live bottom before the test thumbnail grows from 20 to 56 px.
+      const target = trial === 'near-bottom' ? await box.evaluate(el => el.scrollHeight - el.clientHeight - 36) : 186;
+      await box.evaluate((el, y) => el.scrollTop = y, target);
+      const original = await readingPosition(page, box);
+      expect(original.scroll).toBe(target);
       const url = page.url();
       let changed = true;
       let navigations = 0;
@@ -339,20 +308,34 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
         : route.continue());
       await expect(notice).toBeVisible({ timeout: 6000 });
       await expect(field).toBeFocused();
-      await shot(page, info, `release-${width}-editing`);
+      await shot(page, info, `release-${width}-editing${trial && `-${trial}`}`);
       changed = false;
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
       expect(navigations).toBe(0);
+      expect(await readingPosition(page, box)).toEqual(original);
       changed = true;
-      await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(notice).toBeVisible();
-      await field.blur();
+      if (phone) {
+        const moving = trial === 'scrolling';
+        if (moving) {
+          await box.evaluate(el => el.scrollTop = el.scrollHeight);
+          await afterLayout(page);
+        }
+        await blurOnNotice(field, moving ? original.scroll : undefined);
+      } else {
+        await growThumbnailOnReload(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(notice).toBeVisible();
+        expect((await readingPosition(page, box)).scroll).toBeGreaterThan(original.scroll);
+        await field.blur();
+      }
       await expect.poll(() => navigations).toBe(1);
       await expect(field).toHaveValue('Still writing');
       await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
+      if (!phone) await expect(pane(page).locator('.thumb')).toHaveAttribute('style', /height: 56px/);
       await expect(page).toHaveURL(url);
-      await expect.poll(() => box.evaluate(el => el.scrollTop)).toBe(186);
+      expect(await readingPosition(page, box)).toEqual(original);
       await field.fill('Send once');
       changed = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -477,4 +460,41 @@ test('an open written edit and a pending conversation change both defer reload',
     expect((await response).ok()).toBe(true);
     await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
   } finally { await f.close(); }
+});
+
+test.describe('a covered phone conversation', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  for (const cover of ['Find', 'Settings']) test(`${cover} never exposes keys wired to a hidden Message`, async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, 'light');
+      await page.locator('.decision .grounds').first().tap();
+      const draft = pane(page).getByRole('textbox', { name: 'Message', exact: true });
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      await draft.tap();
+      for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      const trigger = page.getByRole('button', { name: cover === 'Find' ? 'Boards and decisions' : 'Settings', exact: true });
+      await trigger.tap();
+      await expect(keys).toHaveCount(0);
+      const field = cover === 'Find' ? page.getByRole('textbox', { name: 'Find a conversation' }) : settings.getByPlaceholder('Why this limit');
+      await field.tap();
+      await field.fill(cover === 'Find' ? 'Alpha' : 'More room');
+      await expect(field).toBeFocused();
+      await shot(page, info, 'covered-' + cover);
+      await expect(keys).toHaveCount(0);
+      await expect(draft).toHaveValue('하');
+      await (cover === 'Find' ? trigger : settings.getByRole('button', { name: 'Close', exact: true })).tap();
+      await expect(draft).toBeFocused();
+      await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+      await expect(draft).toHaveValue('하ㄴ');
+      if (cover === 'Settings') {
+        await trigger.tap();
+        await expect(settings).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(draft).toBeFocused();
+        await expect(draft).toHaveValue('하ㄴ');
+      }
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
 });

@@ -12,32 +12,25 @@ fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
 }
 
 #[test]
-fn muse_is_discovered_and_its_usage_is_checked_once() {
+fn muse_uses_the_daemon_allowance_without_a_local_probe() {
     pickup("muse", true);
 }
 
 pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     fs::remove_file(root.join("agents.json")).unwrap();
     fs::write(root.join("discovery"), "").unwrap();
-    let (profile, content, provider, builtin) = match cli {
+    let (profile, content, provider) = match cli {
         "agy" => (
             ".gemini/google_accounts.json",
             json!({"active":"account-private"}),
             "google",
-            true,
         ),
         "opencode" => (
             ".local/share/opencode/auth.json",
             json!({"opencode-go":{"key":"account-private"}}),
             "go",
-            false,
         ),
-        "muse" => (
-            ".config/muse/auth.json",
-            json!({"fixture":true}),
-            "muse",
-            false,
-        ),
+        "muse" => (".config/muse/auth.json", json!({"fixture":true}), "muse"),
         _ => unreachable!(),
     };
     let file = root.join(profile);
@@ -61,18 +54,27 @@ fi
     )
     .unwrap();
     fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
-    stand.extensions(vec![
-        json!({"id":cli,"kind":"agent","builtin":builtin,"enabled":true,"missing_requires":[]}),
-    ]);
-    let id = format!("{provider}:1a40d318853e04e906f7");
+    let mut extensions =
+        vec![json!({"id":cli,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})];
+    let mut windows = json!([{"remaining":70}]);
+    if cli == "muse" {
+        extensions.push(json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]}));
+        let reset = now / 1000 + 600;
+        windows = json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}]);
+    }
+    stand.extensions(extensions);
+    let id = if cli == "muse" {
+        "muse:ffbc2dfc402782325da7".to_owned()
+    } else {
+        format!("{provider}:1a40d318853e04e906f7")
+    };
     let mut accounts = Vec::new();
     if cli == "opencode" {
         accounts.push(
             json!({"id":"go:pi","provider":"go","updated_at":now,"windows":[{"remaining":0}]}),
         );
     }
-    accounts
-        .push(json!({"id":id,"provider":provider,"updated_at":now,"windows":[{"remaining":70}]}));
+    accounts.push(json!({"id":id,"provider":provider,"updated_at":now,"windows":windows}));
     stand.quotas(json!({"accounts":accounts}));
 }
 
@@ -86,6 +88,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .env("HOME", root.join("wrong"))
             .env("PATH", "/usr/bin:/bin")
             .env("TMUX_PANE", "%5")
+            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
             .output()
             .unwrap()
     };
@@ -98,9 +101,9 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     let seen = fs::read_to_string(files.join("seen")).unwrap();
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
-        "opencode" => "--model\nopencode-go/kimi-k3\n--auto\n--prompt".to_owned(),
+        "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
         "muse" => {
-            assert_eq!(fs::read_to_string(root.join("checks")).unwrap(), "probe\n");
+            assert!(!root.join("checks").exists());
             format!("--yolo\n--workspace\n{}", tree.display())
         }
         _ => unreachable!(),
@@ -119,4 +122,92 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .join(".config/agent-company/worker-agents.json")
             .exists()
     );
+}
+
+#[test]
+fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
+    let w = Workspace::empty();
+    let root = w.directory.path();
+    let stand = Overlord::start(&w, vec![]);
+    fs::create_dir(root.join("bin")).unwrap();
+    fs::write(root.join("agents.json"), "[]").unwrap();
+    install(root, &stand, "opencode");
+    let list = |path: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", "list"])
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", path)
+            .env(
+                "AC_OVERLORD",
+                fs::read_to_string(root.join("overlord")).unwrap(),
+            )
+            .env("AC_WORKER_MODEL_OPENCODE", "wrong/model")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        rows.into_iter().find(|r| r["agent"] == "opencode").unwrap()
+    };
+    let bin = root.join("bin");
+    let row = list(&bin);
+    assert_eq!(row["recognized"], true);
+    assert_eq!(row["observer"], true);
+    assert!(row["model_error"].is_string());
+    assert_eq!(list(root)["recognized"], false);
+    stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":false,"enabled":true,"missing_requires":[]})]);
+    assert_eq!(list(&bin)["observer"], false);
+    fs::remove_file(root.join(".local/share/opencode/auth.json")).unwrap();
+    assert_eq!(list(&bin)["recognized"], false);
+    assert!(!w.store.join("worker-rotation.sqlite").exists());
+    assert!(stand.posts(201).is_empty());
+}
+
+#[test]
+fn invalid_automatic_model_is_excluded_before_cursor_commit() {
+    pickup_with("opencode", true, |w, stand| {
+        let root = w.directory.path();
+        let attempt = || {
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["worker", "start"])
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "%1"])
+                .env_clear()
+                .env(
+                    "AC_OVERLORD",
+                    fs::read_to_string(root.join("overlord")).unwrap(),
+                )
+                .env("AC_WORKER_MODEL_OPENCODE", "other-provider/chat")
+                .env("AC_SLOTS", root.join("slots"))
+                .env("HOME", root)
+                .env("PATH", root.join("bin"))
+                .env("CODEX_HOME", root.join("codex-home"))
+                .output()
+                .unwrap()
+        };
+        let refused = attempt();
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("No enabled worker CLI"));
+        let cursor = w.store.join("worker-rotation.sqlite");
+        let exists = || {
+            let conn = rusqlite::Connection::open(&cursor).unwrap();
+            conn.query_row("SELECT agent FROM cursor", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .ok()
+        };
+        assert_eq!(exists(), None);
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
+        stand.extensions(vec![caps("opencode"), caps("codex")]);
+        let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
+        stand.quotas(json!({"accounts":[quota("go"),quota("codex")]}));
+        // The probe has no checkout mapping. Stop after selection and before a slot.
+        let selected = attempt();
+        assert!(String::from_utf8_lossy(&selected.stderr).contains("no checkout"));
+        assert_eq!(exists().as_deref(), Some("codex"));
+        assert!(stand.posts(201).is_empty());
+        stand.extensions(vec![caps("opencode")]);
+    });
 }

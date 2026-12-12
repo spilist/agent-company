@@ -7,7 +7,7 @@ Leave the [automatic provider](../crates/ac-cli/src/workspace/landing/Provider.m
 
 Complete the [development setup](Development.md#setup) once before starting workers.
 Use Git, jq and an authenticated gh with access to the repository and Actions.
-While workers link to the primary checkout, avoid running `make bootstrap` or `make web-bootstrap` there because both replace its installed packages.
+While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there because both replace its installed packages.
 For captures that need new dependencies, use `AC_LOOK_WEB_DIR` with a separately prepared slot's web directory.
 In Bash, set `ME` to the registered main session, `TASK` to a ready ac task ID, `NAME` to a fresh worker name, `AGENT` to an available CLI and `TARGET` to the pane beside which to start it.
 Use the controller's slot count and Overlord settings.
@@ -22,6 +22,12 @@ STORE="$AC_STORE"
 ENDPOINT="http://$AC_BIND/agent-company"
 KEY="$STORE/credentials/$ME.key"
 AC="$STORE/runtime/current/ac"
+```
+
+If recovering while the controller is down, stop here and continue at **Recover the first switch** with the saved recovery directory.
+For normal operation, check the live board and any holds.
+
+```sh
 "$AC" workspace look "$ENDPOINT" "$KEY"
 for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$hold"; fi; done
 ```
@@ -144,7 +150,7 @@ Use a fresh worker name and include the recovery instructions on the task thread
 Manual start uses the current checkout head.
 The replacement worker reads the prior report and begins with `git switch -c "worker/$NAME" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
 For a conflict or changed base, fetch main and merge it into this new branch.
-Resolve conflicts, run `make generate` if needed and repeat verification and publication.
+Resolve conflicts, run `cargo xtask generate` if needed and repeat verification and publication.
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
 For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
 
@@ -200,7 +206,7 @@ GitHub's merge API cannot atomically guard those alongside the head.
 Reviewers can still edit their comments after the last read.
 If a late blocker appears, stop installation and reconcile it with the reviewer before continuing.
 Repeat the full process for dependent branches in order.
-Resolve conflicts in the worker branch, regenerate with `make generate` when needed and obtain fresh checks, review and report.
+Resolve conflicts in the worker branch, regenerate with `cargo xtask generate` when needed and obtain fresh checks, review and report.
 
 ## Installation and recovery
 
@@ -214,9 +220,16 @@ Only after recording that clearance remove the red marker and repeat verificatio
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`.
 Return test failures to the worker.
 
+The previous CLI can show a completed success for an older push while the merge has no result yet.
+Compare `gh run list --workflow verify.yml --event push --branch main --limit 1 --json headSha,status,conclusion` with the merge and repeat `"$AC" worker merged` until it confirms that exact commit.
+An older success never authorizes installation.
+
 After successful push verification, install from the clean primary checkout.
-Run `make upgrade` through the block below.
-The installer records the pending revision before compiling the [Rust preparation tool](../tools/prepare.rs), so a failed compilation also leaves the upgrade visible.
+Run `./install.sh` through the block below, including for the first upgrade from a Make-based release.
+Keep the automatic provider off throughout the transition because the old service still invokes Make.
+The executable [installer](../install.sh) starts `cargo xtask upgrade` from the merged checkout.
+Calling Cargo directly can fail to compile the runner before it can record anything.
+The installer records the pending revision before compiling the [Rust runner](../tools/xtask/main.rs), so a failed compilation also leaves the upgrade visible.
 The tool refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
 The staged web build leaves modules linked from active workers in place.
 One operator runs upgrades serially.
@@ -226,7 +239,7 @@ The installer requires `agent-company-workspace.service` in the active list or t
 It checks all expected units in each readiness pass.
 Restore any missing units before retrying.
 The **Workspace upgrade** condition reflects `runtime/upgrade-pending` from preparation through confirmation.
-If the build, service checks or revision comparison fails, make exits unsuccessfully and the condition remains.
+If the build, service checks or revision comparison fails, the installer exits unsuccessfully and the condition remains.
 Only a successful upgrade of the intended revision clears the pending marker and prints the installed revision.
 An older controller first gains this board indication on installing a build that understands the marker.
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
@@ -234,7 +247,38 @@ If the controller itself is down, restore service first and inspect `$STORE/runt
 Resolve missing units or dependencies and repeat the block for the held merge.
 Never infer installation from a moved release link or a passed PR alone.
 
+### First switch from Make
+
+Use Bash in the primary checkout with the variables from **Start or resume**.
+Keep worker checkouts in place and complete the [native observer handoff](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>) first if still outstanding.
+Before this first switch, save the old release, settings, PATH executable and active unit names in a private directory.
+Record its printed path with the hold in the workspace and keep it across retries.
+Keep the settings and unit list stable through the switch.
+
 ```sh
+set -euo pipefail
+test -x "$STORE/runtime/current/ac"
+test ! -e "$STORE/runtime/upgrade-units"
+mkdir -p "$STORE/backups"
+recovery=$(mktemp -d "$STORE/backups/build-switch.XXXXXXXX")
+printf '%s\n' "$recovery"
+readlink -f "$STORE/runtime/current" > "$recovery/release"
+cp -p "$STORE/runtime/current/revision" "$recovery/revision"
+cp -p "$AC_SETTINGS" "$recovery/workspace.env"
+type -P ac > "$recovery/path"
+cp -pL "$(cat "$recovery/path")" "$recovery/ac"
+systemctl --user list-units --plain --no-legend --state=active 'agent-company-*' |
+  awk '{print $1}' > "$recovery/units"
+grep -Fxq agent-company-workspace.service "$recovery/units"
+```
+
+### Install the held merge
+
+Run this for the first switch, for subsequent releases and for retries.
+Start in a fresh Bash session with **Start or resume** if a failed command ended the previous one.
+
+```sh
+set -euo pipefail
 merged=$("$AC" worker merged | jq -er .merged)
 test "$(git branch --show-current)" = main
 test -z "$(git status --porcelain)"
@@ -242,18 +286,93 @@ git fetch origin main
 test "$(git rev-parse FETCH_HEAD)" = "$merged"
 git merge --ff-only "$merged"
 test "$(git rev-parse HEAD)" = "$merged"
-AC_UPGRADE_REVISION="$merged" make upgrade
+AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+CAPTURES=$(mktemp -d)
 "$AC" workspace look "$STORE" "$CAPTURES"
 ```
 
-Set `CAPTURES` to a fresh temporary directory before running the block.
 Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
 Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
+
+### Recover the first switch
+
+Keep the landing hold, any red marker and the upgrade markers until their normal resolution.
+In a fresh shell, set `ME` and `recovery` to the registered main session and saved directory, then run only the first block of **Start or resume** through the `AC` assignment.
+Skip the live board probe until the service has restarted.
+If preparation failed before unit shutdown and the old service still answers, confirm it with the following checks and retry **Install the held merge** after fixing the reported cause.
+
+```sh
+cmp "$recovery/revision" "$STORE/runtime/current/revision"
+cmp "$recovery/workspace.env" "$AC_SETTINGS"
+cmp "$recovery/ac" "$(cat "$recovery/path")"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+```
+
+If units stopped or any installed component changed, restore the previous service as follows.
+This build migration changes no store schema.
+Keep the live journal and newer writes in place.
+For a separate data migration, reconcile later writes before any [store restoration](../web/Workspace.md).
+
+```sh
+set -euo pipefail
+previous=$(cat "$recovery/release")
+cmp "$recovery/revision" "$previous/revision"
+test -x "$previous/ac"
+mapfile -t units < "$recovery/units"
+grep -Fxq agent-company-workspace.service "$recovery/units"
+systemctl --user stop "${units[@]}"
+dest=$(cat "$recovery/path")
+tmp=$(mktemp "$dest.XXXXXXXX")
+cp -p "$recovery/ac" "$tmp"
+mv -Tf "$tmp" "$dest"
+tmp=$(mktemp "$AC_SETTINGS.XXXXXXXX")
+cp -p "$recovery/workspace.env" "$tmp"
+mv -Tf "$tmp" "$AC_SETTINGS"
+link=$(mktemp -d "$STORE/runtime/restore.XXXXXXXX")
+ln -s "$previous" "$link/current"
+mv -Tf "$link/current" "$STORE/runtime/current"
+rmdir "$link"
+systemctl --user start "${units[@]}"
+for unit in "${units[@]}"; do systemctl --user is-active --quiet "$unit"; done
+cmp "$recovery/revision" "$STORE/runtime/current/revision"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+```
+
+If readiness takes time, recheck each unit and the live board.
+Leave the primary checkout on the held merge so the next attempt uses `./install.sh`.
+After the first successful assessment, remove the private recovery directory and captures.
+The normal upgrade backups have their own retention limit.
+
+### Workers already running
+
+The installed service version does not choose the gate in a worker checkout.
+On a branch still carrying its root Makefile, keep using `make verify` with its own hooks.
+To update a clean worker branch after the switch, use the following sequence in its slot.
+
+```sh
+git fetch origin main
+git merge origin/main
+```
+
+Resolve any merge conflicts before running the Cargo commands.
+Keep the Rust targets when porting recipe changes.
+For a shared slot or one with no tools yet, run `cargo xtask tools-share`.
+If `.tools/bin` or `.tools/lib` is a private directory, keep the private tools and skip that command.
+Regenerate changed contracts with `cargo xtask generate` when needed.
+Then run both commands in the updated slot.
+
+```sh
+cargo xtask web-share
+cargo xtask verify
+```
+
+Report the actual gate and obtain fresh review and CI for the updated head.
 
 ## Open work
 

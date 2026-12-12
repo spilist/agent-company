@@ -51,7 +51,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await reply.tap();
       await expect(reply).toBeFocused();
       await expect(ready.locator('.vkb')).toHaveCount(0);
-      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
     }
     await reply.fill('Looks right at this commit.');
     await ready.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();

@@ -125,7 +125,7 @@
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
-  {#if dock.pane && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
+  {#if dock.host === 'pane' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>
   .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }
@@ -159,8 +159,17 @@
     header { padding-top: var(--space-top); }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
-    .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
+    .pane:has(> :global(.composer.keyboard-open)) .reader { min-height: min(120px, calc(var(--app-height, 100dvh) * .125)); }
+    .pane:has(:global(.keyboard-open)) h2 { flex: none; }
+    .pane > :global(.composer.keyboard-open) { overflow-y: auto; }
   }
   @media (max-width: 650px) { :global(.withTokens) header { padding-top: var(--g1); } }
+  @media (max-width: 650px) and (max-height: 740px) {
+    :global(.withTokens) .pane:has(:global(.keyboard-open)) h2 { display: none; }
+  }
+  @media (max-width: 899px) and (max-height: 500px) {
+    .pane:has(> :global(.composer.keyboard-open)) .reader { min-height: 30px; }
+    .pane:has(:global(.keyboard-open)) :is(h2, nav) { display: none; }
+  }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>

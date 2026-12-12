@@ -24,6 +24,7 @@ pub(super) struct Item {
 
 fn file(module: &str) -> Result<String> {
     let path = match module {
+        "build" => return Ok("tools/xtask/generated.rs".into()),
         "docs" | "conversations" | "issues" | "company" | "journal" | "slots" | "workspace" => {
             format!("{module}/generated")
         }
