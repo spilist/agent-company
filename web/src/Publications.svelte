@@ -18,7 +18,7 @@
 
 <svelte:window onpageshow={refresh} onstorage={refresh} />
 {#snippet row(page: Publication, latest = false)}
-  <a data-sveltekit-reload href={wikiAddress(root, page.id) + '&from=links'} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
+  <a data-sveltekit-reload href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>
@@ -53,7 +53,7 @@
 </section>
 
 <style>
-  section { margin: var(--g8) 0 var(--g10); }
+  section { margin: var(--g1) 0 var(--g4); }
   h2 { font-size: var(--fs-ui); margin: 0; color: var(--fg-muted); }
   a { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g1); padding: var(--g6) 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--fg); }
   strong { word-break: keep-all; font: 650 var(--fs-title)/1.4 var(--sans); overflow-wrap: anywhere; }

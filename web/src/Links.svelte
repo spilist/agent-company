@@ -1,18 +1,28 @@
 <script lang="ts">
   import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
+  import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
   import SNAPSHOT from './company-stats.json';
   let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
   const groups = $derived.by(() => {
     const found = new Map<string, Workspace['links']>();
+    const folders = new Map<string, { path: string; target?: string; text: string }[]>();
     for (const link of data.links ?? []) {
+      const path = documentPathOf(link);
+      if (path && link.repository) {
+        const folder = link.repository + ' / ' + path.slice(0, path.lastIndexOf('/'));
+        if (!folders.has(folder)) folders.set(folder, []);
+        const target = documentAddress(data, root, link.repository, path) ?? href(link);
+        folders.get(folder)!.push({ path, target, text: link.text });
+        continue;
+      }
       const group = link.repository && link.group !== 'Whiteboards' ? `${link.group} · ${link.repository}` : link.group;
       if (!found.has(group)) found.set(group, []);
       found.get(group)!.push(link);
     }
     const wiki = found.get('Wiki') ?? [];
     found.delete('Wiki');
-    return { wiki, others: [...found] };
+    return { wiki, folders: [...folders], others: [...found] };
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
@@ -29,9 +39,31 @@
 </script>
 <section class="links" aria-label="Links">
   <h1>Links</h1>
-  <Publications {data} {root} links={groups.wiki} />
+  <nav aria-label="Reading" data-sveltekit-reload>
+    <details open>
+      <summary>Wiki</summary>
+      <Publications {data} {root} links={groups.wiki} />
+    </details>
+    <details>
+      <summary>Documents</summary>
+      {#each groups.folders as [folder, links] (folder)}
+        <details>
+          <summary>{folder}</summary>
+          {#each links as { path, target, text } (path)}
+            {@const name = path.split('/').at(-1)}
+            {#if target}
+              <a class="item" href={target} aria-label={name}><u>{name}</u><span>{text}</span></a>
+            {:else}
+              <p class="item"><span class="plain">{name}</span><span>{text}</span></p>
+            {/if}
+          {/each}
+        </details>
+      {:else}
+        <p class="muted">{data.repositories.some(r => r.checkout) ? 'No documents listed.' : 'No repository checkout is available for documents.'}</p>
+      {/each}
+    </details>
+  </nav>
   <h2>Other links</h2>
-  {#if !data.repositories.some(r => r.checkout)}<p class="muted">No repository checkout is available for documents.</p>{/if}
   {#each groups.others as [group, links] (group)}
     <details class="group">
       <summary>{group}</summary>
@@ -141,8 +173,13 @@
   .links { padding-bottom: var(--g9); }
   h1 { font-size: var(--fs-title); margin: var(--g1) 0; scroll-margin-top: var(--g1); }
   h2 { font-size: var(--fs-ui); color: var(--fg-muted); margin: 0; }
-  .group { border-bottom: 1px solid var(--line); }
-  .group > summary { font-weight: 600; line-height: var(--tap); cursor: pointer; overflow-wrap: anywhere; }
+  nav { margin-bottom: var(--g8); }
+  nav a { text-decoration: none; min-height: var(--tap); align-content: center; }
+  nav a:hover { background: var(--row); }
+  nav details { padding-left: var(--g5); }
+  nav summary { margin-left: calc(-1 * var(--g5)); }
+  nav > details, .group { border-bottom: 1px solid var(--line); }
+  nav summary, .group > summary { font-weight: 600; line-height: var(--tap); cursor: pointer; overflow-wrap: anywhere; }
   h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
   .totals { margin: var(--g1) 0; font-size: var(--fs-ui); }
   .task summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g0); padding: var(--g1) 0; cursor: pointer; overflow-wrap: anywhere; }
