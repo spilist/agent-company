@@ -23,4 +23,4 @@ The terminal still receives text only through the original commit callbacks.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
 The default Overlord layout remains unchanged.
-Both stylesheets import the same [agent colors](web/src/agent-colors.css) for the list and quota icons.
+The workspace layout and Overlord stylesheet import the same [agent colors](web/src/agent-colors.css) for the list and quota icons.

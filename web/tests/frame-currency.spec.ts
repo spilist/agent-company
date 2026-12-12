@@ -155,6 +155,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
     await expect(bar.getByRole('img', { name: '86% remaining' })).toBeVisible();
     const claude = bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Claude Code' }) });
+    const iconColor = (name: string) => bar.getByRole('img', { name }).evaluate(el => getComputedStyle(el).color);
+    expect(await iconColor('Codex 2')).not.toBe(await iconColor('Claude Code'));
     await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
     await expect(claude.getByRole('img', { name: '64% remaining' })).toBeVisible();
     await expect(claude.locator('.banked')).toHaveText('5d, 6d');
