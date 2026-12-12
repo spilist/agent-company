@@ -23,6 +23,36 @@ The board loads the shared palette below its own tokens and keeps its local appe
 No missing deployed feature was identified.
 Repeat the comparison for any different baseline before replacing it.
 
+### Service PATH and usage
+
+Check usage on each machine even if `ac worker list` recognizes the CLI and the observer is enabled.
+Those checks can pass while the daemon cannot run the CLI.
+For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can find an account in the local profile and return `usage unavailable` before sending any request.
+
+1. Record the local account timestamp from the daemon's `/api/quotas` and check the running daemon's PATH separately from the starter's.
+   Inspect only PATH, keeping other environment values private.
+   The [collector](../../../vendor/overlord/src/quota_collect/mod.rs) searches `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited PATH.
+   Check which executable wins and whether its interpreter resolves there too, particularly for a Node installation managed by a version manager.
+2. If a directory is missing, have the service owner save the current configuration and add the trusted absolute directory to the existing service PATH.
+   On Linux use a separate user unit drop-in with `[Service]` and `Environment="PATH=…"` containing the full value.
+   On macOS set `EnvironmentVariables.PATH` in the existing LaunchAgent property list, preserving the other keys.
+   Use literal paths, since shell startup files do not configure these services.
+   Reload the unit and restart the service or reload the LaunchAgent, then recheck the running PATH and peer list.
+   Restore the saved configuration and repeat the reload and health checks if the change breaks service.
+3. Read `/api/quotas` on that machine again after the restart.
+   The [request](../../../vendor/overlord/src/daemon/routes.rs) signals demand and returns the current cache immediately.
+   Allow the [background collector](../../../vendor/overlord/src/quota.rs) its normal ten-minute interval and read again to check the result.
+   In `accounts`, require a single match for the local profile, a newer account `updated_at`, a null error and valid, current windows.
+   Ignore shared accounts and the outer timestamp.
+   A zero balance can confirm collection while preventing [automatic rotation](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+   If the executable resolves but limits are missing, check the CLI's own sign-in and usage status in the relevant user session before changing any login.
+
+A disposable daemon with an isolated home and a fixture Codex profile returned no windows and `usage unavailable` when PATH omitted the fixture CLI.
+Adding only the CLI directory produced a five-hour window with 88% remaining through the local API.
+Removing that directory and forcing another collection preserved the 88% window and its old timestamp alongside an error.
+Checking for a window alone would have accepted the failed refresh.
+This exercise covers the daemon boundary, leaving live account access and actual pickup to the installation owner.
+
 ### Existing Linux service
 
 Only the installation owner runs these commands.

@@ -157,7 +157,8 @@ ssh NEW 'zsh -ic "command -v codex"'
 | `mcair` | Codex | `codex1`, the same account as `MAIN` |
 
 On `vinc` the `PATH` line for `~/.npm-global/bin` is only in `~/.zshrc` and `~/.bashrc`, so `command -v codex` finds nothing over plain `ssh`, while a tmux window's interactive shell finds it.
-Automatic starts use the starter's PATH, so make the executable visible to the workspace service as well as the interactive shell.
+Automatic starts use the starter's PATH, while the Overlord daemon uses its own PATH to run usage probes.
+Make the executable and its runtime visible to both services and [verify a local quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup.
 `CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 ## Start the session and register it
