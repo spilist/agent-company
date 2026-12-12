@@ -451,7 +451,16 @@ On a phone, tap **Contents** to expand it.
 Use **← Links** to return to the list after opening a title there.
 Direct visits offer **← Boards**.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
-**Conversation** opens its source. Each **Decisions Made** entry links the question and its recorded answer back to the decision in that conversation.
+Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
+Use **Back** and **Forward** in the reader or your browser to return to the previous passage during a reading session.
+**Conversation** opens the source messages. **Decisions Made** opens the recorded question and answer. Use **Open in conversation** for attachments and replies.
+**Linked from** lists referring published articles and, for a publication, decisions and conversations that link to it. It does not scan checkouts.
+
+| Rule | Owner | Observation |
+|---|---|---|
+| Follow an explicit destination and infer only a unique title | [Repository.inferPage](../crates/ac-cli/src/journal/spec/Repository.lean) and the [reader index](src/readerLinks.ts) | The index counts distinct published heads and listed document addresses. An explicit publication ID keeps its revision. |
+| Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
+| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
 A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.
