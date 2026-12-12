@@ -39,25 +39,28 @@ For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can fi
    Use literal paths, since shell startup files do not configure these services.
    Reload the unit and restart the service or reload the LaunchAgent, then recheck the running PATH and peer list.
    Restore the saved configuration and repeat the reload and health checks if the change breaks service.
-3. Confirm the replacement daemon is serving on that machine, then read its `/api/quotas`.
+3. Confirm the intended daemon is serving on that machine, then read its `/api/quotas`.
    The [request](../../../vendor/overlord/src/daemon/routes.rs) signals demand and returns the current cache immediately.
-   Use the first **post-restart** response as the baseline.
+   Take the first response from that process as the baseline, repeating this step after any restart.
    A failed request, malformed response or duplicate match leaves recovery unconfirmed.
    Poll through the [collector's](../../../vendor/overlord/src/quota.rs) ten-minute interval plus collection time.
-   Require exactly one matching row in the local `accounts` array with a null error and valid, current windows.
+   Require exactly one matching row in the local `accounts` array with a null error and at least one valid, current window.
+   Check every window and the account's age against the [rotation criteria](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
    Check the account's `updated_at` against the appropriate baseline below.
    Ignore shared accounts and the outer timestamp.
    If no qualifying update appears, leave recovery unconfirmed.
 
-   | First response from the replacement | Required evidence in a later response |
+   | First response from this process | Required evidence in a later response |
    |---|---|
    | One matching local account | A strictly newer account timestamp, since the old daemon may have saved a successful reading during the edit. |
-   | Valid local list with no match, including an empty list | A newly appearing match sampled at or after the replacement process started. |
+   | Valid local list with no match, including an empty list | A newly appearing match sampled at or after this process started. |
 
-   A zero balance can confirm collection while preventing [automatic rotation](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+   A zero balance can confirm collection while preventing automatic rotation.
    If the executable resolves but limits are missing, check the CLI's own sign-in and usage status in the relevant user session before changing any login.
 
-A disposable daemon with an isolated home and a fixture Codex profile returned no windows and `usage unavailable` when PATH omitted the fixture CLI.
+With service managers stubbed, the [installer](../../../vendor/overlord/scripts/install.sh) included a custom CLI directory in the Linux unit only when the installing shell had it on PATH.
+The generated macOS property list omitted PATH in both runs.
+A disposable daemon with an isolated home and a fixture Codex profile returned no windows and `usage unavailable` when the generated Linux PATH omitted the fixture CLI.
 Adding only the CLI directory produced a five-hour window with 88% remaining through the local API.
 Removing that directory and forcing another collection preserved the 88% window and its old timestamp alongside an error.
 Checking for a window alone would have accepted the failed refresh.
