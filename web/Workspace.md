@@ -43,6 +43,7 @@ While reading above the bottom you can jump to the outgoing message with its sta
 These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
+If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
 **Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
 The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.

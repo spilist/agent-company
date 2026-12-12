@@ -67,6 +67,7 @@
   let saved = $state<Submission[]>([]);
   let failures = $state<Record<string, string>>({});
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
+  const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let alone = false;
   let refused = false;
   let landing = $state<string[] | null>(null);
@@ -108,9 +109,10 @@
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
-    get actor() { return data!.actor; },
+    get actor() { return data!.actor; }, get connection() { return connection; },
+    writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
-    get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
+    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
       if (posting) departing = [{ key: id, command }];
       const kept = await draft(id, 0, command);
@@ -436,7 +438,7 @@
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage">
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
-      {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
+      {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
         {#if !zoomedBoard}

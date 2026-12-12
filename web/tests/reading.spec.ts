@@ -49,6 +49,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       draft.release();
       await requested;
       await expect(preview).toBeInViewport();
+      await expect(page.locator('[data-thread] .kept, .send-written')).toHaveCount(0);
       await shot(page, info, `sending-${width}`);
       post.release();
       await expect(preview.getByRole('status')).toHaveText('Saved');
@@ -75,7 +76,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       first.images = [{ id: 'delayed', mime: 'image/png', size: photo.length }];
       const append = (body: string) => snapshot.comments.push({ ...first, images: [], actor: 'fixture-codex', body, id: crypto.randomUUID(), recorded_at: new Date().toISOString() });
       for (let i = 0; i < 22; i++) append(`History ${i}`);
-      await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
+      await page.route('**/api/state', route => route.fulfill({ json: { ...snapshot, drafts: f.show().drafts } }));
       await open(page, 'Alpha plan');
       await refresh(page);
       const box = pane(page).locator('.pane-body');
@@ -121,6 +122,12 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await jump.click();
       await expect.poll(() => gap(box)).toBeLessThanOrEqual(1);
       await expect(jump).toHaveCount(0);
+      await reading.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Declined' } }), { times: 1 });
+      await message(page).press('Control+Shift+Enter');
+      await expect(pane(page).getByRole('alert')).toHaveText('Declined');
+      await expect(jump).toHaveCount(0);
+      await stable();
     } finally { image.release(); post.release(); await f.close(); }
   });
 
@@ -186,10 +193,11 @@ test('identical comments survive a stale poll and each reconcile by request key'
   } finally { stale.release(); receipt.release(); await f.close(); }
 });
 
-for (const phase of ['draft', 'batch']) test(`switching identity during a ${phase} stops the outgoing queue`, async ({ page }) => {
+for (const phase of ['draft', 'batch', 'queued write']) test(`switching identity during a ${phase} stops the outgoing queue`, async ({ page }) => {
   const f = await started(page);
   const held = gate(), startedRequest = gate();
   const posts: string[] = [];
+  const puts: string[] = [];
   try {
     await open(page, 'Alpha plan');
     if (phase === 'batch') {
@@ -198,12 +206,18 @@ for (const phase of ['draft', 'batch']) test(`switching identity during a ${phas
       await expect(pane(page).getByRole('group', { name: 'Written message' })).toBeVisible();
     }
     page.on('request', r => { if (r.url().endsWith('/api/commands')) posts.push(r.postDataJSON().command.body); });
-    await page.route(phase === 'draft' ? '**/api/drafts/*' : '**/api/commands', async route => {
+    page.on('request', r => { if (r.method() === 'PUT' && r.url().includes('/api/drafts/')) puts.push(r.postDataJSON().command.body); });
+    await page.route(phase !== 'batch' ? '**/api/drafts/*' : '**/api/commands', async route => {
       const response = await route.fetch();
       startedRequest.release();
       await held.wait;
       await route.fulfill({ response });
     }, { times: 1 });
+    if (phase === 'queued write') {
+      await message(page).fill('Write this first');
+      await message(page).press('Control+Enter');
+      await startedRequest.wait;
+    }
     await message(page).fill('Only the original author may send');
     await send(page).click();
     await startedRequest.wait;
@@ -218,6 +232,7 @@ for (const phase of ['draft', 'batch']) test(`switching identity during a ${phas
     await expect(send(page)).toBeEnabled();
     await expect(message(page)).toHaveValue('Another author');
     await expect(pane(page).getByText('Only the original author may send')).toHaveCount(0);
+    expect(puts).toEqual([phase === 'queued write' ? 'Write this first' : 'Only the original author may send']);
     expect(posts).toEqual(phase === 'batch' ? ['First of two'] : []);
   } finally { held.release(); await f.close(); }
 });
@@ -244,4 +259,24 @@ test('an unknown receipt offers a same-key retry without clearing later input', 
     expect(keys).toEqual([keys[0], keys[0]]);
     expect(f.show().comments.filter(c => c.body === 'Recoverable')).toHaveLength(1);
   } finally { await f.close(); }
+});
+
+test('a refused draft returns to the reopened composer before newer text', async ({ page }) => {
+  const f = await started(page);
+  const hold = gate();
+  try {
+    await open(page, 'Alpha plan');
+    await page.route('**/api/drafts/*', async route => { await hold.wait; await route.fulfill({ status: 503, json: { error: 'Not saved' } }); });
+    await message(page).fill('Original');
+    await send(page).click();
+    await expect(pane(page).locator('.conversation')).toContainText('Original');
+    await pane(page).getByLabel('Close conversation').click();
+    await open(page, 'Alpha plan');
+    await expect(message(page)).toHaveValue('');
+    await message(page).fill('Newer');
+    hold.release();
+    await expect(message(page)).toHaveValue('Original\nNewer');
+    await expect(pane(page).getByRole('status')).toContainText('Not saved');
+    await expect(pane(page).locator('.conversation').getByText('Original', { exact: true })).toHaveCount(0);
+  } finally { hold.release(); await f.close(); }
 });

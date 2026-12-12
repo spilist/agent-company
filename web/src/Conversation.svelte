@@ -35,7 +35,7 @@
   }
   let known: Set<string> | undefined;
   $effect(() => {
-    const keys = new Set(entries.map(e => e.key));
+    const keys = new Set(recorded.map(e => e.key));
     if (known && [...keys].some(key => !known!.has(key))) arrived();
     known = keys;
   });

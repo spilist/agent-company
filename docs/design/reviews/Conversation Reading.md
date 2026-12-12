@@ -34,6 +34,20 @@ It held the draft PUT, command POST and state response separately.
   The active draft now carries the error and remains editable.
   Hovering over Send also left its tooltip over the next draft, so a focused input suppresses that hover hint.
 
+## Review findings
+
+The first implementation left a desktop card and send control counting the outgoing message as unsent.
+The shared list of editable drafts now excludes projected comments.
+A 422 after scrolling up also left a false **New messages** button at both widths.
+The button now counts arrivals from the recorded timeline and uses the outgoing status while a send is in progress.
+
+Holding a draft save, reopening the conversation, typing a second text and refusing the save left only the newer text.
+The previous component owned the promise and the new component had overwritten the backup.
+[Composer](../../../web/src/Composer.svelte) now reconnects to the same promise by draft ID and keeps the local backup until the result arrives.
+The mounted input restores refused text and images ahead of newer work.
+Holding Write, queuing Send and changing identity also showed the old author's text under the new identity.
+The page separates local records by actor and checks the connection before dispatching a queued write and between posts in a batch.
+
 ## Detection and limits
 
 The old sending check measured composer geometry and eventually found the sent body.

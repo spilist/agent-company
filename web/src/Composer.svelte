@@ -77,7 +77,7 @@
     }
   }
 
-  onDestroy(() => { stopDock(); keyboard?.flush(); });
+  onDestroy(() => { loaded = false; stopDock(); keyboard?.flush(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
@@ -87,20 +87,27 @@
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
   let removed = $state<Draft | null>(null);
-  let keeping = $state<{ id: string; body: string; images: ImageRef[] } | null>(null);
+  type Held = { id: string; body: string; images: ImageRef[] };
+  let keeping = $state<Held | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
   const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
-  const local = $derived(outbox.items.filter(item => contextOf(item.command) === context));
-  const mine = $derived(local.filter(item => !previewed(item.id)));
+  const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
   const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
   const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
-  const total = $derived(outbox.items.filter(item => !previewed(item.id)).length + (ready ? 1 : 0) + (arriving ? 1 : 0));
-  const elsewhere = $derived(outbox.items.length - local.length);
+  const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
+  const elsewhere = $derived(outbox.items.length - mine.length);
   onMount(() => {
     try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? '{}'); const left = draft.keeping && !previewed(draft.keeping.id) && !outbox.items.some(item => item.id === draft.keeping.id) ? draft.keeping : null;
+      const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const held: Held | undefined = draft.keeping;
+      const writing = held && outbox.writes.get(held.id);
+      if (held && writing) {
+        keeping = held;
+        turn = finish(held, writing);
+      }
+      const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
       body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
@@ -116,12 +123,25 @@
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
-  function write(posting = false) { keyboard?.flush(); const next = turn.then(() => keep(posting)); turn = next; return next; }
+  function write(posting = false) {
+    keyboard?.flush();
+    const epoch = outbox.connection;
+    const next = turn.then(() => loaded && epoch === outbox.connection && keep(posting));
+    turn = next;
+    return next;
+  }
   async function keep(posting: boolean) {
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
     keeping = held; body = ''; images = []; unkept = '';
-    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
+    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
+    outbox.writes.set(held.id, writing);
+    try { return await finish(held, writing); }
+    finally { outbox.writes.delete(held.id); }
+  }
+  async function finish(held: Held, writing: Promise<boolean>) {
+    const kept = await writing;
+    if (!loaded) return kept;
     keeping = null;
     if (kept) { removed = null; wrote(); }
     else { body = [held.body, body].filter(Boolean).join('\n'); images = [...held.images, ...images]; unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`; }
