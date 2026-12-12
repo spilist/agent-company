@@ -284,7 +284,8 @@ async function panel(page: Page, field: Locator) {
   await reachable(field);
   const keys = page.getByRole('group', { name: 'Virtual keyboard' });
   await expect(keys).toHaveCount(1);
-  const bounds = await keys.evaluate(el => {
+  // The number strip snaps to its new width in a ResizeObserver after resize.
+  const bounds = () => keys.evaluate(el => {
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const dock = rect('.shell > .keyboard');
     const rows = ['.vkb-mid', '.vkb-letters', '.vkb-bottom'].map(rect);
@@ -301,7 +302,7 @@ async function panel(page: Page, field: Locator) {
       })),
     };
   });
-  expect(bounds).toEqual({
+  await expect.poll(bounds).toEqual({
     edges: [0, 390, 844], space: true, widths: [[3, 387], [3, 387], [3, 387]], bottom: 802, hits: true,
   });
 }
