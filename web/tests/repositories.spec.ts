@@ -60,7 +60,7 @@ test('the company gathers every repository, a repository zooms in at its own add
     // The main links list each repository's documents under its own name.
     await phone.goto(root);
     await phone.getByRole('button', { name: 'Main links', exact: true }).click();
-    await expect(phone.getByRole('heading', { name: 'Documents · overlord', exact: true })).toBeVisible();
+    await phone.getByText('Documents · overlord', { exact: true }).click();
     await expect(phone.getByText('The panes of every machine.')).toBeVisible();
   } finally { await f.close(); }
 });

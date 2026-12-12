@@ -360,6 +360,8 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 ## Publish a conclusion
 
+Open **Links** to see the five most recent published pages, newest first. Expand **Older publications** for the rest or choose a group under **Other links** for reference material and the company index.
+**Unread** means this browser has no record of the workspace account opening that version in the full reader. The marker clears when the verified article is displayed. Browsers do not share this history.
 Select a published title in **Knowledge**, **Main links** or the goal’s recent work to read the page at full width.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 **Conversation** opens its source. Each **Decisions Made** entry links the question and its recorded answer back to the decision in that conversation.

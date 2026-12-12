@@ -9,6 +9,7 @@ async function openIndex(page: Page) {
 	const close = page.getByRole('button', { name: 'Close conversation', exact: true });
 	if (await close.isVisible()) await close.click();
 	await page.getByRole('button', { name: 'Main links', exact: true }).click();
+	await page.getByText('Company index', { exact: true }).click();
 	const index = page.getByRole('region', { name: 'Company index', exact: true });
 	await expect(index).toBeVisible();
 	return index;
@@ -44,11 +45,11 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · 1/1 partial · 1 waits with a next worker');
 		await expect(index).toContainText('Waiting for main');
 		await expect(index).toContainText(waiting);
-		await expect(index).toContainText('기록 없음');
+		await expect(index).toContainText('no token record');
 		await expect(index).toContainText('CI per pull request');
 		await expect(index).toContainText('PR #129');
 		await expect(index).toContainText('Code growth');
-		await expect(index).toContainText('9시 회고');
+		await expect(index).toContainText('Daily retrospective');
 		await expect(index).toContainText('Prompts');
 		await expect(index).toContainText('member');
 		await expect(index).toContainText('Automatic devices');
@@ -71,4 +72,91 @@ test('company index shows worker statistics from journal records at 1280px', asy
 
 test('company index shows worker statistics from journal records at 390px', async ({ browser }) => {
 	await checkIndex(browser, 390, 664, '390');
+});
+
+test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page }) => {
+	test.setTimeout(90000);
+	const { f, waiting } = await buildFixture(page);
+	try {
+		const root = f.origin + '/agent-company/';
+		const links = page.getByRole('button', { name: 'Main links' });
+		const list = page.getByRole('region', { name: 'Recently published' });
+		await page.goto(root);
+		await page.getByRole('button', { name: 'Home', exact: true }).click();
+		await links.click();
+		await expect(list).toContainText('No pages published yet.');
+		const thread = f.show().comments[0].thread;
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title: 'Architecture', markdown: '# Overview\n\nFollow **one command** through the system.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: f.thread(waiting).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
+		const state = f.show();
+		const article = state.wiki.publications[0];
+		const wiki = state.links.find(link => link.group === 'Wiki')!;
+		for (let i = 1; i <= 5; i++) {
+			const title = 'Earlier ' + i;
+			state.wiki.publications.push({ ...article, id: 'older-' + i, title, resolved_at: '2020-01-0' + i + 'T10:00:00Z', current: false, status: 'Outdated' });
+			state.links.push({ ...wiki, title, page: '?wiki=older-' + i });
+		}
+		state.wiki.publications.push({ ...article, id: 'superseded', head: false, title: 'Superseded' });
+		state.files = 'https://files.example.org/';
+		await page.route('**/api/state', route => route.fulfill({ json: state }));
+		const first = list.getByRole('link').first();
+		for (const width of [390, 1280]) {
+			await page.setViewportSize({ width, height: 640 });
+			await page.goto(root);
+			await page.getByRole('button', { name: 'Home', exact: true }).click();
+			await expect(page.locator('main .waiting').first()).toBeVisible();
+			await expect(page.locator('main [data-decision]')).toBeVisible();
+			await page.evaluate(() => { window.scrollTo(0, 600); document.querySelector('main')!.scrollTop = 600; });
+			await links.click();
+			await expect(page.locator('main .composer, main .waiting, main [data-decision]')).toHaveCount(0);
+			await expect(first).toBeInViewport({ ratio: 1 });
+			await expect(first).toHaveAccessibleName('Architecture');
+			await expect(first).toContainText('Follow one command through the system.');
+			await expect(first.locator('time')).toHaveAttribute('datetime', article.resolved_at!);
+			await expect(first).toContainText('Unread');
+			await expect(list.getByRole('link')).toHaveCount(5);
+			await expect(list.getByRole('link').nth(1)).toContainText('Outdated');
+			await list.getByText('Older publications').click();
+			await expect(list.getByRole('link').last()).toHaveAccessibleName('Earlier 1');
+			await expect(list.getByRole('link')).toHaveCount(6);
+			await page.getByText('Documents · ac', { exact: true }).click();
+			await expect(page.locator('.group[open] a').first()).toHaveAttribute('href', /^https:\/\/files\.example\.org\//);
+		}
+		article.observation = 'changed';
+		await first.click();
+		await expect(page.locator('.publication')).toContainText('no longer matches');
+		await page.goBack();
+		await expect(first).toContainText('Unread');
+		await expect(first).toContainText('Verified text unavailable');
+		article.observation = 'matching';
+		await first.click();
+		await expect(page).toHaveURL(root + '?wiki=' + id);
+		await expect(page.locator('.publication .markdown')).toContainText('one command');
+		await page.goBack();
+		await expect(first).toBeVisible();
+		await expect(first).not.toContainText('Unread');
+		await page.goto(root + '?wiki=older-5');
+		await expect(page.locator('.publication .markdown')).toBeVisible();
+		await page.goto(root);
+		await page.getByRole('button', { name: 'Home', exact: true }).click();
+		await links.click();
+		await expect(list.getByRole('link').nth(1)).not.toContainText('Unread');
+		await expect(list.getByRole('link').nth(2)).toContainText('Unread');
+		await page.addInitScript(() => {
+			const { getItem, setItem } = Storage.prototype;
+			Storage.prototype.getItem = function (key) {
+				if (key.startsWith('ac.read.')) throw new Error('Read history unavailable');
+				return getItem.call(this, key);
+			};
+			Storage.prototype.setItem = function (key, value) {
+				if (key.startsWith('ac.read.')) throw new Error('Read history unavailable');
+				setItem.call(this, key, value);
+			};
+		});
+		await page.reload();
+		await expect(first).toBeVisible();
+		await first.click();
+		await expect(page.locator('.publication .markdown')).toBeVisible();
+	} finally { await f.close(); }
 });
