@@ -19,13 +19,12 @@
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte';
   import Waiting from '../Waiting.svelte';
-  import { rememberReading } from '../publicationReading.ts';
   import Links from '../Links.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
-  import WikiArticle from '../WikiArticle.svelte';
+  import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
@@ -82,7 +81,7 @@
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
-  const wiki = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('wiki');
+  const readingPage = typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
   let showCompany = $state(false);
@@ -111,7 +110,6 @@
   let commitEpoch = 0;
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
-  $effect(() => { if (data && !needsLogin && wiki !== null) return rememberReading(data, root, wiki); });
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
@@ -358,19 +356,19 @@
   }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    if (wiki === null) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; }
+    if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; }
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (wiki === null) landing = here(); };
+    const back = () => { if (!readingPage) landing = here(); };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
-    if (wiki !== null || !data || landing || address === location.pathname || (lost && !place.length)) return;
+    if (readingPage || !data || landing || address === location.pathname || (lost && !place.length)) return;
     lost = false; history[place[1] && here().at(-1) === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
   });
   onMount(() => {
@@ -395,7 +393,7 @@
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
-  if (wiki !== null || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (readingPage || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && tokensOpen) { tokensOpen = false; return; }
   if (e.key === 'Escape') { close(); menu = false; }
@@ -408,7 +406,7 @@
   {/if}
   {#if data}
     {#key data.actor}
-    {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
+    {#if readingPage}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} disabled={blocked} />{/if}</main>{:else}
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:quotas={!!data.overlord} class:withTokens={inlineTokens && tokensOpen}>
     {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>

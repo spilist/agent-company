@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { repositoryRequest } from './repositoryRequest.ts';
   // Read-only adaptation of the pinned overlord FileDrawer and Preview.
   import { parentDir, parseFileEntries, type FileEntry } from '../../vendor/overlord/web/src/file-drawer';
   // `changes` is overlord's file screen for this host (the server's `files` link, `/f/HOST`), absent when overlord is unconfigured; it lands in overlord, where changes and diff are shown in the pane drawer; ac renders no diff itself.
@@ -6,23 +7,17 @@
   let dir = $state(''), search = $state(''), entries = $state<FileEntry[]>([]), error = $state(''), loading = $state(false), truncated = $state(false);
   let path = $state(''), content = $state(''), html = $state(''), image = $state(''), showSource = $state(false);
   let seq = 0, timer: ReturnType<typeof setTimeout> | undefined;
-  async function request(name: string, params: Record<string, string>) {
-    const query = new URLSearchParams({ repo, ...params });
-    const response = await fetch(`${root.replace(/\/$/, '')}/api/${name}?${query}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error(`Unable to read files (${response.status}).`);
-    return await response.json() as Record<string, unknown>;
-  }
   async function loadFiles(next: string, q: string) {
     const current = ++seq; loading = true; error = '';
     try {
-      const result = await request('repo-files', { dir: next, q });
+      const result = await repositoryRequest(root, token, repo, 'repo-files', { dir: next, q });
       if (seq === current) { dir = String(result.dir ?? ''); entries = parseFileEntries(result.entries); truncated = result.truncated === true; }
     } catch (cause) { if (seq === current) error = cause instanceof Error ? cause.message : String(cause); }
     finally { if (seq === current) loading = false; }
   }
   async function openFile(next: string) {
     clearTimeout(timer); const current = ++seq; path = next; content = ''; html = ''; showSource = false; if (image) URL.revokeObjectURL(image); image = ''; error = ''; loading = true;
-    try { const result = await request('repo-file', { path: next }); if (seq === current) { content = String(result.text ?? ''); html = String(result.html ?? ''); if (Array.isArray(result.image)) image = URL.createObjectURL(new Blob([new Uint8Array(result.image as number[])], { type: String(result.mime) })); } }
+    try { const result = await repositoryRequest(root, token, repo, 'repo-file', { path: next }); if (seq === current) { content = String(result.text ?? ''); html = String(result.html ?? ''); if (Array.isArray(result.image)) image = URL.createObjectURL(new Blob([new Uint8Array(result.image as number[])], { type: String(result.mime) })); } }
     catch (cause) { if (seq === current) error = cause instanceof Error ? cause.message : String(cause); }
     finally { if (seq === current) loading = false; }
   }
