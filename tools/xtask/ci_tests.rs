@@ -31,7 +31,8 @@ pub fn cases() -> Result {
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
-    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
+    let pull =
+        |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, Proof::default());
     assert_eq!(pull(true, &base, &code)["run"], false);
     assert_eq!(pull(false, &base, &code)["profile"], "full");
     assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
@@ -40,7 +41,19 @@ pub fn cases() -> Result {
     assert_eq!(pull(false, &input, &docs)["profile"], "full");
     assert_eq!(pull(false, "bad", &docs)["profile"], "full");
     assert_eq!(pull(false, &input, &spec)["seed"], false);
-    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
+    let push = |a: &str, b: &str, verified| {
+        classify(
+            dir,
+            "push",
+            false,
+            a,
+            b,
+            Proof {
+                green: verified,
+                same: true,
+            },
+        )
+    };
     assert_eq!(
         push(&base, &code, true),
         json!({"profile":"full","run":false,"skip":true,"seed":false})
@@ -56,7 +69,7 @@ pub fn cases() -> Result {
     let failed =
         json!({"name":"Verify","head_sha":code,"id":2,"status":"completed","conclusion":"failure"});
     let probe = |runs: Value, seen: &str| {
-        proof(&other, &tree, |path| {
+        let evidence = proof(&other, &tree, |path| {
             if path.starts_with("pulls?") {
                 Ok(
                     json!([{"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
@@ -70,7 +83,10 @@ pub fn cases() -> Result {
             } else {
                 Err("Unexpected GitHub call".into())
             }
-        })
+        })?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
+            classify(dir, "push", false, &base, &other, evidence)["skip"] == true,
+        )
     };
     assert!(probe(json!([green]), &tree)?);
     assert!(!probe(json!([green]), &base)?);

@@ -5,6 +5,7 @@ open Lean AcDocs
 
 rust_module translated where
   emit_fn sourceAllowed
+  emit_fn workflowAllowed
   emit_fn inventoryAccepts
   emit_fn publishMutation
   emit_fn mutationFailed

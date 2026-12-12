@@ -1,4 +1,4 @@
-use super::generated::{inventory_accepts, source_allowed};
+use super::generated::{inventory_accepts, source_allowed, workflow_allowed};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -70,8 +70,11 @@ fn read_list(bytes: &[u8]) -> Result<Counts> {
 }
 
 fn rust_calls(text: &str) -> u64 {
+    static SHELL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\b(?:command|suite|run)\s*\(\s*"(?:/(?:usr/(?:local/)?)?bin/)?(?:sh|bash|zsh|fish|pwsh)"\s*[,)]"#).unwrap()
+    });
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let mut n = text.matches(concat!("#!", "/")).count();
+    let mut n = text.matches(concat!("#!", "/")).count() + SHELL.find_iter(text).count();
     if !compact.contains("Command::new") && !compact.contains("\"-c\"") {
         return n as u64;
     }
@@ -131,20 +134,23 @@ fn workflow(text: &str) -> Result<u64> {
     fn inspect(value: &Value) -> u64 {
         match value {
             Value::Array(rows) => rows.iter().map(inspect).sum(),
-            Value::Object(entries) => entries
-                .iter()
-                .map(|(key, value)| match key.as_str() {
-                    "run" => u64::from(!value.as_str().is_some_and(|command| {
+            Value::Object(entries) => {
+                let direct = entries
+                    .get("run")
+                    .and_then(Value::as_str)
+                    .is_some_and(|command| {
                         command.strip_prefix("cargo xtask ").is_some_and(|target| {
                             target == "web-browser --with-deps"
                                 || (!target.is_empty()
                                     && target.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
                         })
-                    })),
-                    "shell" => 1,
-                    _ => inspect(value),
-                })
-                .sum(),
+                    });
+                u64::from(!workflow_allowed(
+                    entries.contains_key("run"),
+                    direct,
+                    entries.contains_key("shell"),
+                )) + entries.values().map(inspect).sum::<u64>()
+            }
             _ => 0,
         }
     }

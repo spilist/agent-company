@@ -52,6 +52,7 @@ The workflow needs only read access for that comparison.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 | --- | --- | --- | --- |
 | Scope, duplicate push, Lean seed, required job results, cache retention | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The docs translator emits [checked Rust](../../tools/xtask/generated.rs) for use before setting up Lean | Translation comparison |
+| Direct Cargo dispatch and installation shell permission | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The [scanner](../../crates/ac-cli/src/docs/sources.rs) observes YAML fields, file modes, paths and executable bytes | Source inventory fixtures and translation comparison |
 | Paths, Git ancestry, job evidence and cache metadata | Handwritten | Git and hosted API observations | Scope fixtures and hosted workflow |
 | Target execution, hook dispatch, tool downloads, sharing, isolation and TLC scheduling | Handwritten | Operating system process, filesystem and archive behavior | Local gate and temporary repository tests |
 | Pending marker, staging and installation | Handwritten | The shell must record a pending upgrade even if the Rust tool cannot compile | [Disposable upgrade tests](../../crates/ac-cli/src/workspace/command_test/upgrade_build.rs) |

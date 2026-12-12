@@ -16,8 +16,11 @@ def ciSeed (skip changedOrUnknown : Bool) : Bool :=
 def docsOnly (pull known nonempty plain : Bool) : Bool :=
   pull && known && nonempty && plain
 
-def jobPasses (required success skipped : Bool) : Bool :=
-  success || (!required && skipped)
+def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
+  success || (skipped && (!run || (docsProfile && !docsJob)))
+
+def workflowAllowed (hasRun directCargo shellOverride : Bool) : Bool :=
+  !shellOverride && (!hasRun || directCargo)
 
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))

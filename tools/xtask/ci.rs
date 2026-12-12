@@ -15,9 +15,15 @@ fn oid(text: &str) -> bool {
         && text.bytes().any(|b| b != b'0')
 }
 
-fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<bool> {
+#[derive(Default)]
+struct Proof {
+    green: bool,
+    same: bool,
+}
+
+fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
     if !oid(head) || !oid(tree) {
-        return Ok(false);
+        return Ok(Proof::default());
     }
     let pulls = get("pulls?state=closed&sort=updated&direction=desc&per_page=30")?;
     let pr = pulls
@@ -48,7 +54,7 @@ fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<
     let id = latest["id"].as_u64().ok_or("Invalid run ID")?;
     let green = latest["status"] == "completed" && latest["conclusion"] == "success";
     if !green {
-        return Ok(false);
+        return Ok(Proof::default());
     }
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
     let same = jobs["jobs"]
@@ -64,7 +70,7 @@ fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<
                     })
                 })
         });
-    Ok(ci_skip(true, green, same))
+    Ok(Proof { green, same })
 }
 
 fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
@@ -111,9 +117,9 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
+fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, proof: Proof) -> Value {
     let pull = event == "pull_request";
-    let skip = event == "push" && verified;
+    let skip = ci_skip(event == "push", proof.green, proof.same);
     let run = ci_run(pull && draft, skip);
     let paths = changed(dir, base, head).ok();
     let files = paths.as_deref().unwrap_or_default();
@@ -132,12 +138,14 @@ pub fn plan() -> Result {
     let event = get("CI_EVENT");
     let head = get("CI_HEAD_SHA");
     let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
-    let verified = event == "push"
-        && git(&["rev-parse", "HEAD"])? == head
-        && proof(&head, &tree, api).unwrap_or_else(|e| {
+    let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
+        proof(&head, &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
-            false
-        });
+            Proof::default()
+        })
+    } else {
+        Proof::default()
+    };
     let mut result = classify(
         Path::new("."),
         &event,
@@ -183,8 +191,13 @@ fn require(jobs: &Value) -> Result {
     };
     for name in ["formal", "rust", "web", "docs"] {
         let status = &jobs[name]["result"];
-        let required = run && (!docs || name == "docs");
-        if !job_passes(required, *status == "success", *status == "skipped") {
+        if !job_passes(
+            run,
+            docs,
+            name == "docs",
+            *status == "success",
+            *status == "skipped",
+        ) {
             return Err(format!("Unexpected {name} result {status}").into());
         }
     }
