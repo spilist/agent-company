@@ -91,3 +91,5 @@ An attached image then moved the first textarea to −53 through 10 px.
 The single-item test had checked the end of the transition only.
 The list now stays bounded throughout, and the test hit-checks both surfaces before changing the keyboard owner.
 The first-use review also added a visible Hide keyboard action and a check that dismissing it preserves an unfinished answer.
+At 84ea0c2c, using Hide keyboard during the same edit preserved the draft and Save worked, but the expanded list again intercepted the middle of the reader.
+The bounded layout lasts for the entire edit, and the same hit checks run again after dismissal.

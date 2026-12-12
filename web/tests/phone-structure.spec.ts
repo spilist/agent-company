@@ -129,21 +129,28 @@ test.describe('phone workspace', () => {
       const first = kept(page).first();
       await first.getByRole('button', { name: 'Edit', exact: true }).tap();
       const edit = first.getByLabel('Edit written message', { exact: true });
-      // The reader and the first edit field must be reachable even before the keys change hands.
-      for (const box of [pane(page).locator('.pane-body'), edit]) {
-        expect(await box.evaluate(el => {
-          const r = el.getBoundingClientRect();
-          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-        })).toBe(true);
-      }
+      // The reader and edit stay reachable on both sides of the handoff.
+      const reachable = async () => {
+        for (const box of [pane(page).locator('.pane-body'), edit]) {
+          expect(await box.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          })).toBe(true);
+        }
+      };
+      await reachable();
       await edit.tap();
       await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
       await expect(edit).toBeInViewport({ ratio: 1 });
       await expect(kept(page).locator('.vkb')).toHaveCount(0);
       expect(await keys.boundingBox()).toEqual(position);
-      await kept(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await edit.fill('A changed draft');
+      await first.getByRole('button', { name: 'Hide keyboard' }).tap();
       await expect(keys).toHaveCount(0);
+      await expect(edit).toHaveValue('A changed draft');
+      await reachable();
+      await first.getByRole('button', { name: 'Cancel', exact: true }).tap();
       await expect(first).toContainText('Draft for review 0');
     } finally { await f.close(); }
   });
