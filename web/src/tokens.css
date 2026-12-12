@@ -133,9 +133,83 @@
   --ctl: 28px; /* .file-preview footer button */
   --ctl-l: 34px; /* .paste-go */
   --tap: 44px; /* .row, and every control under pointer: coarse */
+  --g0: 2px;
   --g1: 4px;
   --g2: 6px;
   --g3: 8px;
   --g4: 10px;
   --g5: 12px;
+  --g6: 14px;
+  --g7: 16px;
+  --g8: 20px;
+  --g9: 24px;
+  --g10: 28px;
+  --g11: 36px;
+  --g12: 48px;
+  --g13: 64px;
+  --space-hairline: 1px;
+  --space-number: .3em;
+  --space-thumb: calc(var(--tap) / 4);
+  --space-hit: 27px;
+  --space-inset-top: var(--st);
+  --space-inset: var(--sb);
+  --space-top: max(var(--g1), var(--st));
+  --space-safe: max(var(--g1), var(--sb));
+  --space-dock: calc(var(--g3) + var(--sb));
+  --width-fold: 30px;
+  --width-tokens: min(320px, 100% - var(--rail) - var(--sr));
+  --width-sidebar: 340px;
+  --width-rail: 46px;
+  --width-collapsed: 52px;
+  --width-pane: 560px;
+  --width-split: 520px;
+  --width-files: min(var(--width-pane), 100vw);
+  --width-note: 238px;
+  --width-heading: calc(100% - var(--g8));
+  --width-clock: 8ch;
+  --width-source: min(300px, 75vw);
+  --width-tip: 80vw;
+  --width-thumb: 56px;
+  --width-dismiss: calc(var(--tap) / 2);
+  --width-icon: 20px;
+  --width-file-icon: 14px;
+  --width-wiki: 200px;
+  --width-welcome: 880px;
+  --width-login: 430px;
+  --width-specimen: 570px;
+  --width-phone: 390px;
+  --width-swatch: 30px;
+  --width-type-label: 88px;
+  --note-shadow: 2px 3px 5px oklch(0 0 0 / .22);
+}
+
+.board-stack {
+  min-width: 0;
+  padding: var(--g5) max(var(--g7), var(--sr)) var(--g11) var(--g7);
+  background: var(--bg);
+}
+@media (max-width: 650px) {
+  .board-stack { padding: var(--g3) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
+}
+.board-section {
+  padding: var(--g4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-body);
+}
+.section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--g5);
+  margin: 0;
+}
+.section-title strong { font-size: var(--fs-read); letter-spacing: .03em; }
+.board-card {
+  min-width: 0;
+  margin-top: var(--g3);
+  padding: var(--g4) var(--g5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--row);
+  overflow-wrap: anywhere;
 }

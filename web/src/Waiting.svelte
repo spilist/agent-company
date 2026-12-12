@@ -69,8 +69,8 @@
 </script>
 
 {#if rows.length}
-  <section class="waiting" aria-label="Waiting">
-    <p class="head"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
+  <section class="waiting board-section" aria-label="Waiting">
+    <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
     {#each rows as row (row.key)}
       {@const label = [row.who, row.what, row.why, row.waiting ? `Waiting ${row.waiting}` : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>
@@ -80,10 +80,10 @@
   </section>
 {/if}
 {#if owedRows.length}
-  <section class="waiting" aria-label="Messages waiting for a reply">
-    <p class="head"><strong>Waiting for a reply</strong><span class="count">{owedRows.length}</span></p>
+  <section class="waiting board-section" aria-label="Messages waiting for a reply">
+    <p class="head section-title"><strong>Waiting for a reply</strong><span class="count">{owedRows.length}</span></p>
     {#each owedRows as row (row.key)}
-      <a class="owed-message" data-owed={row.key.slice(5)} href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>
+      <a class="owed-message board-card" data-owed={row.key.slice(5)} href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>
         <span class="prose">{row.body}</span>
         <span class="facts">{row.who} · {row.what} · Waiting {row.waiting} ↗</span>
       </a>
@@ -92,13 +92,10 @@
 {/if}
 
 <style>
-  .waiting { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0 0 6px; }
-  strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .count { color: var(--dim); }
-  .row { max-width: 720px; margin-top: 6px; padding: 6px 12px; border-left: 3px solid var(--need); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
+  .row { margin-top: var(--g2); padding: var(--g2) var(--g5); border-left: 3px solid var(--need); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
   .row a { color: inherit; text-decoration: none; }
-  .owed-message { display: grid; gap: var(--g3); max-width: 720px; margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--need); background: var(--row); text-decoration: none; overflow-wrap: anywhere; }
+  .owed-message { display: grid; gap: var(--g3); border-left: 3px solid var(--need); text-decoration: none; }
   .owed-message .facts { display: flex; flex-wrap: wrap; gap: 0 var(--g4); font-size: var(--fs-ui); color: var(--dim); }
-  @media (max-width: 650px), (pointer: coarse) { .row { padding-top: 13px; padding-bottom: 13px; } }
+  @media (max-width: 650px), (pointer: coarse) { .row { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>

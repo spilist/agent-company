@@ -65,9 +65,9 @@
 {#if error && errorCommand === command}<p role="alert">{error}</p>{/if}
 <style>
   .terminal { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; text-decoration: none; background: var(--row); border-radius: var(--r); color: var(--fg); }
-  button, .terminal { min-height: var(--tap); padding: 4px 7px; font-size: var(--fs-ui); }
+  button, .terminal { min-height: var(--tap); padding: var(--g1) var(--g3); font-size: var(--fs-ui); }
   .command, p { grid-column: 1 / -1; font-size: var(--fs-ui); }
-  .command { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .command { display: flex; align-items: center; flex-wrap: wrap; gap: var(--g2); }
   code { flex: 1 1 180px; min-width: 0; max-width: 100%; max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   p { flex-basis: 100%; margin: 0; color: var(--need); overflow-wrap: anywhere; }
 </style>

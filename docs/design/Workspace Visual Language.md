@@ -12,7 +12,7 @@ Every colour, type size, radius and control height of the page comes from `web/s
 The file holds overlord's ladder of cool-slate greys (hue 250) in its dark values, and the light mode inverts that ladder.
 The mode follows the device's `prefers-color-scheme` until a person chooses one with the button beside the connection line, which cycles Auto, Light and Dark and keeps the choice in this browser; a script in the page head applies it before the first paint, so a chosen mode does not flash.
 The second block of the file names values that overlord writes as literals in its sheets, such as the selected row, the prose ink and the type sizes, each with the rule it was read from.
-Paddings, margins and widths stay written in the components, because overlord has no variables for them.
+The workspace extends that file with the spacing scale, named widths and shared layout rules below.
 
 Labels, buttons and records use `--mono` as overlord's lists and dialogs do, and text a person wrote uses the sans face and ink of overlord's Markdown view.
 A button is a borderless `--surface` shape, the send action is `--accent-bg`, an input has a `--line-strong` border on `--bg`, and a post-it is a `--row` card with a hairline.
@@ -44,6 +44,32 @@ A disabled control is drawn at overlord's 0.35 opacity and is outside that measu
 The structure and journal views take the same tokens through `web/render.mjs`.
 
 The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by the author only, in both modes; the commander has not yet judged it on a phone.
+
+## Shared edges and surfaces
+
+On 2026-12-12 the commander asked why the new request sat on a coloured band and Decisions left a gap on the right.
+The [screen walk and regression checks](<reviews/Workspace Edges.md>) cover the same problem on the other screens.
+
+- Use `.board-stack` for the canvas and its outer gutter, `.board-section` and `.section-title` for groups and `.board-card` for records.
+  The parent supplies the available width.
+  An inline composer shares those edges and lets the canvas show through.
+  A dock covers scrolling content with opaque `--bg`.
+- Cards and board headings use `--row`, controls use `--surface` and fields use `--bg`.
+  Keep a decision’s attention stripe on the card.
+  The stripe and the notice surface identify different things.
+- Use `--g0` through `--g13` for padding, margins and gaps.
+  The `--space-*` values cover geometry such as touch targets, thumbnail overlap and device insets.
+  A width for a rail, pane, draggable note, media preview or tool belongs in a named `--width-*` token.
+  Normal rows fill their container without a width limit.
+
+The [style check](../../web/scripts/visual-rules.mjs) reads Svelte declarations and CSS under `web/src` during web lint.
+It checks backgrounds, width and inline size (including limits), padding, margins and gaps, rejects local overrides of shared tokens and keeps those properties out of inline styles.
+The standalone journal and company exports and vendored controls have separate layouts.
+Grid tracks, positioning, heights, styles written by scripts and the meaning of a chosen colour still need rendered review.
+
+Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.
+The [browser check](../../web/tests/first-screen.spec.ts) compares actual fields and records with the inner edges of their container, checks surface roles and opens the touch keyboard.
+Keep the desktop example wide enough to expose an accidental reading-column limit.
 
 ## Reference and result
 

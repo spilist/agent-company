@@ -27,14 +27,14 @@
   function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
 </script>
 
-<section class="decisions" aria-label="Decisions waiting for you">
-  <p class="head"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
+<section class="decisions board-section" aria-label="Decisions waiting for you">
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
   {#each cards as { question, thread, goal, repository: home } (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
     {@const since = rootSince(question)}
     {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
-    <article class="decision" class:mending-card={question.state === 'mending'} data-decision={question.id}>
+    <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id}>
       <p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => inside(e, () => {
         history.pushState(history.state, '', href);
@@ -54,19 +54,16 @@
 </section>
 
 <style>
-  .decisions { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0; }
-  strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .none { color: var(--dim); }
-  .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
+  .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-  .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: 6px 12px; min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
+  .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
   .grounds:hover, .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .mending-card { border-left-color: var(--line-strong); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   .facts a, .facts b { overflow-wrap: anywhere; }
-  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: 8ch; }
-  .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); max-width: 720px; margin-top: 6px; padding: 3px 0 3px 12px; border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
+  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
+  .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  @media (max-width: 650px), (pointer: coarse) { .facts span { display: flex; align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: 13px; padding-bottom: 13px; } }
+  @media (max-width: 650px), (pointer: coarse) { .facts span { display: flex; align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>
