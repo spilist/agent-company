@@ -2,7 +2,6 @@
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
-  const names: Record<string, string> = { codex: 'Codex', opencode: 'OpenCode', claude: 'Claude', muse: 'Muse', agy: 'agy' };
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, string> = {
     Fit: 'Ready', Skipped: 'Skipped', 'Unreadable configuration': 'Setup error',
@@ -14,9 +13,9 @@
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const time = (at: string | number) => new Date(at).toLocaleTimeString(undefined, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
-  const rows = $derived([...new Set(machines.flatMap(m => m.agents
+  const rows = $derived([...new Map(machines.flatMap(m => m.agents
     .filter(a => a.last || a.test || (a.profile && a.profile !== 'missing'))
-    .map(a => a.name)))]);
+    .map(a => [a.name, a.label] as const)))]);
   let selected = $state<{ host: string; cli?: string }>();
   const host = $derived(machines.find(m => m.host === selected?.host));
   const agent = $derived(host?.agents.find(a => a.name === selected?.cli));
@@ -57,14 +56,14 @@
           {/each}
         </tr></thead>
         <tbody>
-          {#each rows as cli (cli)}
-            <tr><th scope="row">{names[cli] ?? cli}</th>
+          {#each rows as [cli, label] (cli)}
+            <tr><th scope="row">{label}</th>
               {#each machines as m (m.host)}
                 {@const a = m.agents.find(a => a.name === cli)}
                 <td>
                   {#if a && (a.profile || a.last || a.test)}
                     <button aria-pressed={host === m && agent === a}
-                      aria-label={[m.host + ' ' + (names[cli] ?? cli), status(a), a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
+                      aria-label={[m.host + ' ' + label, status(a), a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       <b class:ready={a.availability === 'Fit'}>{status(a)}</b>
                       {#if a.last}
@@ -82,7 +81,7 @@
     </div>
     <p>{rows.length ? 'Machine times show checks. Dates show last real work.' : 'No current CLI readings to show.'}</p>
     {#if host && !selected?.cli}
-      {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => names[a.name] ?? a.name)}
+      {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
       <section aria-label="Machine details">
         <strong>{host.host}</strong> · {host.checked_at ? 'Checked ' + stamp(host.checked_at) : 'Unchecked'}
         {#if !host.local}<div>Automatic starts run on the local machine only.</div>{/if}
@@ -90,7 +89,7 @@
       </section>
     {:else if host && agent && (agent.profile || agent.last || agent.test)}
       <section aria-label="CLI details">
-        <strong>{host.host} · {names[agent.name] ?? agent.name}</strong> · {pickup[agent.pickup]}
+        <strong>{host.host} · {agent.label}</strong> · {pickup[agent.pickup]}
         {#if host.checked_at}<div>Checked {stamp(host.checked_at)}{host.fresh ? '' : ' · Stale'}</div>{/if}
         {#if agent.profile === 'recognized'}<div>Login found · {agent.availability === 'Fit' ? 'Ready' : agent.availability}</div>
         {:else if agent.profile === 'go_login'}<div>Signed in to Go · Usage unavailable</div>

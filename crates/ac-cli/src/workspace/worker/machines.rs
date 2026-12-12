@@ -138,6 +138,7 @@ pub(crate) struct Machine {
 #[derive(Debug, Serialize)]
 struct Agent {
     name: &'static str,
+    label: &'static str,
     profile: Option<Profile>,
     availability: &'static str,
     pickup: rules::Pickup,
@@ -284,6 +285,7 @@ pub(crate) fn project(
                     );
                     Agent {
                         name,
+                        label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
                         availability: availability(read, skipped, fresh, time, fit),
                         pickup,
