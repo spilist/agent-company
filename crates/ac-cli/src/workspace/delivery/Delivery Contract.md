@@ -1,5 +1,33 @@
-Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host. It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation. Acknowledgements are per recipient, so reading an answer in one session does not clear it for another.
+Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host. It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation. Acknowledgements identify the actual recipient. Reading an answer as a worker leaves the main route independent.
 The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records the choice and what it replaced; the [Lean definition](../../journal/spec/Delivery.lean) holds the rules, `ac workspace rules` renders them, and the [operations guide](../../../../../web/Workspace.md#deliver-input-through-overlord) owns setup.
+
+## Main handoff
+
+On a conversation following main, a change of holder preserves main's own posts and exact receipts as history.
+A new holder sees these in the conversation without receiving them again as fresh input.
+Explicit session assignments retain per-session delivery, including the independent route for a worker and an answer to main on that worker's conversation.
+A new comment, an amendment without a matching receipt and input posted during a vacancy remain eligible under the usual rules.
+
+The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
+For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.
+The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
+Each bind or revocation increments the generation on a continuous main route.
+Returning a conversation from a worker starts a new route.
+An automatic attempt before that return or across a migrated return with unknown generation cannot suppress input on the new route.
+
+An uncertain retained attempt blocks automatic retry on the same route even across relief.
+A successful refusal rollback removes the attempt and restores eligibility.
+The [history query](store/prior.rs) collects eligible evidence once per pending scan so [selection](store/selection.rs) can look up a message without scanning all attempts to the same recipient.
+The page uses that same evidence in `delivery.prior_main` to distinguish a hand acknowledgement, a hook claim, a send without observation and a seen attempt.
+The display keeps the original attempt's problem and any outstanding reply separate from those observations.
+The incoming session never gains another session's acknowledgement.
+
+A receipt alone leaves [reply obligations](../owed.rs) open.
+Main's responses while bound and reasoned resolutions for the exact text count across relief.
+An unresolved reply follows the new holder through the reminder, hook and page.
+The [returning main's brief](../brief.rs) treats a decline after the latest edit as an explicit invalidation.
+A reply resolution records why no reply is needed and leaves instruction standing unchanged.
+The [investigation](<../../../../../docs/design/reviews/Main Delivery History.md>) covers the incident and verification limits.
 
 ## Readiness and selection
 
@@ -86,7 +114,19 @@ No test reaches a real daemon or pane; overlord's own behaviour was qualified by
 
 The controller keeps the bound main session's hook marker independent of delivery or reply state and refreshes it before a successful workspace command returns. Before blocking, the hook checks that the `ac` resolved on PATH advertises reply and resolve support (v1); if not, it warns and permits the action. At Stop it lists outstanding replies and blocks at most three consecutive times for the same list; after that it permits Stop and the existing dashboard still shows the replies. A changed list starts a new count. For a reply at least three minutes old, PreToolUse denies tool calls except a simple `ac workspace reply`, `ask`, `resolve`, or `show` command. The three-minute overdue gate starts no earlier than installation or upgrade, so pre-existing debt has a grace period. PostToolBatch cannot prevent an already completed action. The command allowance rejects shell control operators and substitutions. This is a local hook guard, not an authorization boundary: a missing marker or untrusted or disabled hook can leave a gap. When the controller or credential cannot be read, the hook warns and permits the action. A reached limit does not itself send a debt-specific overlord notification; the normal idle transition may produce an overlord notification when enabled.
 
-Codex uses the same Stop and PreToolUse decisions where its local hook interface supports them. Its [hook documentation](https://developers.openai.com/codex/hooks/) excludes hosted tools and input to an already running `write_stdin` session from PreToolUse; those paths are not covered. Codex Stop continues the turn with the reason. This repository's settings are source configuration, not installation into an operating session.
+Codex uses the same Stop and PreToolUse decisions where its local hook interface supports them.
+Before a supported tool call, a trusted Codex hook for the bound main adds a short instruction to read `owed_replies` as main and reply on the workspace page.
+It uses [nonblocking additional context](https://developers.openai.com/codex/hooks/) only when the observed list changes and is nonempty, with the existing overdue gate taking precedence.
+The instruction contains no message text or identifiers and creates no delivery, acknowledgement or reply.
+It cannot wake an idle session.
+The hook records only the latest digest of conversation IDs, comment IDs and text digests in `$XDG_RUNTIME_DIR/agent-company/reply-hint/SESSION`, separate from the Stop counter.
+An edit changes the digest and an empty list resets it.
+A competing hook skips the reminder when the file is locked, and a file error can suppress the reminder.
+Losing the file can repeat a reminder, and a hook interrupted after recording the digest can miss one.
+The [process test](../command_test/hook.rs) covers simultaneous hooks, edits, independent Stop limits, and the overdue gate.
+Hosted tools and input to an already running `write_stdin` session are outside PreToolUse coverage.
+Codex Stop continues the turn with the reason.
+Hook output tests cannot establish trust, installation or receipt in a running CLI.
 
 ## Idle main reminder
 

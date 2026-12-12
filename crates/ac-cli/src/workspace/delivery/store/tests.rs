@@ -100,7 +100,11 @@ fn history_loads_once_per_connection_and_reuses_it_on_the_same_connection() {
         .unwrap();
     assert_eq!(binds, 2, "the scan copies every bind once");
     let revokes: i64 = db
-        .query_row("SELECT COUNT(*) FROM main_revokes", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM main_events WHERE operation='revoke_commission'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(revokes, 1, "the scan copies every revoke once");
     let changes = db.total_changes();
@@ -167,6 +171,8 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         CREATE TABLE workspace_questions(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, supersedes TEXT, document TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_answers(id TEXT PRIMARY KEY, question TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_returns(thread TEXT NOT NULL, session TEXT NOT NULL, through_sequence INTEGER NOT NULL) STRICT;
+        CREATE TABLE workspace_deliveries(id TEXT PRIMARY KEY,session TEXT,thread TEXT,generation INTEGER,document TEXT,problem TEXT,seen_at TEXT);
+        CREATE INDEX workspace_delivery_route ON workspace_deliveries(session, thread, generation);
         CREATE TABLE workspace_holds(thread TEXT PRIMARY KEY, seconds INTEGER NOT NULL) STRICT;
         CREATE TABLE workspace_wiki_heads(thread TEXT PRIMARY KEY, publication TEXT) STRICT;",
     )
@@ -227,40 +233,34 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     assert_eq!(pending[0].count, 1);
     assert_eq!(pending[0].thread, "t1");
     assert_eq!(pending[0].session, "worker-a");
-}
 
-#[test]
-fn unread_reads_binds_from_the_once_loaded_history_not_from_per_row_request_scans() {
-    // The 3b8e549 regression walked workspace_requests once per comment (and
-    // once per answer) to find binds and revocations. The scan below must
-    // share the one TEMP history; restoring the per-row request scans fails
-    // this even on hosts where wall time is too noisy to tell.
+    // The 3b8e549 regression walked workspace_requests once per comment and
+    // answer. Both lookups in the actual plan must be keyed, even through views.
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN SELECT COUNT(*) {UNREAD}"))
+        .unwrap()
+        .query_map(["t1", "worker-a"], |row| row.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
     assert!(
-        UNREAD.contains("FROM main_binds"),
-        "bind lookups use the shared history"
+        plan.iter()
+            .any(|line| line.starts_with("SEARCH r USING") && line.contains("workspace_requests")),
+        "{plan:?}"
     );
     assert!(
-        UNREAD.contains("FROM main_revokes"),
-        "revoke lookups use the shared history"
+        plan.iter()
+            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY")),
+        "{plan:?}"
     );
-    let key_lookups = UNREAD
-        .matches("SELECT sequence FROM workspace_requests WHERE key=")
-        .count();
-    assert_eq!(
-        key_lookups, 4,
-        "only the indexed key lookups touch the request log: {UNREAD}"
+    assert!(
+        !plan.iter().any(|line| line.starts_with("SCAN ")
+            && matches!(
+                line.split_whitespace().nth(1),
+                Some("r" | "a" | "d" | "workspace_requests")
+            )),
+        "{plan:?}"
     );
-    for scan in [
-        "FROM workspace_requests b JOIN",
-        "FROM workspace_requests b2 WHERE",
-        "FROM workspace_requests revoked WHERE",
-        "FROM workspace_requests r WHERE",
-    ] {
-        assert!(
-            !UNREAD.contains(scan),
-            "no per-row request-log scan {scan:?}: {UNREAD}"
-        );
-    }
 }
 
 #[test]

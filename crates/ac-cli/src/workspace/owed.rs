@@ -13,6 +13,7 @@ pub struct OwedReply {
 }
 
 pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
+    super::delivery::main_history::ensure(db)?;
     let mut owed = Vec::new();
     for thread in threads {
         let Some(session) = &thread.session else {
@@ -24,8 +25,19 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
             [&thread.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         ).optional()?;
         if let Some((message_order, comment, digest, body, recorded_at)) = latest {
-            let reply_order: i64 = db.query_row("SELECT COALESCE(MAX(r.sequence),0) FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND c.actor=?2 AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')", params![thread.id, session], |r| r.get(0))?;
-            let resolution_order: i64 = db.query_row("SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved' AND o.reference=?3 AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4", params![thread.id, comment, session, digest], |r| r.get(0))?;
+            let follows_main = thread.route_role.as_deref() == Some("main");
+            let reply_order: i64 = db.query_row(
+                "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
+                 WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
+                 AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')",
+                params![thread.id, session, follows_main], |r| r.get(0))?;
+            let resolution_order: i64 = db.query_row(
+                "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+                 WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
+                 AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
+                     AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
+                 AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4",
+                params![thread.id, comment, session, digest, follows_main], |r| r.get(0))?;
             if generated::reply_owed(
                 true,
                 u64::try_from(message_order)?,

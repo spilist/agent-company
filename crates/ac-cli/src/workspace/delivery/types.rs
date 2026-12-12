@@ -59,7 +59,16 @@ pub struct Pending {
 }
 
 #[derive(Serialize)]
+pub struct PriorMain {
+    pub session: String,
+    pub evidence: String,
+    pub attempt: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct Projection {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prior_main: std::collections::BTreeMap<String, PriorMain>,
     pub attempts: Vec<Attempt>,
     pub receivers: Vec<Observation>,
     pub pending: Vec<Pending>,

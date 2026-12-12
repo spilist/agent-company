@@ -374,3 +374,105 @@ fn a_report_records_and_shows_with_thread() {
         "Recorded anyway."
     );
 }
+
+#[test]
+fn handoff_types_only_vacancy_input_after_the_previous_main_received_and_replied() {
+    handoff_after_attempt(200);
+}
+
+#[test]
+fn handoff_does_not_retry_an_uncertain_attempt() {
+    handoff_after_attempt(500);
+}
+
+#[test]
+fn handoff_retries_a_refusal_after_undo() {
+    handoff_after_attempt(409);
+}
+
+fn handoff_after_attempt(status: u16) {
+    let (w, stand, worker_thread) = started(vec![]);
+    main_and_worker(&w, &worker_thread);
+    let opened = w.apply("heard","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Previously delivered","session":null}));
+    let thread = opened["result"]["thread"].as_str().unwrap();
+    stand.answers(Some((status, "response problem")));
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let first = stand.post(status, 0);
+    assert!(
+        first["text"]
+            .as_str()
+            .unwrap()
+            .contains("Previously delivered")
+    );
+    stand.set(vec![]);
+    stand.answers(None);
+    if status == 409 {
+        until("the refusal undone", || {
+            (w.show()["delivery"]["attempts"] == json!([])).then_some(())
+        });
+    } else {
+        if status == 500 {
+            until("the error recorded", || {
+                w.show()["delivery"]["attempts"][0]["problem"]
+                    .as_str()
+                    .map(str::to_owned)
+            });
+        }
+        assert!(!seen(&w, 0));
+    }
+    say(&w, "worker-c", thread, "previous-response");
+    w.apply(
+        "end",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"main-duty","reason":"Rotation"}),
+    );
+    say(&w, "commander", thread, "during-vacancy");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("successor","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Successor"}));
+    w.apply("bind-a","worker-a",json!({"operation":"bind","commission":"successor","generation":0,"session":"worker-a","reason":"Relief","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    let view = w.show();
+    let waiting = view["delivery"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["thread"] == thread)
+        .unwrap();
+    let index = usize::from(status != 409);
+    stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
+    let second = stand.post(200, usize::from(status == 200));
+    let text = second["text"].as_str().unwrap();
+    assert!(text.contains("during-vacancy"), "{text}");
+    assert_eq!(
+        text.contains("Previously delivered"),
+        status == 409,
+        "{text}"
+    );
+    assert!(!text.contains("previous-response"), "{text}");
+    let expected = if status == 409 {
+        json!(["heard", "during-vacancy"])
+    } else {
+        json!(["during-vacancy"])
+    };
+    assert_eq!(waiting["commander"], expected);
+    let view = w.show();
+    if index == 1 {
+        assert_eq!(view["delivery"]["attempts"][0]["id"], first["id"]);
+        assert_eq!(
+            view["delivery"]["prior_main"]["heard"]["attempt"],
+            first["id"]
+        );
+        assert_eq!(view["delivery"]["prior_main"]["heard"]["evidence"], "sent");
+    }
+    let messages = view["delivery"]["attempts"][index]["messages"]
+        .as_array()
+        .unwrap();
+    assert_eq!(messages.last().unwrap()["id"], "during-vacancy");
+    assert_eq!(messages.len(), expected.as_array().unwrap().len());
+    assert!(
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["comment"] == "during-vacancy" && o["session"] == "worker-a")
+    );
+}

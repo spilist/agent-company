@@ -64,7 +64,7 @@ export interface Workspace {
   message_outcomes?: MessageOutcome[];
   message_partitions?: Partition[];
   drafts?: Draft[];
-  delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; due_at?: string }[] };
+  delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; due_at?: string }[] };
   conditions?: Condition[];
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };

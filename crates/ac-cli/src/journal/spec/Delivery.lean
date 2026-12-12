@@ -1,10 +1,21 @@
 import Lean
 import Translate
+import Delivery.Recipient
 
 namespace AcDelivery
 
 /-- A debt gate may block only while the advertised escape command is available. -/
 def debtGate (owed escape : Bool) : Bool := owed && escape
+
+/-- Only a main whose adapter supports tool context tracks the last observed list. -/
+def trackReplies (main supported : Bool) : Bool := main && supported
+
+/-- Remind once per changed, nonempty list without claiming input. -/
+def replyHint (owed changed : Bool) : Bool := owed && changed
+
+theorem reply_hint_requires_new_debt (main supported owed changed : Bool) :
+    (trackReplies main supported && replyHint owed changed) = true ↔ main ∧ supported ∧ owed ∧ changed := by
+  simp [trackReplies, replyHint, and_assoc]
 
 theorem a_block_has_an_executable_escape (owed escape : Bool)
     (blocked : debtGate owed escape = true) : escape = true := by
@@ -23,36 +34,6 @@ theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
   simp [due] at *; rcases isDue with h | h
   · exact Or.inl h
   · exact Or.inr (by omega)
-
-/-- An author is automated when its session's engine is one of ac's own reporter kinds; every
-other engine is an agent, so a new agent needs no change here. -/
-def automated (engine : String) : Bool := engine == "watch" || engine == "systemd"
-
-theorem only_the_reporter_kinds_are_automated (engine : String) :
-    automated engine = true ↔ engine = "watch" ∨ engine = "systemd" := by simp [automated]
-
-/-- A receiver gets its assigned conversation, and main also gets answers to questions it asked
-in any conversation. Acknowledgements still belong to the receiver. -/
-def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assigned || mainAnswer || returnedUnread
-
-theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
-    recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
-
-/-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
-def notOwn (actor recipient : String) : Bool := !(actor == recipient)
-
-theorem an_own_message_is_never_delivered (actor recipient : String) (h : actor = recipient) :
-    notOwn actor recipient = false := by simp [notOwn, h]
-
-/-- Worker is a registered non-main non-automated comment; main is write-time. -/
-def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
-theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by simp [workerAuthored]; cases session <;> cases main <;> cases automated engine <;> simp_all
-def noticeKind (kind : String) : Bool := kind == "report_notice" || kind == "wait_notice"
-def noticePending (kind : String) (isMain anyAck : Bool) : Bool := noticeKind kind && isMain && !anyAck
-theorem notice_pending_exactly (kind : String) (isMain anyAck : Bool) : noticePending kind isMain anyAck = true ↔ noticeKind kind = true ∧ isMain = true ∧ anyAck = false := by simp [noticePending]; cases noticeKind kind <;> cases isMain <;> cases anyAck <;> simp
-/-- Selected when notice, mainAnswer, or non-worker eligible. -/
-def selectedFor (assigned mainAnswer returnedUnread worker notice : Bool) : Bool := (notice || mainAnswer || !worker) && (recipientEligible assigned mainAnswer returnedUnread || notice)
-theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Bool) : selectedFor assigned mainAnswer returnedUnread worker notice = true ↔ notice = true ∨ mainAnswer = true ∨ (worker = false ∧ (assigned = true ∨ returnedUnread = true)) := by cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;> cases notice <;> simp [selectedFor, recipientEligible]
 
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
@@ -411,7 +392,14 @@ inductive Standing where
   | valid | superseded | uncertain
   deriving Repr, DecidableEq
 
-/-- `superseded` is an explicit invalidation (a declined or resolved outcome).
+/-- Only an explicit decline recorded against the current text invalidates it. -/
+def invalidates (kind : String) (current : Bool) : Bool := kind == "declined" && current
+theorem invalidates_exactly (kind : String) (current : Bool) :
+    invalidates kind current = true ↔ kind = "declined" ∧ current = true := by simp [invalidates]
+theorem resolving_reply_preserves_instruction (current : Bool) :
+    invalidates "resolved" current = false := by cases current <;> decide
+
+/-- `superseded` is an explicit invalidation of this text.
 `later` is another commander message in the same conversation. Without the link the
 earlier instruction is uncertain, not valid. An answered outcome responds without
 invalidating. -/
@@ -433,13 +421,17 @@ theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_la
   cases ordered <;> cases covered <;> cases superseded <;> cases later <;> decide
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
   emit_fn automated
   emit_fn recipientEligible
   emit_fn notOwn
+  emit_fn sameRoute
+  emit_fn priorEvidence
+  emit_fn incoming
+  emit_fn responder
   emit_fn workerAuthored
   emit_fn noticeKind
   emit_fn noticePending
@@ -472,10 +464,13 @@ rust_module rules where
   emit_fn hooked
   emit_fn momentary
   emit_fn debtGate
+  emit_fn trackReplies
+  emit_fn replyHint
   emit_fn granted
   emit_fn reserve
   emit_fn channelNote
   emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn invalidates
   emit_fn standing
   emit_fn delivered
 

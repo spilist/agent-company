@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 #[path = "conversation_helpers.rs"]
 mod conversation_helpers;
+#[path = "handoff.rs"]
+mod handoff;
 use conversation_helpers::{create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
@@ -23,7 +25,7 @@ mod push_delivery;
 mod push_events;
 #[path = "question_premise.rs"]
 mod question_premise;
-fn start(w: &Workspace) -> String {
+pub(super) fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
     w.apply("bind-a", "worker-a", binding(0, "worker-a"));
@@ -422,6 +424,17 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     w.apply("frame-again", "worker-a", frame(&w, &main));
     w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
     let narrowed = inbox(&w, "worker-a");
+    let other = inbox(&w, "worker-b");
+    let waiting = &narrowed["main_brief"]["waiting_delivery"];
+    assert!(!waiting.as_array().unwrap().is_empty());
+    assert_eq!(other["main_brief"]["waiting_delivery"], *waiting);
+    assert!(
+        other["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["session"] == "worker-b")
+    );
     let asked = |goals: &Value| {
         goals[0]["work"].as_array().unwrap().iter().any(|t| {
             t["task"] == theirs.as_str() && t["undecided"] == true && t["title"] == "Changed"
@@ -444,6 +457,7 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
                 .output()
                 .unwrap(),
         );
+        assert_eq!(whole["main_brief"]["waiting_delivery"], *waiting);
         let here = found(&whole, "threads", "id", &main);
         assert_eq!(
             here["interpretation"],

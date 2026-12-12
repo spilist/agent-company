@@ -15,11 +15,11 @@ pub(super) fn loaded(db: &Connection) -> Result<bool> {
 
 /// Loads the bind history once per scan and reuses it for every UNREAD query on
 /// that connection. Both branches of UNREAD (the unread-answer branch and the
-/// worker-authored branch) and both callers (pending and spoken) share this one
+/// worker-authored branch) and the reply projection share this one
 /// fill. The fill is fresh at the request log's end: an append anywhere (for
 /// example a handoff committed between two claims of one tick) moves the log
 /// and the next scan refills, so reuse never outlives the snapshot it read.
-pub(super) fn ensure(db: &Connection) -> Result<()> {
+pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
     let log_end: i64 = db.query_row(
         "SELECT COALESCE(MAX(sequence), 0) FROM workspace_requests",
         [],
@@ -37,6 +37,12 @@ pub(super) fn ensure(db: &Connection) -> Result<()> {
             return Ok(());
         }
     }
+    db.create_scalar_function(
+        "responder",
+        3,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| Ok(super::generated::responder(c.get(0)?, c.get(1)?, c.get(2)?)),
+    )?;
     db.execute_batch(include_str!("../main_history.sql"))?;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS main_history_meta(id INTEGER PRIMARY KEY, max_sequence INTEGER);",

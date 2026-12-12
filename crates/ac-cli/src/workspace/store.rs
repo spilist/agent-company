@@ -2,7 +2,7 @@ use super::{Result, operations, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::HashMap, fs, path::Path};
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -140,8 +140,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         revision.amended = super::amendments::later(&tx, &revision.source)?;
     }
     // No gate table enriches nothing; other read failures fail the show.
-    let mut gates: std::collections::HashMap<String, (String, String)> =
-        std::collections::HashMap::new();
+    let mut gates = HashMap::new();
     let has_table = tx
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspace_report_gates'")?
         .exists([])?;
@@ -219,24 +218,12 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         }
         comment.images = super::images::from_source(&source)?;
         comment.amended = super::amendments::latest(&tx, &comment.id)?;
-        let latest = comment
-            .amended
-            .as_ref()
-            .map_or(0, |amended| amended.sequence);
         if let Some(amended) = &comment.amended {
             comment.body.clone_from(&amended.body);
         }
-        let holders: Vec<(String, i64)> = tx.prepare("SELECT session,amendment FROM workspace_acknowledgements WHERE comment = ?1 ORDER BY session")?
-            .query_map([&comment.id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        comment.acknowledged_by = holders
-            .into_iter()
-            .filter(|(_, held)| {
-                !super::delivery::generated::outstanding(u64::try_from(*held).ok(), latest)
-            })
-            .map(|(session, _)| session)
-            .collect();
         comments.push(comment);
     }
+    acknowledgements(&tx, &mut comments)?;
     let owed_replies = super::owed::project(&tx, &threads)?;
     let promises = super::promises::project(&tx, &threads)?;
     let message_outcomes = super::promises::outcomes(&tx, &threads)?;
@@ -342,7 +329,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             reason: status.reason,
         }
     };
-    let mut hold_details = std::collections::HashMap::new();
+    let mut hold_details = HashMap::new();
     for thread in &threads {
         if let super::types::Target::Task { id } = &thread.thread.target
             && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
@@ -352,7 +339,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
-    let main_brief = super::brief::project(&tx, &journal, possible_answers)?;
+    let main_brief = super::brief::project(&tx, &journal, possible_answers, session, &delivery)?;
     let push_devices = super::push::devices::count_readonly(root);
     let perf = super::perf::status(root);
     Ok(View {
@@ -393,6 +380,34 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         push_devices,
         perf,
     })
+}
+
+// The primary key is (session, comment). Walk it once in session order
+// instead of scanning every acknowledgement for each visible comment.
+fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
+    if comments.is_empty() {
+        return Ok(());
+    }
+    let mut visible: HashMap<_, _> = comments
+        .iter_mut()
+        .map(|comment| {
+            let latest = comment.amended.as_ref().map_or(0, |a| a.sequence);
+            (comment.id.as_str(), (latest, &mut comment.acknowledged_by))
+        })
+        .collect();
+    let mut statement = db.prepare(
+        "SELECT comment,session,amendment FROM workspace_acknowledgements ORDER BY session",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some((latest, readers)) = visible.get_mut(row.get_ref(0)?.as_str()?) {
+            let held = u64::try_from(row.get::<_, i64>(2)?).ok();
+            if !super::delivery::generated::outstanding(held, *latest) {
+                readers.push(row.get(1)?);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {

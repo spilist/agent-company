@@ -22,6 +22,10 @@ const INTERACTIVE: &str =
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
 
 impl Agent for Codex {
+    fn pre_tool_context(&self) -> bool {
+        true
+    }
+
     fn hook_settings(&self) -> &'static str {
         ".codex/hooks.json"
     }
