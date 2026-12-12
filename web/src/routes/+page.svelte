@@ -306,11 +306,12 @@
   }
 
   function open(id: string) { selected = id; menu = false; }
-  const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
+  const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
-  function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollTo({ top: 0 }); }
-  function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollTo({ top: 0 }); }
+  function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
+  function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
+  function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
   function goHome() { company(); view = 'boards'; sideMode = 'boards'; lost = false; ++sideKey; }
   $effect(() => { if (data && !data.overlord && sideMode !== 'boards') sideMode = 'boards'; });
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
@@ -423,7 +424,7 @@
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -436,7 +437,7 @@
     {#key data.actor}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage">
+    <main class="workspace stage" class:reading={!!selectedThread}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
@@ -463,7 +464,7 @@
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason }); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion }).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
     {/key}
@@ -473,16 +474,17 @@
 
 <style>
   .top { position: sticky; top: 0; z-index: 35; }
-  .frame { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; }
+  .frame { --rail: calc(46px + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); align-items: start; }
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
-  .stage { min-width: 0; }
+  .reading :global(.board-keyboard) { z-index: 4; }
+  .stage { grid-column: 2; min-width: 0; }
   @media (min-width: 900px) {
-    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
-    .frame.collapsed { grid-template-columns: 52px minmax(0, 1fr) auto; }
+    .frame { --rail: calc(52px + var(--sl)); grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
     .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
-  .workspace { padding: 12px 16px 36px; }
+  .workspace { padding: 12px max(16px, var(--sr)) 36px 16px; }
   .files-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
   .files-bar button { min-height: var(--tap); padding: 6px 12px; text-decoration: underline; text-underline-offset: .12em; }
   .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
@@ -492,5 +494,5 @@
   .send-written { position: fixed; bottom: 12px; left: calc(var(--side-w, 340px) + 16px); z-index: 10; }
   @media (max-width: 650px) { .send-written { display: none; } }
   .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  @media (max-width: 650px) { .workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
+  @media (max-width: 650px) { .workspace { padding: 8px max(12px, var(--sr)) 24px 12px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
 </style>

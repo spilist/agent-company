@@ -74,18 +74,21 @@
 {/snippet}
 
 <section class="decisions" aria-label="Decisions waiting for you">
-  <p class="head"><strong>Decisions</strong>{#if !cards.length}<span class="none">No decision is waiting for you.</span>{/if}</p>
+  <p class="head"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
   {#each cards as { question, thread, goal, repository: home }, place (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const post = addressOf(data, root, placeOf(data, thread), thread.id)}
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" class:mending-card={question.state === 'mending'} data-decision={question.id} aria-label={`Decision: ${question.body}`}>
+      <div class="basis">
       {#if question.state === 'mending'}<p class="mending" role="status">Redoing this decision with {actorName(data, question.actor)}.</p>{#if thread.status.state === 'question_stale'}<p class="redone">Its premise also changed: it must be asked again.</p>{/if}{/if}
       {#if redoReason(question)}<p class="redone">Redo requested: {redoReason(question)}</p>{/if}
       {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
       {#if question.body_html && question.body.length > 180}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
       {#if question.grounds_html}<div class="grounds-html body-html" class:clamped={!bodies[`${question.id}-g`]}>{@html question.grounds_html}</div><button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[`${question.id}-g`]} onclick={() => bodies = { ...bodies, [`${question.id}-g`]: !bodies[`${question.id}-g`] }}>{bodies[`${question.id}-g`] ? 'Hide grounds' : 'Read grounds here'}</button>{/if}
       {#if question.evidence_present || (question.images?.length ?? 0)}<a class="grounds-note" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); void tick().then(() => document.querySelector(`[data-decision-target="${CSS.escape(question.id)}"]`)?.scrollIntoView({ block: 'start' })); })}>This decision has {question.evidence_present ? 'a static evidence page' : ''}{question.evidence_present && (question.images?.length ?? 0) ? ' and ' : ''}{question.images?.length ? `${question.images!.length} ${question.images!.length === 1 ? 'ground image' : 'ground images'}` : ''}: read them large in the conversation before you answer.</a>{/if}
+      </div>
+      <div class="response">
       {#if question.state === 'mending'}
       <div class="options"><a class="answer" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); void tick().then(() => document.querySelector(`[data-decision-target="${CSS.escape(question.id)}"]`)?.scrollIntoView({ block: 'start' })); })}>Read grounds large ↗</a></div>
       {:else}
@@ -94,6 +97,7 @@
       {#if question.respondent === data.actor && !mendOpen[question.id]}<div class="mend"><button type="button" {disabled} onclick={() => mendOpen = { ...mendOpen, [question.id]: true }}>Redo this decision instead</button></div>
       {:else if mendOpen[question.id]}<form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(question); }}><textarea class="opinion" aria-label="Why should this be redone?" rows={2} value={mendReasons[question.id] ?? ''} oninput={e => mendReasons = { ...mendReasons, [question.id]: (e.target as HTMLTextAreaElement).value }}></textarea><div class="options"><button type="submit" disabled={disabled || !(mendReasons[question.id] ?? '').trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = { ...mendOpen, [question.id]: false }}>Cancel</button></div></form>{/if}
       {/if}
+      </div>
       <p class="facts"><time datetime={question.recorded_at} title={new Date(question.recorded_at).toLocaleString()}>Waiting {waited(rootSince(question))}</time>{#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}<span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span><a class="grounds" href={`${post}?decision=${encodeURIComponent(question.id)}`} onclick={e => inside(e, () => { history.replaceState(history.state, '', `${post}?decision=${encodeURIComponent(question.id)}`); open(thread.id); void tick().then(() => document.querySelector(`[data-decision-target="${CSS.escape(question.id)}"]`)?.scrollIntoView({ block: 'start' })); })}>{question.grounds_html || question.evidence_present || (question.images?.length ?? 0) ? 'Read grounds large' : threadTitle(data, thread)} ↗</a></p>
     </article>
   {/each}
@@ -109,6 +113,11 @@
   strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .none { color: var(--dim); }
   .decision { max-width: 720px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 6px solid var(--need); border-radius: var(--r-l); background: var(--surface); display: grid; gap: var(--g3); min-width: 0; }
+  .basis, .response { display: grid; align-content: start; gap: var(--g3); min-width: 0; }
+  @media (min-width: 700px) and (max-height: 500px) and (max-width: 899px) {
+    .decision { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .facts { grid-column: 1 / -1; }
+  }
   .ask { margin: 0; font-size: var(--fs-read); color: var(--fg); }
   .body-html { font-size: var(--fs-read); color: var(--fg); overflow-wrap: anywhere; }
   .body-html.clamped { max-height: 4.5em; overflow: hidden; }

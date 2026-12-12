@@ -1,4 +1,7 @@
 // Generated from journal/spec/Compose.lean.
+export function recent(own: boolean, alreadyShown: boolean): boolean {
+  return [false, false, true, false][Number(own) * 2 + Number(alreadyShown)]!;
+}
 export const keyActions = ['nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'nothing', 'write', 'nothing', 'send', 'nothing'] as const;
 export type KeyAction = typeof keyActions[number];
 /** What a key press in a text input asks for: `enter` is the Enter key, `modifier` Ctrl or ⌘. */

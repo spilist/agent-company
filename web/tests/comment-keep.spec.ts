@@ -141,6 +141,8 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { [thread]: { host: 'fixture', pane: '%1' } } } }); });
     const link = pane(page).getByRole('link', { name: 'Open the terminal', exact: true });
     await expect(link).toBeVisible();
+    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+    await expect(owner).not.toContainText('tmux pane');
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);

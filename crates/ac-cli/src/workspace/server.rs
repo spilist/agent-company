@@ -24,6 +24,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod clock;
 mod drafts;
+mod fold;
 pub(super) mod identity;
 mod push;
 use clock::every;
@@ -158,6 +159,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
+        .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/commands", post(command))
@@ -352,14 +354,13 @@ async fn snapshot(
                 }
             }
         }
+        fold::annotate(&app.root, &actor.0, &mut view)?;
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         Ok(json!({"tag": tag, "view": view}))
     })
     .await?;
-    let tag = [(
-        "etag",
-        answer["tag"].as_str().unwrap_or_default().to_owned(),
-    )];
+    let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
+    let tag = [("etag", etag)];
     Ok(match answer.get_mut("view") {
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),

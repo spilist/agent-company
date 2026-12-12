@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
   import { inputStatus, written } from './input-status.ts';
   import { actorName, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let { details, data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let canvasWidth = $state(534);
   const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});
@@ -16,10 +16,13 @@
   // The composer is the point of the tap, so focusing (even on touch) just takes the commander there without a scroll jump.
   function focusInput() { requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus({ preventScroll: true })); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
+  const folded = (id: string) => !kept(id) && !(pending?.input.command.thread === id);
+  const compact = $derived(board.threads.filter(t => t.done && !t.status.needs_me && folded(t.id)));
+  const active = $derived(board.threads.filter(t => !compact.includes(t)));
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};
     const occupied: { x: number; y: number; height: number }[] = [];
-    for (const thread of board.threads) {
+    for (const thread of active) {
       const saved = positions[thread.id];
       if (saved) {
         const item = { x: Math.max(0, Math.min(saved.x, canvasWidth - 238)), y: saved.y, height: 216 };
@@ -31,7 +34,7 @@
         placed[thread.id] = item; occupied.push(item);
       }
     }
-    for (const [index, thread] of board.threads.entries()) {
+    for (const [index, thread] of active.entries()) {
       if (placed[thread.id]) continue;
       const status = inputStatus(data, thread);
       const local = pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id;
@@ -70,10 +73,14 @@
 </script>
 
 <section class="board" aria-label={`${board.title} whiteboard`} data-board={board.key}>
-  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>
+  {#if !details}<div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>{/if}
   <div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} /></div>
+  {@render details?.()}
+  {#each compact as thread (thread.id)}
+    <button class="finished" data-thread={thread.id} onclick={() => open(thread.id)}>✓ Done · {threadTitle(data, thread)}</button>
+  {/each}
   <div class="notes" bind:clientWidth={canvasWidth} style:height={`${height}px`}>
-    {#each board.threads as thread, index (thread.id)}
+    {#each active as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}
       {@const title = threadTitle(data, thread)}
       {@const messages = data.comments.filter(c => c.thread === thread.id)}
@@ -106,6 +113,7 @@
 </section>
 
 <style>
+  .finished { display: block; width: 100%; padding: 6px; min-height: var(--tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; color: var(--dim); background: none; }
   .board { width: 100%; max-width: 100%; flex: 0 0 auto; }
   .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.new-note { margin: 0 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: 2px 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
   .notes { position: relative; min-height: 320px; }
