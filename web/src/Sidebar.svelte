@@ -160,6 +160,7 @@
   .token-row { grid-column: 2; padding-block: var(--space-inset-top) 0; }
   .token-row .tokens { max-height: 60dvh; }
   .token-row :global(.quotas) { padding-inline: 0; }
+  .panel .tokens :global(.quotas) { padding-right: var(--g0); }
   .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }

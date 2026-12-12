@@ -271,7 +271,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.setViewportSize({ width: 1280, height: 800 });
   await note.click();
   await page.getByLabel('Collapse the sidebar').click();
-  await usage.click();
+  await usage.press('Enter');
+  await expect(bar).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(page.locator('.tokens')).toBeHidden();
   await expect(usage).toBeFocused();

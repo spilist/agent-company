@@ -60,3 +60,13 @@ At `e55ace82`, opening Tokens at a document offset of 33 pixels, rotating and pr
 The Escape check exercised a different handler.
 Closing the reader now dismisses the disclosure before returning focus to the note.
 The [frame check](../../../web/tests/frame-currency.spec.ts) also opens from a scrolled board and checks focus, note visibility and scroll restoration without changing the viewport between opening and closing.
+
+## Desktop WebKit
+
+The standard weekly fixture fit at 1280, but the richer frame fixture in WebKit at `3fca9885` showed ellipses on a four-character reset and two banked dates.
+The two cells needed 30 and 45 pixels and had 29 and 44.
+Reclaiming five pixels from the expanded panel’s right inset kept both labels intact.
+The folded desktop keyboard check now opens Tokens with Enter before checking focus after Escape.
+WebKit left the button inactive after pointer activation.
+The pointer path still opens the bar in the earlier folded-rail check.
+All four frame tests passed in macOS WebKit with these changes.
