@@ -228,23 +228,18 @@ pub(super) fn serve_and_capture(
         .arg(assets)
         .arg(&address)
         .arg(&origin)
-        .env("AC_OVERLORD", "")
-        .env_remove("AC_OVERLORD_PAGE")
+        .env_clear()
+        .env("HOME", scratch)
+        .env("XDG_RUNTIME_DIR", scratch)
         .stdout(Stdio::piped());
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     if automatic {
         command.stderr(Stdio::null());
     }
     if let Some(fixture) = &fixture {
-        command
-            .env_clear()
-            .env("HOME", scratch)
-            .env("AC_REPOSITORIES", fixture.repositories)
-            .env("XDG_RUNTIME_DIR", scratch);
-    } else if std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|v| v.is_empty()) {
-        // The disposable server writes reply routes here; it lives inside the
-        // scratch directory and is removed with it.
-        command.env("XDG_RUNTIME_DIR", scratch);
+        command.env("AC_REPOSITORIES", fixture.repositories);
+    } else if let Some(file) = super::repositories::host_file() {
+        command.env("AC_REPOSITORIES", file);
     }
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped above");

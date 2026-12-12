@@ -95,6 +95,14 @@ pub fn manual_clear(current_report: bool, decision: bool, main_green: bool, merg
     ((((current_report && decision) && main_green) && mergeable) && reviewed) && verified
 }
 
+/// After exact request replay, only a matching authenticated receipt for the
+/// original main's comment can stand across a handoff.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_replay(was_main: bool, authenticated: bool, same_actor: bool, same_key: bool, same_comment: bool, same_thread: bool) -> bool {
+    ((((was_main && authenticated) && same_actor) && same_key) && same_comment) && same_thread
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn serial_entry(gate_passed: bool, unique: bool, mode: &Option<String>) -> bool {
@@ -418,6 +426,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),

@@ -2,50 +2,76 @@
 profile: design
 ---
 
-The main role, the replaceable operations officer, changes hands through requests that each agent composes by hand, and the legacy runtime's skill for it, `start-orch-main`, is named for a process and not for the [company's metaphor](<../adr/Company and Conversations.md>).
-The commander decided on 2026-12-09 that a session takes the post through one act named `relieve`, the incoming officer relieving the outgoing one, with its skill under `.agents/skills` for Codex and Claude Code alike.
-The incoming session and the commander, who must both know that exactly one session answers as main, are the consumers.
+One direct invocation of the `relieve` skill by the commander assigns the current Codex or Claude Code session as main, the replaceable [operations officer](<../adr/Company and Conversations.md>).
+The incoming session completes registration and the change of holder, checks who can receive input and reads what it inherits.
+The commander needs to know who holds the role, whether messages can reach that session and whether the landing queue can continue.
 
 ## Existing practice
 
-The legacy runtime, read at `~/.cache/ceal-orchestration` revision `a27a620772`, keeps one main in one locked file with a fresh generation per selection (`bin/main_carrier.py`), and its skill says to name and fix a missing receiver before claiming the role.
-Taken from it: one main at a time, a selection that fences the previous holder, and no claim of the role before checking.
+The legacy runtime kept one main in one locked file with a fresh generation per selection (`bin/main_carrier.py`).
+Its `start-orch-main` skill required checking the receiver before claiming readiness.
+We retain one holder, replacement of the previous holder's authority and an explicit receiver check.
 
-This repository already has every part.
-A partial unique index allows one unrevoked main commission (`crates/ac-cli/src/workspace/conversation.sql:106`).
-`revoke_commission` names a commission and fails when it is absent or already revoked (`crates/ac-cli/src/workspace/lifecycle.rs:138-141`), so a relief that read an older holder is refused at its first request.
-`commission` states scope, capabilities and a preserved source, `bind` moves every conversation that follows the main role to the new holder, and `hold` sets a conversation's hold.
-The installed store's five main commissions were made this way by agents with the key file; the post was vacant between revocation and the next commission for 56, 114 and 5 minutes on 2026-12-06 and for 53 milliseconds when the requests were sent together.
+The [original dry run](<reviews/Relief.md#dry-run>) started with two registered sessions.
+First use adds three independent checks.
+An unregistered session needs a verified identity before revocation.
+A running landing queue can temporarily fence revocation and its configured credential may still name the outgoing holder after binding.
+An approximate receiver match leaves delivery pending even when authority has transferred.
 
 ## Comparison
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| A skill that sends the four existing requests in order | No code, no new operation and nothing to redo under [workspace authority](<Workspace Authority.md>), whose administration identity already passes the first three. The post is vacant between the first and third request, and a failure midway is repaired by sending the rest. | The index and the refused stale revocation above; a dry run on a throwaway store in the [review](<reviews/Relief.md>). |
-| One atomic `relieve` operation with a command that checks receivers and prints a brief | No vacancy and one request. It was built on `work/relieve`: 1,331 added lines, about 330 at its smallest, with a Lean model, a TLA+ model and a receiver check against units that [overlord adoption](<Overlord Adoption.md>) removes. | The size review; the brief was `ac workspace show` plus a paragraph. |
-| Enroll every candidate in one commission and relieve with `bind` alone | One request and no vacancy, but the enrolled set is fixed when the commission is made and a bind cites no statement of the commander. | The current commission enrolls only `conversation-main-b`. |
+| One shared skill composing existing requests | Supports first use and preserves the commander's exact assignment, scope and capabilities. A vacancy lasts from revocation until binding. | The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md#identity-and-writer-ownership>) supports credential bootstrap while serving and replay after a lost reply. The original dry run measured a 224 ms vacancy. |
+| One atomic `relieve` operation | Removes the vacancy. Registration, the provider pane and the service configuration remain separate. | The [size review](<reviews/Relief.md#size-review>) examined the earlier implementation with its own command and models. |
+| Enroll all candidates in one commission and use `bind` alone | Avoids a vacancy for an enrolled candidate. A new provider session can fall outside the fixed set and the bind carries no assignment source. | [Lifecycle implementation](../../crates/ac-cli/src/workspace/lifecycle.rs) |
 
 ## Smaller alternative
 
-Considered: no skill, with the four requests described in the operations guide only.
-Dropped because the commander asked for one named act that both CLIs can invoke, and because the checks before and after are what the legacy skill existed for.
+The original skill left registration to the commander and checked for unrouted threads only.
+That interrupted first use and allowed a thread routed to the wrong session to pass.
+The existing registration and authenticated reads cover both gaps.
 
 ## Rule placement
 
 This design introduces or changes no decision, transition or selection.
 
+## Authority and concurrency
+
+The [workspace rules](../../crates/ac-cli/src/journal/spec/Workspace.lean) own operation authority.
+The [unique index](../../crates/ac-cli/src/workspace/conversation.sql) limits unrevoked main commissions to one.
+Revocation names the commission and bind checks generation, so a previously revoked commission cannot be revoked again and a stale bind fails.
+A holder change within the same commission can race the preflight because revocation checks no generation.
+
 ## Recommendation
 
-Keep relief a skill, `.agents/skills/relieve/SKILL.md`, linked from `.claude/skills/relieve` because Claude Code reads only `.claude/skills` and documents that an entry there may be a symlink to a directory elsewhere.
-The new commission copies the previous scope and capabilities and cites the commander's statement, so a relief does not widen the post.
-The revocation and the commission are recorded under the key file's name, `commander` today and `administration` once workspace authority is implemented; the bind and the hold are recorded under the incoming session's own name.
+Keep `.agents/skills/relieve/SKILL.md` shared through the `.claude/skills/relieve` symlink.
+Prepare the incoming identity, verified credential, preserved source, exact requests and landing handoff before vacating the post.
+The commander credential authorizes registration, revocation and commission.
+The incoming session binds and sets any missing hold under its own name.
+The [landing supervisor](../../crates/ac-cli/src/workspace/landing/supervisor.rs) can temporarily fence main even during a queue observation and checks its configured credential against the current holder on each tick.
 
-Limits: the post is vacant between revocation and bind, and a conversation opened on main in that interval has no receiver until the bind reroutes it.
-The skill checks the store, not a receiver: whether the incoming session can hear is what the controller's overlord client reports under `delivery.receivers`.
-The controller types to the incoming session every comment of main's conversations that the session has not acknowledged.
-Reopen the atomic operation if a relief is observed to lose input during the vacancy, or if an existing operation stops being able to do its step.
+During a vacancy main-following conversations have no receiver until bind reroutes them.
+Delivery has its [own evidence](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>), including pending input, uncertain pane identity and provider observation of sent text.
+Reopen atomic replacement if input is lost during a vacancy, a concurrent bind defeats the preflight or an existing request can no longer complete the handoff.
 
 ## Acceptance
 
-A dry run on a throwaway store follows the skill's text literally from one registered session to another and ends with one unrevoked main commission held by the incoming session, every main-following conversation routed to it and the hold set.
-The first relief on the installed workspace, from `conversation-main-b` to `claude-agent-company`, is a separate step.
+On a disposable controller start with one bound main and an unregistered provider session.
+Use the commander's invocation from its imported log and verify that the session credential authenticates before revocation.
+After binding check the sole active holder, unchanged scope and capabilities, every main-following route, preserved fixed routes and existing positive holds, and no added comment.
+Replay uncertain requests and repeat the invocation as the holder without replacing the commission again.
+
+On an enabled queue, a temporary fence must leave authority intact until the controller releases it.
+Verify the successor credential after the service reload.
+With an approximate receiver, report the pending messages and explain how to restore delivery while preserving new input and corrections.
+
+## First-use checks
+
+Isolated HTTP trials with synthetic Codex and Claude Code logs exercised the skill's request templates against the same controller code as the checkout.
+Both preserved two main routes, one fixed route and the incoming source across a restart before bind.
+One set a 600-second hold and the other kept a 315-second hold.
+A fixture fence refused revocation without changing the holder, and the landing supervisor rejected the old key after binding and accepted the new one on restart.
+An approximate pane from a stand-in Overlord received no typing.
+While reading by hand, acknowledging an earlier text left its correction and a new message pending.
+The trials used a simulated fence and restarted disposable controllers directly, leaving natural queue release and the installed service manager outside their coverage.

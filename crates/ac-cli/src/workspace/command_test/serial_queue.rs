@@ -1,4 +1,4 @@
-use super::{run, workspace};
+use super::{Workspace, run, workspace};
 use crate::upgrade_test::{fixture_link, installer};
 use serde_json::{Value, json};
 use std::{
@@ -100,6 +100,53 @@ fn web_trial(root: &Path, repo: &Path, merged: &str) {
             .all(|s| s["holder"].is_null())
     );
     fs::rename(root.join("green"), root.join("ci")).unwrap();
+}
+
+fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
+    let basis = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["basis"]
+        .clone();
+    w.apply(key, main, json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+}
+
+fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str) {
+    let log = root.join("server.stderr");
+    let held = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("decision clear=false")
+    };
+    wait(root, "unanswered question", held);
+    w.apply("handoff", "worker-a", json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    w.stop();
+    fs::remove_file(&log).unwrap();
+    fs::write(root.join("queue-handoff"), "").unwrap();
+    w.start();
+    wait(root, "successor waiting on same question", held);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let fenced: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1)",
+            [task],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!fenced, "{}", fs::read_to_string(&log).unwrap());
+    let view = w.show();
+    let comments: Vec<_> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"].as_str().unwrap().starts_with("landing-review-"))
+        .collect();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0]["actor"], "worker-b");
+    assert!(!root.join("sent").exists());
+    w.apply("clear-merge", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
 }
 
 #[test]
@@ -251,8 +298,14 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         if index == 1 {
             git(&["push", "origin", &format!("{head}:refs/pull/7/merge")]);
         }
+        let task = "ws-first-task";
+        if index == 0 {
+            pause(&w, task, "pause-merge", "worker-b");
+        }
         save(branch, pr);
-        if index == 1 {
+        if index == 0 {
+            handoff_while_waiting(&mut w, &root, task);
+        } else {
             web_trial(&root, &repo, &merged);
         }
         wait(&root, "merge", || root.join("sent").exists());
@@ -290,16 +343,8 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         assert_eq!(branches().lines().count(), index + 1);
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
-        let task = "ws-first-task";
         if index == 0 {
-            let basis = w.show()["threads"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["id"] == task)
-                .unwrap()["basis"]
-                .clone();
-            w.apply("pause-install", "worker-b", json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+            pause(&w, task, "pause-install", "worker-a");
         }
         green(&merged);
         if index == 0 {
@@ -309,7 +354,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             fs::write(root.join("count-polls"), "").unwrap();
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
-            w.apply("clear-install", "worker-b", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            w.apply("clear-install", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
             assert_eq!(log().matches(reason).count(), 1);
         }
         wait(&root, "installation", || {
