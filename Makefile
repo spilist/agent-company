@@ -65,31 +65,10 @@ upgrade:
 	rev=$$(git rev-parse HEAD); \
 	date -u "+%Y-%m-%dT%H:%M:%SZ $$rev" > "$$pending.new"; \
 	mv "$$pending.new" "$$pending"; \
-	test "$$rev" = "$${AC_UPGRADE_REVISION:-$$rev}"; \
 	status=$$(git status --porcelain); \
-	test -z "$$status" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }; \
-	test ! -L .tools; \
-	stage=.tools/upgrade-stage; \
-	rm -rf "$$stage"; mkdir -p "$$stage"; \
-	trap 'rm -rf "$$stage"' EXIT; \
-	git archive --output="$$stage/source.tar" "$$rev" web vendor/overlord/web; \
-	tar -xf "$$stage/source.tar" -C "$$stage"; \
-	if ! cmp -s tools.mk .tools/upgrade-tools.mk || ! $(MAKE_COMMAND) doctor; then \
-		$(MAKE_COMMAND) -B bootstrap-tools; \
-		cp tools.mk .tools/upgrade-tools.mk; \
-	else $(MAKE_COMMAND) bootstrap-tools; fi; \
-	$(NPM) --prefix "$$stage/web" ci --ignore-scripts; \
-	$(MAKE_COMMAND) formal; \
-	$(MAKE_COMMAND) context-hook-build; \
-	cargo build --release --locked -p ac-cli; \
-	$(NPM) --prefix "$$stage/web" run workspace; \
-	status=$$(git status --porcelain); test -z "$$status"; \
-	test "$$(git rev-parse HEAD)" = "$$rev"; \
-	target/release/ac workspace upgrade "$$store" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" "$$stage/web/dist/workspace" "$$rev"; \
-	test "$$(cat "$$store/runtime/current/revision")" = "$$rev"; \
-	rm -rf "$$stage"; trap - EXIT; \
-	rm "$$pending"; \
-	echo "Installed $$rev"
+	test -z "$$status" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }
+	$(MAKE) -B target/prepare
+	target/prepare upgrade "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
 doctor: tools-own
 	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
@@ -103,25 +82,11 @@ doctor: tools-own
 	@lean --version
 	@test "$$(node --version)" = "v$$(cat .node-version)" || { echo 'Install the Node.js version in .node-version.' >&2; exit 1; }
 
-web-bootstrap: web-own
-	$(NPM) --prefix web ci --ignore-scripts
-	cp web/package-lock.json web/node_modules/.ac-lock
+web-bootstrap: web-own target/prepare
+	target/prepare web-bootstrap "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
-# SvelteKit writes a checkout's generated config and types into web/node_modules/$$app, so a worktree
-# links each installed package of the main checkout and never the folder itself.
-web-share:
-	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/web"; \
-	if [ -L web/node_modules ]; then unlink web/node_modules; fi; \
-	if [ "$$main" -ef web ]; then echo 'This is the main checkout; run make web-bootstrap.' >&2; exit 1; fi; \
-	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then \
-		cmp -s web/node_modules/.ac-lock web/package-lock.json || $(MAKE_COMMAND) web-bootstrap; exit $$?; \
-	fi; \
-	if ! test -d "$$main/node_modules/.bin" || ! cmp -s "$$main/node_modules/.ac-lock" web/package-lock.json; then \
-		$(MAKE_COMMAND) web-bootstrap; exit $$?; \
-	fi; \
-	mkdir -p web/node_modules; \
-	for entry in "$$main"/node_modules/* "$$main"/node_modules/.bin; do name="$$(basename "$$entry")"; \
-		case "$$name" in '$$app'|node_modules) continue ;; esac; ln -sfn "$$entry" "web/node_modules/$$name"; done
+web-share: target/prepare
+	target/prepare web-share "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
 web-own:
 	@test ! -L web/node_modules || { echo 'web/node_modules links to another checkout, so checks would read that checkout'"'"'s sources. Run make web-share.' >&2; exit 1; }
@@ -267,7 +232,7 @@ broken-models: .tools/lib/tla2tools.jar
 
 # Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
 # A nested domain is named by its path, as in D=workspace/duty.
-test: target/isolated .tools/lib/tla2tools.jar
+test: target/isolated target/prepare target/landing-fixture .tools/lib/tla2tools.jar
 	@test -d "crates/ac-cli/src/$(D)" || { echo 'Set D to a folder of crates/ac-cli/src, such as D=slots.' >&2; exit 1; }
 	@spec="crates/ac-cli/src/$(D)/spec"; if [ -d "$$spec" ]; then set -e; \
 		(cd "$$spec" && lake build); \
@@ -291,7 +256,9 @@ mutation:
 isolation-host:
 	@test "$(TOOL_OS)" = unknown-linux-gnu || { echo 'Test isolation requires Linux, Bubblewrap and strace. Run make verify on a Linux host.' >&2; exit 1; }
 
-target/isolated: tools/isolated.rs rust-toolchain.toml | isolation-host
+target/isolated: | isolation-host
+
+target/isolated target/prepare target/landing-fixture: target/%: tools/%.rs rust-toolchain.toml
 	@mkdir -p target
 	rustc --edition=2024 -Dwarnings -O $< -o $@
 
@@ -299,10 +266,10 @@ target/isolation-tests: tools/isolated.rs tools/isolated/tests.rs target/isolate
 	rustc --edition=2024 -Dwarnings --test $< -o $@
 
 isolation-test: target/isolation-tests
-	rustfmt --edition 2024 --check tools/isolated.rs
+	rustfmt --edition 2024 --check tools/isolated.rs tools/prepare.rs tools/landing-fixture.rs
 	target/isolation-tests --test-threads=4
 
-rust-test: target/isolated
+rust-test: target/isolated target/prepare target/landing-fixture
 	$(CARGO_TEST) $(TEST_ARGS)
 
 verify: isolation-test

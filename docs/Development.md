@@ -37,6 +37,7 @@ A missing prerequisite stops verification. On macOS, `make verify` stops at the 
 `make verify` runs the hook tests, Cargo test binaries, Python observer suites and Playwright through [the test launcher](../tools/isolated.rs).
 Use `make rust-test TEST_ARGS='--test workspace-command upgrade_test'` after `make formal` for a focused run or `make target/isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `make test D=...`, `make hook-test` and `make web-verify` use the same launcher for those tests.
+The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and [the preparation tool](../tools/prepare.rs) before running the tests.
 Raw `cargo test`, `npm test`, Python invocations and arbitrary worker commands bypass the Make recipes.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.

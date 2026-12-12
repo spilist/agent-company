@@ -1,5 +1,13 @@
 use super::*;
 
+fn fixture_link(file: &Path) {
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
+        file,
+    )
+    .unwrap();
+}
+
 fn git_repo(root: &std::path::Path, files: &[(&str, &str)]) -> String {
     std::fs::create_dir_all(root).unwrap();
     let run = |args: &[&str]| {
@@ -32,7 +40,6 @@ fn git_repo(root: &std::path::Path, files: &[(&str, &str)]) -> String {
 
 #[test]
 fn upgrade_syncs_muse_extension_to_the_installed_revision() {
-    use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let repo = root.join("repo");
@@ -52,8 +59,9 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::write(assets.join("index.html"), "page").unwrap();
     let fake = root.join("systemctl");
-    std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture_link(&fake);
+    let units = root.join("units");
+    std::fs::write(&units, "empty").unwrap();
     let overlord = root.join("overlord");
     let installed = overlord.join("extensions/muse");
     std::fs::create_dir_all(&installed).unwrap();
@@ -83,14 +91,10 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
     );
     assert!(String::from_utf8_lossy(&absent.stderr).contains("agent-company-workspace.service"));
     assert!(!store.join("runtime/current").exists());
-    std::fs::write(&fake, "#!/bin/sh\necho agent-company-watch@a.service\n").unwrap();
+    std::fs::write(&units, "watcher").unwrap();
     assert!(!upgrade(&rev).status.success());
     assert!(!store.join("runtime/current").exists());
-    std::fs::write(
-        &fake,
-        "#!/bin/sh\nif [ \"$2\" = list-units ]; then echo agent-company-workspace.service; fi\n",
-    )
-    .unwrap();
+    std::fs::write(&units, "controller").unwrap();
     let damaged = store.join("runtime/releases").join(&rev);
     std::fs::create_dir_all(&damaged).unwrap();
     std::fs::write(damaged.join("ac"), "fixture").unwrap();
@@ -182,8 +186,9 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     std::fs::write(assets.join("index.html"), "page").unwrap();
     let log = root.join("systemctl.log");
     let fake = root.join("systemctl");
-    std::fs::write(&fake, format!("#!/bin/sh\necho \"$*\" >> {log}\ncase \"$2\" in\n  list-units) printf 'agent-company-workspace.service loaded active running x\\nagent-company-watch@a.service loaded active running y\\n' ;;\n  is-active) [ \"$4\" = agent-company-watch@a.service ] && [ \"$(grep -c 'is-active --quiet agent-company-watch' {log})\" -lt 2 ] && exit 3; [ -e {down} ] && exit 3 ;;\nesac\nexit 0\n", log = log.display(), down = root.join("down").display())).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fixture_link(&fake);
+    let units = root.join("units");
+    std::fs::write(&units, "both").unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();
     let old_ac = bin.join("ac");
@@ -319,34 +324,11 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
             .unwrap()
     );
     std::fs::write(root.join("down"), "").unwrap();
-    let script = std::fs::read_to_string(&fake).unwrap();
-    std::fs::write(
-        &fake,
-        format!(
-            r#"#!/bin/sh
-case "$2" in
-  list-units) printf 'agent-company-workspace.service\nagent-company-watch@a.service\n' ;;
-  is-active)
-    if [ "$4" = agent-company-workspace.service ]; then
-      test ! -f "{0}/checked" || exit 3
-    elif [ ! -f "{0}/checked" ]; then
-      touch "{0}/checked"; exit 3
-    fi ;;
-esac
-exit 0
-"#,
-            root.display()
-        ),
-    )
-    .unwrap();
+    std::fs::write(&units, "alternating").unwrap();
     let failed = upgrade("fedcba9876543210");
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("nothing was removed"));
-    std::fs::write(
-        &fake,
-        script.replace("list-units) printf", "list-units) exit 0; printf"),
-    )
-    .unwrap();
+    std::fs::write(&units, "empty").unwrap();
     let retry = upgrade("fedcba9876543210");
     assert!(!retry.status.success());
     assert!(String::from_utf8_lossy(&retry.stderr).contains("agent-company-workspace.service"));

@@ -181,7 +181,8 @@ Return test failures to the worker.
 
 After successful push verification, install from the clean primary checkout.
 Run `make upgrade` through the block below.
-It refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
+The installer records the pending revision before compiling the [Rust preparation tool](../tools/prepare.rs), so a failed compilation also leaves the upgrade visible.
+The tool refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
 The staged web build leaves modules linked from active workers in place.
 One operator runs upgrades serially.
 The next attempt removes any interrupted stage.

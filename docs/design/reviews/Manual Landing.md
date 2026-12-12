@@ -148,9 +148,9 @@ The existing upgrade test started with built assets, leaving both dependency pre
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Refresh pinned tools and build with private locked dependencies | Handwritten Makefile | Reads Git, tool versions, installed files and command exits | Changed tool and web pins, live link and stale share fixtures |
+| Refresh pinned tools and build with private locked dependencies | Handwritten Rust preparation | Reads Git, tool versions, installed files and command exits | Changed tool and web pins, live link and stale share fixtures |
 | Retain affected units across retries | Handwritten upgrade adapter | Observes and controls systemd and persists the previously active names before stopping them | Failed unit absent from a later active list |
-| Confirm the requested revision before announcing installation | Handwritten Makefile | Requires successful child exit and an exact filesystem reading | Failed child after switch and successful child with wrong revision |
+| Confirm the requested revision before announcing installation | Handwritten Rust preparation | Requires successful child exit and an exact filesystem reading | Failed child after switch and successful child with wrong revision |
 | Expose the unresolved marker on the board until confirmed recovery | Handwritten snapshot and polling tag | Local file observation remains available across service restarts | Restart, conditional poll, text board and successful retry |
 
 Two design reviewers asked for installed lock evidence, bounded staging, pinned tool checks, saved unit names and a single success announcement.
@@ -167,3 +167,31 @@ The test for extension synchronization already supplied that input but inspected
 Adding a first-attempt refusal assertion failed with “upgrade accepted an empty active unit list” under the isolated Rust test launcher.
 The installer now requires the workspace controller before preparing the release and checks every affected unit on each poll.
 It verifies the staged and active revision before removing older releases.
+
+## Source inventory after integration
+
+Verify run 48918414634 rejected the integration at `3f742c1` in Makefile line 213.
+Merging `83bb4f1` into the head of PR 245 produced the identical tree `ffe9c623`.
+With a temporary HOME and PATH limited to /usr/bin and /bin, the checkout's `target/debug/ac docs sources` exited 1 on that tree.
+The same three diagnostics appeared locally and on GitHub.
+
+| Surface at that tree | Measurement | Disposition |
+|---|---|---|
+| `crates/ac-cli/src/docs/sources.rs:72–76,177` | The scanner counts interpreter headers in Rust and skips ordinary Markdown. | Correct rejection of executable fixtures. Editing the guide would leave all three failures. |
+| `upgrade_make.rs:8` and `landing/manual_tests.rs:72` | Each wrote scripts from a new header. | Replace both with a [Rust executable](../../../tools/landing-fixture.rs) linked under the command names inside each temporary directory. |
+| `upgrade_test.rs:55,86,91,185,326` | Five service stubs exceeded the two recorded at the base. | Move all five to the same executable and remove the retired inventory row. |
+| `Makefile:59–91,106–125` | The count at `sources.rs:186` covers a whole Makefile, so review must inspect new control flow inside it. | Move dependency selection and staging to [Rust](../../../tools/prepare.rs). Keep the installation marker before compilation so a compiler failure is visible. |
+
+The previous successful run on `0fa2b741` as base lacked the new source gate.
+Testing against the new base exposed a subject defect, with no change needed to the scanner or the Lean allowance.
+The local check then measured 164 paths against 165 and `make docs-verify` passed.
+The workflow still invokes the same test suites and compiles the standalone tools first.
+The remaining legacy Make and workflow migration belongs to the Rust build task.
+
+Both design reviewers required evidence across the compilation boundary.
+The isolated upgrade fixture supplies the compiled preparation tool through a compiler double, because the test namespace excludes the host toolchain.
+A failed compiler, failed dependency install and wrong requested revision must leave the worker link intact and the upgrade pending without starting the installer.
+The controller test reads that condition again after restart.
+The positive path checks the installed revision before announcing success.
+The real web bootstrap and lock comparison run in the development checkout.
+These checks provide no evidence of a production installation.

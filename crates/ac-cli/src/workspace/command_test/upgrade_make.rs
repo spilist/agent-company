@@ -1,13 +1,7 @@
 use super::*;
-use std::{
-    fs,
-    os::unix::fs::{PermissionsExt, symlink},
-};
+use std::{fs, os::unix::fs::symlink};
 
-fn executable(file: &Path, body: &str) {
-    fs::write(file, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
-    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
-}
+const PREPARE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/prepare");
 
 fn fixture(root: &Path) -> Command {
     let repo = root.join("repo");
@@ -16,6 +10,7 @@ fn fixture(root: &Path) -> Command {
         "vendor/overlord/web",
         "target/release",
         "bin",
+        "tools",
         ".tools",
     ] {
         fs::create_dir_all(repo.join(directory)).unwrap();
@@ -28,6 +23,11 @@ fn fixture(root: &Path) -> Command {
     fs::write(
         repo.join("Makefile"),
         include_str!("../../../../../Makefile"),
+    )
+    .unwrap();
+    fs::write(
+        repo.join("tools/prepare.rs"),
+        include_str!("../../../../../tools/prepare.rs"),
     )
     .unwrap();
     fs::write(repo.join("tools.mk"), "NPM_VERSION := 12\n").unwrap();
@@ -63,45 +63,22 @@ fn fixture(root: &Path) -> Command {
         "-qm",
         "fixture",
     ]);
-    executable(
-        &repo.join("bin/submake"),
-        r#"
-echo "$*" >> "$AC_STORE/calls"
-if [ "$*" = '-B bootstrap-tools' ]; then echo ready > .tools/ready; fi
-"#,
-    );
-    executable(&repo.join("bin/cargo"), "test -f .tools/ready");
-    executable(
-        &repo.join("bin/npm"),
-        r#"
-test -f .tools/ready
-while [ "$1" != --prefix ]; do shift; done
-cd "$2"
-test "$(cat package-lock.json)" = new
-case "$3" in
-    ci) test ! -e node_modules; mkdir node_modules; cp package-lock.json node_modules/installed ;;
-    run) cmp package-lock.json node_modules/installed; test -f ../vendor/overlord/web/data ;;
-    *) exit 9 ;;
-esac
-"#,
-    );
-    executable(
-        &repo.join("target/release/ac"),
-        r#"
-mkdir -p "$3/runtime/current"
-echo "$6" > "$3/runtime/current/revision"
-case "$OUTCOME" in
-    error) exit 7 ;;
-    wrong) echo wrong > "$3/runtime/current/revision" ;;
-esac
-"#,
-    );
+    for path in [
+        "bin/submake",
+        "bin/cargo",
+        "bin/npm",
+        "bin/rustc",
+        "target/release/ac",
+    ] {
+        fixture_link(&repo.join(path));
+    }
     let mut command = Command::new("make");
     command
         .current_dir(&repo)
         .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
         .env("AC_STORE", root.join("store"))
-        .args(["MAKE_COMMAND=bin/submake", "upgrade"]);
+        .env("PREPARE", PREPARE)
+        .args(["MAKE=make", "MAKE_COMMAND=bin/submake", "upgrade"]);
     command
 }
 
@@ -136,11 +113,33 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
             .any(|row| row["subject"] == "Workspace upgrade" && row["level"] == "attention")
     };
     assert!(!pending(&w));
-    for outcome in ["error", "wrong"] {
+    for outcome in ["compiler", "dependency", "revision", "error", "wrong"] {
+        if outcome == "revision" {
+            make.env(
+                "AC_UPGRADE_REVISION",
+                "0000000000000000000000000000000000000000",
+            );
+        } else {
+            make.env_remove("AC_UPGRADE_REVISION");
+        }
         let result = make.env("OUTCOME", outcome).output().unwrap();
         assert!(!result.status.success());
         assert!(!String::from_utf8_lossy(&result.stdout).contains("Installed "));
         assert!(pending(&w));
+        assert_eq!(
+            w.store.join("runtime/current/revision").exists(),
+            matches!(outcome, "error" | "wrong"),
+            "{outcome}"
+        );
+        assert_eq!(
+            fs::read_to_string(w.directory.path().join("worker-link")).unwrap(),
+            "old"
+        );
+        if outcome == "compiler" {
+            w.stop();
+            w.start();
+            assert!(pending(&w));
+        }
         assert!(
             !w.directory
                 .path()
@@ -171,12 +170,13 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
     fs::create_dir_all(primary.join("web/node_modules/.bin")).unwrap();
     fs::write(primary.join("web/package-lock.json"), "new").unwrap();
     fs::write(primary.join("web/node_modules/.ac-lock"), "old").unwrap();
-    executable(&repo.join("bin/git"), "echo \"$AC_STORE/../primary/.git\"");
+    fixture_link(&repo.join("bin/git"));
     let mut share = Command::new("make");
     share
         .current_dir(&repo)
         .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
         .env("AC_STORE", &w.store)
+        .env("PREPARE", PREPARE)
         .args(["MAKE_COMMAND=bin/submake", "web-share"]);
     let result = share.output().unwrap();
     assert!(
@@ -192,7 +192,17 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
         fs::read_to_string(primary.join("web/node_modules/.ac-lock")).unwrap(),
         "old"
     );
-    fs::create_dir_all(repo.join("web/node_modules/.bin")).unwrap();
+    fs::write(primary.join("web/node_modules/.ac-lock"), "new").unwrap();
+    fs::create_dir(primary.join("web/node_modules/$app")).unwrap();
+    assert!(share.output().unwrap().status.success());
+    let bin = repo.join("web/node_modules/.bin");
+    assert_eq!(
+        fs::read_link(&bin).unwrap(),
+        primary.join("web/node_modules/.bin")
+    );
+    assert!(!repo.join("web/node_modules/$app").exists());
+    fs::remove_file(&bin).unwrap();
+    fs::create_dir_all(bin).unwrap();
     for dir in [primary, repo] {
         fs::write(dir.join("web/node_modules/.ac-lock"), "new").unwrap();
     }

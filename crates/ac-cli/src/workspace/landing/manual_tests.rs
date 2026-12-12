@@ -1,5 +1,5 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const BASE: &str = "2222222222222222222222222222222222222222";
@@ -67,34 +67,13 @@ fn store(dir: &Path, key: &str, value: Value) {
 
 fn fake(dir: &Path) {
     let executable = dir.join("gh");
-    fs::write(
-        &executable,
-        r#"#!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-case "$5 $6" in
- "GET repos/spilist/agent-company/pulls/7")
-   if test -f sent; then cat merged; else cat pr; fi ;;
- "GET "*/git/commits/*) cat commit ;;
- "GET "*/files\?*)
-   test "$7" = --jq
-   test "$8" = 'map({filename, previous_filename})'
-   cat files ;;
- "GET "*/comments\?*) cat comments; if test -f moved; then cat moved >pr; fi ;;
- "GET "*/verify.yml/runs\?event=pull_request*) cat ci ;;
- "GET "*/verify.yml/runs\?event=push*) cat main ;;
- "GET "*/runs/9/jobs\?*) cat jobs ;;
- "GET "*/runs/8/jobs\?*) cat push ;;
- "PUT "*/pulls/7/merge)
-   test -s hold
-   cat >>sent
-   exit 1 ;;
- *) exit 2 ;;
-esac
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    if !executable.is_symlink() {
+        symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
+            executable,
+        )
+        .unwrap();
+    }
     let mut pr = json!({"number":7,"state":"open","mergeable":true,"draft":false,
         "head":{"sha":HEAD,"repo":{"full_name":REPO}},
         "base":{"ref":"main","sha":BASE,"repo":{"full_name":REPO}},
