@@ -5,7 +5,7 @@ const PI: &str = "go:a32cbbb15464f731c6c2";
 const OPEN_CODE: &str = "go:1a40d318853e04e906f7";
 
 #[test]
-#[ignore = "set AC_TEST_OVERLORD to the built vendored daemon"]
+#[ignore = "run make worker-observers to build the vendored daemon"]
 fn distinct_go_profiles_reach_the_seat_selector() {
     pickup_with("opencode", true, |w, stand| {
         let root = w.directory.path();
@@ -94,7 +94,7 @@ fn refresh(root: &Path) -> Value {
         old["updated_at"] = json!(0);
         fs::write(&cache, old.to_string()).unwrap();
     }
-    let mut daemon = Command::new(std::env::var_os("AC_TEST_OVERLORD").unwrap())
+    let mut daemon = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/overlord/target/debug/overlord"))
         .env_clear()
         .env("HOME", root)
         .env("PATH", root.join("bin"))
@@ -113,7 +113,7 @@ fn refresh(root: &Path) -> Value {
 }
 
 #[test]
-#[ignore = "set AC_TEST_OVERLORD to the built vendored daemon"]
+#[ignore = "run make worker-observers to build the vendored daemon"]
 fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
     pickup_with("muse", true, |w, stand| {
         let root = w.directory.path();

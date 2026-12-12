@@ -3,6 +3,8 @@ use std::process::Command;
 
 fn run(args: &[&str]) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env_clear()
+        .env("PATH", "/nonexistent")
         .args(args)
         .output()
         .unwrap();

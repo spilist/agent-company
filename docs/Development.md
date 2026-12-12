@@ -28,6 +28,29 @@ Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI
 The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
+## Isolated tests
+
+Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
+Run `make isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
+A missing prerequisite stops verification. On macOS, `make verify` stops at the platform check before running tests. Run the full gate on a Linux host.
+
+`make verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
+Use `make rust-test TEST_ARGS='--test workspace-command upgrade_test'` after `make formal` for a focused run or `make target/isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
+`make test D=...`, `make hook-test` and `make web-verify` use the same launcher for those tests.
+Raw `cargo test`, `npm test` and arbitrary worker commands bypass the Make recipes.
+The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
+Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
+
+The launcher gives each suite private processes, loopback, temporary files and HOME, with no inherited service settings, terminal input, runtime sockets or operator home mount.
+The launcher rejects configured operator state that overlaps a test mount before it starts the test. Keep the store and settings outside the checkout and shared dependency directories.
+It mounts the checkout and Git metadata read-only, hides worker files, and supplies browser packages and the browser cache read-only for web tests.
+Only the Playwright results directory is writable on the host during those tests.
+Use explicit fixture directories, ephemeral ports and the checkout binary in tests.
+The launcher traces file, execution and connection attempts by descendants and fails on recognized operator paths, reserved service ports or installed client invocations even when a test ignores the error.
+This diagnostic recognizes literal paths and ports and can miss indirect names.
+Namespaces enforce isolation independently of those diagnostics.
+The [investigation](<design/reviews/Test Isolation.md>) records the observed dependencies and probes.
+
 ## Versions
 
 Prefer the newest stable releases of dependencies, toolchains and CI actions, including compatible major updates.
@@ -66,6 +89,7 @@ The [live workspace](../web/Workspace.md) connects browser intake, a durable ses
 ## Phone tests on macOS
 
 Run `make webkit-phone` from the repository root with the pinned Node.js version, npm, rustup, Xcode command line tools and Make on PATH.
+This separate macOS probe runs directly outside the Linux test launcher.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
 Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
