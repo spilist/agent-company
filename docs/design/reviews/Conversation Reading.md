@@ -85,3 +85,19 @@ One remaining disturbance is the global retry notice above a short conversation.
 Aborting the POST moved the first message down 37 pixels at desktop width and 78 on phone, with the composer still docked.
 The [notice check](../../../web/tests/orch-style.spec.ts) requires space for recovery above the pane.
 Follow-up: the workspace page owner can revisit that space when the recovery surface changes.
+
+## Opening a decision in an existing pane
+
+At desktop width, opening a thread from Recent and then choosing Read grounds for that thread keeps the reader mounted.
+The reader used to check the URL only at mount, so it still followed the bottom when the evidence arrived.
+The first line moved from y=290 to y=−280.
+A fresh deep link already worked, so repeating that test would miss the failure.
+
+The [pane](../../../web/src/ThreadPane.svelte) now gives the reader the selected decision at mount and updates it on a new selection.
+An explicit jump still returns to the latest message.
+The [same-thread check](../../../web/tests/decision-rich.spec.ts) holds the evidence response, measures the question before and after release and verifies the draft survives.
+The phone deep link and ordinary incoming message tests exercise the other two entry paths.
+
+The stale-poll fixture uses a saved pre-send state in WebKit because that engine refuses a simulated HTTP 304.
+Chromium still receives the 304.
+Both checks require two distinct comments and no pending status once the page observes the recorded messages.

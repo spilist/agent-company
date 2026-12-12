@@ -12,7 +12,7 @@ async function company(f: Fixture, page: Page) {
   const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
   const work = (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
   const first = (await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.')).result.object;
-  const second = (await work('Repair the cause', 'The repair is verified.')).result.object;
+  const second = (await work('Repair the cause on a clean machine', 'The repair is verified.')).result.object;
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await page.goto(`${f.origin}/agent-company/`);
   return { thread, goal, first, second };
@@ -46,6 +46,12 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
     const drawn = page.getByRole('region', { name: 'First use works whiteboard', exact: true });
     for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
+    const clipping = await drawn.locator('.note').evaluateAll(notes => notes.map(note => {
+      const content = note.querySelector('.note-content')!.getBoundingClientRect();
+      const footer = note.querySelector('.note-foot')!.getBoundingClientRect();
+      return Math.max(0, footer.bottom - content.bottom, footer.bottom - note.getBoundingClientRect().bottom);
+    }));
+    expect(clipping).toEqual([0, 0]);
     const onBoard = await drawn.locator('[data-thread]').evaluateAll(all => all.map(el => el.getAttribute('data-thread')));
     expect(new Set(onBoard).size, 'a conversation is on the board only once').toBe(onBoard.length);
   } finally { await f.close(); }

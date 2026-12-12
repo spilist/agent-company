@@ -184,7 +184,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
   });
 });
 
-test('identical comments survive a stale poll and each reconcile by request key', async ({ page }) => {
+test('identical comments survive a stale poll and each reconcile by request key', async ({ page, browserName }) => {
   const f = await started(page);
   const stale = gate(), receipt = gate();
   try {
@@ -192,8 +192,9 @@ test('identical comments survive a stale poll and each reconcile by request key'
     for (const id of ['one', 'two']) await f.keep('commander', id, 0, { operation: 'comment', thread, body: 'Same text' });
     await open(page, 'Alpha plan');
     await expect(pane(page).getByRole('group', { name: 'Written message' })).toHaveCount(2);
+    const unchanged = browserName === 'webkit' ? { json: f.show() } : { status: 304 };
     const poll = page.waitForRequest('**/api/state');
-    await page.route('**/api/state', async route => { await stale.wait; await route.fulfill({ status: 304 }); }, { times: 1 });
+    await page.route('**/api/state', async route => { await stale.wait; await route.fulfill(unchanged); }, { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await poll;
     await page.route('**/api/commands', async route => {

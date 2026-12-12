@@ -1,7 +1,6 @@
 /** Keep the visible line in the pane through late images, reports, and composer resizes. */
-export function followConversation(content: HTMLElement, follow: (live: boolean) => void) {
+export function followConversation(content: HTMLElement, follow: (live: boolean) => void, decision: boolean) {
   const box = content.parentElement!;
-  let decision = new URLSearchParams(location.search).has('decision');
   let live = !decision;
   let anchor: Element | undefined;
   let top = 0;
@@ -44,6 +43,12 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   sizes.observe(box);
   box.addEventListener('scroll', scrolled);
   return {
+    readDecision() {
+      decision = true;
+      live = false;
+      follow(false);
+      remember();
+    },
     jump() {
       decision = false;
       live = true;

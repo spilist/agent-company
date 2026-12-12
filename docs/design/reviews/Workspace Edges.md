@@ -80,3 +80,13 @@ Both concerns reproduced.
 
 The first-screen captures above precede these keyboard and overlay corrections.
 All four resting atlas images had identical SHA-256 values after the corrections.
+
+## Compact board notes
+
+A two-line title on a 140 px note left the footer 6.77 px beyond the visible button.
+The header measured 22.19 px against an assumed 22 px.
+The larger cost came from two reserved empty delivery lines using 39.59 px on a note with no message.
+The board now measures the header through grid layout and omits empty delivery space on compact cards.
+The conversation keeps its reservation, and a card with delivery information still renders it.
+The [board check](../../../web/tests/whiteboards.spec.ts) measures the footer against both the content and note edges for one-line and two-line titles.
+The [delivery checks](../../../web/tests/input-status.spec.ts) cover cards with a pending message or a long waiting reason.

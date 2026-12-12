@@ -15,13 +15,16 @@
   let live = $state(true);
   let unread = $state(false);
   const outgoing = $derived(outbox.outgoing.filter(item => item.command.thread === thread.id));
-  function track(content: HTMLElement) {
+  function track(content: HTMLElement, target: typeof reading) {
     unread = false;
     reader = followConversation(content, following => {
       live = following;
       if (live) unread = false;
-    });
-    return reader;
+    }, !!target);
+    return {
+      update(next: typeof reading) { if (next) reader.readDecision(); },
+      destroy: reader.destroy,
+    };
   }
   let mode = $state('conversation');
   let saving = $state(false);
@@ -70,7 +73,7 @@
   <div class="reader">
   <div class="pane-body">
     {#if mode === 'conversation'}
-      <div use:track>
+      <div use:track={reading}>
       {#each tasks as one (one.id)}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
           {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}

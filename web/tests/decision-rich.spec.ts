@@ -140,3 +140,33 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(afterTop).toBeLessThan(400);
   } finally { await phone.close(); await f.close(); }
 });
+
+test('opening grounds in the current conversation keeps the question visible as evidence arrives', async ({ page }) => {
+  const f = new Fixture();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => release = resolve);
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the first run', session: 'fixture-codex' })).result.thread;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await page.locator(`[data-recent="${thread}"]`).click();
+    const question = page.locator('[data-decision-target]');
+    await expect(question).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    await field.fill('Unfinished reply');
+    await page.route('**/evidence/**', async route => { await held; await route.continue(); });
+    await page.locator('[data-decision] .grounds').click();
+    await expect(question.getByText('Loading evidence…')).toBeInViewport();
+    const line = question.getByText('Is the quick start ready?', { exact: true });
+    await expect(line).toBeInViewport();
+    const top = (await line.boundingBox())!.y;
+    release();
+    await expect(question.locator('iframe.evidence-frame')).toBeVisible();
+    await expect.poll(async () => (await line.boundingBox())!.y).toBeCloseTo(top, 0);
+    await expect(field).toHaveValue('Unfinished reply');
+  } finally { release(); await f.close(); }
+});
