@@ -19,6 +19,10 @@ fn said(child: Child) -> String {
 }
 
 fn hook(w: &Workspace, name: &str, more: Value) -> Child {
+    hook_in(w, name, more, &w.directory.path().join("run"))
+}
+
+fn hook_in(w: &Workspace, name: &str, more: Value, runtime: &std::path::Path) -> Child {
     let mut event = json!({"hook_event_name":name,"session_id":OWN});
     let more = more.as_object().unwrap().clone();
     event.as_object_mut().unwrap().extend(more);
@@ -31,7 +35,7 @@ fn hook(w: &Workspace, name: &str, more: Value) -> Child {
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &installed).unwrap();
     }
     ac.env("PATH", &bin);
-    ac.env("XDG_RUNTIME_DIR", w.directory.path().join("run"));
+    ac.env("XDG_RUNTIME_DIR", runtime);
     feed(ac.env("HOME", w.directory.path()), &event.to_string())
 }
 
@@ -40,8 +44,17 @@ fn quiet(w: &Workspace, name: &str, more: Value, why: &str) {
 }
 
 fn warned(w: &Workspace, name: &str, more: Value, text: &str) {
-    let output: Value = serde_json::from_str(&said(hook(w, name, more))).unwrap();
-    assert!(output["systemMessage"].as_str().unwrap().contains(text));
+    check_warning(hook(w, name, more), text);
+}
+
+fn check_warning(child: Child, text: &str) {
+    let output: Value = serde_json::from_str(&said(child)).unwrap();
+    assert!(
+        output["systemMessage"]
+            .as_str()
+            .is_some_and(|message| message.contains(text)),
+        "expected warning about {text}, got {output}"
+    );
 }
 
 fn handed(w: &Workspace) -> String {
@@ -273,22 +286,16 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     warned(&w, "PreToolUse", json!({"tool_name":"Read"}), "ac on PATH");
     std::fs::remove_file(&path_ac).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &path_ac).unwrap();
-    let routes = w
-        .directory
-        .path()
-        .join("run/agent-company/replies")
-        .join(&thread);
-    let route = std::fs::read_dir(&routes)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let route_saved = std::fs::read(&route).unwrap();
-    std::fs::remove_file(&route).unwrap();
-    warned(&w, "PreToolUse", json!({"tool_name":"Read"}), "reply route");
-    warned(&w, "Stop", json!({}), "reply route");
-    std::fs::write(route, route_saved).unwrap();
+    let unrouted = w.directory.path().join("without-routes");
+    let pending = unrouted.join("agent-company/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::copy(&marker, pending.join(OWN)).unwrap();
+    for (event, input) in [
+        ("PreToolUse", json!({"tool_name":"Read"})),
+        ("Stop", json!({})),
+    ] {
+        check_warning(hook_in(&w, event, input, &unrouted), "reply route");
+    }
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",

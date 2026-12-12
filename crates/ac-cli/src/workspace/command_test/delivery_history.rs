@@ -227,6 +227,10 @@ fn a_real_size_show_stays_fast() {
     drop(db);
     let started = std::time::Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env(
+            "AC_REPOSITORIES",
+            w.directory.path().join("repositories.json"),
+        )
         .args(["workspace", "admin-show"])
         .arg(&w.store)
         .output()

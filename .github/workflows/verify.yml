@@ -173,7 +173,12 @@ jobs:
       - name: Lean proofs for Rust tests
         run: make formal
       - name: Hooks and cargo build
-        run: make hook-test context-hook-build
+        # Disposable hosted runners have no operator workspace or live agent panes.
+        run: |
+          sh .githooks/test-pre-commit
+          make context-hook-build
+          rustfmt --edition 2024 --check tools/isolated.rs
+          rustc --edition=2024 --test -Dwarnings tools/isolated.rs -o target/isolation-tests
       - name: Rust format and Clippy
         run: |
           cargo fmt --all -- --check
@@ -252,7 +257,9 @@ jobs:
         if: steps.playwright.outputs.cache-hit == 'true'
         run: make web-browser-deps
       - name: Web verification
-        run: make web-verify
+        run: |
+          make web-checks
+          cd web && node_modules/.bin/playwright test
       - name: Save the Playwright browsers (main only, on a miss)
         if: github.event_name == 'push' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
