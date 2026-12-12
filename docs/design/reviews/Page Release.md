@@ -33,4 +33,9 @@ The phone and desktop cases wait for a notice on a real timer, withdraw the mism
 Only a document request counts as a reload because replacing a history entry can emit a frame navigation too.
 These cases substitute the manifest during the mismatch and return the original build after navigation.
 The [source test](../../../crates/ac-cli/src/workspace/command_test/work_sources_test.rs) checks per-message attribution through the preserved work source and rejects malformed metadata.
+A separate case returns 503, stalls the next check until an edit begins in Settings, then keeps serving old HTML with the new manifest.
+Before the tab remembered the attempted revision pair, blur discarded the form and navigation repeated.
+After the repair, blur retains the form, closing it allows one reload and further checks keep the notice until the manifest agrees.
+Another case saves an edited written message and holds the conversation status response through a mismatch.
+The same busy state protects a pending terminal opening and notification change, which this case does not exercise.
 The tests do not establish the cause of an earlier phone layout or simulate a native home-screen process.

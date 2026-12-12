@@ -306,3 +306,104 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
     } finally { await f.close(); }
   });
 });
+
+test('a failed version check retries, and a new edit during a slow check protects the Settings form', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const f = await started(page);
+  try {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const reason = page.getByPlaceholder('Why this limit');
+    const notice = page.getByText('New version ready', { exact: true });
+    const wake = () => page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    const manifest = '**/_app/version.json';
+    await page.route(manifest, route => route.fulfill({ status: 503 }), { times: 1 });
+    const failed = page.waitForResponse(response => response.url().endsWith('version.json') && response.status() === 503);
+    await wake();
+    await failed;
+    await expect(notice).toHaveCount(0);
+    let finish!: () => void;
+    const delayed = new Promise<void>(done => finish = done);
+    await page.route(manifest, async route => {
+      await delayed;
+      await route.fulfill({ json: { version: 'b'.repeat(40) } });
+    });
+    const checking = page.waitForRequest(manifest);
+    await wake();
+    await checking;
+    await reason.fill('More room for the next goal');
+    finish();
+    await expect(notice).toBeVisible();
+    await expect(reason).toBeFocused();
+    expect(await notice.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })).toBe(true);
+    let loads = 0;
+    page.on('load', () => loads++);
+    await reason.blur();
+    const response = page.waitForResponse(manifest);
+    await wake();
+    await response;
+    await page.waitForTimeout(150);
+    expect(loads).toBe(0);
+    await expect(reason).toHaveValue('More room for the next goal');
+    const reload = page.waitForEvent('load');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await reload;
+    await expect(notice).toBeVisible();
+    for (let i = 0; i < 2; i++) {
+      const response = page.waitForResponse(manifest);
+      await wake();
+      await response;
+    }
+    await page.waitForTimeout(250);
+    expect(loads).toBe(1);
+    await page.unroute(manifest);
+    await wake();
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator('.stage')).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('an open written edit and a pending conversation change both defer reload', async ({ page }) => {
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const form = pane(page).getByRole('form', { name: 'Message composer' });
+    await form.getByLabel('Message', { exact: true }).fill('First draft');
+    await form.getByRole('button', { name: 'Write', exact: true }).click();
+    await form.getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = form.getByLabel('Edit written message', { exact: true });
+    await edit.fill('Final draft');
+    const manifest = '**/_app/version.json';
+    await page.route(manifest, route => route.fulfill({ json: { version: 'c'.repeat(40) } }));
+    const wake = () => page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await wake();
+    await expect(page.getByText('New version ready')).toBeVisible();
+    await edit.blur();
+    await wake();
+    await page.waitForTimeout(200);
+    await expect(edit).toHaveValue('Final draft');
+    const loaded = page.waitForEvent('load');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await loaded;
+    await page.unroute(manifest);
+    await wake();
+    await expect(form.getByText('Final draft')).toBeVisible();
+    await expect(page.getByText('New version ready')).toHaveCount(0);
+    let release!: () => void;
+    const waiting = new Promise<void>(done => release = done);
+    await page.route('**/api/conversation-fold', async route => { await waiting; await route.continue(); });
+    const done = page.getByRole('button', { name: 'Done', exact: true });
+    await done.click();
+    await expect(done).toHaveAttribute('aria-busy', 'true');
+    await page.route(manifest, route => route.fulfill({ json: { version: 'd'.repeat(40) } }));
+    await wake();
+    await expect(page.getByText('New version ready')).toBeVisible();
+    await expect(done).toHaveAttribute('aria-busy', 'true');
+    const response = page.waitForResponse('**/api/conversation-fold');
+    release();
+    expect((await response).ok()).toBe(true);
+    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
+  } finally { await f.close(); }
+});

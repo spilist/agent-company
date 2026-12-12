@@ -417,7 +417,7 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top">{#if release.ready}<div role="status" class="notice">New version ready</div>{/if}{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
+  <div class="top">{#if release.ready}<div role="status" class="notice update">New version ready</div>{/if}{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -478,6 +478,7 @@
   @media (max-width: 899px) {
     /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
     .top:has(.notice) { padding-top: var(--space-inset-top); }
+    .top:has(.update) + .frame :global(:is(.pane > .owner, .side .toolbar, .side .panel)) { padding-top: var(--g1); }
     .stage { padding-top: var(--g3); }
     .top:not(:has(.notice)) + .frame .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
   }
@@ -491,6 +492,7 @@
   .welcome { overflow: auto; max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings code, .company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
   .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
+  .notice.update { color: var(--fg); background: var(--surface-hi); justify-content: center; }
   .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }
   .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
   .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }

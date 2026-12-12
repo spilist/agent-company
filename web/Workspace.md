@@ -26,8 +26,10 @@ A tab opened before these checks shipped needs one manual reload.
 
 An idle page reloads at its current address, restoring the board and conversation reading positions.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit or redo form first.
+Finish or cancel an open message edit or redo form first, and save or close any Settings form you are editing.
 The page waits for uploads and writes and checks the version again before reloading.
+If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
+Refresh manually after the server finishes switching builds.
 For a screenshot, attach it while viewing the page you want to report.
 The recorded client release identifies the page that attached the file, even if you send the draft on a later release.
 An imported image by itself cannot establish the release at capture.

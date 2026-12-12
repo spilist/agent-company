@@ -112,7 +112,7 @@ One identity keeps at most 200 drafts, each within a message's size; [Compose.le
 Images are authenticated, content-addressed stored bytes linked to the preserved message and can be downloaded through `workspace image` for agent inspection.
 On `comment`, `discuss` and `answer`, optional `image_releases` has one full Git revision or null for each image in order.
 A supplied revision is stored as `client_release` on that image in the message source, visible in `show` under `comments[].images[]`.
-It is client-reported [attachment context](../../../web/Workspace.md#page-updates), independent of server installation and the digest of the stored bytes.
+It is client-reported [attachment context](../../../../web/Workspace.md#page-updates), independent of server installation and the digest of the stored bytes.
 A missing revision stays unknown, including on legacy messages.
 `frame` records agent-authored title, summary, next condition and attention ownership against the exact thread basis.
 `interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
