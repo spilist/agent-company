@@ -1,12 +1,12 @@
-.githooks/pre-commit	1	bootstrap Rust guard before first commit
-.githooks/test-pre-commit	1	bootstrap Rust guard before first commit
-.github/actions/verify-setup/action.yml	1	build and CI decision pending
-.github/scripts/ci-scope-test.sh	1	build and CI decision pending
-.github/scripts/ci-scope.sh	1	build and CI decision pending
-.github/scripts/prune-caches.sh	1	build and CI decision pending
-.github/workflows/prune.yml	1	build and CI decision pending
-.github/workflows/verify.yml	32	build and CI decision pending
-Makefile	1	build and CI decision pending
+.githooks/pre-commit	1	ws-work-rust-build-20261212 bootstrap Git guard
+.githooks/test-pre-commit	1	ws-work-rust-build-20261212 bootstrap Git guard
+.github/actions/verify-setup/action.yml	1	ws-work-rust-build-20261212
+.github/scripts/ci-scope-test.sh	1	ws-work-rust-build-20261212
+.github/scripts/ci-scope.sh	1	ws-work-rust-build-20261212
+.github/scripts/prune-caches.sh	1	ws-work-rust-build-20261212
+.github/workflows/prune.yml	1	ws-work-rust-build-20261212
+.github/workflows/verify.yml	32	ws-work-rust-build-20261212
+Makefile	1	ws-work-rust-build-20261212
 crates/ac-cli/src/conversations/containers.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/occurrence_lookup.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/schema.sql	1	generate storage operations from formal schema
@@ -72,7 +72,7 @@ extensions/muse/test_observe.py	1	seat-agents observers and quota
 extensions/opencode/extension.json	1	seat-agents observers and quota
 extensions/opencode/observe.py	1	seat-agents observers and quota
 extensions/opencode/test_observe.py	1	seat-agents observers and quota
-tools.mk	1	build and CI decision pending
+tools.mk	1	ws-work-rust-build-20261212
 tools/isolated.rs	1	replace launcher descriptor redirection and fixtures
 tools/isolated/tests.rs	3	replace launcher descriptor redirection and fixtures
 vendor/overlord/.githooks/pre-commit	1	seat-agents upstream review

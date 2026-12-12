@@ -27,5 +27,6 @@ The commander wrote on 2026-12-12 in the architecture discussion (comment `34892
 
 Write executable code in Rust, including Rust generated from formal sources.
 Only shell needed to install ac and code required by Svelte are exceptions.
+Make recipes and CI shell steps count as shell under this rule (commander confirmation `44fbe52f-3383-4107-aa7f-0a1c2290cbb8`).
 This applies to operating tools, including one-off scripts.
 The [verification check](Development.md#implementation-language) tracks remaining violations until their removal.

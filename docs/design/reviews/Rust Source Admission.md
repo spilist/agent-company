@@ -22,7 +22,7 @@ Removing the plants returned exit 0 and 160 paths.
 The same directory test covers layouts and pages.
 The import scan is lexical and computed imports still need review.
 The inventory compares counts only after classification, so the Lean count predicate cannot detect a missed source.
-An existing Make recipe remains a whole-path measurement pending the build decision.
+Make recipes are measured by file until the Rust build command replaces them.
 Outside the repository, the operating scripts belong to the separate landing migration.
 
 ## Rule placement and review
