@@ -45,7 +45,7 @@ pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     })
 }
 
-pub(crate) fn agents_readable() -> super::Result<()> {
+fn agents_readable() -> super::Result<()> {
     let path = super::seat::agents_path()?;
     super::rotation::configured(&path).map(|_| ())
 }
@@ -58,6 +58,13 @@ const SEAT_KEYS: [&str; 4] = [
 ];
 
 pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+    init_problems_with(file, agents_readable)
+}
+
+pub(super) fn init_problems_with(
+    file: &std::collections::BTreeMap<String, String>,
+    agents_readable: impl FnOnce() -> super::Result<()>,
+) -> Vec<String> {
     if !SEAT_KEYS.iter().any(|key| file.contains_key(*key)) {
         return Vec::new();
     }
