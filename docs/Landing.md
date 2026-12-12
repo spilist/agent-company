@@ -22,6 +22,12 @@ STORE="$AC_STORE"
 ENDPOINT="http://$AC_BIND/agent-company"
 KEY="$STORE/credentials/$ME.key"
 AC="$STORE/runtime/current/ac"
+```
+
+If recovering while the controller is down, stop here and continue at **Recover the first switch** with the saved recovery directory.
+For normal operation, check the live board and any holds.
+
+```sh
 "$AC" workspace look "$ENDPOINT" "$KEY"
 for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$hold"; fi; done
 ```
@@ -292,7 +298,8 @@ After recording the confirmed installation and resolving any stop, run `rm .git/
 ### Recover the first switch
 
 Keep the landing hold, any red marker and the upgrade markers until their normal resolution.
-Set `recovery` to the saved path if resuming in another shell.
+In a fresh shell, set `ME` and `recovery` to the registered main session and saved directory, then run only the first block of **Start or resume** through the `AC` assignment.
+Skip the live board probe until the service has restarted.
 If preparation failed before unit shutdown and the old service still answers, confirm it with the following checks and retry **Install the held merge** after fixing the reported cause.
 
 ```sh

@@ -46,6 +46,7 @@ Run `cargo xtask isolation-test` to check these prerequisites and the refusal of
 A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.
 
 `cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
+Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace.
 Use `cargo xtask rust-test --test workspace-command upgrade_test` after `cargo xtask formal` for a focused run or `cargo xtask isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `cargo xtask test ...`, `cargo xtask hook-test` and `cargo xtask web-verify` use the same launcher for those tests.
 The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and use the current [preparation code](../tools/prepare.rs) compiled into the runner.

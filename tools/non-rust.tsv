@@ -52,8 +52,6 @@ crates/ac-cli/src/workspace/wiki/schema.sql	1	generate storage operations from f
 crates/ac-cli/src/workspace/wiki_dismiss.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/wip.sql	1	generate storage operations from formal schema
 docs/design/Workspace Concept.html	1	retire executable prototype or use Svelte
-tools/isolated.rs	1	replace launcher descriptor redirection and fixtures
-tools/isolated/tests.rs	3	replace launcher descriptor redirection and fixtures
 vendor/overlord/.githooks/pre-commit	1	local Overlord migration
 vendor/overlord/.githooks/pre-push	1	local Overlord migration
 vendor/overlord/.github/workflows/ci.yml	11	local Overlord migration

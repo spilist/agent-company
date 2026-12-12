@@ -88,3 +88,22 @@ Pre-push shares the history implementation and keeps its existing scope.
 Instrumented history and worktree scans took 0.88 and 0.34 seconds.
 Two warm runs of `cargo xtask docs-verify` with one build took 2.43 and 2.53 seconds.
 A missing base revision, an extra executable copy of the installer under another name and a workflow shell command each failed the source check.
+
+## First switch and isolation review
+
+Two independent reviewers of `c4c0a154` found a remaining shell in the local test path and a recovery step that depended on a live controller.
+The negative script probe covered a new file but missed the existing inventory entry for the [launcher](../../../tools/isolated.rs).
+Lines 129–132 used a shell to reserve the trace pipe and redirect test output.
+The tracer now writes to its own standard output pipe.
+Inside the namespace the [Rust helper](../../../tools/test-output.rs) redirects test output to standard error and replaces itself with the requested program.
+The [isolation tests](../../../tools/isolated/tests.rs) also use Rust for their probes.
+The five tests passed including stream separation, refusal of ignored child errors and termination of leftover descendants.
+Both launcher inventory entries were removed.
+
+An initial rehearsal supplied the settings variables in advance.
+In a fresh shell the first live board call stopped the sequence with `Workspace service unavailable`.
+[Recovery](../../Landing.md#recover-the-first-switch) now loads the variables independently.
+The rehearsed commands restored the previous release, settings and PATH binary after a simulated readiness failure and retained a newer journal write and pending marker.
+A compiler failure left the previous files in place.
+These checks used disposable files, simulated service control and a stand-in for the restored board.
+Live installation and confirmation remain with the operator.

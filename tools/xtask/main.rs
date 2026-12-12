@@ -135,6 +135,9 @@ fn helper(name: &str) -> Result {
     if launcher && !cfg!(target_os = "linux") {
         return Err("Tests need Linux, Bubblewrap and strace".into());
     }
+    if name == "isolated" {
+        helper("test-output")?;
+    }
     let tests = name == "isolation-tests";
     let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
     let dest = format!("target/{name}");
@@ -170,6 +173,7 @@ fn isolation(hosted: bool) -> Result {
         "2024",
         "--check",
         "tools/isolated.rs",
+        "tools/test-output.rs",
         "tools/landing-fixture.rs",
     ]))?;
     if !hosted {
