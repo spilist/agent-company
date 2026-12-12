@@ -48,13 +48,25 @@ pub fn verbatim(text: &str) -> String {
 }
 
 pub fn markdown(body: &str) -> String {
+    sanitized_markdown(body, false)
+}
+
+fn sanitized_markdown(body: &str, published: bool) -> String {
     let parser = pulldown_cmark::Parser::new_ext(
         body,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
     );
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, parser);
-    ammonia::Builder::default()
+    let mut sanitizer = ammonia::Builder::default();
+    if published {
+        sanitizer
+            .add_tag_attributes("code", &["class"])
+            .attribute_filter(|_, attr, value| {
+                (attr != "class" || value == "language-mermaid").then(|| value.into())
+            });
+    }
+    sanitizer
         .rm_tags(&["img"])
         .url_relative(ammonia::UrlRelative::Deny)
         .url_schemes(HashSet::from(["http", "https"]))
@@ -101,9 +113,9 @@ pub fn markdown_grounds(body: &str) -> String {
         .to_string()
 }
 
-fn render(content: &str) -> Result<String> {
+fn render(content: &str, published: bool) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
-    Ok(markdown(body))
+    Ok(sanitized_markdown(body, published))
 }
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
@@ -126,7 +138,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let raised = raised_for(db, &proposal, threads)?;
             proposals.push(ProposalView {
                 current,
-                html: render(&proposal.content)?,
+                html: render(&proposal.content, false)?,
                 review_ready,
                 status: generated::proposal_label(standing, current, review_ready),
                 critique_status: generated::critique_label(
@@ -159,7 +171,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let (file, html) = match files::observe(root, &publication.path, &publication.digest) {
                 Ok(found) => (
                     Some(found.state),
-                    found.content.map(|s| render(&s)).transpose()?,
+                    found.content.map(|s| render(&s, true)).transpose()?,
                 ),
                 Err(e) => {
                     problem = Some(e.to_string());
