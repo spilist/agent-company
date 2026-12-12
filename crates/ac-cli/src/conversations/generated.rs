@@ -1,4 +1,10 @@
 // Generated from conversations/spec/Contract.lean and Containers.lean.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn launch_hook(pending: bool, matched: bool, verified: bool, fresh: bool, compatible: bool) -> bool {
+    ((!pending || matched) && verified) && (fresh || compatible)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Disposition {
     Insert,
@@ -302,6 +308,7 @@ impl crate::test_lean::Case for Past {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "launch_hook" => launch_hook(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "classify" => classify(Case::read(&args[0]), Case::read(&args[1])).show(),
         "classify_head" => classify_head(Case::read(&args[0]), Case::read(&args[1])).show(),
         "range_check_holds" => range_check_holds(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

@@ -158,14 +158,27 @@ Keep the exact reviewed subject, independent context, delivered verdict, unread 
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
-## Scripts
+## Implementation language
 
-The repository keeps four shell scripts and Rust replaces none of them, because each is a launcher or a test of a launcher that must run before or without a built `ac`.
-`.githooks/pre-commit` stays shell because git runs it on a fresh clone before any binary exists and its only logic is mapping one `git diff` status to an exit code.
-`.githooks/test-pre-commit` stays shell because it drives `git` and `make` in a scratch repository, and a Rust version would be longer.
-`.codex/context-hook.sh` stays shell because it verifies the `ac` generation it launches, so the verifier cannot live inside that binary.
-`.codex/build-context-hook.sh` stays shell because its manifests are read back by the launcher's `sha256sum -c`, and porting its locking, hashing, symlink swap and pruning to Rust costs more lines than the 52 it removes.
-Makefile recipes with the most logic are `broken-models`, `test`, `doctor` and `hooks`; moving `broken-models` or `test` would need Java and Lean process handling in Rust for more lines than the shell loops, so they stay.
+Run `ac docs sources` at the checkout root to check the [language decision](Decisions.md#implementation-language).
+Both `make verify` and the full-history CI documentation job run it through `make docs-verify`.
+The [inventory](../tools/non-rust.tsv) records each legacy path, its count and its replacement work.
+Remove the row when retiring the last violation.
+The [Lean rule](../crates/ac-cli/src/docs/spec/Contract.lean) requires an exact measurement and refuses increases against Git history.
+The [scanner](../crates/ac-cli/src/docs/sources.rs) compares the worktree to the checked-out revision and the pull request base or push predecessor.
+Locally it uses the merge base with `origin/main`, using the first parent on main.
+Missing history fails the check.
+For the first change only, the scanner measures the pre-migration tree at `0fa2b741` when the base predates the inventory.
+
+The scanner reads tracked and nonignored untracked files, including executable modes, shebangs and unknown file types.
+It counts whole scripts, Make files and SQL files by path, and recognizes individual workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
+Formal specifications and their checked outputs feed the existing generation checks.
+Svelte components, their referenced TypeScript, route and build entry points are separate from standalone Node tools and browser tests.
+No standalone ac installation script currently needs an exemption.
+Review changes within listed files, dynamic commands and imports for intent.
+Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
+The upstream Overlord entries need upstream changes coordinated by the seat-agents task.
+The repo-landing task owns the landing path and private scripts.
 
 ## Working
 
@@ -211,8 +224,9 @@ The [qualification record](<design/Development Tool Qualification.md>) owns deli
 
 Codex and Claude Code sessions in this checkout share one context hook, configured in `.codex/hooks.json` and `.claude/settings.json`.
 It retains submitted prompt text in the local user state directory, reads recent inputs from the session's own provider source after compaction or resume, and gives a new session the latest other session captured in this checkout from either CLI.
-The entry commands resolve this checkout through Git or the Claude project directory and are not a hook installation for separate session directories or nested repositories.
-The entry files pass the agent's registry name to `ac conversations context-hook AGENT`, and the adapter crate turns the CLI's event into the one shape the hook reads.
+The installed `ac conversations launch AGENT` finds the nearest Git checkout or the Claude project directory.
+The `pending` entry exits before verification unless the event names a session with a marker.
+The [Rust launcher](../crates/ac-cli/src/conversations/launcher.rs) passes the agent's registry name to `ac conversations context-hook AGENT`, and the adapter crate turns the CLI's event into the one shape the hook reads.
 Since that revision the hook shows a row exactly when an import would archive it, which changed four things in its recovery text.
 A Claude Code prompt that a person queued while a turn ran is shown as a source input and no longer counted as unmatched.
 A Claude Code API error row is no longer shown as the last assistant message.
@@ -225,10 +239,14 @@ A build keeps the three newest generations, turns each older one into a link to 
 The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
-A build keeps the three newest generations and turns each older one into a link to the selected one, so a path cited in recovery text still runs; links older than seven days are removed.
 Before building, it drops the crate's accumulated build output once `target` passes six gibibytes.
+On the first switch from the shell hooks, main should stage `make install` from the candidate checkout and check `ac conversations --help` in both CLI environments before updating the active checkout.
+Keep the previous checkout and binary available for rollback.
+Finish or pause sessions that cached the old commands before removing the old paths, run `make context-hook-build` in each updated checkout and reload both CLIs.
 The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
 A session of either CLI that was already running may need to be restarted or resumed to load a changed hook configuration.
+Confirm a test submission is present in `ac conversations inputs SESSION` for each CLI.
+For rollback restore the earlier checkout, its installed binary and generation together, then repeat trust and reload.
 The hook store only covers submissions captured after activation, not all historical input.
 The compact hook reads at most the last 8 MiB of the observed rollout and compares at most 12 retained inputs; the source may refer to an ancestor after a prompt edit.
 It reports gaps and does not inject unmatched stored text as current instructions.
