@@ -137,7 +137,7 @@
   .report-card .preview { font-size: var(--fs-ui); margin: var(--g2) 0; }.report-card .preview a { text-decoration: underline; }.report-card .preview.failed { color: var(--need); font-weight: 600; }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .report-card :global(.composer) { margin-top: var(--g3); }
-  .pane { position: fixed; top: max(var(--workspace-top, 0px), var(--visible-top, 0px)); right: 0; bottom: var(--keyboard, 0px); width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
+  .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   .failure { margin: 0 var(--g5); color: var(--need); }
   .done { font-size: var(--fs-ui); padding: var(--g0) var(--g3); }
@@ -149,7 +149,10 @@
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
   .pane-body { height: 100%; padding: var(--g3) var(--g5); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.stale { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.stale .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
   details { font-size: var(--fs-ui); margin: var(--g4) 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: var(--g3); background: var(--row); font-size: var(--fs-ui); margin-top: var(--g4); }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: var(--g2) 0; color: var(--fg-muted); }
-  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g5); }header { padding: var(--g3) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
+  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g5); }header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
+  @media (max-width: 899px) {
+    .pane { width: 100%; }
+  }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>

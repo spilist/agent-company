@@ -35,9 +35,9 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await pane(page).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note');
       await kept(page).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(page)).toContainText('Beta note');
-      await expect(send(page), 'the button says how much it sends and where from').toHaveAttribute('title', /Send 2.*1 on other post-its/);
+      await expect(send(page), 'the button says how much it sends and where from').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
       await message(page).fill('typed');
-      await expect(send(page)).toHaveAttribute('title', /Send 3.*1 on other post-its/);
+      await expect(send(page)).toHaveAccessibleDescription(/Send 3.*1 on other post-its/);
       await message(page).fill('');
       await shot(page, info, `${name}-written-and-buttons`);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();

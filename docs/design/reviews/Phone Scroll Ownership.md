@@ -1,0 +1,46 @@
+In workspace comment b28b3ddf the commander reported a lingering hint after tapping a phone button and only the outer page moving when scrolling with the input focused.
+The [phone layout](../../../web/Workspace.md#phone-layout) defines which element owns each gesture.
+
+## Observations
+
+At page-integration-1 revision 46eaab73 the probe ran in a worker checkout with a temporary HOME and stores, and PATH restricted to the Node and system binary directories.
+It opened a long board and conversation at 390×844, tapped Message and added three lines and an image above the on-page keyboard.
+The task thread holds the paired captures.
+
+| Stimulus | Chromium and WebKit before | After |
+| --- | --- | --- |
+| Scroll the window by 350 px and the reader by −180 px | Both moved by the requested distances with Message focused | Window stayed at zero, reader moved by −180 px |
+| Tap Send twice with separate drafts | No lingering hint observed | No lingering hint observed |
+| Dispatch a touch pointer down for 550 ms and release | A 26 px Send hint remained visible in both engines | No visible hint |
+
+The two independent scroll positions and the touch hold path were reproduced.
+The precise tap sequence and exclusive routing of a native iPhone swipe remain unproven.
+The screenshot shows the result on the installed phone build, which predates the more compact header and keyboard padding on the starting branch.
+
+## Why the checks missed it
+
+At 46eaab73, `web/src/routes/+page.svelte:479–488` confined the board to a scrollable stage only at desktop widths.
+The phone document grew to 3182 px in Chromium and 3160 px in WebKit.
+The viewport adaptation at lines 354–383 intentionally left that document scrollable during focus.
+The sticky rail and fixed menu in `Sidebar.svelte:158–161`, the fixed conversation in `ThreadPane.svelte:140` and the file viewer in `RepositoryFiles.svelte:60,78` used different combinations of notice height, top offset, keyboard inset and page height.
+The board composer sampled a CSS variable every 250 ms in `Composer.svelte:18–22,284,351`.
+None of these calculations gave the covered board a reason to stop scrolling.
+The old `phone-layout.spec.ts:83–147` even required window movement and sampled its position after focus without trying to scroll a focused conversation.
+
+At `Composer.svelte:10–15,322–323,344,349` the mouse rule was guarded, but the touch timer and focus selector independently revealed the same hint.
+The timer ended on release while the visible class survived.
+The actions also had native titles.
+The global button and primary rules in `routes/+layout.svelte:11,26` and local hover styling in Decisions, Plots, Promises, Whiteboard and Composer admitted touch hover.
+The desktop-only settings contents and standalone structure diagram are separate surfaces.
+The earlier `reading.spec.ts:84` sampled the hint while typing a subsequent draft and missed the held state.
+
+## Prevention
+
+The [layout tests](../../../web/tests/phone-layout.spec.ts) measure stage position, standalone idle geometry and system keyboard occlusion with a shifted viewport.
+The [gesture tests](../../../web/tests/phone-structure.spec.ts) require room for a swipe with terminal context, safe insets, an attachment and the keyboard visible.
+They check hit targets, retained focus, message movement across the focus timers, both scroll boundaries and the board position after close.
+Chromium dispatches touches through the browser protocol.
+Mobile WebKit uses scripted reader movement because Playwright exposes neither a swipe nor a wheel there.
+Both engines check taps, a held action, disabled Send, active hover rules and a desktop mouse control.
+Independent design review called for the crowded reader and preservation of hold cancellation.
+The final review covers these interactions and the shared viewport change.

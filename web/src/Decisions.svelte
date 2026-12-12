@@ -59,7 +59,8 @@
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
-  .grounds:hover, .grounds:focus-visible { background: var(--fg); color: var(--bg); }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
+  .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .mending-card { border-left-color: var(--line-strong); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   .facts a, .facts b { overflow-wrap: anywhere; }

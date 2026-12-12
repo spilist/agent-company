@@ -147,7 +147,7 @@
   .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: 0; }
   .home { margin-top: auto; }
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
-  .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .tokens[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
   .toolbar button[aria-pressed='true'] .tab-label { color: var(--fg); font-weight: 700; }
@@ -155,10 +155,9 @@
   .toolbar button[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--fg); }
   .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .tab-label { font-size: 8px; }
     .toolbar .narrow { display: flex; }
-    .side.menu { position: fixed; left: 0; right: 0; z-index: 25; }
+    .side.menu { position: absolute; inset: 0; z-index: 25; }
   }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
   @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }

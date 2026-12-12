@@ -79,8 +79,8 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
   } finally { await context.close(); await f.close(); }
 });
 
-/** Installed PWA (stand-alone): the document scrolls by finger and keeps its place when a writing field is focused. */
-test('installed PWA lets the document scroll and keeps its place on focus', async ({ browser, browserName }) => {
+/** Installed PWA (stand-alone): the board scrolls by finger and keeps its place when a writing field is focused. */
+test('installed PWA lets the board scroll and keeps its place on focus', async ({ browser, browserName }) => {
   test.setTimeout(120000);
   for (const [w, h] of [[390, 844], [844, 390]] as const) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, colorScheme: 'light' });
@@ -94,17 +94,18 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
     const f = new Fixture();
     await f.start();
     for (const body of ['Alpha plan', 'Beta plan', 'Gamma plan', 'Delta plan', 'Epsilon plan', 'Zeta plan', 'Eta plan', 'Theta plan']) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-    await f.connect(page); 
-    const y = () => page.evaluate(() => Math.round(window.scrollY));
+    await f.connect(page);
+    const stage = page.locator('.stage');
+    const y = () => stage.evaluate(el => Math.round(el.scrollTop));
     try {
-      const room = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+      const room = await stage.evaluate(el => el.scrollHeight - el.clientHeight);
       expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
-      await page.evaluate(() => window.scrollTo(0, 400));
+      await stage.evaluate(el => el.scrollTo(0, 400));
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(500);
       const afterScript = await y();
       expect(afterScript, 'scripted scroll sticks in the installed PWA').toBeGreaterThanOrEqual(300);
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await stage.evaluate(el => el.scrollTo(0, 0));
       await page.waitForTimeout(300);
       await test.step('finger swipe via Chrome DevTools Protocol', async step => {
         step.skip(browserName !== 'chromium', 'CDP requires Chromium');
@@ -118,14 +119,14 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
         await page.waitForTimeout(900);
         const afterSwipe = await y();
         expect(afterSwipe, 'a finger swipe scrolls in the installed PWA').toBeGreaterThan(100);
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await stage.evaluate(el => el.scrollTo(0, 0));
       });
-      await f.zoom(page); await open(page, 'Alpha plan');
-      await page.evaluate(() => window.scrollTo(0, 400));
-      await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
-      await page.waitForTimeout(400);
+      await f.zoom(page);
+      await stage.evaluate(el => el.scrollTo(0, 400));
+      await stage.getByRole('button', { name: 'Open conversation: Alpha plan', exact: true }).evaluate(el => (el as HTMLElement).click());
       const baseline = await y();
       expect(baseline, 'the board is scrolled before the field is focused').toBeGreaterThan(100);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
       await message(page).focus();
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
       await page.waitForTimeout(700);
@@ -139,13 +140,8 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
         (window.visualViewport as unknown as EventTarget).dispatchEvent(new Event('resize'));
       }, h - occluded);
       await page.waitForTimeout(300);
-      const docked = await page.evaluate(() => {
-        const field = document.querySelector('textarea[aria-label="Message"]');
-        const r = field?.getBoundingClientRect();
-        return { keyboard: getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim(), bottom: r ? Math.round(r.bottom) : null, visible: r ? r.bottom : null };
-      });
-      expect(Number.parseFloat(docked.keyboard), 'the keyboard zone is measured').toBeGreaterThan(0);
-      expect(docked.visible, 'the focused field stays inside the visible viewport').toBeLessThanOrEqual(h - occluded + 8);
+      await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+      expect(await message(page).evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(h - occluded + 1);
       await page.waitForTimeout(600);
       const afterOccluded = await y();
       expect(Math.abs(afterOccluded - baseline), 'the keyboard occlusion keeps the board place too').toBeLessThanOrEqual(10);
@@ -165,8 +161,7 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
   const page = await context.newPage();
   const f = await started(page);
   try {
-    const rest = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
-    expect(rest, 'a 59px status-bar inset at rest is not a keyboard').toBe('0px');
+    await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
     const bar = await page.evaluate(() => {
       const toolbar = document.querySelector('.side .toolbar');
       const r = toolbar ? toolbar.getBoundingClientRect() : null;
@@ -181,8 +176,15 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
     });
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
-    const occluded = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
-    expect(Number.parseFloat(occluded)).toBe(300);
+    await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+    await page.evaluate(() => {
+      Object.assign(window.visualViewport!, { offsetTop: 51 });
+      window.visualViewport!.dispatchEvent(new Event('scroll'));
+    });
+    const menu = await page.locator('.side.menu').boundingBox();
+    expect(menu?.y).toBe(51);
+    expect(menu?.height).toBe(544);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });
 

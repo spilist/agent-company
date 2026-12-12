@@ -104,6 +104,35 @@ An inline question accepts a choice or written response only against its current
 Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
+## Phone layout
+
+The [workspace shell](src/routes/+page.svelte) stays in document flow and the document stays still.
+The notice takes its own row above the frame.
+The frame fills the remaining height and anchors the rail, board keyboard, menu, file viewer and conversation.
+
+| While using | What scrolls | What stays in place |
+| --- | --- | --- |
+| Boards | The stage | The rail and a docked board composer |
+| Conversation | The [reader](src/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/Composer.svelte) and on-page keyboard |
+| Menu or files | The open list or file contents | The frame and the covered board |
+
+Below 900 px a conversation covers the board and the stage becomes inert.
+Closing it returns to the same board position.
+Long drafts, written messages and attachment lists have their own bounded space inside the composer.
+A swipe in the reader stops at its ends.
+
+[Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
+Standalone mode uses the full CSS height at rest, including when the on-page keyboard is open.
+That keyboard takes space inside the composer and its field uses `inputmode="none"`.
+For a system keyboard, a focused system input and a height loss greater than both 120 px and one fifth of the full height select the visible rectangle even in standalone mode.
+When the browser resizes the whole page the frame already fits the shorter page.
+At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
+
+Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
+Touch releases after a hold cancel the action without showing a hint.
+Write and Send expose their shortcuts through accessible descriptions.
+The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
+
 ## Reply from a delegated CLI
 
 Main can review possible answers from commander comments with `ac workspace look ENDPOINT KEY` and read their text in `.main_brief.possible_answers` in `show` or `inbox`.
