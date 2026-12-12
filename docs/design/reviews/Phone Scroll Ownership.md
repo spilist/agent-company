@@ -37,7 +37,7 @@ The earlier `reading.spec.ts:84` sampled the hint while typing a subsequent draf
 ## Prevention
 
 The [layout tests](../../../web/tests/phone-layout.spec.ts) measure stage position, standalone idle geometry and system keyboard occlusion with a shifted viewport.
-The [gesture tests](../../../web/tests/phone-structure.spec.ts) require room for a swipe with terminal context, safe insets, an attachment and the keyboard visible.
+The [gesture tests](../../../web/tests/phone-layout.spec.ts) require room for a swipe with terminal context, safe insets, an attachment and the keyboard visible.
 They check hit targets, retained focus, message movement across the focus timers, both scroll boundaries and the board position after close.
 Chromium dispatches touches through the browser protocol.
 Mobile WebKit uses scripted reader movement because Playwright exposes neither a swipe nor a wheel there.
@@ -99,7 +99,7 @@ The bounded layout lasts for the entire edit, and the same hit checks run again 
 The two dark iPhone images on 1c78cdcd show the underlying page reduced to a column, a short rail with Boards and Links both selected, and a floating New request keyboard with content below it.
 At 0fa2b74 the fixed menu left the phone grid in `routes/+page.svelte` without its first in-flow item, and `Sidebar.svelte:158–161` did not anchor it to both vertical edges.
 The shared frame gives the stage its own explicit grid column and the menu all four edges.
-The [first-screen walk](../../../web/tests/phone-first-screen.spec.ts) checks the full menu at twelve points, the rail foot, an independently scrolled board, unchanged width, and the bottom of the first request with an image and a stale standalone visual viewport.
+The [first-screen walk](../../../web/tests/phone-find.spec.ts) checks the full menu at twelve points, the rail foot, an independently scrolled board, unchanged width, and the bottom of the first request with an image and a stale standalone visual viewport.
 The clipped menu and floating field were visible in the original images but absent from the emulated walk on e606873.
 
 At e606873, Links → Terminals → Terminals reproduced the two selected buttons in both browsers.
@@ -114,4 +114,8 @@ The final walk checks one pressed view per step, recovery of Links in one tap, n
 Run the walk in light and dark mode with a long board, a long menu and a request attachment.
 Compare the full screen above the first text and below the final key.
 The simulated insets and visual viewport exercise the layout contract.
-Before installation, capture the same walk in Mobile Safari using an iOS Simulator or an iPhone.
+The Mac WebKit walk uses an iPhone profile without overriding the visual viewport, display mode or insets.
+It reproduced the doubled selection and extra bottom padding on 0fa2b74, but the rail and keyboard both reached the bottom and the stage kept its width.
+At 65e020e on the 390×664 profile, the selected Links heading was present at 763 px after reopening, below the viewport.
+Explicit phone activation now reveals the heading, and the test checks its viewport intersection.
+The Mac walk cannot establish what the real system keyboard, changing visual viewport, safe areas or installed home-screen mode do on an iPhone.

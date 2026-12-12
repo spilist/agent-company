@@ -3,6 +3,7 @@ import { Fixture } from './workspace-fixture.ts';
 
 /** Two phone heights with touch and one desktop size; each name starts its screenshots. */
 export const sizes = [['p664', 390, 664, true], ['p844', 390, 844, true], ['d1280', 1280, 800, false]] as const;
+export const longBoard = ['Alpha plan', ...Array.from({ length: 8 }, (_, i) => 'More work ' + i)];
 export const pane = (page: Page) => page.getByRole('complementary', { name: 'Selected conversation', exact: true });
 export const open = (page: Page, title: string) => page.getByRole('button', { name: `Open conversation: ${title}`, exact: true }).or(page.getByRole('link', { name: `Open conversation: ${title}`, exact: true })).click();
 /** The written messages of the open conversation. */
