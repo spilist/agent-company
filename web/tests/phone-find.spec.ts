@@ -304,7 +304,7 @@ test.describe('first screen', () => {
   });
 });
 
-for (const [width, moving] of [[390, false], [390, true], [1280, false]] as const) test.describe(`client release at ${width}${moving ? ' while scrolling' : ''}`, () => {
+for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 'near-bottom']] as const) test.describe(`client release at ${width}${trial && ` ${trial}`}`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
 
@@ -331,9 +331,11 @@ for (const [width, moving] of [[390, false], [390, true], [1280, false]] as cons
       await field.fill('Still writing');
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
       await afterLayout(page);
-      await box.evaluate(el => el.scrollTop = 186);
+      // Match the live bottom before the test thumbnail grows from 20 to 56 px.
+      const target = trial === 'near-bottom' ? await box.evaluate(el => el.scrollHeight - el.clientHeight - 36) : 186;
+      await box.evaluate((el, y) => el.scrollTop = y, target);
       const original = await readingPosition(page, box);
-      expect(original.scroll).toBe(186);
+      expect(original.scroll).toBe(target);
       const url = page.url();
       let changed = true;
       let navigations = 0;
@@ -343,7 +345,7 @@ for (const [width, moving] of [[390, false], [390, true], [1280, false]] as cons
         : route.continue());
       await expect(notice).toBeVisible({ timeout: 6000 });
       await expect(field).toBeFocused();
-      await shot(page, info, `release-${width}-editing${moving ? '-moving' : ''}`);
+      await shot(page, info, `release-${width}-editing${trial && `-${trial}`}`);
       changed = false;
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
@@ -351,6 +353,7 @@ for (const [width, moving] of [[390, false], [390, true], [1280, false]] as cons
       expect(await readingPosition(page, box)).toEqual(original);
       changed = true;
       if (phone) {
+        const moving = trial === 'scrolling';
         if (moving) {
           await box.evaluate(el => el.scrollTop = el.scrollHeight);
           await afterLayout(page);

@@ -1,6 +1,6 @@
 const layouts = new WeakMap<Element, () => void>();
 
-/** A release can save before the browser delivers a pending resize. */
+/** A release can save or restore before the browser delivers a pending resize. */
 export function syncConversationLayout(box: Element) {
   layouts.get(box)?.();
 }

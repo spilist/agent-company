@@ -100,7 +100,9 @@ Scrolling up from live as the notice appeared, before the scroll event, still re
 The resize guard ignored the upward scroll just as it had ignored the explicit restore.
 The browser can clamp a scroll to a lower maximum when the pane grows.
 A position above that maximum must reach the reader even during a resize.
-This distinction lets the existing scroll notification carry the restore without a second layout flush.
+At 36 px above the bottom, two more probes restored to 1998 instead of 1962 when the thumbnail grew by exactly 36 px.
+The saved position matched the previous live bottom, so the scroll notification looked like an unchanged value.
+Synchronizing before restore updates that live bottom first.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 | --- | --- | --- | --- |
