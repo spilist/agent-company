@@ -11,4 +11,8 @@ export type Amending = typeof amendings[number];
 export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {
   return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;
 }
+const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', ''] as const;
+export function echo(observed: boolean, committed: boolean, active: boolean) {
+  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
+}
 export const draftLimit = 200;
