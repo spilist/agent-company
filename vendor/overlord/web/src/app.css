@@ -1,3 +1,5 @@
+@import './agent-colors.css';
+
 @font-face {
   font-family: 'Inconsolata Nerd Font Mono';
   src: url('/vendor/inconsolata-3.5.1/Regular.woff2') format('woff2');
@@ -136,10 +138,6 @@ button:focus-visible {
   --host-gap: 18px;
   --fg: oklch(0.75 0.008 250);
   --dim: oklch(0.57 0.01 250);
-  --agent-claude: oklch(0.66 0.06 45);
-  --agent-codex: oklch(0.66 0.06 168);
-  --agent-pi: oklch(0.66 0.06 300);
-  --agent-agy: oklch(0.66 0.06 245);
   color: var(--fg);
   font-family: var(--mono);
   flex: 1;
