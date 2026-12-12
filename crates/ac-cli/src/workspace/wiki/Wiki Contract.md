@@ -78,6 +78,10 @@ The authenticated download checks stored bytes but does not claim that a histori
 
 Markdown uses pulldown-cmark and ammonia for rendering.
 Scripts, active attributes, images, relative destinations and non-HTTP links are removed from the rendered view; exact source remains available as escaped text or a verified Markdown download.
+In a published conclusion, Knowledge preserves the `language-mermaid` class on code and loads the local [diagram renderer](../../../../../web/src/wikiDiagram.ts) only for a marked code block.
+The reader can zoom in and scroll within the diagram or fit it to the column again.
+The renderer reads text, uses strict Mermaid and displays the result as a static image.
+If loading, rendering or decoding fails, the reader sees a short note and the original code.
 General filesystem browsing and relative assets remain separate roadmap work.
 
 The store trusts its OS owner and requires atomic same-filesystem hard links and directory syncing.
