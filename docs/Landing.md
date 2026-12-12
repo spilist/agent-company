@@ -49,6 +49,7 @@ Every ac worker CLI has permission for its own branch, PR and review replies unl
 Keep internal details out of public artifacts.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean new branch named `worker/NAME` and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Use the executable and worker session name from the worker prompt as `AC` and `NAME`.
+If the installed CLI predates `worker review`, run `cargo build --locked` and use `target/debug/ac` for the review check.
 Check that origin has one fetch and push URL for this repository.
 Run from the worker checkout in Bash.
 
@@ -144,8 +145,12 @@ gh pr checks "$PR" --watch
 "$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE"
 ```
 
-Land rechecks the main identity, reported commit and passing local gate, PR identity, exact review evidence, decisions, green latest main push and the PR head's [Verify](../.github/workflows/verify.yml) run.
+Land rechecks the main identity, reported commit and passing local gate, PR identity, exact review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
+The run's PR association must match the current head and base.
+The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
+If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
+Rerunning an old event cannot establish a new base.
 It writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
 Main must serialize changes to the report, decisions and base through the operation.

@@ -114,7 +114,32 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
     Ok(())
 }
 
-fn verify(gh: &GitHub, sha: &str, pr: Option<u64>, red: &Path) -> Result<String> {
+fn tested_pair(job: &Value, number: u64, head: &str, base: &str) -> Result<()> {
+    let prefix = format!("Record tree for PR #{number} base ");
+    let mut stamps = rows(job, "steps")?.iter().filter_map(|step| {
+        let name = step["name"].as_str()?.strip_prefix(&prefix)?;
+        (step["conclusion"] == "success").then_some(name)
+    });
+    if let Some((tested_base, merge)) = stamps.next().and_then(|s| s.split_once(" merge "))
+        && stamps.next().is_none()
+        && oid(merge)
+        && generated::current_test(
+            &Some(head.into()),
+            &Some(base.into()),
+            &job["head_sha"].as_str().map(str::to_owned),
+            &Some(tested_base.into()),
+            &Some(merge.into()),
+        )
+    {
+        return Ok(());
+    }
+    Err(
+        format!("Verify lacks proof of tested base {base} for PR #{number}. Obtain a fresh PR run")
+            .into(),
+    )
+}
+
+fn verify(gh: &GitHub, sha: &str, pr: Option<(u64, &str)>, red: &Path) -> Result<String> {
     let event = if pr.is_some() { "pull_request" } else { "push" };
     let query = if pr.is_some() {
         format!("head_sha={sha}")
@@ -143,25 +168,37 @@ fn verify(gh: &GitHub, sha: &str, pr: Option<u64>, red: &Path) -> Result<String>
         )
         .into());
     }
-    if let Some(number) = pr
-        && !rows(run, "pull_requests")?
-            .iter()
-            .any(|p| p["number"] == number && p["head"]["sha"] == sha && p["base"]["ref"] == "main")
+    if let Some((number, base)) = pr
+        && !rows(run, "pull_requests")?.iter().any(|p| {
+            p["number"] == number
+                && p["head"]["sha"] == sha
+                && p["base"]["ref"] == "main"
+                && p["base"]["sha"] == base
+        })
     {
-        return Err("Verify run does not identify this pull request".into());
+        return Err(format!("Verify run does not identify PR #{number} at PR base {base}").into());
     }
     let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
     let data = get(gh, &format!("actions/runs/{id}/jobs?per_page=100"))?;
     let jobs = rows(&data, "jobs")?;
-    let passed = |name: &str| {
+    let passed = |name: &str| -> Result<&Value> {
         let mut candidates = jobs.iter().filter(|j| j["name"] == name);
         candidates
             .next()
-            .is_some_and(|j| j["conclusion"] == "success" && j["head_sha"] == sha)
-            && candidates.next().is_none()
+            .filter(|j| {
+                j["conclusion"] == "success" && j["head_sha"] == sha && candidates.next().is_none()
+            })
+            .ok_or_else(|| {
+                format!("Verify run {id} lacks a unique successful {name} job for {sha}").into()
+            })
     };
-    if data["total_count"] != jobs.len() || !passed("verify") || (pr.is_some() && !passed("docs")) {
-        return Err(format!("Verify run {id} lacks the required successful jobs for {sha}").into());
+    if data["total_count"] != jobs.len() {
+        return Err(format!("Incomplete jobs for Verify run {id}").into());
+    }
+    let aggregate = passed("verify")?;
+    if let Some((number, base)) = pr {
+        passed("docs")?;
+        tested_pair(aggregate, number, sha, base)?;
     }
     Ok(field(run, "head_sha")?.into())
 }
@@ -266,7 +303,7 @@ fn attempt(
     let pr = pull(gh, number, head)?;
     let base = field(&pr["base"], "sha")?;
     let screen = screen_files(gh, number, &pr)?;
-    let tested = verify(gh, head, Some(number), &red)?;
+    let tested = verify(gh, head, Some((number, base)), &red)?;
     let green = verify(gh, base, None, &red)?;
     let evidence = receipt(gh, number, head, &pr)?;
     let latest = pull(gh, number, head)?;

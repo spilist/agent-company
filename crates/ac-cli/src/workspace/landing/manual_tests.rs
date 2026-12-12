@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const BASE: &str = "2222222222222222222222222222222222222222";
 const MERGED: &str = "3333333333333333333333333333333333333333";
+const TRIAL: &str = "4444444444444444444444444444444444444444";
 
 fn workspace() -> Value {
     let digest = crate::storage::digest(
@@ -76,7 +77,7 @@ case "$5 $6" in
    if test -f sent; then cat merged; else cat pr; fi ;;
  "GET "*/commits/*) cat commit ;;
  "GET "*/files\?*) cat files ;;
- "GET "*/comments\?*) cat comments ;;
+ "GET "*/comments\?*) cat comments; if test -f moved; then cat moved >pr; fi ;;
  "GET "*/verify.yml/runs\?event=pull_request*) cat ci ;;
  "GET "*/verify.yml/runs\?event=push*) cat main ;;
  "GET "*/runs/9/jobs\?*) cat jobs ;;
@@ -119,7 +120,7 @@ esac
         dir,
         "ci",
         json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":HEAD,
-        "status":"completed","conclusion":"success","pull_requests":[{"number":7,"head":{"sha":HEAD},"base":{"ref":"main"}}]}]}),
+        "status":"completed","conclusion":"success","pull_requests":[{"number":7,"head":{"sha":HEAD},"base":{"ref":"main","sha":BASE}}]}]}),
     );
     store(
         dir,
@@ -130,7 +131,8 @@ esac
     store(
         dir,
         "jobs",
-        json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success"},
+        json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success",
+        "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"}]},
         {"name":"docs","head_sha":HEAD,"conclusion":"success"}]}),
     );
     store(
@@ -138,6 +140,62 @@ esac
         "push",
         json!({"total_count":1,"jobs":[{"name":"verify","head_sha":BASE,"conclusion":"success"}]}),
     );
+}
+
+#[test]
+fn unchanged_head_requires_the_base_tested_by_verify() {
+    let mut view = workspace();
+    approve(&mut view);
+    for (file, pointer, value, reason) in [
+        (
+            "ci",
+            "/workflow_runs/0/pull_requests/0/base/sha",
+            json!(MERGED),
+            "PR base",
+        ),
+        (
+            "ci",
+            "/workflow_runs/0/pull_requests/0/base/sha",
+            Value::Null,
+            "PR base",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/0/name",
+            json!(format!("Record tree for PR #7 base {MERGED} merge {TRIAL}")),
+            "tested base",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/0/name",
+            json!("Record the verified tree"),
+            "tested base",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/0/conclusion",
+            json!("skipped"),
+            "tested base",
+        ),
+        ("pr", "/base/sha", json!(MERGED), "base verified=false"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fake(dir);
+        let gh = GitHub {
+            repository: REPO,
+            executable: &dir.join("gh"),
+        };
+        let hold = dir.join("hold");
+        let mut data: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
+        *data.pointer_mut(pointer).unwrap() = value;
+        store(dir, if file == "pr" { "moved" } else { file }, data);
+        let err = attempt(&gh, &hold, "task", 7, false, || Ok(view.clone()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(reason), "{pointer}: {err}");
+        assert!(!hold.exists() && !dir.join("sent").exists());
+    }
 }
 
 #[test]

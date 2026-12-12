@@ -47,3 +47,47 @@ The fixture covers ordinary answers on routine work and after explicit approval.
 A separate pending-question check still holds unresolved related work.
 The same review prompted a check of the actual merge parents before installation.
 The hold survives a mismatch, which an operator must reconcile.
+
+## Verify on an older base
+
+PR 242 reported that “the pre-merge gate can accept Verify from an older base.”
+Given an unchanged head, fresh review and green main at B, a PR run on A must stop before any reservation or merge request.
+The real run 48908924480 matched the PR when inspected.
+The finding concerned another ordering.
+
+The cheapest check for a stable run association failed.
+Run 48903070864 finished at 00:10:15 UTC on December 12, 2026 for head `9355203c`.
+Its API response later linked PR 229 at `f28a2540` and base `7a7895fb`, committed at 00:10:44 UTC.
+Even a matching tree cannot distinguish two base commits with identical contents.
+Both independent design reviewers identified this limit of the proposed tree check.
+
+The fake GitHub test at `4a075e4` ran in the worker slot with temporary HOME and PATH restricted to the fixture's shell, dirname and a cat wrapper.
+The first harness attempt lacked sh and could not confirm the merge.
+With sh present, changing only the run's base to a different full SHA still produced the head-pinned merge request.
+The new `unchanged_head_requires_the_base_tested_by_verify` test on the uncorrected gate also returned a merged result.
+This reproduced the reported defect without a production merge.
+
+| Surface at 4a075e4 | Detection gap | Prevention |
+|---|---|---|
+| `manual_tests.rs:121–122` | Even the success fixture omitted the run's base | Supply the base and vary it independently of the head |
+| `manual.rs:146–151` | The PR association matched only number, head and branch | Match the full tuple in one entry |
+| `manual.rs:269–285` | A green head and green main could describe separate integrations | Require the base observed by the successful Verify job before accepting the tested head |
+
+### Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
+| Read the PR association and the successful job's event identity | Handwritten [GitHub adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) | REST job and step fields are provider observations | Fake GitHub through the merge request boundary |
+
+The [workflow](../../../.github/workflows/verify.yml) names the tree recording step with the event's PR number, base SHA and synthetic merge SHA.
+The job supplies its head SHA.
+The adapter checks these fields on the selected run without relying on the optional status publication.
+The [fixture](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) holds on a stale or missing association base, a current association with a stale or absent event stamp, a skipped step and a later base change.
+Each refusal leaves no reservation or merge request.
+The matching case still recovers a lost merge reply.
+
+The review receipt already binds the base, and the final PR read checks it again against green main.
+Post-merge parent checks protect installation separately.
+The disabled automatic provider has its own [qualification limits](../../../crates/ac-cli/src/workspace/landing/Provider.md), which main must revisit before enabling it.
+This manual check assumes a trusted workflow and a single merger.
