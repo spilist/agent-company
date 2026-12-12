@@ -39,13 +39,27 @@ Main commit efaaf3f (merges #149, #150, #156 in a row) was green while `crates/a
 
 Ceal avoids the hole by verifying the merge itself and running nothing on merge: its scope action resolves the checked-out merge pair and verification subject (ceal `.github/actions/ci-scope/action.yml:23-45`, status description must match the verified tree), and its CI has no push-to-main trigger at all (ceal `.github/workflows/ci.yml:4-6`, merging to main runs nothing). The legacy orchestration landed only when the merge tree equaled the verified candidate tree (legacy `seats/wake-key.mjs:101,110`, `git merge-tree --write-tree` compared with `main^{tree}`). Agent Company cannot drop the push trigger the same way, because merges arrive through GitHub without a landing gate, so it compares trees instead.
 
-A successful pull-request `Verify` run now records its checked-out tree hash as the `ci-verified-tree` commit status on the PR head. The plan job skips a main push only when its merged-tree hash equals that recorded tree and its latest `Verify` run is that successful run; any differing or missing proof runs full CI. The replay lives in `.github/scripts/ci-scope-test.sh`: same tree skips, differing tree runs, missing proof runs, and a later failure overrides an earlier success.
-
-Local scope overhead is under 0.1s (tree hash plus classification), against hosted plan 10s and a 225s parallel wall clock, so a pull request pays no extra heavy-job time; the extra cost is one status write per pull request and one status read per main push. Hosted plan and verify durations for the tree-aware run are recorded with the pull-request run id in the report.
+The [Rust plan](../../tools/xtask/ci.rs) finds the merged pull request and the latest Verify run for its head after excluding runs assigned to other pull requests.
+A successful aggregate records the tree hash in the step name after checking the required jobs.
+A second step binds the PR number, base and merge for landing and checks the plan tree against the checkout.
+The same successful aggregate must identify the merged pull request and match the push's starting commit and resulting tree.
+A [missing run association](<reviews/Build Commands.md#matching-the-merged-pull-request>) can occur after merge, so the plan still considers that run and requires both steps before skipping.
+A missing proof, including a run from before this change, runs full CI.
+The [scope cases](../../tools/xtask/ci_tests.rs) cover the consecutive-merge replay, missing proof, a later failure, Lean cache seeding and a skipped required job.
+The workflow needs only read access for that comparison.
 
 ## Rule placement
 
-This design introduces or changes no decision, transition or selection.
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+| --- | --- | --- | --- |
+| Scope, duplicate push, Lean seed, required job results, cache retention | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The docs translator emits [checked Rust](../../tools/xtask/generated.rs) for use before setting up Lean | Translation comparison |
+| Direct Cargo dispatch and installation shell permission | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The [scanner](../../crates/ac-cli/src/docs/sources.rs) observes YAML fields, file modes, paths and executable bytes | Source inventory fixtures and translation comparison |
+| Paths, Git ancestry, job evidence, observed run identity and cache metadata | Handwritten | Git and hosted API observations and diagnostics | Scope and [landing fixtures](../../crates/ac-cli/src/workspace/landing/manual_tests.rs), hosted workflow |
+| Documentation executable and scan batches | Handwritten | Cargo reports the path and available host parallelism bounds independent file scans | [Serial equivalence and history tests](../../crates/ac-cli/src/docs/public/tests.rs), focused timings |
+| Dashboard index size | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The existing compressed bundle limit is checked against bytes measured by [Rust](../../tools/xtask/overlord.rs) | Translation comparison, missing bundle and limit cases |
+| Dashboard build and native observer test dispatch | Handwritten | npm, Cargo and local namespace setup within the selected Rust job | `cargo xtask worker-observers` and hosted Rust log |
+| Target execution, hook dispatch, tool downloads, sharing, isolation and TLC scheduling | Handwritten | Operating system process, filesystem and archive behavior | Local gate and temporary repository tests |
+| Pending marker, staging and installation | Handwritten | The shell must record a pending upgrade even if the Rust tool cannot compile | [Disposable upgrade tests](../../crates/ac-cli/src/workspace/command_test/upgrade_build.rs) |
 
 ## Recommendation
 
@@ -53,7 +67,7 @@ Classify the change in a plan job; run formal proofs with model checks, Rust wit
 
 ## Acceptance
 
-A full `make verify` succeeds locally; each job group's commands pass in an isolated run; a docs-only diff classifies as docs-only and a code diff as full in the classification script's cases; an intentionally failing test fails its job group (verified locally: an injected failure in the docs test module produced one failed test and the test run exited non-zero; reverting restored green); the hosted before-and-after table above, from the old and new workflows (verification subject differing only by the CI change and a main merge).
+A full `cargo xtask verify` succeeds locally; each job group's commands pass in an isolated run; a docs-only diff classifies as docs-only and a code diff as full in the runner's scope cases; an intentionally failing test fails its job group (verified locally: an injected failure in the docs test module produced one failed test and the test run exited non-zero; reverting restored green); the hosted before-and-after table above, from the old and new workflows (verification subject differing only by the CI change and a main merge).
 
 ## Smaller alternative
 

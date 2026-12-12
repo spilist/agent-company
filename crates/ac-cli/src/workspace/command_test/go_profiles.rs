@@ -5,7 +5,7 @@ const PI: &str = "go:a32cbbb15464f731c6c2";
 const OPEN_CODE: &str = "go:1a40d318853e04e906f7";
 
 #[test]
-#[ignore = "run make worker-observers to build the vendored daemon"]
+#[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
 fn distinct_go_profiles_reach_the_seat_selector() {
     pickup_with("opencode", true, |w, stand| {
         let root = w.directory.path();
@@ -115,7 +115,7 @@ fn refresh(root: &Path) -> Value {
 }
 
 #[test]
-#[ignore = "run make worker-observers to build the vendored daemon"]
+#[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
 fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
     pickup_with("muse", true, |w, stand| {
         let root = w.directory.path();

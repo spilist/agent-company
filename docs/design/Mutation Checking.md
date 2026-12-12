@@ -7,7 +7,7 @@ The commander said the number is a proxy and asked whether a better method exist
 Mutation replaces counting with a direct observation: break each translated rule once, run the check, and record whether anything noticed.
 Survivors are rules that nothing guards.
 Tests that catch no mutant alone are dead weight.
-The daily run must not slow `make verify`, and its result must reach the board.
+The daily run must not slow `cargo xtask verify`, and its result must reach the board.
 
 ## Existing practice
 
@@ -17,7 +17,7 @@ Its `bin/deploy-now.sh` lines 82–93 isolate a revision in a detached checkout.
 Here the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) owns checkout selection and release.
 Ceal runs a scheduled deeper check outside per-commit verification.
 Its coverage floor workflow (`ceal/.github/workflows/coverage-floor.yml`, line 10) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
-That separation is taken from it: the mutation run is a scheduled deeper check, not part of `make verify`.
+That separation is taken from it: the mutation run is a scheduled deeper check, not part of `cargo xtask verify`.
 Ac does not adopt the workflow shape, because the board lives on the loopback workspace and a hosted run cannot post its readings there.
 The daily job runs on the host that runs the controller, inside a disposable claimed work slot pinned to the merged revision, and posts `observe` readings itself.
 
@@ -49,9 +49,9 @@ The daily job is the smallest form of that audit that can run every day.
 ## Recommendation
 
 The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
-It and `make mutation` share a nonblocking lock and [Rust launcher](../../crates/ac-cli/src/mutation/daily.rs).
+It and `cargo xtask mutation` share a nonblocking lock and [Rust launcher](../../crates/ac-cli/src/mutation/daily.rs).
 Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
-The launcher builds the Lean specs there with `make formal`, runs that revision’s `ac mutation run` with Cargo and releases that claim even on failure.
+The launcher builds the Lean specs there with `cargo xtask formal`, runs that revision’s `ac mutation run` with Cargo and releases that claim even on failure.
 The installed service and manual launcher both take the existing runtime file lock from Rust.
 For the first switch, main stops the timer, lets any running service finish and holds the shared lock during the checkout and runtime upgrade.
 With the new runtime installed, refresh any copied service file or retain the existing link, run `systemctl --user daemon-reload` and confirm the loaded `ExecStart` runs `ac mutation daily`.
@@ -68,7 +68,7 @@ Only a completed request from this run can replace the saved request and reach t
 An unregistered survivor is published and fails the unit even if applying the readings succeeds.
 A failed apply or slot release also fails the unit.
 Retry an uncertain apply with the saved request unchanged before the next run.
-Use `ac mutation list` to inspect the probes after `make formal`, or `ac mutation audit` to repeat the test attribution audit in a disposable clean slot.
+Use `ac mutation list` to inspect the probes after `cargo xtask formal`, or `ac mutation audit` to repeat the test attribution audit in a disposable clean slot.
 Survivors must appear in `tools/mutation/registry.json` with a reason.
 
 After merge main registers a dedicated session for mutation readings because each observe replaces the session’s previous set.
@@ -81,13 +81,13 @@ Reconsider a Cargo-level mutation tool only if the operator set here misses a cl
 
 ## Acceptance
 
-`make verify` stays unchanged: no diff in the `verify` target or in `.github/workflows/verify.yml` triggers.
-`make mutation` runs once and publishes a report; daily result appears under `conditions` on the board after `ac workspace apply` of the generated observe request.
+`cargo xtask verify` stays unchanged: no diff in the `verify` target or in `.github/workflows/verify.yml` triggers.
+`cargo xtask mutation` runs once and publishes a report; daily result appears under `conditions` on the board after `ac workspace apply` of the generated observe request.
 The registry names every surviving mutant with a reason, and every handwritten test that catches no mutant alone with its verdict; tests named for deletion are removed, and the affected suites pass without them.
 
 ## Measured acceptance
 
 First full run (this change): 500 mutants attempted across 269 rules from 8 specs, 500 killed, 0 survived, 0 errors, exit 0, distributed journal 385, workspace/duty 28, issues 26, conversations 19, docs 16, slots 14, workspace/schedule 9, company 3.
-Per-mutant rebuild+test costs seconds, so a full daily run completes well below the 24-hour budget, while the per-commit `make verify` is untouched.
+Per-mutant rebuild+test costs seconds, so a full daily run completes well below the 24-hour budget, while the per-commit `cargo xtask verify` is untouched.
 The audit measured solo kills for the four duplicated tests before deletion and all are 0; after deletion `audit-result.json` records the outcomes as 0 without repeating the retired probes, while the preserved registry records the pre-deletion measurement and comparisons.
 The registry (`tools/mutation/registry.json`) names every handwritten test that catches no mutant alone with its verdict; tests named for deletion are deleted in this change (seat_act tests, schedule emitted-rules differential, landing tails, issues check coverage), and the affected domains pass without them.

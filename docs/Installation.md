@@ -17,7 +17,7 @@ Install these yourself; ac installs none of them.
 - Claude Code, logged in to your account; Codex has a worker adapter and was not walked.
 - Read access to the ac repository on GitHub, which is private.
 
-Lean, Java and the tools that `make bootstrap` downloads are needed only to change ac itself, as [development](Development.md#setup) describes.
+Lean, Java and the tools that `cargo xtask bootstrap` downloads are needed only to change ac itself, as [development](Development.md#setup) describes.
 Allow about 2 GB of disk for the toolchain, the build and the page's packages.
 
 ## Build ac and its page
@@ -25,14 +25,14 @@ Allow about 2 GB of disk for the toolchain, the build and the page's packages.
 Run these in a clone of the ac repository [steps 5 to 8].
 
 ```sh
-make install
-make web-bootstrap
-make workspace-view
+cargo xtask install
+cargo xtask web-bootstrap
+cargo xtask workspace-view
 ac --help
 ```
 
-`make install` takes about two minutes the first time and puts `ac` in `~/.cargo/bin`, which must be on `PATH`.
-`make workspace-view` fails with `vite: not found` unless `make web-bootstrap` ran first.
+`cargo xtask install` takes about two minutes the first time and puts `ac` in `~/.cargo/bin`, which must be on `PATH`.
+`cargo xtask workspace-view` fails with `vite: not found` unless `cargo xtask web-bootstrap` ran first.
 Keep the clone: the built page is `web/dist/workspace` inside it, called `ASSETS` below.
 
 ## Start the workspace
@@ -61,7 +61,7 @@ git add .agents
 git commit -m "Add the member skill"
 ```
 
-The skill tells a worker to verify as `docs/Development.md` says, with `make verify`.
+The skill tells a worker to verify as `docs/Development.md` says, with `cargo xtask verify`.
 A repository without those has no check, and a worker says so in its report; name the check you want in each task's requirements.
 
 The store serves every repository of the company, so a second repository is registered once by the commander or main, and each machine maps the repository to its own checkout, which the page and `ac worker start` read and no other directory:

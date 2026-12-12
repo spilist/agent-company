@@ -35,7 +35,7 @@ Run on `NEW`.
 
 ```sh
 tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Peer[] | {HostName, Online}]}'
-git --version; tmux -V; make --version; node --version; jq --version; cargo --version
+git --version; tmux -V; node --version; jq --version; cargo --version
 gh auth status
 git config --get user.name; git config --get user.email
 ```
@@ -57,7 +57,7 @@ Overlord is how ac finds and types into the coding CLI in a tmux window; it runs
 mkdir -p ~/src && cd ~/src
 git clone https://github.com/spilist/agent-company.git
 cd agent-company
-make overlord-build
+cargo xtask overlord-build
 OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN vendor/overlord/scripts/install.sh --no-statusline
 ```
 
@@ -112,7 +112,7 @@ ac --help
 
 `rust-toolchain.toml` makes rustup fetch the pinned toolchain first.
 `ac` lands in `~/.cargo/bin`, which must be on `PATH` in the tmux window that starts the CLI.
-`NEW` needs only the CLI; the page's packages and `make bootstrap` are for changing ac itself.
+`NEW` needs only the CLI; the page's packages and `cargo xtask bootstrap` are for changing ac itself.
 The clone is also the repository the first task works in, and it carries the `member` skill a worker's prompt names.
 Before starting workers, stop the coding CLIs and ask the commander to run the following on `NEW` under the same OS account that runs them. Do the same before changing or withdrawing consent: a CLI writing its configuration concurrently can overwrite or be overwritten by setup.
 
@@ -285,4 +285,4 @@ If the commander approved Codex trust, remove only the corresponding checkout's 
 On `MAIN`, remove only the new peer drop-in, reload systemd and restart overlord; retain existing drop-ins and do not restart the workspace.
 The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
-A later `make upgrade` also replaces the executable resolved as `ac` on PATH, using a same-directory atomic rename. The prior executable and its PATH location are saved in the upgrade backup as `path-ac` and `path-ac-location`; the account running the upgrade must be able to write that directory. If PATH has no executable `ac`, install one before relying on the reply hook.
+A later `./install.sh` also replaces the executable resolved as `ac` on PATH, using a same-directory atomic rename. The prior executable and its PATH location are saved in the upgrade backup as `path-ac` and `path-ac-location`; the account running the upgrade must be able to write that directory. If PATH has no executable `ac`, install one before relying on the reply hook.

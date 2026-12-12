@@ -1,6 +1,14 @@
 use super::*;
 
-fn fixture_link(file: &Path) {
+pub(super) fn installer(repo: &Path) {
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../install.sh"),
+        repo.join("install.sh"),
+    )
+    .unwrap();
+}
+
+pub(super) fn fixture_link(file: &Path) {
     std::os::unix::fs::symlink(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
         file,
@@ -294,5 +302,5 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )));
 }
 
-#[path = "upgrade_make.rs"]
-mod upgrade_make;
+#[path = "upgrade_build.rs"]
+mod upgrade_build;

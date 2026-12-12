@@ -1,5 +1,5 @@
 Document profiles and ADR metadata rules are defined in [Rules.lean](spec/Rules.lean), interpreted by [Contract.lean](spec/Contract.lean), and compiled into Rust predicates by [Emit.lean](spec/Emit.lean).
-The same definitions render predicates, repair guidance, and the readable contract through `make rules`; [development](../../../../docs/Development.md) owns the commands.
+The same definitions render predicates, repair guidance, and the readable contract through `cargo xtask rules`; [development](../../../../docs/Development.md) owns the commands.
 The [relation contract](<Relation Contract.md>) owns common typed metadata, rich links, and graph inference.
 
 ## Proof boundary

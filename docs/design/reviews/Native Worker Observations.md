@@ -1,6 +1,6 @@
 One Overlord daemon observes the five [worker CLIs](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) without installing an observer per CLI.
 The seat loop still requires a matching, current balance.
-The [Rust installer](../../../crates/ac-cli/examples/overlord.rs) supplies the complete daemon, including independent Go profiles.
+The [Rust installer](../../../tools/xtask/overlord.rs) supplies the complete daemon, including independent Go profiles.
 Upstream changes and releases have no role in the installation.
 
 ## Installed source and upgrade
@@ -53,7 +53,7 @@ test ! -e "$ext/muse-quota"
 test ! -e "$ext/opencode"
 save=$(mktemp -d "$HOME/.local/bin/.handoff.XXXXXXXX")
 echo "Keep this rollback directory: $save"
-make install-overlord PREFIX="$save"
+cargo xtask install-overlord "$save"
 git rev-parse HEAD > "$save/revision"
 sha256sum "$save/bin/overlord" > "$save/new.sha256"
 test -f "$cache" && test ! -L "$cache" || exit 1
@@ -144,7 +144,7 @@ fi
 ```
 
 Check the expected accounts and allowances before enabling workers.
-Then follow the [workspace upgrade](../../../web/Workspace.md#run-behind-tailscale) with `make upgrade` and inspect `ac worker list` in the service environment.
+Then follow the [workspace upgrade](../../../web/Workspace.md#run-behind-tailscale) with `./install.sh` and inspect `ac worker list` in the service environment.
 If the workspace upgrade fails, stop before reverting the daemon and determine which ac files were published.
 If failure preceded backup and publication, verify that the original units have restarted and leave their files in place.
 After publication follow the linked recovery steps using that upgrade's backup, including its settings and PATH executable.
@@ -224,7 +224,7 @@ An old row gave no identity, a fresh row produced working and then idle, and a s
 A fixture with SQLite REAL timestamps also gave no identity.
 Real OpenCode and agy pickup and runtime behavior on macOS remain unverified.
 
-Run `make worker-observers` for the native tests and the daemon-to-seat checks.
+Run `cargo xtask worker-observers` for the native tests and the daemon-to-seat checks.
 They exercise independent Go balances, Muse failure after success, profile replacement and recovery.
 The provider commands and worker processes there are fixtures.
 The earlier [worker discovery trials](<Worker Discovery.md>) covered real Codex, Claude and Muse pickup on the preceding implementation.

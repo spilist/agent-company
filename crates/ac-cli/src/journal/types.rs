@@ -193,7 +193,7 @@ pub struct Gate {
 }
 
 /// The shape every malformed gate is refused with, in one message.
-pub const GATE_SHAPE: &str = "{\"status\": \"pass\", \"observation\": \"make verify passed\"}, {\"status\": \"fail\", \"observation\": \"make verify failed at docs check\"}, or {\"status\": \"not_run\", \"observation\": \"make verify not_run because build tools are absent\"}. Omit gate to record not_run.";
+pub const GATE_SHAPE: &str = "{\"status\": \"pass\", \"observation\": \"cargo xtask verify passed\"}, {\"status\": \"fail\", \"observation\": \"cargo xtask verify failed at docs check\"}, or {\"status\": \"not_run\", \"observation\": \"cargo xtask verify not_run because build tools are absent\"}. Omit gate to record not_run.";
 
 impl<'de> Deserialize<'de> for Gate {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>

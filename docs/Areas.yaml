@@ -36,7 +36,7 @@ areas:
   - Every thing I see has an address I can send, and an agent reads the same facts as text.
   evidence:
   - kind: check
-    what: The browser suite in `make web-verify` opens the page from fixtures at 390 and 1440 pixels.
+    what: The browser suite in `cargo xtask web-verify` opens the page from fixtures at 390 and 1440 pixels.
   - kind: record
     what: The commander's judgements of the page are workspace comments; the page review is design/reviews/Page Renders.md.
   - kind: number
@@ -72,7 +72,7 @@ areas:
   - A defect that escapes a merge is counted, and its cause is repaired in the rule or its check.
   evidence:
   - kind: check
-    what: "`make verify` builds the Lean proofs, runs the TLC models with their broken variants and refuses generated code that is not fresh."
+    what: "`cargo xtask verify` builds the Lean proofs, runs the TLC models with their broken variants and refuses generated code that is not fresh."
   - kind: record
     what: Mutant counts are written in single reviews under design/reviews, for example 35 of 37 failed in design/reviews/Proofs Replace Tests.md; nothing collects them.
   - kind: number
@@ -91,7 +91,7 @@ areas:
   - The code and documents get smaller or clearer as they are worked on, not larger.
   evidence:
   - kind: number
-    what: "`make verify` prints the elapsed time of each phase and seven category totals of source lines."
+    what: "`cargo xtask verify` prints the elapsed time of each phase and seven category totals of source lines."
   - kind: record
     what: Hosted CI job times, 6m34s to 9m0s over four runs, in design/Verification Efficiency.md, and the shrink-only records docs/design/length-baseline.txt.
   - kind: record

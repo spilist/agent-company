@@ -1,12 +1,3 @@
-.githooks/pre-commit	1	ws-work-rust-build-20261212 bootstrap Git guard
-.githooks/test-pre-commit	1	ws-work-rust-build-20261212 bootstrap Git guard
-.github/actions/verify-setup/action.yml	1	ws-work-rust-build-20261212
-.github/scripts/ci-scope-test.sh	1	ws-work-rust-build-20261212
-.github/scripts/ci-scope.sh	1	ws-work-rust-build-20261212
-.github/scripts/prune-caches.sh	1	ws-work-rust-build-20261212
-.github/workflows/prune.yml	1	ws-work-rust-build-20261212
-.github/workflows/verify.yml	32	ws-work-rust-build-20261212
-Makefile	1	ws-work-rust-build-20261212
 crates/ac-cli/src/conversations/containers.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/occurrence_lookup.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/schema.sql	1	generate storage operations from formal schema
@@ -15,10 +6,10 @@ crates/ac-cli/src/issues/command_test.rs	1	replace process stubs with Rust fixtu
 crates/ac-cli/src/journal/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/amend.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/command_test.rs	3	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/builtin_github_test.rs	12	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/command_test/builtin_github_test.rs	10	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/command_test/duty.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	1	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/landing.rs	8	repo-landing GitHub and installer
+crates/ac-cli/src/workspace/command_test/landing.rs	7	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/command_test/landing_parallel.rs	1	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/command_test/seat_discovery.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/seat_holds.rs	1	replace process stubs with Rust fixtures
@@ -41,7 +32,6 @@ crates/ac-cli/src/workspace/hold.sql	1	generate storage operations from formal s
 crates/ac-cli/src/workspace/landing/github.rs	1	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/landing/github_publish.rs	2	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/landing/github_tests.rs	5	repo-landing GitHub and installer
-crates/ac-cli/src/workspace/landing/installer.rs	5	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/landing/tests.rs	6	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/look.rs	1	Rust browser driver for installed captures
 crates/ac-cli/src/workspace/partition.sql	1	generate storage operations from formal schema
@@ -62,9 +52,6 @@ crates/ac-cli/src/workspace/wiki/schema.sql	1	generate storage operations from f
 crates/ac-cli/src/workspace/wiki_dismiss.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/wip.sql	1	generate storage operations from formal schema
 docs/design/Workspace Concept.html	1	retire executable prototype or use Svelte
-tools.mk	1	ws-work-rust-build-20261212
-tools/isolated.rs	1	replace launcher descriptor redirection and fixtures
-tools/isolated/tests.rs	3	replace launcher descriptor redirection and fixtures
 vendor/overlord/.githooks/pre-commit	1	local Overlord migration
 vendor/overlord/.githooks/pre-push	1	local Overlord migration
 vendor/overlord/.github/workflows/ci.yml	11	local Overlord migration

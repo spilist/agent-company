@@ -60,11 +60,11 @@ When OpenCode fails after success, its old windows survive with an error and the
 After recovery, exhausted Pi and positive OpenCode reach worker entry through the seat loop.
 The agent observer, provider responses and OpenCode executable are simulated.
 The [native observer qualification](<Native Worker Observations.md>) covers the later daemon changes.
-The repository now runs this test under `make worker-observers` with the same placeholder assets used by Rust CI.
+The repository now runs this test under `cargo xtask worker-observers` with the same dashboard build used by Rust CI.
 To run just the Go boundary test from a clean checkout, use the following commands.
 
 ```sh
-make worker-observers
+cargo xtask worker-observers
 ```
 
 The two independent design critiques agreed on deduplication at the provider boundary and asked for the reversed balances and warm error sequence above.

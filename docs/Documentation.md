@@ -35,5 +35,5 @@ Repository documentation uses awiki's path-based identity and a short summary be
 ## Gardening
 
 Follow the [gardening guide](Gardening.md) when retrieval is difficult or a document needs better naming, ownership, or connections.
-For ordinary prose edits, run `make format-docs` and `make docs-verify` during iteration.
-When changing executable examples, consumed metadata, formal rules or implementation, also run the affected boundary checks; the final integrated candidate still runs `make verify`.
+For ordinary prose edits, run `cargo xtask format-docs` and `cargo xtask docs-verify` during iteration.
+When changing executable examples, consumed metadata, formal rules or implementation, also run the affected boundary checks; the final integrated candidate still runs `cargo xtask verify`.

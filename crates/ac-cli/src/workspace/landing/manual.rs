@@ -147,23 +147,32 @@ fn verify(gh: &GitHub, sha: &str, pr: Option<(u64, &str)>, red: &Path) -> Result
         gh,
         &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
     )?;
-    let run = &runs["workflow_runs"][0];
+    let Some(run) = rows(&runs, "workflow_runs")?.first() else {
+        return Err(format!("No Verify {event} run found for {sha}").into());
+    };
     let conclusion = run["conclusion"].as_str().map(str::to_owned);
-    let current = run["event"] == event
+    let matches = run["event"] == event
         && run["name"] == "Verify"
         && run["head_sha"] == sha
-        && run["status"] == "completed"
         && (pr.is_some() || run["head_branch"] == "main");
+    let current = matches && run["status"] == "completed";
     if current && pr.is_none() && generated::main_red(&conclusion) {
         reserve(red, sha)?;
         return Err("Main is red. Open a broken-main task and await human clearance".into());
     }
     if !generated::ci_success(current, &conclusion) {
-        return Err(format!(
-            "Verify {event} for {sha} needs success, observed {} {}",
-            run["status"], run["conclusion"]
-        )
-        .into());
+        if !matches {
+            return Err(format!(
+                "No matching Verify {event} run for {sha}. Latest result is for {} {} on {} at {}",
+                run["name"], run["event"], run["head_branch"], run["head_sha"]
+            )
+            .into());
+        }
+        let status = field(run, "status")?;
+        let outcome = conclusion.as_deref().unwrap_or("unavailable");
+        return Err(
+            format!("Verify {event} for {sha} has status {status}, conclusion {outcome}").into(),
+        );
     }
     if let Some((number, base)) = pr
         && !rows(run, "pull_requests")?.iter().any(|p| {

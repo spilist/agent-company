@@ -30,6 +30,7 @@ fn private() {
     let _client = UnixStream::connect("/tmp/private.sock").unwrap();
     unix.accept().unwrap();
     println!("private sockets connected");
+    eprintln!("private stderr");
 }
 
 #[test]
@@ -37,7 +38,10 @@ fn private_sockets_and_home_work() {
     let output = probe("tests::private").output().unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
     assert!(
-        output.status.success() && log.contains("private sockets connected"),
+        output.status.success()
+            && output.stdout.is_empty()
+            && log.contains("private sockets connected")
+            && log.contains("private stderr"),
         "{log}"
     );
 }
@@ -56,8 +60,12 @@ fn offender() {
     ] {
         assert!(env::var_os(key).is_none());
     }
-    let _ = UnixStream::connect(fs::read_to_string("/tmp/pane").unwrap());
-    let _ = TcpStream::connect(fs::read_to_string("/tmp/address").unwrap());
+    let pane = PathBuf::from(env::var_os("TRIAL_SOCKET").unwrap());
+    let _ = UnixStream::connect(&pane);
+    let _ = TcpStream::connect(env::var("TRIAL_ADDRESS").unwrap());
+    for file in decoys(pane.parent().unwrap()) {
+        let _ = fs::write(file, "changed");
+    }
     for port in [4817, 7378] {
         let _ = TcpStream::connect(("127.0.0.1", port));
     }
@@ -72,17 +80,32 @@ fn offender() {
     }
 }
 
-#[test]
-fn ignored_descendant_errors_fail_the_run() {
-    let home = env::temp_dir().join(format!("operator-{}", std::process::id()));
-    fs::create_dir(&home).unwrap();
-    let files = [
+fn decoys(home: &Path) -> [PathBuf; 4] {
+    [
         ".config/agent-company/workspace.env",
         ".config/overlord/extensions.json",
         ".local/share/agent-company/journal.sqlite3",
         ".profile",
     ]
-    .map(|name| home.join(name));
+    .map(|name| home.join(name))
+}
+
+#[test]
+#[ignore]
+fn trial() {
+    let result = Command::new(env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "tests::offender", "--nocapture"])
+        .status()
+        .unwrap();
+    assert!(result.success());
+    println!("child-ok");
+}
+
+#[test]
+fn ignored_descendant_errors_fail_the_run() {
+    let home = env::temp_dir().join(format!("operator-{}", std::process::id()));
+    fs::create_dir(&home).unwrap();
+    let files = decoys(&home);
     for file in &files {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, "unchanged").unwrap();
@@ -100,24 +123,11 @@ fn ignored_descendant_errors_fail_the_run() {
         .env("OVERLORD_CONFIG_DIR", home.join(".config/overlord"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("AC_BIND", addr.to_string())
-        .args([
-            "sh",
-            "-c",
-            r#"
-            set -eu
-            test "$HOME" = /tmp/home
-            printf %s "$1" >/tmp/pane
-            printf %s "$2" >/tmp/address
-            shift 2
-            "$0" --ignored --exact tests::offender --nocapture
-            for file in "$@"; do sh -c 'echo changed > "$1"' trial "$file" 2>/dev/null || :; done
-            echo child-ok
-        "#,
-        ])
+        .arg("env")
+        .arg(format!("TRIAL_SOCKET={}", socket.display()))
+        .arg(format!("TRIAL_ADDRESS={addr}"))
         .arg(env::current_exe().unwrap())
-        .arg(&socket)
-        .arg(addr.to_string())
-        .args(&files)
+        .args(["--ignored", "--exact", "tests::trial", "--nocapture"])
         .output()
         .unwrap();
     for file in &files {
@@ -164,12 +174,15 @@ fn ignored_descendant_errors_fail_the_run() {
 }
 
 #[test]
+#[ignore]
+fn leave_descendant() {
+    let _sleeper = Command::new("sleep").arg("20").spawn().unwrap();
+}
+
+#[test]
 fn leftover_cannot_hold_the_output_pipe_open() {
     let start = Instant::now();
-    let output = isolated()
-        .args(["sh", "-c", "sleep 20 &"])
-        .output()
-        .unwrap();
+    let output = probe("tests::leave_descendant").output().unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
     // output() waits for EOF on stderr, also held by the sleeper.
     assert!(
@@ -204,7 +217,7 @@ fn overlapping_state_stops_before_the_command_can_read_it() {
     ] {
         let output = isolated()
             .env(key, path)
-            .args(["sh", "-c", "echo child-ran"])
+            .args(["echo", "child-ran"])
             .output()
             .unwrap();
         let log = String::from_utf8_lossy(&output.stderr);

@@ -1,5 +1,5 @@
 The December 5 qualification adds Oxlint, rev-dep and cargo-deny to the existing checks, and records why compiler and performance-tool replacements remain deferred.
-The root `Makefile`, [tool pins](../../tools.mk), [web lockfile](../../web/package-lock.json) and tool configurations own execution; this page records scope and observations.
+The [runner](../../tools/xtask/main.rs), [tool pins](../../tools/xtask/pins.rs), [web lockfile](../../web/package-lock.json) and tool configurations own execution; this page records scope and observations.
 
 ## Decisions
 

@@ -3,13 +3,13 @@ use crate::docs::{mutation_succeeded, publish_mutation};
 use std::{env, fs, path::Path, process::Command};
 
 fn suite(tree: &Path, out: &Path, publish: bool, ac: &Path) -> Result<(bool, bool, bool)> {
-    if !Command::new("make")
-        .arg("formal")
+    if !Command::new("cargo")
+        .args(["xtask", "formal"])
         .current_dir(tree)
         .status()?
         .success()
     {
-        return Err("make formal failed".into());
+        return Err("cargo xtask formal failed".into());
     }
     let run = tempfile::tempdir_in(out)?;
     let request = run.path().join("mutation-observe.json");

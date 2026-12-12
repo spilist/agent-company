@@ -401,9 +401,16 @@ fn known_keys(value: &Value, allowed: &[&str]) -> bool {
         .is_some_and(|object| object.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
+#[cfg(test)]
+#[path = "../../../../tools/xtask/generated.rs"]
+mod build_rules;
+
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    crate::test_lean::compare("docs", &[("docs", generated::rule)]);
+    crate::test_lean::compare(
+        "docs",
+        &[("docs", generated::rule), ("build", build_rules::rule)],
+    );
 }
 
 #[cfg(test)]
