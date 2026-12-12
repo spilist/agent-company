@@ -42,12 +42,17 @@
     const end = inline ? cursorStart + inline.length : cursorEnd;
     editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
     inline = text;
+    if (text) followEnd();
     if (!text) editor.setSelectionRange(cursorStart, cursorEnd, direction);
   }
   function limited(text: string) {
     return text.slice(0, Math.max(0, editor.maxLength - body.length + cursorEnd - cursorStart));
   }
-  function preview(text: string | null) { display(text === null ? composing : limited(text)); }
+  function preview(text: string | null) {
+    if (!editor) return;
+    if (text && document.activeElement !== editor) editor.focus({ preventScroll: true });
+    display(text === null ? composing : limited(text));
+  }
   function compose(text: string) {
     if (!editor || composing === text) return;
     composing = limited(text);
@@ -59,6 +64,7 @@
     if (!text || text !== inline) {
       editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
     }
+    if (text) followEnd();
     body = editor.value;
     composing = inline = '';
     rememberCursor();
@@ -76,15 +82,22 @@
     }
     keyboardOpen = !keyboardOpen;
   }
+  let capped = false;
+  function followEnd() {
+    if (capped && editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
+  }
   function grow(node: HTMLTextAreaElement, _value: string) {
-    if (CSS.supports('field-sizing: content')) return;
+    const automatic = CSS.supports('field-sizing: content');
     function resize() {
+      if (automatic) return;
       node.style.height = 'auto';
       node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
     }
     let width = 0;
     const observer = new ResizeObserver(([entry]) => {
       if (entry && entry.contentRect.width !== width) { width = entry.contentRect.width; resize(); }
+      capped = node.offsetHeight >= Math.floor(parseFloat(getComputedStyle(node).maxHeight));
+      if (keyboardOpen && editor) followEnd();
     });
     observer.observe(node);
     return { update: resize, destroy: () => observer.disconnect() };
@@ -96,6 +109,7 @@
     return direction < 0 ? part.index : part.index + part.segment.length;
   }
   function keyboardKey(key: string) {
+    display(composing);
     if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
     if (key === 'C-c' || key === 'C-x') {
       const captured = { body, start: cursorStart, end: cursorEnd };

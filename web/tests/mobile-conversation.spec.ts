@@ -42,11 +42,14 @@ test('a tap targets Message, with the conversation and the growing field above t
     await expect(pane(page)).toContainText('A reply while typing.', { timeout: 15000 });
     await key('a').tap();
     await expect(field).toHaveValue('hai');
+    await select(field, 3, 3);
     const small = await height(field);
     for (let i = 0; i < 8; i++) await key('Enter').tap();
     expect(await height(field)).toBeGreaterThan(small);
     expect(await height(field)).toBeLessThanOrEqual(168);
-    for (let i = 0; i < 8; i++) await key('Backspace').tap();
+    await key('a').tap();
+    await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 9; i++) await key('Backspace').tap();
     expect(await height(field)).toBe(small);
     expect(await original!.evaluate(el => el === document.activeElement && !el.hasAttribute('data-blurred'))).toBe(true);
     const draft = 'A line that wraps when the viewport becomes narrower than before.\nA new line';
@@ -175,6 +178,7 @@ test('a refused Write precedes Korean input typed meanwhile, including after a r
     await key('ㅎ').tap();
     await key('ㅏ').tap();
     await expect(field).toHaveValue('하');
+    await expect(field).toBeFocused();
     refusal.resolve();
     await expect(field).toHaveValue('First\n하');
     await key('ㄴ').tap();
@@ -220,5 +224,31 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await open(page, 'Alpha plan');
     await expect(field).toHaveValue('aaaaaaㅎ');
     expect(errors).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('Backspace with another finger cannot commit or duplicate a pending letter', async ({ page }) => {
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    const key = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    for (const action of ['pointercancel', 'pointerup'] as const) {
+      await field.fill('ab');
+      await contact(key('z'), 'pointerdown');
+      await expect(field).toHaveValue('abz');
+      await contact(key('Backspace'), 'pointerdown', 8);
+      await contact(key('Backspace'), 'pointerup', 8);
+      await contact(key('z'), action);
+      const expected = action === 'pointercancel' ? 'a' : 'az';
+      expect(await field.inputValue()).toBe(expected);
+      expect(await field.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(expected.length);
+      await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage)).toBe(expected);
+      await page.reload();
+      await expect(field).toHaveValue(expected);
+      if (action === 'pointercancel') await field.tap();
+    }
   } finally { await f.close(); }
 });

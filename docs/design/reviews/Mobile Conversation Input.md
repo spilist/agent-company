@@ -49,3 +49,24 @@ Answer and edit inputs have a separate adapter and remain outside the latency cl
 The imported keyboard keeps its original gesture and terminal commit path.
 Only conversation composers request the provisional range.
 The [workspace guide](../../../web/Workspace.md) owns the user-facing draft contract.
+
+## Final phone observations
+
+In a single-worker run at 390×844, all 14 touch letters in each engine had a range edit before release and the expected text, selection and focus on the first animation callback.
+Times below are milliseconds from pointerdown dispatch.
+WebKit's whole-millisecond clock sometimes returned zero for the edit.
+
+| Engine | Maximum time to range edit | Median first callback | Maximum first callback | First callback with text during 90 ms mouse hold |
+|---|---:|---:|---:|---:|
+| Chromium | 4.9 | 14.9 | 15.9 | 13.1 |
+| WebKit | 3 | 11 | 19 | 13 |
+
+Six rapid letters shared a single draft save in each engine.
+The two reviewers independently flagged Backspace under a pending second finger.
+With `ab`, a held `z`, Backspace and cancellation, the field retained `az` because the selection had moved before the provisional range was restored.
+Restore that range before processing a keyboard command and verify both cancellation and release through reload.
+
+The long-field probe also found a 242 px text area inside 166 visible pixels with scroll offset zero after typing at the end.
+Only a capped editor needs to follow appends to the bottom.
+The browser test now checks the scroll position as well as the height.
+In a separate control with content sizing disabled, both engines grew from 42 to 108 px internally, shrank to 42 px and rewrapped from 63 to 85 px when narrowed.
