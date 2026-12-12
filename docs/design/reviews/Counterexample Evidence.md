@@ -3,8 +3,8 @@ The repair uses the existing completion condition and assessment evidence to kee
 
 ## Diagnosis
 
-At `d4f32eac`, the [plan](../../../.agents/skills/member/SKILL.md) asked for completion by condition, but a condition could omit the behavior to preserve.
-[Critique](../../../.agents/skills/critique/SKILL.md) allowed the proposal to frame the review before the reviewer identified what could go wrong.
+At `d4f32eac`, the plan in `.agents/skills/member/SKILL.md:38` asked for completion by condition, but a condition could omit the behavior to preserve.
+The opening instruction in `.agents/skills/critique/SKILL.md:12` allowed the proposal to frame the review before the reviewer identified what could go wrong.
 Even if the reviewer caught the gap, the [journal](../../../crates/ac-cli/src/journal/operations.rs) checked only nonblank evidence at lines 14–18 and 60–66.
 [Accept and reject](../../../crates/ac-cli/src/journal/spec/Contract.lean) required the same facts at lines 28–29.
 The authenticated [workspace](../../../crates/ac-cli/src/workspace/operations.rs) forwards both to that journal at lines 358–376.
