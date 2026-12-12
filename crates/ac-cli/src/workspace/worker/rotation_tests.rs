@@ -129,6 +129,9 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
     }
     let mut quotas = json!({"accounts":accounts});
     quotas["accounts"][2]["windows"] = muse_windows(now);
+    quotas["accounts"][3]["windows"] = json!([
+        {"label":"5h","remaining":10},{"label":"7d","remaining":12},{"label":"month","remaining":20}
+    ]);
     let pick = |snapshot: &Value, skip: &[String], missing: &str| {
         choose_with(
             dir.path(),

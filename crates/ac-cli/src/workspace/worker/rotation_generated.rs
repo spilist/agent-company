@@ -1,4 +1,71 @@
 // Generated from journal/spec/Rotation.lean.
+/// A start or a later assignment alone is never evidence of completed work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    pub unique_host: bool,
+    pub matching_host: bool,
+    pub matching_engine: bool,
+    pub matching_task: bool,
+    pub matching_owner: bool,
+    pub matching_sortie: bool,
+    pub delivered: bool,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn attributed(d: &Delivery) -> bool {
+    (((((d.unique_host && d.matching_host) && d.matching_engine) && d.matching_task) && d.matching_owner) && d.matching_sortie) && d.delivered
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_marked(existing: bool, additional: bool) -> bool {
+    existing || additional
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn automatic_delivery(local_host: bool, confirmed: bool) -> bool {
+    local_host && confirmed
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn controller_recent(age_seconds: u64) -> bool {
+    age_seconds < 30
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn replace_last(d: &Delivery, test: bool, previous: u64, reported: u64) -> bool {
+    (attributed(d) && !test) && (previous < reported)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pickup {
+    Off,
+    Unobserved,
+    TestOnly,
+    InUse,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pickup(enabled: bool, ready: bool, fit: bool, automatic_work: bool, automatic_test: bool) -> Pickup {
+    if !enabled {
+        Pickup::Off
+    } else if !ready {
+        Pickup::Unobserved
+    } else if fit && automatic_work {
+        Pickup::InUse
+    } else if automatic_test && !automatic_work {
+        Pickup::TestOnly
+    } else {
+        Pickup::Unobserved
+    }
+}
+
 /// A machine's configured CLI and whether its account has a usable quota observation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
@@ -73,6 +140,39 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Delivery {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { unique_host: crate::test_lean::Case::read(&value[0]), matching_host: crate::test_lean::Case::read(&value[1]), matching_engine: crate::test_lean::Case::read(&value[2]), matching_task: crate::test_lean::Case::read(&value[3]), matching_owner: crate::test_lean::Case::read(&value[4]), matching_sortie: crate::test_lean::Case::read(&value[5]), delivered: crate::test_lean::Case::read(&value[6]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.unique_host), crate::test_lean::Case::show(&self.matching_host), crate::test_lean::Case::show(&self.matching_engine), crate::test_lean::Case::show(&self.matching_task), crate::test_lean::Case::show(&self.matching_owner), crate::test_lean::Case::show(&self.matching_sortie), crate::test_lean::Case::show(&self.delivered)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Pickup {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Off" => Self::Off,
+            "Unobserved" => Self::Unobserved,
+            "TestOnly" => Self::TestOnly,
+            "InUse" => Self::InUse,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Off => serde_json::json!(["Off"]),
+            Self::Unobserved => serde_json::json!(["Unobserved"]),
+            Self::TestOnly => serde_json::json!(["TestOnly"]),
+            Self::InUse => serde_json::json!(["InUse"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Candidate {
     fn read(value: &serde_json::Value) -> Self {
         Self { id: crate::test_lean::Case::read(&value[0]), enabled: crate::test_lean::Case::read(&value[1]), available: crate::test_lean::Case::read(&value[2]) }
@@ -98,6 +198,12 @@ impl crate::test_lean::Case for Walk {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
+        "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "controller_recent" => controller_recent(Case::read(&args[0])).show(),
+        "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "recent_reading" => recent_reading(Case::read(&args[0])).show(),
         "clock_within_tolerance" => clock_within_tolerance(Case::read(&args[0])).show(),

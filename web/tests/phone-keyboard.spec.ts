@@ -324,7 +324,7 @@ test.describe('standalone keyboard', () => {
         await field.tap();
         if (name === 'opinion' || name === 'request') {
           await tokens.tap();
-          await expect(page.locator('.token-row .quota').last()).toBeInViewport({ ratio: 1 });
+          await expect(page.locator('.rail-row .quota').last()).toBeInViewport({ ratio: 1 });
         }
         await panel(page, field);
         await shot(page, info, theme + '-' + name);

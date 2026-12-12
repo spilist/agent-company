@@ -4,6 +4,7 @@ use std::path::Path;
 
 pub struct Worker {
     pub name: &'static str,
+    pub label: &'static str,
     pub provider: &'static str,
     pub profile: &'static str,
     pub identity: &'static str,
@@ -16,6 +17,7 @@ pub struct Worker {
 pub const WORKERS: &[Worker] = &[
     Worker {
         name: "codex",
+        label: "Codex",
         provider: "codex",
         profile: ".codex/auth.json",
         identity: "/tokens/account_id",
@@ -26,6 +28,7 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "claude",
+        label: "Claude",
         provider: "claude",
         profile: ".claude.json",
         identity: "/oauthAccount/accountUuid",
@@ -36,6 +39,7 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "muse",
+        label: "Muse",
         provider: "muse",
         profile: ".config/muse/auth.json",
         identity: "",
@@ -46,6 +50,7 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "opencode",
+        label: "OpenCode",
         provider: "go",
         profile: ".local/share/opencode/auth.json",
         identity: "/opencode-go/key",
@@ -56,6 +61,7 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "agy",
+        label: "agy",
         provider: "google",
         profile: ".gemini/google_accounts.json",
         identity: "/active",
@@ -79,6 +85,9 @@ impl Worker {
         };
         if let Some(model) = model {
             start.argv.splice(1..1, ["--model".into(), model.into()]);
+        }
+        if self.name == "opencode" && model.is_none() {
+            start.argv.insert(2, "--standalone".into());
         }
         start
     }

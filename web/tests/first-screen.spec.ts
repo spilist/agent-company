@@ -270,10 +270,9 @@ test('toolbar labels are readable and Home returns to level 0 from any view', as
     await f.start();
     await f.connect(page);
     const toolbar = page.getByRole('toolbar', { name: 'Views', exact: true });
-    await expect(toolbar.locator('.tab-label').first()).toContainText('Home');
-    const labels = await toolbar.locator('.tab-label').evaluateAll(els => els.map(el => el.textContent?.trim()));
-    expect(labels).toContain('Home'); expect(labels).toContain('Boards'); expect(labels).toContain('Recent');
-    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
+    // This fixture has machine evidence but no Overlord quota connection.
+    await expect(toolbar.locator('.tab-label')).toHaveText(['Machines', 'Home', 'Boards', 'Recent', 'Links', 'Settings']);
+    await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 360 });
     await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();

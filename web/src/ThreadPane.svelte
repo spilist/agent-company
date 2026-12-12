@@ -163,9 +163,9 @@
     .pane:has(:global(.keyboard-open)) h2 { flex: none; }
     .pane > :global(.composer.keyboard-open) { overflow-y: auto; }
   }
-  @media (max-width: 650px) { :global(.withTokens) header { padding-top: var(--g1); } }
+  @media (max-width: 650px) { :global(.withPanel) header { padding-top: var(--g1); } }
   @media (max-width: 650px) and (max-height: 740px) {
-    :global(.withTokens) .pane:has(:global(.keyboard-open)) h2 { display: none; }
+    :global(.withPanel) .pane:has(:global(.keyboard-open)) h2 { display: none; }
   }
   @media (max-width: 899px) and (max-height: 500px) {
     .pane:has(> :global(.composer.keyboard-open)) .reader { min-height: 30px; }
