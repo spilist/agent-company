@@ -100,3 +100,57 @@ test('reader history keeps each passage through links, delayed files and browser
     await expect(link('docs/Decisions.md')).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('an interrupted return keeps the last readable passage and nested section', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const thread = await f.say(page, 'Related notes and Core Operating Principles');
+    await f.enroll();
+    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+      title: 'Related notes', markdown: '`web/Workspace.md` and `.private/Secret.md` and `docs/Decisions.md`',
+      critique: { required: 0, reason: 'Routine fixture', exception: null } });
+    const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+    const state = f.show();
+    const article = state.wiki.publications[0];
+    state.wiki.publications.push({ ...article, head: false, id: 'archived' }, { ...article, id: 'conflict', title: 'Core Operating Principles' });
+    await page.route('**/api/state', route => route.fulfill({ json: state }));
+    const root = f.origin + '/agent-company/';
+    await page.goto(root + '?wiki=' + id);
+    const link = (name: string) => page.getByRole('link', { name, exact: true }).first();
+    await link('docs/Decisions.md').waitFor();
+    expect.soft(await link('web/Workspace.md').count()).toBe(1);
+    expect.soft(await link('.private/Secret.md').count()).toBe(0);
+    expect.soft(await page.locator('.incoming a').count()).toBe(1);
+    await link('Conversation').click();
+    await page.locator('.prose').first().waitFor();
+    expect.soft(await link('Related notes').count()).toBe(1);
+    expect.soft(await link('Core Operating Principles').count()).toBe(0);
+    await page.goBack();
+    await link('docs/Decisions.md').click();
+    const nested = link('State ownership');
+    await nested.evaluate(el => { el.scrollIntoView({ block: 'start' }); el.closest('main')!.scrollTop -= 130; });
+    const y = await nested.evaluate(el => el.getBoundingClientRect().top);
+    await nested.click();
+    await link('intake review').click();
+    const heading = page.getByRole('heading', { name: 'Conversation intake', exact: true });
+    await heading.waitFor();
+    await expect.soft(heading).toBeInViewport({ timeout: 1000 });
+    await page.goBack();
+    await link('intake review').waitFor();
+    const pending = Promise.withResolvers<void>();
+    await page.route('**/api/repo-file?*', async route => {
+      await pending.promise;
+      await route.fulfill({ status: 404 });
+    }, { times: 1 });
+    await page.goBack();
+    await page.getByText('Loading…', { exact: true }).waitFor();
+    await page.goBack();
+    await link('docs/Decisions.md').waitFor();
+    pending.resolve();
+    await page.goForward();
+    await nested.waitFor();
+    await expect.poll(() => nested.evaluate(el => el.getBoundingClientRect().top), { timeout: 1500 }).toBeCloseTo(y, 0);
+  } finally { await f.close(); }
+});

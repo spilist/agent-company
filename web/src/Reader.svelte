@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import WikiArticle from './WikiArticle.svelte';
   import { position, restore } from './release.svelte.ts';
   import { rememberReading } from './publicationReading.ts';
@@ -26,8 +26,10 @@
     history.replaceState({ ...history.state, fromLinks, readingIndex: index }, '', entry);
   });
 
+  let readable = false;
   function visit(next: number) {
-    positions.set(index, position('.stage'));
+    if (readable) positions.set(index, position('.stage'));
+    readable = false;
     index = next;
     url = new URL(location.href);
   }
@@ -45,7 +47,18 @@
     const stage = article.closest('main')!;
     stage.scrollTop = 0;
     article.focus({ preventScroll: true });
-    return restore('.stage', positions.get(untrack(() => index)));
+    readable = true;
+    const saved = positions.get(untrack(() => index));
+    if (saved) return restore('.stage', saved);
+    const section = new URLSearchParams(location.search).get('section');
+    if (!section) return;
+    void tick().then(() => {
+      if (!article.isConnected) return;
+      for (const h of article.querySelectorAll<HTMLElement>('.markdown :is(h1,h2,h3,h4,h5,h6)')) {
+        const slug = h.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ +/g, '-');
+        if (slug === section.toLowerCase()) { h.scrollIntoView({ block: 'start' }); break; }
+      }
+    });
   }
 </script>
 

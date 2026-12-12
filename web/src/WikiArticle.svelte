@@ -93,9 +93,9 @@
     {/if}
   {/snippet}
   {#if reader && isFile}
-    <article tabindex="-1" aria-label="Repository document" {@attach file && reader.ready}>
+    <article tabindex="-1" aria-label="Repository document" {@attach file && !file.error ? reader.ready : undefined}>
       <p class="status">Checkout · {repo} / {path}</p>
-      {#if citation && reader.links.resolve(citation)?.href === address + '&source=' + encodeURIComponent(citation)}
+      {#if citation && reader.links.resolve(citation)?.href.startsWith(address + '&source=' + encodeURIComponent(citation))}
         <a href={citation}>Cited version on GitHub ↗</a>
       {/if}
       <h1>{title}</h1>
@@ -105,7 +105,7 @@
       {:else}<pre>{file.text}</pre>{/if}
     </article>
   {:else if reader && query?.has('read')}
-    <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} /></article>
+    <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} /></article>
   {:else if page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}

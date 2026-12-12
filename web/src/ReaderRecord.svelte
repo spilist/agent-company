@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { conversation, mentions, subjects } from './wikiLinks.ts';
+  import { conversation } from './wikiLinks.ts';
   import { actorName, type Workspace } from './workspace.ts';
-  import { readDecision } from './readerLinks.ts';
-  let { data, root, url }: { data: Workspace; root: string; url: URL } = $props();
+  import { readDecision, type readerLinks } from './readerLinks.ts';
+  let { data, root, url, links }: { links: ReturnType<typeof readerLinks>; data: Workspace; root: string; url: URL } = $props();
   const id = $derived(url.searchParams.get('id'));
   const question = $derived(data.questions.find(q => q.id === id));
   const decision = $derived(url.searchParams.get('read') === 'decision');
@@ -17,8 +17,8 @@
       <p class="muted">Decision · {question.state}</p>
       <h1>{question.body}</h1>
       {#if question.grounds}<p class="prose">{question.grounds}</p>{/if}
-      {#each subjects(data, root, question) as subject}
-        {#if subject.href?.startsWith(root + '?wiki=')}<p><a data-reader href={subject.href}>{subject.title}</a></p>{/if}
+      {#each links.decisionLinks(question) as subject}
+        {#if subject.href}<p><a data-sveltekit-reload data-reader={subject.href.startsWith(root + '?') ? true : undefined} href={subject.href}>{subject.title}</a></p>{/if}
       {/each}
       {#if answer}<strong>{actorName(data, answer.actor)}</strong><p class="prose">{answer.body}</p>{/if}
     </section>
@@ -28,7 +28,7 @@
       <section data-entry={message.id}>
         <strong>{actorName(data, message.actor)}</strong>
         <time class="muted" datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString('en')}</time>
-        <p class="prose">{#each mentions(data, root, message.body) as part}{#if part.href}<a data-reader href={part.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>
+        <p class="prose">{#each links.parts(message.body) as part}{#if part.link}<a data-reader href={part.link.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>
         {#if data.questions.some(q => q.id === message.id)}
           <a data-reader href={readDecision(root, message.id)}>Read decision</a>
         {/if}
