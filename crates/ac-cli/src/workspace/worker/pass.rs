@@ -128,6 +128,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
                 send(starter, "assign", None, assign)?;
             }
+            if let Err(error) = super::machines::registered(store, &base, name, &record) {
+                eprintln!("Could not record the worker machine for {name}: {error}");
+            }
             credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {

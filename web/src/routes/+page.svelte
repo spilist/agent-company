@@ -3,6 +3,7 @@
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
+  import Machines from '../Machines.svelte';
   import ViewportReading from '../ViewportReading.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
@@ -419,6 +420,7 @@
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
+          <Machines {data} {open} />
           <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Retro {data} {open} />

@@ -62,6 +62,7 @@ mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
+pub(crate) mod machines;
 mod reclaim;
 mod sweep;
 use launch::{KEPT, begin};
@@ -85,6 +86,7 @@ const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:
        ac worker enter NAME
        ac worker review PR HEAD
        ac worker land ENDPOINT KEY TASK PR routine|decision
+       ac worker survey
        ac worker merged
 
 review reads the independent review on spilist/agent-company. land is a manual main-only
@@ -292,7 +294,7 @@ fn start(
     if let Some(model) = model {
         record["model"] = json!(model);
     }
-    let begun = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
     save(&record).map_err(StartFailure::held)?;
@@ -408,7 +410,7 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let start = begin(&record, &tree, &files)?;
+    let (start, opencode_config) = begin(&record, &tree, &files)?;
     std::env::set_current_dir(&start.cwd)?;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
@@ -435,6 +437,9 @@ fn enter(name: &str) -> Result<()> {
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if let Some(binding) = binding {
         binding.apply(&mut command);
+    }
+    if let Some(config) = opencode_config {
+        command.env("OPENCODE_CONFIG_CONTENT", config);
     }
     let status = match command.spawn() {
         Ok(mut child) => {
@@ -473,6 +478,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["land", endpoint, key, task, pr, mode] => {
             super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
         }
+        ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
         ["merged"] => super::landing::manual::merged()?,
         ["--help" | "-h"] => {
             println!("{HELP}");

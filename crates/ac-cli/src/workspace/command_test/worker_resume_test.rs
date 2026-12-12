@@ -200,7 +200,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .find(|t| t["id"] == TASK)
         .unwrap();
     assert_eq!(task["state"]["phase"], "ready");
-    w.apply(
+    let resumed_take = w.apply(
         "resumed-take",
         &name,
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
@@ -213,6 +213,22 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .find(|t| t["id"] == TASK)
         .unwrap();
     super::super::worker_helpers::assert_worker_taken(task, &name);
+    rusqlite::Connection::open(w.store.join("worker-resume.sqlite"))
+        .unwrap()
+        .execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT, task TEXT, state TEXT);")
+        .unwrap();
+    w.apply(
+        "resumed-report",
+        &name,
+        json!({"operation":"report","task":TASK,"expected":w.basis(),
+            "sortie":resumed_take["result"]["key"],"summary":"Delivered after resume.",
+            "evidence":[{"reference":"fixture","observation":"Resumed work finished"}]}),
+    );
+    let reported = w.show();
+    let codex = &reported["seat"]["machines"][0]["agents"][0];
+    assert_eq!(codex["last"]["task"], TASK);
+    assert_eq!(codex["last"]["seat_start"], false);
+    assert_ne!(codex["pickup"], "in_use");
     assert_eq!(stand.posts(201).len(), 1);
 }
 
