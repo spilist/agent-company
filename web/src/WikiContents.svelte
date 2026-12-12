@@ -9,20 +9,20 @@
   $effect(() => {
     const items = headings;
     const article = items[0].closest('article')!;
+    const stage = article.closest('main')!;
     function track() {
-      const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
-      const line = parseFloat(getComputedStyle(items[0]).scrollMarginTop) + 2;
-      active = bottom && window.scrollY > 0 ? items.length - 1 : items.findLastIndex(h => h.getBoundingClientRect().top <= line);
+      const bottom = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 1;
+      const line = stage.getBoundingClientRect().top + parseFloat(getComputedStyle(items[0]).scrollMarginTop) + 2;
+      active = bottom && stage.scrollTop > 0 ? items.length - 1 : items.findLastIndex(h => h.getBoundingClientRect().top <= line);
     }
     const observer = new ResizeObserver(track);
     observer.observe(article);
-    window.addEventListener('scroll', track);
-    window.addEventListener('resize', track);
+    observer.observe(stage);
+    stage.addEventListener('scroll', track);
     track();
     return () => {
       observer.disconnect();
-      window.removeEventListener('scroll', track);
-      window.removeEventListener('resize', track);
+      stage.removeEventListener('scroll', track);
     };
   });
 
@@ -44,7 +44,7 @@
 
   function jump(heading?: HTMLElement) {
     open = false;
-    if (!heading) { window.scrollTo(0, 0); toggle.focus({ preventScroll: true }); return; }
+    if (!heading) { list.closest('main')!.scrollTo(0, 0); toggle.focus({ preventScroll: true }); return; }
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: 'start' });

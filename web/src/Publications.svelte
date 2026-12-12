@@ -57,7 +57,7 @@
   h2 { font-size: var(--fs-ui); margin: 0; color: var(--fg-muted); }
   a { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g1); padding: var(--g6) 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--fg); }
   strong { word-break: keep-all; font: 650 var(--fs-title)/1.4 var(--sans); overflow-wrap: anywhere; }
-  a:is(:hover, :focus-visible) strong { text-decoration: underline; }
+  a strong { text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px; }
   .description { font: var(--fs-body)/1.5 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
   .meta { display: flex; flex-wrap: wrap; gap: var(--g1) var(--g4); align-items: baseline; color: var(--fg-muted); font-size: var(--fs-ui); }
   b { color: var(--fg); background: var(--on); border-radius: var(--r-s); padding: 0 var(--g2); }

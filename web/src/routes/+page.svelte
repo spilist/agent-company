@@ -307,7 +307,6 @@
     if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
     return result;
   }
-
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
@@ -439,7 +438,7 @@
   {/if}
   {#if data}
     {#key data.actor}
-    {#if wiki !== null}<main hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
+    {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread}>
@@ -481,6 +480,7 @@
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
+  .shell > .stage { max-height: calc(100dvh - var(--workspace-top, 0px)); overflow-y: auto; }
   .stage { grid-column: 2; min-width: 0; }
   @media (min-width: 900px) {
     .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }

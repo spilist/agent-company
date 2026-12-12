@@ -99,7 +99,12 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		for (let i = 1; i <= 5; i++) {
 			const title = 'Earlier ' + i;
 			const resolved_at = i === 5 ? article.resolved_at : '2020-01-0' + i + 'T10:00:00Z';
-			state.wiki.publications.push({ ...article, id: 'older-' + i, title, resolved_at, current: i >= 4, observation: i === 1 ? 'missing' : 'matching' });
+			const archived = [
+				{ status: 'File missing · unverified', observation: 'missing', html: null },
+				{ status: 'Historical · coverage unknown', basis: null },
+				{ status: 'In progress · Outdated · input or evidence changed', progress: true }
+			][i - 1];
+			state.wiki.publications.push({ ...article, id: 'older-' + i, title, resolved_at, current: !archived, progress: false, ...archived });
 			state.links.push({ ...wiki, title, page: '?wiki=older-' + i });
 		}
 		state.wiki.publications.push({ ...article, id: 'superseded', head: false, title: 'Superseded' });
@@ -125,20 +130,28 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list.getByRole('link').nth(1)).toHaveAccessibleName('Earlier 5');
 			await expect(list.getByRole('link').nth(2).locator('time')).toHaveText(/^Jan [45], 2020/);
 			await list.getByText('Archive', { exact: true }).click();
-			await expect(list.getByRole('link').nth(3)).toContainText('Outdated');
+			await expect(list.getByRole('link').nth(3).locator('.meta span')).toHaveText('Outdated');
+			await expect(list.getByRole('link').nth(4).locator('.meta span')).toHaveText('Historical');
 			await expect(list.getByRole('link').last()).toContainText('Unavailable');
 			await expect(list.getByText(/Unread/)).toHaveCount(1);
 			await expect(list.getByRole('link')).toHaveCount(6);
 			await page.getByText('Documents · ac', { exact: true }).click();
 			await expect(page.locator('.group[open] a').first()).toHaveAttribute('href', /^https:\/\/files\.example\.org\//);
 		}
-		article.observation = 'changed';
+		const matching = { ...article };
+		Object.assign(article, { observation: 'different', current: false, status: 'File different · unverified', html: null });
 		await first.click();
 		await expect(page.locator('.publication')).toContainText('no longer matches');
 		await page.goBack();
-		await expect(first).not.toContainText('Unread');
-		await expect(first).toContainText('Verified text unavailable');
-		article.observation = 'matching';
+		await expect(first).toHaveAccessibleName('Earlier 5');
+		await list.getByText('Archive', { exact: true }).click();
+		const unavailable = list.getByRole('link', { name: 'Architecture' });
+		await expect(unavailable).not.toContainText('Unread');
+		await expect(unavailable).toContainText('Verified text unavailable');
+		Object.assign(article, matching);
+		await page.reload();
+		await expect(first).toHaveAccessibleName('Architecture');
+		await expect(first).toContainText('Unread in this browser');
 		await first.click();
 		await expect(page).toHaveURL(root + '?wiki=' + id);
 		await expect(page.locator('.publication .markdown')).toContainText('one command');

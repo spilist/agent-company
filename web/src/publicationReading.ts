@@ -26,8 +26,8 @@ export function unread(root: string, actor: string, page: Publication) {
 
 export function publicationLabel(page: Publication) {
   if (page.observation !== 'matching' || page.html == null) return 'Unavailable';
-  if (!page.current) return page.basis ? 'Outdated' : 'Historical';
-  return page.progress ? 'In progress' : 'Current';
+  const status = page.current ? page.status : page.status.replace(/^In progress · /, '');
+  return status.split(' · ')[0];
 }
 
 export function excerpt(page: Publication) {
