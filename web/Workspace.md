@@ -16,6 +16,27 @@ Register an existing session with the commander credential before routing work t
 The browser keeps the capability for its tab; Disconnect clears it while retaining drafts.
 Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
+## Page updates
+
+Settings shows the full Git revision of the loaded client.
+A visible tab or home-screen app checks the served revision every three seconds and on return, including reconnect and page restoration.
+Allow one successful response after the next check.
+After a failed check it keeps the page and tries again.
+A tab opened before these checks shipped needs one manual reload.
+
+An idle page reloads at its current address, restoring the board, conversation and article reading positions.
+When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
+While typing, **New version ready** appears until you send or leave the field.
+Finish or cancel an open message edit or redo form first, and save or close any Settings form you are editing.
+The page waits for uploads and writes and checks the version again before reloading.
+If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
+Refresh manually after the server finishes switching builds.
+For a screenshot, attach it while viewing the page you want to report.
+The recorded client release identifies the page that attached the file, even if you send the draft on a later release.
+An imported image by itself cannot establish the release at capture.
+
+## Writing
+
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.
@@ -53,7 +74,7 @@ The [reading review](<../docs/design/reviews/Conversation Reading.md>) records t
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
-The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`, where every repository is drawn as a rectangle with its open goals, beside the one whiteboard for everything else, which holds main, sessions and documents, and the decisions waiting for the commander from every repository come first, each naming its repository. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Main links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
+The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`, where every repository is drawn as a rectangle with its open goals, beside the one whiteboard for everything else, which holds main, sessions and documents, and the decisions waiting for the commander from every repository come first, each naming its repository. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 
 The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
 Home returns to the top of the company even when the desktop stage has scrolled independently.
@@ -67,7 +88,7 @@ A new or edited message restores the card. A question needing you or a kept draf
 This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
 When Overlord is configured, tap Tokens on the phone rail to show the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte) above the board.
 It shares the board edges and has one divider below it.
-Tapping Tokens again from the top returns to the previous reading position.
+Opening and closing Tokens leaves the stage at its current scroll position, including any scrolling while the table was open.
 A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
 The expanded sidebar shows usage inline and the folded desktop rail opens a popover.
 Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
@@ -114,6 +135,51 @@ Completed and cancelled tasks retain their outcome when no conversation receiver
 An inline question accepts a choice or written response only against its current subject and intended respondent.
 Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
+
+## Phone layout
+
+The [workspace shell](src/routes/+page.svelte) stays in document flow and the document stays still.
+The notice takes its own row above the frame.
+The frame fills the remaining height and anchors the rail, board keyboard, menu, file viewer and conversation.
+
+| While using | What scrolls | What stays in place |
+| --- | --- | --- |
+| Boards | The stage | The rail and a docked board composer |
+| Conversation | The [reader](src/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/Composer.svelte) and on-page keyboard |
+| Menu or files | The open list or file contents | The frame and the covered board |
+
+Below 900 px a conversation covers the board and the stage becomes inert. When quota usage is configured, the rail stays accessible beside it. Otherwise the conversation uses the full width.
+Closing it returns to the same board position.
+On the phone, the status bar inset stays outside scrolling board content even after a long scroll.
+The open menu covers the frame without changing the board width.
+Only the visible view is pressed in the rail.
+Tapping Links from the menu reveals Links in one tap, even if it was already underneath.
+An attachment or saved text alone cannot summon the system keyboard when the menu closes.
+Long drafts, written messages and attachment lists have their own bounded space inside the composer.
+With the Message keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
+The written list shares composer space while typing a new message.
+Editing a written item with the keyboard open gives that list a bounded row above the keys.
+A swipe in the reader stops at its ends.
+
+[Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
+Standalone mode uses the full CSS height at rest, including when the on-page keyboard is open.
+The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
+Changing fields commits pending composition before handing off the keys.
+The board and Message composers keep the keys at their bottom edge, above the safe inset.
+The stage reserves the height of its fixed board composer so the last post-it can scroll clear of it.
+Answers, redo requests, report replies and message edits send their keys to a separate row below the reader, or below the frame for a board edit.
+The field stays in context and scrolls into view once when the keyboard opens.
+Use Hide keyboard beside an answer or edit to return to the conversation without submitting.
+Recovery actions stay available when the ordinary Message controls are hidden.
+Covering the board releases its keyboard.
+For a system keyboard, a focused system input and a height loss greater than both 120 px and one fifth of the full height select the visible rectangle even in standalone mode.
+When the browser resizes the whole page the frame already fits the shorter page.
+At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
+
+Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
+Touch releases after a hold cancel the action without showing a hint.
+Write and Send expose their shortcuts through accessible descriptions.
+The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
 
 ## Reply from a delegated CLI
 
@@ -268,7 +334,7 @@ Install the template as a user service, reload systemd and enable `agent-company
 The store is the company's, one for every repository, and a repository is a record in it: the commander or main registers one with the `repository` operation, which takes a `slug` of lowercase letters, digits and single hyphens that begins with a letter (not `other`, `design` or `api`) and optionally the Git `remote`, and `ac` exists from the start as the home repository, which every goal and task made before repositories existed belongs to without being rewritten.
 `open`, `interpret` and `work` take an optional `repository` that names a registered one; a task belongs to the repository it names, else its goal's, else `ac`.
 Each machine says where it keeps the checkouts in `~/.config/agent-company/repositories.json`, or the file `AC_REPOSITORIES` names: a JSON object of slug to absolute path, such as `{"ac": "/home/USER/codes/agent-company", "overlord": "/home/USER/codes/overlord"}`.
-The service reads it for the areas and the documents the **Main links** page lists, and `ac worker start` reads the starting machine's own copy to claim its slot in the checkout of the task's repository, whatever directory it runs in; a slug the file does not map has no areas, no documents and no worker on that machine, and the page says so on its rectangle.
+The service reads it for the areas and the documents the **Links** page lists, and `ac worker start` reads the starting machine's own copy to claim its slot in the checkout of the task's repository, whatever directory it runs in; a slug the file does not map has no areas, no documents and no worker on that machine, and the page says so on its rectangle.
 Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
 The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device, a direct loopback visit or a browser on the machine that runs the service.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
@@ -367,7 +433,19 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 ## Publish a conclusion
 
-Select a published title in **Knowledge**, **Main links** or the goal’s recent work to read the page at full width.
+Open **Links** to see the latest current publication and its opening line.
+**Earlier publications** holds the remaining current pages, newest first.
+**Archive** holds outdated, historical and unavailable pages.
+Expand a group under **Other links** for reference material and the company index.
+Only the latest current page can show **Unread in this browser**.
+The marker clears when the verified article opens for this account in a visible tab.
+Browsers do not share this history.
+
+Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
+For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.
+On a phone, tap **Contents** to expand it.
+Use **← Links** to return to the list after opening a title there.
+Direct visits offer **← Boards**.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 **Conversation** opens its source. Each **Decisions Made** entry links the question and its recorded answer back to the decision in that conversation.
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.

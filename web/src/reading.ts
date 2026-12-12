@@ -4,6 +4,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   let live = !decision;
   let anchor: Element | undefined;
   let top = 0;
+  let readerTop = 0;
   let lastScroll = box.scrollTop;
   let height = box.clientHeight;
 
@@ -12,6 +13,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
     lastScroll = box.scrollTop;
     if (live) { anchor = undefined; return; }
     const rect = box.getBoundingClientRect();
+    readerTop = rect.top;
     const focused = document.activeElement;
     anchor = focused && content.contains(focused) && focused.matches('textarea:focus')
       ? focused
@@ -31,8 +33,20 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function layout() {
     // The browser can move the scroll position before delivering the scroll event.
     if (box.scrollTop !== lastScroll) scrolled();
-    if (live && !content.querySelector('textarea:focus, .keyboard')) box.scrollTop = box.scrollHeight;
-    else if (anchor && content.contains(anchor)) box.scrollTop += anchor.getBoundingClientRect().top - top;
+    // Opening a dock reveals the new field. The old reading anchor must not undo that scroll.
+    const focused = content.querySelector('textarea:focus');
+    if (focused && focused !== anchor) return remember();
+    if (live && !focused && !content.querySelector('.keyboard-open')) box.scrollTop = box.scrollHeight;
+    else if (anchor && content.contains(anchor)) {
+      // When the quota row takes space above a visible answer, keep its
+      // keyboard dismissal in reach without undoing an intentional scroll.
+      const field = focused === anchor && focused.closest('.keyboard-open');
+      const y = anchor.getBoundingClientRect().top;
+      if (field && top >= readerTop && top < readerTop + height && box.clientHeight < height) {
+        top = Math.max(top, box.getBoundingClientRect().top + y - field.getBoundingClientRect().top);
+      }
+      box.scrollTop += y - top;
+    }
     remember();
   }
 

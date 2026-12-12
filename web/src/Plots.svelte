@@ -45,7 +45,7 @@
   .plot.closed { border-width: 1px; }
   h2 { display: table; position: relative; z-index: 1; max-width: var(--width-heading); margin: calc(-1 * var(--g5)) 0 var(--g3); padding: 0 var(--g2); background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
-  h2 a:hover { text-decoration: underline; }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { h2 a:hover { text-decoration: underline; } }
   .number { margin-right: var(--space-number); }
   .flag { color: var(--need); }
   .flag { margin-left: var(--g2); }

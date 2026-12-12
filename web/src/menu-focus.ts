@@ -2,6 +2,7 @@
 // A composer counts as editing when its textarea is focused, holds text or composing,
 // has an image attached, or its virtual keyboard is open (even when empty).
 function editingComposer(): HTMLTextAreaElement | null {
+  if (matchMedia('(pointer: coarse)').matches) return null;
   const forms = Array.from(document.querySelectorAll('.composer'));
   // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
   for (const form of forms) {
@@ -18,9 +19,9 @@ function editingComposer(): HTMLTextAreaElement | null {
   return null;
 }
 
-export function restoreMenuFocus(open: boolean, wasOpen: boolean) {
+export function restoreMenuFocus(open: boolean, wasOpen: boolean, docked?: HTMLTextAreaElement) {
   const search = document.querySelector<HTMLInputElement>('input[aria-label="Find a conversation"]');
-  const editing = editingComposer();
+  const editing = docked ?? editingComposer();
   if (open) {
     if (!wasOpen && editing) {
       if (document.activeElement === search) search?.blur();

@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { started, open, pane, message } from './comment-fixture.ts';
+import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
@@ -179,4 +179,92 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
     await pane(page).locator('.vkb-letters .vkb-key').first().tap();
     await expect(message(page)).not.toHaveValue('');
   } finally { await context.close(); await f.close(); }
+});
+
+test.describe('phone workspace', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('board and conversation taps, focus and held actions never expose mouse hints', async ({ page, browserName }, info) => {
+    const f = await started(page, longBoard);
+    try {
+      const board = await f.fresh(page);
+      const field = board.getByRole('textbox', { name: 'New post-it' });
+      const empty = board.locator('.send');
+      await field.tap();
+      await expect(empty).toBeDisabled();
+      const r = (await empty.boundingBox())!;
+      await page.touchscreen.tap(r.x + 15, r.y + 15);
+      const noHints = async () => {
+        await expect(page.locator('[role="tooltip"]:visible, .action[title]')).toHaveCount(0);
+      };
+      await noHints();
+      const hoverRules = await page.evaluate(() => {
+        function active(rules: CSSRuleList): string[] {
+          return Array.from(rules).flatMap(rule => {
+            if (rule instanceof CSSMediaRule) return matchMedia(rule.conditionText).matches ? active(rule.cssRules) : [];
+            if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(':hover')) return [];
+            const selector = rule.selectorText.replaceAll(':hover', '');
+            return document.querySelector(selector) ? [rule.selectorText] : [];
+          });
+        }
+        return Array.from(document.styleSheets).flatMap(sheet => active(sheet.cssRules));
+      });
+      expect(hoverRules).toEqual([]);
+      await field.tap();
+      await expect(field).toBeFocused();
+      await page.locator('.stage').evaluate(el => el.scrollBy(0, 180));
+      expect(await page.locator('.stage').evaluate(el => el.scrollTop)).toBeGreaterThan(100);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      await expect(board.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await shot(page, info, browserName + '-board-focused');
+      await page.locator('.stage').evaluate(el => el.scrollTop = el.scrollHeight);
+      const last = page.getByRole('button', { name: 'Open conversation: More work 7', exact: true });
+      expect(await last.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 3));
+      })).toBe(true);
+      await board.locator('.keyboard-toggle').tap();
+      await open(page, 'Alpha plan');
+      await message(page).tap();
+      await message(page).fill('A draft for the team');
+      const write = pane(page).locator('.write');
+      await write.tap();
+      await expect(kept(page)).toHaveCount(1);
+      await noHints();
+      const button = send(page);
+      const submissions = await button.evaluateHandle(el => {
+        const events: Event[] = [];
+        el.closest('form')!.addEventListener('submit', event => events.push(event));
+        return events;
+      });
+      await button.focus();
+      await noHints();
+      await button.dispatchEvent('pointerdown', { pointerType: 'touch' });
+      await page.waitForTimeout(550);
+      await button.dispatchEvent('pointerup', { pointerType: 'touch' });
+      await button.dispatchEvent('click', { detail: 1 });
+      expect(await submissions.evaluate(events => events.length)).toBe(0);
+      await noHints();
+      await expect(kept(page)).toHaveCount(1);
+      await shot(page, info, browserName + '-touch-send');
+      await button.tap();
+      expect(await submissions.evaluate(events => events.length)).toBe(1);
+      await expect(kept(page)).toHaveCount(0);
+      await expect(pane(page).locator('article.message').filter({ hasText: 'A draft for the team' })).toHaveCount(1);
+      await noHints();
+    } finally { await f.close(); }
+  });
+});
+
+test('a mouse can still discover the shortcuts', async ({ page }) => {
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    await message(page).fill('A draft');
+    await message(page).blur();
+    for (const button of [pane(page).locator('.write'), send(page)]) {
+      await button.hover();
+      await expect(button.getByRole('tooltip')).toBeVisible();
+      await expect(button.getByRole('tooltip')).toContainText('Enter');
+    }
+  } finally { await f.close(); }
 });
