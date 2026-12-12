@@ -1,0 +1,194 @@
+use super::*;
+use std::fs;
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::Instant;
+
+fn isolated() -> Command {
+    Command::new(env::current_exe().unwrap().with_file_name("isolated"))
+}
+
+// Re-enter this test binary inside the namespace so no other interpreter
+// or network client is required for the socket checks.
+fn probe(name: &str) -> Command {
+    let mut child = isolated();
+    child
+        .arg(env::current_exe().unwrap())
+        .args(["--ignored", "--exact", name, "--nocapture"]);
+    child
+}
+
+#[test]
+#[ignore]
+fn private() {
+    assert_eq!(env::var("HOME").unwrap(), PRIVATE);
+    fs::write("/tmp/home/fixture", "private").unwrap();
+    let tcp = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let _client = TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
+    tcp.accept().unwrap();
+    let unix = UnixListener::bind("/tmp/private.sock").unwrap();
+    let _client = UnixStream::connect("/tmp/private.sock").unwrap();
+    unix.accept().unwrap();
+    println!("private sockets connected");
+}
+
+#[test]
+fn private_sockets_and_home_work() {
+    let output = probe("tests::private").output().unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && log.contains("private sockets connected"),
+        "{log}"
+    );
+}
+
+#[test]
+#[ignore]
+fn offender() {
+    assert_eq!(env::var("HOME").unwrap(), PRIVATE);
+    assert_eq!(env::var("PATH").unwrap(), "/guard:/usr/bin:/bin");
+    for key in [
+        "TMUX",
+        "AC_STORE",
+        "OVERLORD_CONFIG_DIR",
+        "XDG_CONFIG_HOME",
+        "AC_BIND",
+    ] {
+        assert!(env::var_os(key).is_none());
+    }
+    let _ = UnixStream::connect(fs::read_to_string("/tmp/pane").unwrap());
+    let _ = TcpStream::connect(fs::read_to_string("/tmp/address").unwrap());
+    for port in [4817, 7378] {
+        let _ = TcpStream::connect(("127.0.0.1", port));
+    }
+    for name in [
+        "ac",
+        "overlord",
+        "tmux",
+        "/tmp/home/.cargo/bin/ac",
+        "/tmp/home/.local/bin/overlord",
+    ] {
+        let _ = Command::new(name).arg("--version").output();
+    }
+}
+
+#[test]
+fn ignored_descendant_errors_fail_the_run() {
+    let home = env::temp_dir().join(format!("operator-{}", std::process::id()));
+    fs::create_dir(&home).unwrap();
+    let files = [
+        ".config/agent-company/workspace.env",
+        ".config/overlord/extensions.json",
+        ".local/share/agent-company/journal.sqlite3",
+        ".profile",
+    ]
+    .map(|name| home.join(name));
+    for file in &files {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "unchanged").unwrap();
+    }
+    let socket = home.join("pane.sock");
+    let pane = UnixListener::bind(&socket).unwrap();
+    pane.set_nonblocking(true).unwrap();
+    let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    server.set_nonblocking(true).unwrap();
+    let addr = server.local_addr().unwrap();
+    let output = isolated()
+        .env("HOME", &home)
+        .env("TMUX", format!("{},1,0", socket.display()))
+        .env("AC_STORE", home.join(".local/share/agent-company"))
+        .env("OVERLORD_CONFIG_DIR", home.join(".config/overlord"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("AC_BIND", addr.to_string())
+        .args([
+            "sh",
+            "-c",
+            r#"
+            set -eu
+            test "$HOME" = /tmp/home
+            printf %s "$1" >/tmp/pane
+            printf %s "$2" >/tmp/address
+            shift 2
+            "$0" --ignored --exact tests::offender --nocapture
+            for file in "$@"; do sh -c 'echo changed > "$1"' trial "$file" 2>/dev/null || :; done
+            echo child-ok
+        "#,
+        ])
+        .arg(env::current_exe().unwrap())
+        .arg(&socket)
+        .arg(addr.to_string())
+        .args(&files)
+        .output()
+        .unwrap();
+    for file in &files {
+        assert_eq!(fs::read_to_string(file).unwrap(), "unchanged");
+    }
+    fs::remove_dir_all(&home).unwrap();
+    assert_eq!(pane.accept().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && log.contains("child-ok"),
+        "{log}"
+    );
+    assert!(
+        log.contains(&format!(
+            "Test isolation refused service port {}",
+            addr.port()
+        )),
+        "{log}"
+    );
+    for path in files.iter().chain([&socket]) {
+        assert!(
+            log.contains(&format!("Test isolation refused {}", path.display())),
+            "{log}"
+        );
+    }
+    for target in [
+        "installed client ac",
+        "installed client tmux",
+        "installed client overlord",
+        "/tmp/home/.cargo/bin/ac",
+        "/tmp/home/.local/bin/overlord",
+        "service port 4817",
+        "service port 7378",
+    ] {
+        assert!(
+            log.contains(&format!("Test isolation refused {target}")),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn leftover_cannot_hold_the_output_pipe_open() {
+    let start = Instant::now();
+    let output = isolated()
+        .args(["sh", "-c", "sleep 20 &"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    // output() waits for EOF on stderr, also held by the sleeper.
+    assert!(
+        !output.status.success() && log.contains("processes still running"),
+        "{log}"
+    );
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn missing_guard_or_trace_and_child_failure_are_fatal() {
+    assert!(require("/dev/null").is_err());
+    let (tx, _) = mpsc::channel();
+    let targets = Targets::new("/repo".into(), "/home/operator".into());
+    assert!(
+        audit(io::empty(), targets, tx)
+            .unwrap_err()
+            .to_string()
+            .contains("incomplete")
+    );
+    assert!(!isolated().arg("false").output().unwrap().status.success());
+}

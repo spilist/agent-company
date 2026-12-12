@@ -2,6 +2,9 @@
 include tools.mk
 NPM := npm exec --yes --package=npm@$(NPM_VERSION) -- npm
 export PATH := $(CURDIR)/.tools/bin:$(HOME)/.elan/bin:$(PATH)
+ISOLATED := "$(CURDIR)/target/isolated"
+RUST_HOST = $(shell rustc -vV | sed -n 's/^host: //p')
+CARGO_TEST = RUST_TEST_THREADS=$${RUST_TEST_THREADS:-6} cargo test --locked --target "$(RUST_HOST)" --config 'target.$(RUST_HOST).runner=[$(ISOLATED)]'
 SPEC_DIR := crates/ac-cli/src/docs/spec
 DOCSPEC := $(SPEC_DIR)/.lake/build/bin/docspec
 CONVERSATION_SPEC_DIR := crates/ac-cli/src/conversations/spec
@@ -40,8 +43,8 @@ hooks:
 	if [ -z "$$current" ]; then git config --local core.hooksPath .githooks; \
 	elif [ "$$current" != .githooks ]; then echo "Existing core.hooksPath '$$current' was preserved; integrate .githooks/pre-commit before committing." >&2; exit 1; fi
 
-hook-test:
-	sh .githooks/test-pre-commit
+hook-test: target/isolated
+	$(ISOLATED) sh .githooks/test-pre-commit
 
 context-hook-build: tools-own
 	sh .codex/build-context-hook.sh
@@ -123,11 +126,13 @@ journal-view: web-own
 workspace-view: web-own
 	$(NPM) --prefix web run workspace
 
-web-verify:
+web-checks:
 	@echo "== Web builds =="; time $(MAKE) company-view workspace-view
 	@echo "== Web lint and check =="; time $(NPM) --prefix web run lint
 	@time $(NPM) --prefix web run check
-	@echo "== Playwright =="; time $(NPM) --prefix web test
+
+web-verify: target/isolated web-checks
+	@echo "== Playwright =="; cd web && time $(ISOLATED) node_modules/.bin/playwright test --workers=4 --output=../target/web-test-results/playwright
 
 structural: doctor
 	@# Advisory only: duplicate findings are printed for review and never fail.
@@ -217,7 +222,7 @@ broken-models: .tools/lib/tla2tools.jar
 
 # Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
 # A nested domain is named by its path, as in D=workspace/duty.
-test: .tools/lib/tla2tools.jar
+test: target/isolated .tools/lib/tla2tools.jar
 	@test -d "crates/ac-cli/src/$(D)" || { echo 'Set D to a folder of crates/ac-cli/src, such as D=slots.' >&2; exit 1; }
 	@spec="crates/ac-cli/src/$(D)/spec"; if [ -d "$$spec" ]; then set -e; \
 		(cd "$$spec" && lake build); \
@@ -226,9 +231,9 @@ test: .tools/lib/tla2tools.jar
 			java -XX:+UseParallelGC -Xmx512m -DTLA-Library="$(CURDIR)/$$spec/generated" -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir "target/tlc-$$name" "$(CURDIR)/$$model"; \
 		done; $(MAKE) --no-print-directory broken-models SPECS="$$spec"; fi
 	@$(MAKE) --no-print-directory formal
-	cargo test --locked --lib $(subst /,::,$(D))::
-	cargo test --locked --lib every_translated_rule
-	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
+	$(CARGO_TEST) --lib $(subst /,::,$(D))::
+	$(CARGO_TEST) --lib every_translated_rule
+	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; $(CARGO_TEST) --test $(D)-command; fi
 
 # Daily mutation run: mutates each translated rule once and records survivors
 # against tools/mutation/registry.json. Separate from per-change verification.
@@ -236,7 +241,26 @@ test: .tools/lib/tla2tools.jar
 mutation:
 	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
-verify:
+.PHONY: isolation-host isolation-test rust-test web-checks
+
+isolation-host:
+	@test "$(TOOL_OS)" = unknown-linux-gnu || { echo 'Test isolation requires Linux, Bubblewrap and strace. Run make verify on a Linux host.' >&2; exit 1; }
+
+target/isolated: tools/isolated.rs rust-toolchain.toml | isolation-host
+	@mkdir -p target
+	rustc --edition=2024 -Dwarnings -O $< -o $@
+
+target/isolation-tests: tools/isolated.rs tools/isolated/tests.rs target/isolated
+	rustc --edition=2024 -Dwarnings --test $< -o $@
+
+isolation-test: target/isolation-tests
+	rustfmt --edition 2024 --check tools/isolated.rs
+	target/isolation-tests --test-threads=4
+
+rust-test: target/isolated
+	$(CARGO_TEST) $(TEST_ARGS)
+
+verify: isolation-test
 	@echo "== Doctor =="; time $(MAKE) doctor
 	@echo "== Lean =="; time $(MAKE) formal
 	@echo "== Hooks and cargo build =="; time $(MAKE) hook-test context-hook-build
@@ -251,10 +275,10 @@ verify:
 	@echo "== TLC models and broken variants =="; time $(MAKE) model-check
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
-	@echo "== Rust tests =="; time cargo test --locked
-	@echo "== Muse observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
-	@echo "== Muse quota =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
-	@echo "== OpenCode observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/opencode
+	@echo "== Rust tests =="; time $(MAKE) rust-test TEST_ARGS=
+	@echo "== Muse observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse
+	@echo "== Muse quota =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse-quota
+	@echo "== OpenCode observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/opencode
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural
