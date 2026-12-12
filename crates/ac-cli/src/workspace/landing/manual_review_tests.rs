@@ -123,7 +123,7 @@ fn answered_findings_require_exact_evidence() {
     let edited = "**Blocker: first**\nAdditional context.";
     submit(edited, "2026-12-11T23:55:54Z", "evidence");
     assert!(run().unwrap_err().to_string().contains("0 answered"));
-    submit(edited, later, "different answer");
+    submit("**Blocker: first**", later, "different answer");
     let err = run().unwrap_err().to_string();
     assert!(err.contains("review evidence matches=false"), "{err}");
     assert!(!dir.join("sent").exists() && !dir.join("hold").exists());

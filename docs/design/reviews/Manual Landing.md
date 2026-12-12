@@ -128,7 +128,8 @@ The missing check was that a wording edit preserves an approved report through b
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require answer coverage, the tested pair and all six clearances | Existing [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Match one worker row to both live receipts, allowing a different terminal SHA256 only for a clear review with an explicit matching base | Handwritten Rust adapter | Rust decodes the two wire formats and checks the canonical reference and observation. The existing Lean manualClear rule requires the match. | Edit before and during landing, vary the base and findings, and switch legacy rows |
+| Match one worker row to both live receipts | Handwritten Rust adapter | The two serialized formats come from the CLI and journal. The existing Lean manualClear rule requires the match. | Switch legacy rows between reads |
+| Allow the terminal SHA256 to differ only on a clear review with an explicit matching base | Handwritten Receipt::matches | This Rust-only change keeps format compatibility in the adapter. A future model could take explicit base presence and finding count as inputs. | Edit before and during landing, vary the base, finding and answer independently |
 | Save the final receipt with the reservation | Handwritten Rust adapter | File persistence precedes the remote request | Inspect the saved receipt and the pinned request after a lost reply |
 
 [Review of the first repair](https://github.com/spilist/agent-company/pull/282#issuecomment-7646749595) identified two cases where the digest carried more than wording.
