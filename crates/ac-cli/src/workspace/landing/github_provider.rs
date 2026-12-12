@@ -391,11 +391,7 @@ impl Config {
                 PathBuf::from(slot["tree"].as_str().ok_or("Slot tree missing")?)
             }
         };
-        let mut command = Command::new("make");
-        command
-            .current_dir(&tree)
-            .args(["tools-share", "web-share"]);
-        super::bounded_nested(command, &[], Duration::from_secs(15))?;
+        super::installer::private_tools(&tree)?;
         self.verified_tree(work, commit)?
             .ok_or("Prepared install slot disappeared")?;
         Ok(())

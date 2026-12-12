@@ -333,7 +333,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         ".claude/settings.json",
         ".codex/hooks.json",
         "vendor/overlord/src/file_state/input_box/row.rs",
-        "Makefile",
+        "tools/xtask/main.rs",
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",
@@ -345,12 +345,12 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     }
     fs::write(dir.join("source.manifest"), manifest).unwrap();
     for agent in ["codex", "claude"] {
-        fs::write(root.join("Makefile"), "").unwrap();
+        fs::write(root.join("tools/xtask/main.rs"), "").unwrap();
         assert!(run(agent, "invalid").contains("may not be captured"));
         let event = json!({"hook_event_name":"UserPromptSubmit","session_id":agent,"turn_id":"t","prompt":"captured","transcript_path":root.join("transcript")});
         let result = run(agent, &event.to_string());
         assert!(!result.contains("last verified"), "{agent}: {result}");
-        fs::write(root.join("Makefile"), "changed").unwrap();
+        fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
         let mut stale = event.clone();
         stale["session_id"] = json!(format!("{agent}-stale"));
         let result = run(agent, &stale.to_string());

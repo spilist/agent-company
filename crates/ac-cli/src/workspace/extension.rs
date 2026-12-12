@@ -179,7 +179,7 @@ fn current_rev(store: &Path) -> Option<String> {
 pub(super) fn check_problems(file: &Path, settings: &BTreeMap<String, String>) -> Vec<String> {
     let unverified = |reason: &str| -> Vec<String> {
         vec![format!(
-            "UNVERIFIED muse extension in {}: {reason}. Fix: run `make upgrade` from the checkout.",
+            "UNVERIFIED muse extension in {}: {reason}. Fix: run `./install.sh` from the checkout.",
             file.display()
         )]
     };
@@ -229,7 +229,7 @@ pub(super) fn check_problems(file: &Path, settings: &BTreeMap<String, String>) -
         };
         if fs::read(dir.join(name)).ok().as_deref() != Some(blob.as_slice()) {
             problems.push(format!(
-                "MISMATCH muse extension in {}: {} differs from the installed revision. Fix: run `make upgrade`.",
+                "MISMATCH muse extension in {}: {} differs from the installed revision. Fix: run `./install.sh`.",
                 file.display(),
                 dir.join(name).display()
             ));

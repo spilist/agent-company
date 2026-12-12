@@ -123,29 +123,55 @@ fn build(program: &str, args: &[&str]) {
     let store = Path::new(&store);
     let outcome = env::var("OUTCOME").unwrap_or_default();
     match (program, args) {
-        (
-            "rustc",
-            [
-                "--edition=2024",
-                "-Dwarnings",
-                "-O",
-                "tools/prepare.rs",
-                "-o",
-                "target/prepare",
-            ],
-        ) => {
+        ("cargo", ["xtask", "upgrade"]) => {
+            let rev = env::var("AC_INSTALL_REVISION").unwrap();
+            let pending = store.join("runtime/upgrade-pending");
+            assert!(
+                fs::read_to_string(&pending)
+                    .unwrap()
+                    .trim_end()
+                    .ends_with(&rev)
+            );
             if outcome == "compiler" {
                 exit(1);
             }
-            fs::copy(env::var_os("PREPARE").unwrap(), "target/prepare").unwrap();
+            if let Some(xtask) = env::var_os("XTASK") {
+                let status = std::process::Command::new(xtask)
+                    .arg("upgrade")
+                    .status()
+                    .unwrap();
+                exit(status.code().unwrap_or(1));
+            }
+            assert_eq!(env::var("AC_UPGRADE_REVISION").unwrap(), rev);
+            if store.join("check-settings").is_file() {
+                assert_eq!(
+                    Path::new(&env::var_os("AC_SETTINGS").unwrap()),
+                    store.parent().unwrap().join("nondefault-settings.env")
+                );
+            }
+            if store.join("serial").is_file() {
+                let gate = store.parent().unwrap().join("builtin2-install-gate");
+                for _ in 0..600 {
+                    if gate.exists() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                assert!(gate.exists());
+            }
+            fs::create_dir_all(store.join("runtime/current")).unwrap();
+            fs::write(store.join("runtime/current/revision"), rev).unwrap();
+            fs::remove_file(pending).unwrap();
         }
         (
-            "submake",
-            ["-B", "bootstrap-tools"]
-            | ["bootstrap-tools" | "doctor" | "formal" | "context-hook-build" | "web-bootstrap"],
+            "cargo",
+            [
+                "xtask",
+                target @ ("bootstrap-tools" | "formal" | "context-hook-build"),
+            ],
         ) => {
-            writeln!(append(&store.join("calls")), "{}", args.join(" ")).unwrap();
-            if args == ["-B", "bootstrap-tools"] {
+            writeln!(append(&store.join("calls")), "{target}").unwrap();
+            if *target == "bootstrap-tools" {
                 fs::write(".tools/ready", "").unwrap();
             }
         }
@@ -160,7 +186,23 @@ fn build(program: &str, args: &[&str]) {
             [
                 "exec",
                 "--yes",
-                "--package=npm@12",
+                "--package=npm@12.2.3",
+                "--",
+                "npm",
+                "--prefix",
+                "web",
+                "ci",
+                "--ignore-scripts",
+            ],
+        ) => {
+            writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
+        }
+        (
+            "npm",
+            [
+                "exec",
+                "--yes",
+                "--package=npm@12.2.3",
                 "--",
                 "npm",
                 "--prefix",
@@ -212,6 +254,20 @@ fn main() {
     let path = Path::new(&argv[0]);
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match path.file_name().unwrap().to_str().unwrap() {
+        "slow-systemd" => {
+            std::process::Command::new("sleep")
+                .arg("10")
+                .status()
+                .unwrap();
+        }
+        "install.sh" => {
+            assert!(args.is_empty());
+            fs::write("../ran", env::var("AC_UPGRADE_REVISION").unwrap()).unwrap();
+        }
+        "systemd-run" => fs::write(path.with_file_name("args"), args.join("\n")).unwrap(),
+        "unit-status" => println!(
+            "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
+        ),
         "gh" => github(path.parent().unwrap(), &args),
         "systemctl" => systemctl(path.parent().unwrap(), &args),
         program => build(program, &args),

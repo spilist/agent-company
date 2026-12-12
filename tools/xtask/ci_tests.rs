@@ -1,0 +1,114 @@
+use super::*;
+
+pub fn cases() -> Result {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
+    git(&["init", "-q"])?;
+    let commit = |path: &str, content: &str| -> Result<String> {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, content)?;
+        git(&["add", "."])?;
+        git(&[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=ci@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "change",
+        ])?;
+        git(&["rev-parse", "HEAD"])
+    };
+    let base = commit("src/code.rs", "docs/input.md")?;
+    let code = commit("src/new.rs", "code")?;
+    let docs = commit("docs/plain notes.md", "text")?;
+    let input = commit("docs/input.md", "contract")?;
+    let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
+    let toolchain = commit("lean-toolchain", "toolchain")?;
+    let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
+    let tree = git(&["rev-parse", "HEAD^{tree}"])?;
+    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
+    assert_eq!(pull(true, &base, &code)["run"], false);
+    assert_eq!(pull(false, &base, &code)["profile"], "full");
+    assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
+    assert_eq!(pull(false, &docs, &input)["profile"], "full");
+    assert_eq!(pull(false, &code, &code)["profile"], "full");
+    assert_eq!(pull(false, &input, &docs)["profile"], "full");
+    assert_eq!(pull(false, "bad", &docs)["profile"], "full");
+    assert_eq!(pull(false, &input, &spec)["seed"], false);
+    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
+    assert_eq!(
+        push(&base, &code, true),
+        json!({"profile":"full","run":false,"skip":true,"seed":false})
+    );
+    assert_eq!(push(&base, &spec, true)["seed"], true);
+    assert_eq!(push(&spec, &toolchain, true)["seed"], true);
+    assert_eq!(push(&toolchain, &other, true)["seed"], false);
+    assert_eq!(push(&base, &spec, false)["seed"], false);
+    assert_eq!(push(&code, &docs, false)["profile"], "full");
+    assert_eq!(push("unknown", &other, true)["seed"], true);
+    let green =
+        json!({"name":"Verify","head_sha":code,"id":1,"status":"completed","conclusion":"success"});
+    let failed =
+        json!({"name":"Verify","head_sha":code,"id":2,"status":"completed","conclusion":"failure"});
+    let probe = |runs: Value, seen: &str| {
+        proof(&other, &tree, |path| {
+            if path.starts_with("pulls?") {
+                Ok(
+                    json!([{"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
+                )
+            } else if path.starts_with("actions/workflows/verify.yml/runs?") {
+                Ok(json!({"workflow_runs":runs}))
+            } else if path == "actions/runs/1/jobs?per_page=100" {
+                Ok(
+                    json!({"jobs":[{"name":"verify","conclusion":"success","steps":[{"name":format!("Verified tree {seen}"),"conclusion":"success"}]}]}),
+                )
+            } else {
+                Err("Unexpected GitHub call".into())
+            }
+        })
+    };
+    assert!(probe(json!([green]), &tree)?);
+    assert!(!probe(json!([green]), &base)?);
+    assert!(!probe(json!([green]), "")?);
+    assert!(!probe(json!([green, failed]), &tree)?);
+    assert!(probe(json!([]), &tree).is_err());
+    let mut jobs =
+        json!({"plan":{"result":"success","outputs":{"profile":"full","execute":"true"}}});
+    for name in ["formal", "rust", "web", "docs"] {
+        jobs[name] = json!({"result":"success"});
+    }
+    require(&jobs)?;
+    jobs["rust"]["result"] = json!("skipped");
+    assert!(require(&jobs).is_err());
+    jobs["plan"]["outputs"]["profile"] = json!("docs-only");
+    require(&jobs)?;
+    jobs["docs"]["result"] = json!("failure");
+    assert!(require(&jobs).is_err());
+    let caches = [
+        "lean-c", "lean-b", "lean-a", "verify-b", "verify-a", "other", "pr", "pr", "pr",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, key)| {
+        let reference = if i < 6 {
+            "refs/heads/main".into()
+        } else {
+            format!("refs/pull/{i}/merge")
+        };
+        json!({"key":key,"id":i,"ref":reference,"size_in_bytes":5,"created_at":format!("{}",9-i)})
+    })
+    .collect();
+    assert_eq!(
+        deletions(caches, |pr| pr == 7)?
+            .iter()
+            .map(|row| row.0)
+            .collect::<Vec<_>>(),
+        [2, 4, 7]
+    );
+    Ok(())
+}

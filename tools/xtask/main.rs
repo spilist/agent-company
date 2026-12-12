@@ -1,0 +1,405 @@
+//! Local and hosted build entry point. Run from the checkout root.
+mod ci;
+mod formal;
+mod generated;
+mod hook;
+mod pins;
+#[path = "../prepare.rs"]
+mod prepare;
+mod web;
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Instant,
+};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    let mut paths = vec![env::current_dir().unwrap().join(".tools/bin")];
+    if let Some(home) = env::var_os("HOME") {
+        paths.push(PathBuf::from(home).join(".elan/bin"));
+    }
+    paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    cmd.env("PATH", env::join_paths(paths).unwrap());
+    cmd
+}
+
+fn run(cmd: &mut Command) -> Result {
+    let status = cmd
+        .status()
+        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+    if !status.success() {
+        return Err(format!(
+            "{:?} {:?} failed with {status}",
+            cmd.get_program(),
+            cmd.get_args()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn output(cmd: &mut Command) -> Result<String> {
+    let out = cmd
+        .output()
+        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+    if !out.status.success() {
+        return Err(format!(
+            "{:?}: {}",
+            cmd.get_program(),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
+}
+
+fn git(args: &[&str]) -> Result<String> {
+    output(command("git").args(args))
+}
+
+fn cargo(args: &[&str]) -> Result {
+    run(command("cargo").args(args))
+}
+
+fn ac() -> Command {
+    let mut cmd = command("cargo");
+    cmd.args(["run", "--locked", "--quiet", "--"]);
+    cmd
+}
+
+fn context() -> Result {
+    prepare::own_tools()?;
+    run(ac().args(["conversations", "build-hook"]))
+}
+
+fn docs() -> Result {
+    for args in [
+        "sources",
+        "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
+        "check --profile adr docs/adr",
+        "check --profile design docs/design",
+        "check --profile files --lengths docs",
+        "graph docs .github AGENTS.md README.md crates/ac-cli/src",
+    ] {
+        run(ac().arg("docs").args(args.split_whitespace()))?;
+    }
+    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
+}
+
+fn structural() -> Result {
+    pins::doctor()?;
+    run(command("nose").args(["query", "crates", "all"]))?;
+    cargo(&["shear", "--locked", "--deny-warnings", "."])?;
+    cargo(&[
+        "deny",
+        "--locked",
+        "--all-features",
+        "check",
+        "advisories",
+        "sources",
+    ])
+}
+
+fn helper(name: &str) -> Result {
+    let launcher = name.starts_with("isolat");
+    if launcher && !cfg!(target_os = "linux") {
+        return Err("Tests need Linux, Bubblewrap and strace".into());
+    }
+    let tests = name == "isolation-tests";
+    let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
+    let dest = format!("target/{name}");
+    fs::create_dir_all("target")?;
+    let mut inputs = vec![source.as_str(), "rust-toolchain.toml"];
+    if tests {
+        inputs.push("tools/isolated/tests.rs");
+    }
+    if let Ok(built) = fs::metadata(&dest).and_then(|m| m.modified())
+        && inputs.iter().all(|p| {
+            fs::metadata(p)
+                .and_then(|m| m.modified())
+                .is_ok_and(|m| m <= built)
+        })
+    {
+        return Ok(());
+    }
+    run(command("rustc").args([
+        "--edition=2024",
+        "-Dwarnings",
+        if tests { "--test" } else { "-O" },
+        &source,
+        "-o",
+        &dest,
+    ]))
+}
+
+fn isolation(hosted: bool) -> Result {
+    helper("isolated")?;
+    helper("isolation-tests")?;
+    run(command("rustfmt").args([
+        "--edition",
+        "2024",
+        "--check",
+        "tools/isolated.rs",
+        "tools/landing-fixture.rs",
+    ]))?;
+    if !hosted {
+        run(command("target/isolation-tests").arg("--test-threads=4"))?;
+    }
+    Ok(())
+}
+
+fn suite(program: &str, hosted: bool) -> Result<Command> {
+    if hosted {
+        if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+            return Err("Direct test execution requires GitHub Actions".into());
+        }
+        return Ok(command(program));
+    }
+    helper("isolated")?;
+    let mut cmd = command(
+        env::current_dir()?
+            .join("target/isolated")
+            .to_str()
+            .ok_or("Invalid checkout path")?,
+    );
+    cmd.arg(program);
+    Ok(cmd)
+}
+
+fn rust_tests(args: &[&str], hosted: bool) -> Result {
+    helper("landing-fixture")?;
+    let mut cmd = command("cargo");
+    cmd.args(["test", "--locked"]);
+    if !hosted {
+        helper("isolated")?;
+        let version = output(command("rustc").arg("-vV"))?;
+        let host = version
+            .lines()
+            .find_map(|line| line.strip_prefix("host: "))
+            .ok_or("No Rust host")?;
+        let runner = serde_json::to_string(&env::current_dir()?.join("target/isolated"))?;
+        cmd.args([
+            "--target",
+            host,
+            "--config",
+            &format!("target.{host}.runner=[{runner}]"),
+        ]);
+    } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        return Err("Direct test execution requires GitHub Actions".into());
+    }
+    run(cmd
+        .env(
+            "RUST_TEST_THREADS",
+            env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into()),
+        )
+        .args(args))
+}
+
+fn focused(domain: &str) -> Result {
+    if domain
+        .split('/')
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
+    {
+        return Err("Expected a domain such as slots or workspace/duty".into());
+    }
+    formal::focused(domain)?;
+    rust_tests(
+        &["--lib", &format!("{}::", domain.replace('/', "::"))],
+        false,
+    )?;
+    rust_tests(&["--lib", "every_translated_rule"], false)?;
+    let test = format!("{domain}-command");
+    if fs::read_to_string("crates/ac-cli/Cargo.toml")?
+        .lines()
+        .any(|line| line == format!("name = \"{test}\""))
+    {
+        rust_tests(&["--test", &test], false)?;
+    }
+    Ok(())
+}
+
+fn check_rust() -> Result {
+    cargo(&["fmt", "--all", "--", "--check"])?;
+    cargo(&[
+        "fmt",
+        "--manifest-path",
+        "tools/Cargo.toml",
+        "--",
+        "--check",
+    ])?;
+    cargo(&[
+        "clippy",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ])?;
+    cargo(&[
+        "clippy",
+        "--locked",
+        "--manifest-path",
+        "tools/Cargo.toml",
+        "--target-dir",
+        "target/xtask",
+        "--",
+        "-D",
+        "warnings",
+    ])
+}
+
+fn observers(hosted: bool) -> Result {
+    for dir in ["muse", "muse-quota", "opencode"] {
+        run(suite("python3", hosted)?
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .args([
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                &format!("extensions/{dir}"),
+            ]))?;
+    }
+    Ok(())
+}
+
+fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
+    eprintln!("== {name} ==");
+    let start = Instant::now();
+    let result = f();
+    eprintln!("{name} took {:.2}s", start.elapsed().as_secs_f64());
+    result
+}
+
+fn verify_rust(hosted: bool) -> Result {
+    phase("Hook tests", || hook::test(hosted))?;
+    phase("Context hook", context)?;
+    phase("Rust format and Clippy", check_rust)?;
+    phase("Rust tests", || rust_tests(&[], hosted))
+}
+
+fn verify_docs(hosted: bool) -> Result {
+    phase("Observer tests", || observers(hosted))?;
+    phase("Documentation", docs)?;
+    run(ac()
+        .args(["company", "describe", "--json"])
+        .stdout(Stdio::null()))?;
+    phase("Structural checks", structural)
+}
+
+fn verify() -> Result {
+    phase("Isolation", || isolation(false))?;
+    phase("Doctor", pins::doctor)?;
+    phase("Lean", formal::build)?;
+    phase("Generated freshness", || formal::each("check-generated"))?;
+    phase("TLC models and broken variants", formal::models)?;
+    verify_rust(false)?;
+    verify_docs(false)?;
+    phase("Web verification", || web::verify(false))
+}
+
+fn main() -> Result {
+    let argv: Vec<_> = env::args().collect();
+    if Path::new(&argv[0])
+        .file_name()
+        .is_some_and(|n| n == "pre-commit")
+    {
+        return hook::guard();
+    }
+    let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] | ["verify"] => verify(),
+        ["test", domain] => focused(domain.strip_prefix("D=").unwrap_or(domain)),
+        ["rust-test", args @ ..] => rust_tests(args, false),
+        ["isolation-test"] => isolation(false),
+        ["isolated"] => helper("isolated"),
+        ["hook-test"] => hook::test(false),
+        ["self-test"] => hook::cases(),
+        ["hooks"] => hook::install(),
+        ["pre-commit", _] => hook::guard(),
+        ["context-hook-build"] => context(),
+        ["bootstrap-tools"] => pins::bootstrap(),
+        ["archives"] => pins::archives(),
+        ["bootstrap"] => {
+            hook::install()?;
+            pins::bootstrap()?;
+            prepare::web()?;
+            web::browser(&["install", "chromium"])?;
+            context()
+        }
+        ["install", prefix @ ..] if prefix.len() <= 1 => {
+            let mut cmd = command("cargo");
+            cmd.args(["install", "--locked", "--path", "crates/ac-cli"]);
+            if let Some(root) = prefix.first() {
+                cmd.args(["--root", root]);
+            }
+            run(&mut cmd)
+        }
+        ["upgrade"] => prepare::upgrade(),
+        ["tools-share"] => prepare::tools_share(),
+        ["web-share"] => prepare::share(),
+        ["web-bootstrap"] => prepare::web(),
+        ["web-browser", flags @ ..] => {
+            web::browser(&[&["install"][..], flags, &["chromium"]].concat())
+        }
+        ["web-browser-deps"] => web::browser(&["install-deps", "chromium"]),
+        ["webkit-phone"] => web::webkit(),
+        ["web-checks"] => web::checks(),
+        ["web-verify"] => web::verify(false),
+        ["company-view"] => web::company(),
+        ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
+        ["workspace-view"] => web::workspace(),
+        ["doctor"] => pins::doctor(),
+        ["structural"] => structural(),
+        ["formal"] => formal::build(),
+        ["generate"] => {
+            formal::build()?;
+            formal::each("generate")
+        }
+        ["rules"] => {
+            formal::build()?;
+            formal::rules()
+        }
+        ["freshness"] => formal::each("check-generated"),
+        ["model-check"] => formal::models(),
+        [model] if model.starts_with("model-") => {
+            pins::tlc()?;
+            formal::group(&model[6..])
+        }
+        ["broken-models", specs @ ..] if !specs.is_empty() => {
+            pins::tlc()?;
+            formal::broken(specs)
+        }
+        ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
+        ["docs-verify"] => docs(),
+        ["mutation"] => run(ac().args(["mutation", "daily", ".worker"])),
+        ["ci-plan"] => ci::plan(),
+        ["ci-test"] => ci::cases(),
+        ["ci-lean"] => pins::lean(),
+        ["ci-aggregate"] => ci::aggregate(),
+        ["ci-record"] => ci::record(),
+        ["ci-prune"] => ci::prune(),
+        ["ci-rust"] => {
+            isolation(true)?;
+            verify_rust(true)
+        }
+        ["ci-docs"] => {
+            pins::bootstrap()?;
+            verify_docs(true)
+        }
+        ["ci-web"] => web::verify(true),
+        ["--help" | "-h"] => {
+            println!(
+                "cargo xtask [verify | test DOMAIN | rust-test ARGS... | docs-verify | web-verify | bootstrap | doctor | formal | generate | model-check | install [PREFIX] | upgrade]\nSee docs/Development.md for all focused checks."
+            );
+            Ok(())
+        }
+        _ => Err(format!("Unknown target or arguments {args:?}. See cargo xtask --help").into()),
+    }
+}

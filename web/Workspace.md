@@ -6,8 +6,8 @@ Its [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>)
 Build with the repository's pinned toolchain:
 
 ```sh
-make workspace-view
-make install
+cargo xtask workspace-view
+cargo xtask install
 ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.0.0.1:4817
 ```
 
@@ -184,7 +184,7 @@ The typed text is the message: the line `Agent Company delivery ID`, the convers
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.
 The page says send only of what the author does and deliver only of what the workspace does: a message reads "Written; not sent" while it is its author's draft, and once sent it is posted and reads as posted with no receiver, waiting to be delivered with the reason, delivered and not yet seen, or seen; a text that stays "Delivered; not yet seen" may not have arrived, so its sender or a person posts again.
-The commander's input also reaches a Claude Code session inside a running turn, through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>): the session must have started in a checkout whose `.claude/settings.json` carries the two hooks and whose `make context-hook-build` has run, and the controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; the page says when the channel is off.
+The commander's input also reaches a Claude Code session inside a running turn, through the [hook channel](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>): the session must have started in a checkout whose `.claude/settings.json` carries the two hooks and whose `cargo xtask context-hook-build` has run, and the controller needs `XDG_RUNTIME_DIR`, which a systemd user unit has; the page says when the channel is off.
 `/clear` in Claude Code starts a new provider session: the registered session then reads "the session id changed or its pane closed", its input waits, and nothing rebinds it until someone registers a session with the new id; `/compact` and resume keep the id.
 
 Upgrade in this order:
@@ -269,7 +269,7 @@ The server gives the credential only to a connection owned by the OS user Tailsc
 A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection; enter the commander key in the form at the same address.
 Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
-To install a later revision, run `make upgrade` from a clean checkout of it.
+To install a later revision, run `./install.sh` from a clean checkout of it.
 It builds the release and runs `ac workspace upgrade` from the new executable, which stops the active `agent-company-*` user units, copies the store without its write-once evidence and source snapshots to `backups/TIME-before-REVISION`, switches the release, starts the same units and fails if one does not come back within thirty seconds.
 The upgrade also atomically replaces the executable found as `ac` on PATH with the release binary; its previous contents and PATH location are kept in the backup. The invoking account needs write access to that directory. When PATH has no `ac`, install it before using the reply hook.
 It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk; after a failure it removes nothing.
@@ -356,7 +356,7 @@ The zoom depth and open evidence sections survive refresh; pending write payload
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
 The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.
-Run `make web-verify` for the Svelte check, all builds and real browser boundaries.
+Run `cargo xtask web-verify` for the Svelte check, all builds and real browser boundaries.
 
 ## Publish a conclusion
 
@@ -384,6 +384,6 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
-Run `npm --prefix web run lint` to check component styles and `make web-verify` to check the rendered page.
+Run `npm --prefix web run lint` to check component styles and `cargo xtask web-verify` to check the rendered page.
 
 The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.

@@ -17,12 +17,12 @@ fn report_malformed_gate_shapes_are_refused_with_the_shape() {
         ("shape-no-obs", json!({"status": "pass"})),
         (
             "shape-no-status",
-            json!({"observation": "make verify passed"}),
+            json!({"observation": "cargo xtask verify passed"}),
         ),
         ("shape-empty", json!({})),
         (
             "shape-bad-status",
-            json!({"status": "passed", "observation": "make verify passed"}),
+            json!({"status": "passed", "observation": "cargo xtask verify passed"}),
         ),
     ] {
         let out = w
@@ -37,7 +37,7 @@ fn report_malformed_gate_shapes_are_refused_with_the_shape() {
         let err = String::from_utf8_lossy(&out.stdout).to_string()
             + &String::from_utf8_lossy(&out.stderr);
         assert!(
-            err.contains("make verify passed"),
+            err.contains("cargo xtask verify passed"),
             "{key} must show the shape: {err}"
         );
         assert!(
@@ -57,7 +57,7 @@ fn verdict_comment_posted_once_per_report_and_revision() {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("d-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w.apply("d-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
     w.apply("d-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-d-first-report","verdict":"reject","summary":"Needs dedup.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
     let verdict_comments = |view: &Value| -> usize {
         view["comments"]
@@ -125,7 +125,7 @@ fn forced_verdict_comment_failure_rolls_back_the_take() {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("f-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w.apply("f-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
     w.apply("f-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-f-first-report","verdict":"reject","summary":"Needs rollback.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
     let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
     w.apply("f-unroute", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free"}));
@@ -156,7 +156,7 @@ fn show_tolerates_a_missing_gate_table_and_enriches_a_present_one() {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("gated", "worker-a", json!({"operation":"report","gate":{"status":"fail","observation":"make verify failed at docs check"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Gated.","evidence":[{"reference":"fixture","observation":"Done."}]}));
+    w.apply("gated", "worker-a", json!({"operation":"report","gate":{"status":"fail","observation":"cargo xtask verify failed at docs check"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Gated.","evidence":[{"reference":"fixture","observation":"Done."}]}));
     assert_eq!(
         w.show()["journal"]["tasks"][0]["reports"][0]["gate"]["status"],
         "fail"
@@ -174,11 +174,11 @@ fn show_tolerates_a_missing_gate_table_and_enriches_a_present_one() {
 #[test]
 fn gate_each_status_is_stored_and_fail_still_assesses() {
     for (status, obs) in [
-        ("pass", "make verify passed"),
-        ("fail", "make verify failed at docs check"),
+        ("pass", "cargo xtask verify passed"),
+        ("fail", "cargo xtask verify failed at docs check"),
         (
             "not_run",
-            "make verify not_run because build tools are absent",
+            "cargo xtask verify not_run because build tools are absent",
         ),
     ] {
         let w = Workspace::new();
@@ -189,7 +189,7 @@ fn gate_each_status_is_stored_and_fail_still_assesses() {
             json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
         );
         let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-        w.apply(&format!("report-{status}"), "worker-a", json!({"operation":"report","gate":{"status":status,"observation":obs},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":format!("Gate {status}."),"evidence":[{"reference":"make verify","observation":obs.to_owned()}]}));
+        w.apply(&format!("report-{status}"), "worker-a", json!({"operation":"report","gate":{"status":status,"observation":obs},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":format!("Gate {status}."),"evidence":[{"reference":"cargo xtask verify","observation":obs.to_owned()}]}));
         let view = w.show();
         let gate = &view["journal"]["tasks"][0]["reports"][0]["gate"];
         assert_eq!(gate["status"], status);
@@ -246,7 +246,7 @@ fn unknown_stored_gate_status_fails_the_show() {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("gated-unknown", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Gated.","evidence":[{"reference":"fixture","observation":"Done."}]}));
+    w.apply("gated-unknown", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Gated.","evidence":[{"reference":"fixture","observation":"Done."}]}));
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("DROP TABLE workspace_report_gates", []).unwrap();
     db.execute(
@@ -284,7 +284,7 @@ fn rejected_setup(prefix: &str, long_summary: Option<String>) -> Workspace {
     );
     let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
     let report_key = format!("{prefix}-report1");
-    w.apply(&report_key, "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w.apply(&report_key, "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
     let summary = long_summary.unwrap_or_else(|| "Needs rework.".to_owned());
     w.apply(&format!("{prefix}-reject"), "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":format!("ws-{report_key}"),"verdict":"reject","summary":summary,"evidence":[{"reference":"consumer","observation":"Rejected."}]}));
     w
@@ -439,7 +439,7 @@ fn ordinary_comment_quoting_verdict_does_not_change_dedupe() {
         json!({"operation":"take","task":"ws-request-task","expected":w2.basis()}),
     );
     let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-    w2.apply("ord2-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"make verify passed"},"task":"ws-request-task","expected":w2.basis(),"sortie":sortie,"summary":"First.","evidence":[{"reference":"fixture","observation":"First."}]}));
+    w2.apply("ord2-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w2.basis(),"sortie":sortie,"summary":"First.","evidence":[{"reference":"fixture","observation":"First."}]}));
     w2.apply("ord2-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w2.basis(),"report":"ws-ord2-report","verdict":"reject","summary":"Needs verdict.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
     // Compute the real future digest the way deliver_verdict does.
     let show = w2.show();

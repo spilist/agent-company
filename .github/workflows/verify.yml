@@ -36,10 +36,9 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-      statuses: read
     outputs:
       profile: ${{ steps.scope.outputs.profile }}
-      run: ${{ steps.scope.outputs.run }}
+      execute: ${{ steps.scope.outputs.run }}
       skip: ${{ steps.scope.outputs.skip }}
       seed: ${{ steps.scope.outputs.seed }}
       tree: ${{ steps.scope.outputs.tree }}
@@ -55,13 +54,13 @@ jobs:
           CI_DRAFT: ${{ github.event.pull_request.draft }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: sh .github/scripts/ci-scope.sh
+        run: cargo xtask ci-plan
       - name: Scope self-test
-        run: sh .github/scripts/ci-scope-test.sh
+        run: cargo xtask ci-test
 
   formal:
     needs: [plan]
-    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.profile != 'docs-only'
+    if: needs.plan.outputs.execute == 'true' && needs.plan.outputs.profile != 'docs-only'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -74,16 +73,10 @@ jobs:
         uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
-      - name: Install the pinned tools
-        run: make .tools/bin/elan-init .tools/lib/tla2tools.jar
-      - name: Install the Lean toolchain
-        shell: bash
-        run: |
-          export PATH="$HOME/.elan/bin:$PATH"
-          case "$(elan --version 2>/dev/null)" in 'elan '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
-          elan toolchain install "$(cat lean-toolchain)"
+      - name: Install the pinned Lean toolchain
+        run: cargo xtask ci-lean
       - name: Lean proofs
-        run: make formal
+        run: cargo xtask formal
       - name: Save the Lean build cache (on a miss, after the build)
         if: ${{ success() && steps.setup.outputs.lean_cache_hit != 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -93,16 +86,9 @@ jobs:
             crates/ac-cli/spec/.lake
           key: ${{ steps.setup.outputs.lean_cache_primary_key }}
       - name: Generated freshness
-        run: |
-          crates/ac-cli/src/docs/spec/.lake/build/bin/docspec check-generated
-          crates/ac-cli/src/conversations/spec/.lake/build/bin/conversationspec check-generated
-          crates/ac-cli/src/issues/spec/.lake/build/bin/issuespec check-generated
-          crates/ac-cli/src/company/spec/.lake/build/bin/companyspec check-generated
-          crates/ac-cli/src/journal/spec/.lake/build/bin/journalspec check-generated
-          crates/ac-cli/src/slots/spec/.lake/build/bin/slotspec check-generated
-          crates/ac-cli/src/workspace/duty/spec/.lake/build/bin/dutyspec check-generated
+        run: cargo xtask freshness
       - name: TLC models and broken variants
-        run: make model-check
+        run: cargo xtask model-check
 
   # Narrow cache seed on a skipped push: when plan already verified the
   # merged tree (so formal does not run) but this merge changed a Lean
@@ -115,7 +101,7 @@ jobs:
   # holds once the save has landed.
   lean-seed:
     needs: [plan]
-    if: github.event_name == 'push' && needs.plan.outputs.run == 'false' && needs.plan.outputs.seed == 'true'
+    if: github.event_name == 'push' && needs.plan.outputs.execute == 'false' && needs.plan.outputs.seed == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -128,17 +114,11 @@ jobs:
         uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
-      - name: Install the pinned tools
-        run: make .tools/bin/elan-init
-      - name: Install the Lean toolchain
-        shell: bash
-        run: |
-          export PATH="$HOME/.elan/bin:$PATH"
-          case "$(elan --version 2>/dev/null)" in 'elan '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
-          elan toolchain install "$(cat lean-toolchain)"
+      - name: Install the pinned Lean toolchain
+        run: cargo xtask ci-lean
       - name: Lean proofs (cache seed)
         if: steps.setup.outputs.lean_cache_hit != 'true'
-        run: make formal
+        run: cargo xtask formal
       - name: Save the Lean build cache (main seed, on a miss)
         if: ${{ success() && steps.setup.outputs.lean_cache_hit != 'true' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -150,7 +130,7 @@ jobs:
 
   rust:
     needs: [plan]
-    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.profile != 'docs-only'
+    if: needs.plan.outputs.execute == 'true' && needs.plan.outputs.profile != 'docs-only'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -162,29 +142,12 @@ jobs:
       - uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
-      - name: Install the pinned tools
-        run: make .tools/bin/elan-init
-      - name: Install the Lean toolchain
-        shell: bash
-        run: |
-          export PATH="$HOME/.elan/bin:$PATH"
-          case "$(elan --version 2>/dev/null)" in 'elan '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
-          elan toolchain install "$(cat lean-toolchain)"
+      - name: Install the pinned Lean toolchain
+        run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
-        run: make formal
-      - name: Hooks and cargo build
-        # Disposable hosted runners have no operator workspace or live agent panes.
-        run: |
-          sh .githooks/test-pre-commit
-          make context-hook-build
-          rustfmt --edition 2024 --check tools/isolated.rs tools/prepare.rs tools/landing-fixture.rs
-          make target/isolation-tests target/prepare target/landing-fixture
-      - name: Rust format and Clippy
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - name: Rust tests
-        run: cargo test --locked
+        run: cargo xtask formal
+      - name: Hooks, formatting, Clippy and Rust tests
+        run: cargo xtask ci-rust
         env:
           RUST_TEST_THREADS: 8
 
@@ -192,7 +155,7 @@ jobs:
   # request runs only this job.
   docs:
     needs: [plan]
-    if: needs.plan.outputs.run == 'true'
+    if: needs.plan.outputs.execute == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -206,30 +169,12 @@ jobs:
         with:
           lean: 'true'
           node: 'true'
-      - name: Install the pinned tools
-        run: make .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init
-      - name: Install the Lean toolchain
-        shell: bash
-        run: |
-          export PATH="$HOME/.elan/bin:$PATH"
-          case "$(elan --version 2>/dev/null)" in 'elan '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
-          elan toolchain install "$(cat lean-toolchain)"
-      - name: Documentation
-        run: |
-          make docs-verify
-          cargo run --locked --quiet -- company describe --json > /dev/null
-      - name: Structural checks
-        run: make structural
-      - name: Python observers
-        shell: bash
-        run: |
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/opencode
+      - name: Documentation, structural checks and observer tests
+        run: cargo xtask ci-docs
 
   web:
     needs: [plan]
-    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.profile != 'docs-only'
+    if: needs.plan.outputs.execute == 'true' && needs.plan.outputs.profile != 'docs-only'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -242,7 +187,7 @@ jobs:
         with:
           node: 'true'
       - name: Web packages
-        run: make web-bootstrap
+        run: cargo xtask web-bootstrap
       - name: Restore the Playwright browsers
         id: playwright
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -252,14 +197,12 @@ jobs:
           restore-keys: playwright-${{ runner.os }}-
       - name: Install the browsers
         if: steps.playwright.outputs.cache-hit != 'true'
-        run: make web-browser PLAYWRIGHT_INSTALL_FLAGS=--with-deps
+        run: cargo xtask web-browser --with-deps
       - name: Install the browser system libraries only
         if: steps.playwright.outputs.cache-hit == 'true'
-        run: make web-browser-deps
+        run: cargo xtask web-browser-deps
       - name: Web verification
-        run: |
-          make web-checks
-          cd web && node_modules/.bin/playwright test
+        run: cargo xtask ci-web
       - name: Save the Playwright browsers (main only, on a miss)
         if: github.event_name == 'push' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -267,49 +210,23 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ steps.playwright.outputs.cache-primary-key }}
 
-  # One stable verdict (ceal unit aggregate): skipped jobs count as success
-  # (docs-only, draft, or duplicate push), any failure fails the aggregate.
+  # Only the jobs excluded by the plan may be skipped. A matching main
+  # push reads the successful step on this run with Actions read access.
   verify:
     needs: [plan, formal, rust, docs, web]
     if: always() && !cancelled()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      statuses: write
     steps:
-      - name: Require a successful plan
-        if: needs.plan.result != 'success' && needs.plan.result != 'skipped'
-        run: |
-          echo "::error::The verify aggregate requires a successful plan job; plan: ${{ needs.plan.result }}."
-          exit 1
-      - name: Require successful heavy jobs
-        if: needs.formal.result != 'success' && needs.formal.result != 'skipped'
-        run: |
-          echo "::error::The verify aggregate requires a successful formal job; formal: ${{ needs.formal.result }}."
-          exit 1
-      - name: Require successful Rust jobs
-        if: needs.rust.result != 'success' && needs.rust.result != 'skipped'
-        run: |
-          echo "::error::The verify aggregate requires a successful rust job; rust: ${{ needs.rust.result }}."
-          exit 1
-      - name: Require successful documentation jobs
-        if: needs.docs.result != 'success' && needs.docs.result != 'skipped'
-        run: |
-          echo "::error::The verify aggregate requires a successful docs job; docs: ${{ needs.docs.result }}."
-          exit 1
-      - name: Require successful web jobs
-        if: needs.web.result != 'success' && needs.web.result != 'skipped'
-        run: |
-          echo "::error::The verify aggregate requires a successful web job; web: ${{ needs.web.result }}."
-          exit 1
-      - name: "Record tree for PR #${{ github.event.number }} base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}"
-        if: github.event_name == 'pull_request' && needs.plan.outputs.run == 'true'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: "Verified tree ${{ needs.plan.outputs.execute == 'true' && needs.plan.outputs.tree || 'none' }}"
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: cargo xtask ci-aggregate
+      - name: "Record tree for PR #${{ github.event.number }} base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}"
+        if: github.event_name == 'pull_request' && needs.plan.outputs.execute == 'true'
+        env:
           TREE: ${{ needs.plan.outputs.tree }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ -z "$TREE" ] || [ -z "$HEAD_SHA" ]; then exit 0; fi
-          gh api -X POST "repos/${GH_REPO}/statuses/${HEAD_SHA}" -f state=success -f context=ci-verified-tree -f description="$TREE" -f target_url="https://github.com/${GH_REPO}/actions/runs/${{ github.run_id }}" >/dev/null || echo "::warning::verified-tree status post failed; a later push will run full CI"
+        run: cargo xtask ci-record

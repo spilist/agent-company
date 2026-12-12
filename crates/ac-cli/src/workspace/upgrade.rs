@@ -23,7 +23,7 @@ does not come back, it reports the backup and the previous release, removes noth
 A state-build measurement failure is printed and never fails the install.
 The disposable `ac workspace look` capture excludes evidence, so its photographs show `unknown` for the state-build line;
 the live board (`ac workspace look ENDPOINT KEY` and the page) reads the series from the production store.
-Run it with the newly built executable; `make upgrade` builds and runs it.
+Run it with the newly built executable; `./install.sh` builds and runs it.
 It also syncs the registered muse extension files from the installed revision when run from
 a checkout; extension.json changes need a manual overlord reload (see `ac workspace init --check`).";
 
@@ -122,7 +122,7 @@ pub(super) fn pending(store: &Path) -> Option<Condition> {
         reported: Level::Attention,
         stale: false,
         summary: format!(
-            "Installation incomplete for {revision}. Check make upgrade before continuing."
+            "Installation incomplete for {revision}. Check ./install.sh before continuing."
         ),
         since: since.into(),
         observed_at: since.into(),

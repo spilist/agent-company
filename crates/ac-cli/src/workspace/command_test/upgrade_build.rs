@@ -1,7 +1,10 @@
 use super::*;
 use std::{fs, os::unix::fs::symlink};
 
-const PREPARE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/prepare");
+const XTASK: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../target/xtask/debug/xtask"
+);
 
 fn fixture(root: &Path) -> Command {
     let repo = root.join("repo");
@@ -20,20 +23,7 @@ fn fixture(root: &Path) -> Command {
         "bin/\ntarget/\n.tools/\nweb/node_modules/\n",
     )
     .unwrap();
-    fs::write(
-        repo.join("Makefile"),
-        include_str!("../../../../../Makefile"),
-    )
-    .unwrap();
-    fs::write(
-        repo.join("tools/prepare.rs"),
-        include_str!("../../../../../tools/prepare.rs"),
-    )
-    .unwrap();
-    fs::write(repo.join("tools.mk"), "NPM_VERSION := 12\n").unwrap();
-    fs::write(repo.join("rust-toolchain.toml"), "").unwrap();
-    fs::write(repo.join("lean-toolchain"), "").unwrap();
-    fs::write(repo.join(".tools/upgrade-tools.mk"), "old").unwrap();
+    installer(&repo);
     fs::write(repo.join("web/package-lock.json"), "new").unwrap();
     fs::write(repo.join("vendor/overlord/web/data"), "data").unwrap();
     fs::write(repo.join("web/node_modules/linked"), "old").unwrap();
@@ -63,22 +53,15 @@ fn fixture(root: &Path) -> Command {
         "-qm",
         "fixture",
     ]);
-    for path in [
-        "bin/submake",
-        "bin/cargo",
-        "bin/npm",
-        "bin/rustc",
-        "target/release/ac",
-    ] {
+    for path in ["bin/cargo", "bin/npm", "target/release/ac"] {
         fixture_link(&repo.join(path));
     }
-    let mut command = Command::new("make");
+    let mut command = Command::new(repo.join("install.sh"));
     command
         .current_dir(&repo)
         .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
         .env("AC_STORE", root.join("store"))
-        .env("PREPARE", PREPARE)
-        .args(["MAKE=make", "MAKE_COMMAND=bin/submake", "upgrade"]);
+        .env("XTASK", XTASK);
     command
 }
 
@@ -86,8 +69,8 @@ fn fixture(root: &Path) -> Command {
 fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
     let w = Workspace::new();
     let root = w.directory.path();
-    let mut make = fixture(root);
-    let result = make.env("OUTCOME", "success").output().unwrap();
+    let mut install = fixture(root);
+    let result = install.env("OUTCOME", "success").output().unwrap();
     assert!(
         result.status.success(),
         "{}",
@@ -96,7 +79,7 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
     assert_eq!(fs::read_to_string(root.join("worker-link")).unwrap(), "old");
     assert_eq!(
         fs::read_to_string(w.store.join("calls")).unwrap(),
-        "-B bootstrap-tools\nformal\ncontext-hook-build\n"
+        "bootstrap-tools\nformal\ncontext-hook-build\n"
     );
     assert!(!root.join("repo/.tools/upgrade-stage").exists());
 }
@@ -104,7 +87,7 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
 #[test]
 fn failed_install_survives_restart_until_a_verified_upgrade() {
     let mut w = Workspace::new();
-    let mut make = fixture(w.directory.path());
+    let mut install = fixture(w.directory.path());
     let pending = |w: &Workspace| {
         w.show()["conditions"]
             .as_array()
@@ -113,21 +96,24 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
             .any(|row| row["subject"] == "Workspace upgrade" && row["level"] == "attention")
     };
     assert!(!pending(&w));
+    let revision = w.store.join("runtime/current/revision");
+    fs::create_dir_all(revision.parent().unwrap()).unwrap();
+    fs::write(&revision, "previous").unwrap();
     for outcome in ["compiler", "dependency", "revision", "error", "wrong"] {
         if outcome == "revision" {
-            make.env(
+            install.env(
                 "AC_UPGRADE_REVISION",
                 "0000000000000000000000000000000000000000",
             );
         } else {
-            make.env_remove("AC_UPGRADE_REVISION");
+            install.env_remove("AC_UPGRADE_REVISION");
         }
-        let result = make.env("OUTCOME", outcome).output().unwrap();
+        let result = install.env("OUTCOME", outcome).output().unwrap();
         assert!(!result.status.success());
         assert!(!String::from_utf8_lossy(&result.stdout).contains("Installed "));
         assert!(pending(&w));
         assert_eq!(
-            w.store.join("runtime/current/revision").exists(),
+            fs::read_to_string(&revision).unwrap() != "previous",
             matches!(outcome, "error" | "wrong"),
             "{outcome}"
         );
@@ -150,7 +136,7 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
     w.stop();
     w.start();
     assert!(pending(&w));
-    let result = make.env("OUTCOME", "success").output().unwrap();
+    let result = install.env("OUTCOME", "success").output().unwrap();
     assert!(
         result.status.success(),
         "{}",
@@ -158,26 +144,54 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
     );
     assert!(String::from_utf8_lossy(&result.stdout).contains("Installed "));
     assert!(!pending(&w));
+    let first = fs::read_to_string(&revision).unwrap();
+    let repo = w.directory.path().join("repo");
+    assert!(
+        Command::new("git")
+            .current_dir(&repo)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@localhost",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "next"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(install.output().unwrap().status.success());
+    let next = Command::new("git")
+        .current_dir(&repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let installed = fs::read_to_string(&revision).unwrap();
+    assert_ne!(installed, first);
+    assert_eq!(installed, String::from_utf8(next.stdout).unwrap().trim());
+    assert!(!pending(&w));
 }
 
 #[test]
 fn a_worker_does_not_share_an_install_from_an_older_lock() {
     let w = Workspace::new();
     let root = w.directory.path();
-    let _make = fixture(root);
+    let _install = fixture(root);
     let repo = root.join("repo");
     let primary = root.join("primary");
     fs::create_dir_all(primary.join("web/node_modules/.bin")).unwrap();
     fs::write(primary.join("web/package-lock.json"), "new").unwrap();
     fs::write(primary.join("web/node_modules/.ac-lock"), "old").unwrap();
     fixture_link(&repo.join("bin/git"));
-    let mut share = Command::new("make");
+    let mut share = Command::new(XTASK);
     share
         .current_dir(&repo)
         .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
         .env("AC_STORE", &w.store)
-        .env("PREPARE", PREPARE)
-        .args(["MAKE_COMMAND=bin/submake", "web-share"]);
+        .arg("web-share");
     let result = share.output().unwrap();
     assert!(
         result.status.success(),

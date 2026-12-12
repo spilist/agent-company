@@ -16,7 +16,7 @@ Real-boundary tests cover exact content, question context, concurrent import and
 
 Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT` and `select AGENT`.
 The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
-A [word check](../testing/agent_words.rs) in `make verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of this crate, `web/src` or `deploy` that is neither Markdown nor a Rust test file, which is a file or folder named `tests` or `testing` or with a `test_` prefix or a `_test` or `_tests` suffix.
+A [word check](../testing/agent_words.rs) in `cargo xtask verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of this crate, `web/src` or `deploy` that is neither Markdown nor a Rust test file, which is a file or folder named `tests` or `testing` or with a `test_` prefix or a `_test` or `_tests` suffix.
 It permanently allows three persisted names, each only as that phrase in its own file: the input log's file name `codex-inputs.sqlite3` and that log's column default `DEFAULT 'codex'` in the hook, and the engine recorded in the frozen `schema3.json` fixture; it fails when one of them no longer occurs.
 A test file may name an agent as data, namely the `AGENT` argument, a fixture row or path and text the hook prints, and no test decides what to assert by comparing an agent's name.
 Help text takes the agents' names from the registry, and the earlier command names are read as `import-AGENT` and `select-AGENT`.
@@ -149,7 +149,7 @@ To migrate a store that units serve, in this order, where PREVIOUS is the execut
 2. Copy both databases and `sources` to another place once.
 3. Run `NEW conversations migrate-sources STORE --check` and then `--apply`, and read both reports; status 1 means something failed.
 4. For each entry of `citations` in the report, run `PREVIOUS workspace source-digest STORE SESSION EVENT SNAPSHOT` with its three values; the migration does not call PREVIOUS itself.
-5. Install the new build with `make upgrade`.
+5. Install the new build with `./install.sh`.
 6. Run `ac conversations migrate-sources STORE --drop-originals` with the installed build.
 7. Run `--check` again; it must exit 0 with every count verified from containers.
 8. Read `other_files`: leave a `.container` listed there in place unless the copy from step 2 and every other copy of the database are known not to name it.

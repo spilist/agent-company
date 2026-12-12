@@ -4,8 +4,8 @@ The [journal contract](<../crates/ac-cli/src/journal/Journal Contract.md>) owns 
 ## Build and read
 
 ```sh
-make journal-view STORE=/path/to/persistent-store
-make journal-view STORE=/path/to/persistent-store TASK=task-id
+cargo xtask journal-view /path/to/persistent-store
+cargo xtask journal-view /path/to/persistent-store task-id
 ```
 
 Open `web/dist/journal.html` directly in a browser.

@@ -7,7 +7,7 @@ Leave the [automatic provider](../crates/ac-cli/src/workspace/landing/Provider.m
 
 Complete the [development setup](Development.md#setup) once before starting workers.
 Use Git, jq and an authenticated gh with access to the repository and Actions.
-While workers link to the primary checkout, avoid running `make bootstrap` or `make web-bootstrap` there because both replace its installed packages.
+While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there because both replace its installed packages.
 For captures that need new dependencies, use `AC_LOOK_WEB_DIR` with a separately prepared slot's web directory.
 In Bash, set `ME` to the registered main session, `TASK` to a ready ac task ID, `NAME` to a fresh worker name, `AGENT` to an available CLI and `TARGET` to the pane beside which to start it.
 Use the controller's slot count and Overlord settings.
@@ -144,7 +144,7 @@ Use a fresh worker name and include the recovery instructions on the task thread
 Manual start uses the current checkout head.
 The replacement worker reads the prior report and begins with `git switch -c "worker/$NAME" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
 For a conflict or changed base, fetch main and merge it into this new branch.
-Resolve conflicts, run `make generate` if needed and repeat verification and publication.
+Resolve conflicts, run `cargo xtask generate` if needed and repeat verification and publication.
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
 For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
 
@@ -197,7 +197,7 @@ GitHub's merge API cannot atomically guard those alongside the head.
 Reviewers can still edit their comments after the last read.
 If a late blocker appears, stop installation and reconcile it with the reviewer before continuing.
 Repeat the full process for dependent branches in order.
-Resolve conflicts in the worker branch, regenerate with `make generate` when needed and obtain fresh checks, review and report.
+Resolve conflicts in the worker branch, regenerate with `cargo xtask generate` when needed and obtain fresh checks, review and report.
 
 ## Installation and recovery
 
@@ -212,8 +212,11 @@ For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rer
 Return test failures to the worker.
 
 After successful push verification, install from the clean primary checkout.
-Run `make upgrade` through the block below.
-The installer records the pending revision before compiling the [Rust preparation tool](../tools/prepare.rs), so a failed compilation also leaves the upgrade visible.
+Run `./install.sh` through the block below, including for the first upgrade from a Make-based release.
+Keep the automatic provider off throughout the transition because the old service still invokes Make.
+The executable [installer](../install.sh) starts `cargo xtask upgrade` from the merged checkout.
+Calling Cargo directly can fail to compile the runner before it can record anything.
+The installer records the pending revision before compiling the [Rust runner](../tools/xtask/main.rs), so a failed compilation also leaves the upgrade visible.
 The tool refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
 The staged web build leaves modules linked from active workers in place.
 One operator runs upgrades serially.
@@ -223,7 +226,7 @@ The installer requires `agent-company-workspace.service` in the active list or t
 It checks all expected units in each readiness pass.
 Restore any missing units before retrying.
 The **Workspace upgrade** condition reflects `runtime/upgrade-pending` from preparation through confirmation.
-If the build, service checks or revision comparison fails, make exits unsuccessfully and the condition remains.
+If the build, service checks or revision comparison fails, the installer exits unsuccessfully and the condition remains.
 Only a successful upgrade of the intended revision clears the pending marker and prints the installed revision.
 An older controller first gains this board indication on installing a build that understands the marker.
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
@@ -239,7 +242,7 @@ git fetch origin main
 test "$(git rev-parse FETCH_HEAD)" = "$merged"
 git merge --ff-only "$merged"
 test "$(git rev-parse HEAD)" = "$merged"
-AC_UPGRADE_REVISION="$merged" make upgrade
+AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 "$AC" workspace look "$STORE" "$CAPTURES"
 ```

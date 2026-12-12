@@ -1,5 +1,3 @@
-.githooks/test-pre-commit	email	0d1a04f0a743368a9e53a4c127b5cd301ae2656808d7f2780fda0b66314ff624	main
-.github/scripts/ci-scope-test.sh	email	09ad6658382505fcee87f1f28cfc7edc4b0753c77cd4c063d8d9103d4b101010	main
 crates/ac-cli/src/docs/command_test.rs	email	4215dade0353a50141bfb6fabf012d94daae1aa05d6f1dcbde480976ad367986	main
 crates/ac-cli/src/docs/command_test.rs	email	5e5f4bed0da08d515a439c3ae4d678ee00f587eae0fdf23e62c56a27633b6feb	main
 crates/ac-cli/src/slots/command_test.rs	email	d56390832d9e1a82802a5dcce540ecd20fa4fd9b7954e0f3c1954513b1c62598	main
