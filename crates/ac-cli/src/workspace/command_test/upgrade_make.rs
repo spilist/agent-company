@@ -172,13 +172,13 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
     fs::write(primary.join("web/package-lock.json"), "new").unwrap();
     fs::write(primary.join("web/node_modules/.ac-lock"), "old").unwrap();
     executable(&repo.join("bin/git"), "echo \"$AC_STORE/../primary/.git\"");
-    let result = Command::new("make")
+    let mut share = Command::new("make");
+    share
         .current_dir(&repo)
         .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
         .env("AC_STORE", &w.store)
-        .args(["MAKE_COMMAND=bin/submake", "web-share"])
-        .output()
-        .unwrap();
+        .args(["MAKE_COMMAND=bin/submake", "web-share"]);
+    let result = share.output().unwrap();
     assert!(
         result.status.success(),
         "{}",
@@ -191,5 +191,14 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
     assert_eq!(
         fs::read_to_string(primary.join("web/node_modules/.ac-lock")).unwrap(),
         "old"
+    );
+    fs::create_dir_all(repo.join("web/node_modules/.bin")).unwrap();
+    for dir in [primary, repo] {
+        fs::write(dir.join("web/node_modules/.ac-lock"), "new").unwrap();
+    }
+    assert!(share.output().unwrap().status.success());
+    assert_eq!(
+        fs::read_to_string(w.store.join("calls")).unwrap(),
+        "web-bootstrap\n"
     );
 }

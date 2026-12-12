@@ -149,20 +149,6 @@ pub fn run(args: &[&str]) -> Result<()> {
     }
     let path_ac = path_ac()?;
     let runtime = store.join("runtime");
-    let releases = runtime.join("releases");
-    let release = releases.join(revision);
-    if !release.join("ac").is_file() {
-        let staging = releases.join(format!(".staging-{}", std::process::id()));
-        if staging.exists() {
-            fs::remove_dir_all(&staging)?;
-        }
-        fs::create_dir_all(&staging)?;
-        fs::copy(std::env::current_exe()?, staging.join("ac"))?;
-        copy(assets, &staging.join("workspace"))?;
-        fs::write(staging.join("revision"), format!("{revision}\n"))?;
-        fs::rename(&staging, &release)?;
-    }
-    let previous = fs::read_link(runtime.join("current")).ok();
     let listed = systemctl(&[
         "list-units",
         "--plain",
@@ -188,6 +174,29 @@ pub fn run(args: &[&str]) -> Result<()> {
             }
         }
     }
+    if !units
+        .iter()
+        .any(|name| name == "agent-company-workspace.service")
+    {
+        return Err("No active or pending agent-company-workspace.service. Restore the controller before upgrading".into());
+    }
+    let releases = runtime.join("releases");
+    let release = releases.join(revision);
+    if !release.join("ac").is_file() {
+        let staging = releases.join(format!(".staging-{}", std::process::id()));
+        if staging.exists() {
+            fs::remove_dir_all(&staging)?;
+        }
+        fs::create_dir_all(&staging)?;
+        fs::copy(std::env::current_exe()?, staging.join("ac"))?;
+        copy(assets, &staging.join("workspace"))?;
+        fs::write(staging.join("revision"), format!("{revision}\n"))?;
+        fs::rename(&staging, &release)?;
+    }
+    if fs::read_to_string(release.join("revision"))?.trim() != *revision {
+        return Err("Staged workspace revision differs from the upgrade target".into());
+    }
+    let previous = fs::read_link(runtime.join("current")).ok();
     let saved = tempfile::NamedTempFile::new_in(&runtime)?;
     serde_json::to_writer(saved.as_file(), &units)?;
     saved.as_file().sync_all()?;
@@ -195,7 +204,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));
-        Ok(units.is_empty() || systemctl(&args)?.status.success())
+        Ok(systemctl(&args)?.status.success())
     };
     let mut restart = RestartOnDrop(units.clone());
     if !all("stop")? {
@@ -265,8 +274,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         .ok()
         .and_then(|seconds| seconds.parse::<u64>().ok())
         .unwrap_or(30);
-    let mut down = units.clone();
+    let mut down = Vec::new();
     for _ in 0..=wait / 2 {
+        down.clone_from(&units);
         down.retain(|unit| {
             !systemctl(&["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success())
         });
@@ -283,6 +293,9 @@ pub fn run(args: &[&str]) -> Result<()> {
             before.as_deref().unwrap_or("unknown")
         )
         .into());
+    }
+    if fs::read_to_string(runtime.join("current/revision"))?.trim() != *revision {
+        return Err("Current workspace revision differs from the upgrade target".into());
     }
     // One installed state-build measurement per successful install, before GC.
     super::perf::measure_and_append(store, revision);
@@ -303,9 +316,6 @@ pub fn run(args: &[&str]) -> Result<()> {
         .collect();
     for old in made.iter().rev().skip(BACKUPS) {
         fs::remove_dir_all(old)?;
-    }
-    if fs::read_to_string(runtime.join("current/revision"))?.trim() != *revision {
-        return Err("Current workspace revision differs from the upgrade target".into());
     }
     fs::remove_file(required)?;
     println!("Backup at {}.", backup.display());

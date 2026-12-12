@@ -158,3 +158,12 @@ The [guide](../../Landing.md) covers retained state and recovery.
 The process tests run the actual Makefile with disposable commands and exercise the real controller.
 The systemd boundary uses a fake service manager.
 A live upgrade remains an operator action.
+
+### Controller absent at the first attempt
+
+Review of `94c5bf70` found a second route to false success.
+An empty active-unit list and no saved names meant the installer never probed a service.
+The test for extension synchronization already supplied that input but inspected only the synchronized files.
+Adding a first-attempt refusal assertion failed with “upgrade accepted an empty active unit list” under the isolated Rust test launcher.
+The installer now requires the workspace controller before preparing the release and checks every affected unit on each poll.
+It verifies the staged and active revision before removing older releases.

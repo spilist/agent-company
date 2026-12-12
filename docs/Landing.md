@@ -186,6 +186,8 @@ The staged web build leaves modules linked from active workers in place.
 One operator runs upgrades serially.
 The next attempt removes any interrupted stage.
 The installer saves the affected units in `runtime/upgrade-units` before stopping them and includes them on retries even when they are no longer active.
+The installer requires `agent-company-workspace.service` in the active list or the saved retry list before switching releases.
+It checks all expected units in each readiness pass.
 Restore any missing units before retrying.
 The **Workspace upgrade** condition reflects `runtime/upgrade-pending` from preparation through confirmation.
 If the build, service checks or revision comparison fails, make exits unsuccessfully and the condition remains.

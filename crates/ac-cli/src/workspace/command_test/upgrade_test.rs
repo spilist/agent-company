@@ -76,6 +76,29 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
             .output()
             .unwrap()
     };
+    let absent = upgrade(&rev);
+    assert!(
+        !absent.status.success(),
+        "upgrade accepted an empty active unit list"
+    );
+    assert!(String::from_utf8_lossy(&absent.stderr).contains("agent-company-workspace.service"));
+    assert!(!store.join("runtime/current").exists());
+    std::fs::write(&fake, "#!/bin/sh\necho agent-company-watch@a.service\n").unwrap();
+    assert!(!upgrade(&rev).status.success());
+    assert!(!store.join("runtime/current").exists());
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nif [ \"$2\" = list-units ]; then echo agent-company-workspace.service; fi\n",
+    )
+    .unwrap();
+    let damaged = store.join("runtime/releases").join(&rev);
+    std::fs::create_dir_all(&damaged).unwrap();
+    std::fs::write(damaged.join("ac"), "fixture").unwrap();
+    std::fs::write(damaged.join("revision"), "wrong").unwrap();
+    assert!(!upgrade(&rev).status.success());
+    assert!(!store.join("runtime/current").exists());
+    assert!(!store.join("backups").exists());
+    std::fs::remove_dir_all(damaged).unwrap();
     let done = upgrade(&rev);
     let out = String::from_utf8_lossy(&done.stdout);
     assert!(
@@ -296,10 +319,29 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
             .unwrap()
     );
     std::fs::write(root.join("down"), "").unwrap();
+    let script = std::fs::read_to_string(&fake).unwrap();
+    std::fs::write(
+        &fake,
+        format!(
+            r#"#!/bin/sh
+case "$2" in
+  list-units) printf 'agent-company-workspace.service\nagent-company-watch@a.service\n' ;;
+  is-active)
+    if [ "$4" = agent-company-workspace.service ]; then
+      test ! -f "{0}/checked" || exit 3
+    elif [ ! -f "{0}/checked" ]; then
+      touch "{0}/checked"; exit 3
+    fi ;;
+esac
+exit 0
+"#,
+            root.display()
+        ),
+    )
+    .unwrap();
     let failed = upgrade("fedcba9876543210");
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("nothing was removed"));
-    let script = std::fs::read_to_string(&fake).unwrap();
     std::fs::write(
         &fake,
         script.replace("list-units) printf", "list-units) exit 0; printf"),

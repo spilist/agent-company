@@ -113,10 +113,12 @@ web-share:
 	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/web"; \
 	if [ -L web/node_modules ]; then unlink web/node_modules; fi; \
 	if [ "$$main" -ef web ]; then echo 'This is the main checkout; run make web-bootstrap.' >&2; exit 1; fi; \
+	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then \
+		cmp -s web/node_modules/.ac-lock web/package-lock.json || $(MAKE_COMMAND) web-bootstrap; exit $$?; \
+	fi; \
 	if ! test -d "$$main/node_modules/.bin" || ! cmp -s "$$main/node_modules/.ac-lock" web/package-lock.json; then \
 		$(MAKE_COMMAND) web-bootstrap; exit $$?; \
 	fi; \
-	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then echo 'web/node_modules is already its own install.' >&2; exit 1; fi; \
 	mkdir -p web/node_modules; \
 	for entry in "$$main"/node_modules/* "$$main"/node_modules/.bin; do name="$$(basename "$$entry")"; \
 		case "$$name" in '$$app'|node_modules) continue ;; esac; ln -sfn "$$entry" "web/node_modules/$$name"; done
