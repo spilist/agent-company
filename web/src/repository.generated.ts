@@ -9,4 +9,8 @@ const inferred = [false, true, false, false] as const;
 export function inferPage(explicitSubject: boolean, uniqueTitle: boolean): boolean {
   return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;
 }
+const references = ['scan', 'name', 'path', 'name', 'scan', 'name', 'path', 'path'] as const;
+export function codeReference(inCheckout: boolean, path: boolean, indexed: boolean) {
+  return references[Number(inCheckout) * 4 + Number(path) * 2 + Number(indexed)]!;
+}
 export const home = 'ac';

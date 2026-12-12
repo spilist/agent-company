@@ -141,8 +141,15 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list.getByRole('link').last()).toContainText('Unavailable');
 			await expect(list.getByText(/Unread/)).toHaveCount(1);
 			await expect(list.getByRole('link')).toHaveCount(6);
-			await page.getByText('Documents · ac', { exact: true }).click();
-			await expect(page.locator('.group[open] a').first()).toHaveAttribute('href', /^https:\/\/files\.example\.org\//);
+			const tree = page.getByRole('navigation', { name: 'Reading' });
+			await expect(tree.locator(':scope > details > summary')).toHaveText(['Wiki', 'Documents']);
+			await expect(page.locator('.group summary').filter({ hasText: /^Documents/ })).toHaveCount(0);
+			await tree.getByText('Wiki', { exact: true }).click();
+			await expect(list).toBeHidden();
+			await tree.getByText('Wiki', { exact: true }).click();
+			await tree.getByText('Documents', { exact: true }).click();
+			await tree.getByText('ac / docs', { exact: true }).click();
+			await expect(tree.getByRole('link', { name: 'Decisions.md', exact: true })).toHaveAttribute('href', '/agent-company/?read=file&repo=ac&path=docs%2FDecisions.md');
 		}
 		const matching = { ...article };
 		Object.assign(article, { observation: 'different', current: false, status: 'File different · unverified', html: null });
@@ -219,7 +226,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(first).toBeInViewport();
 		await expect(first).not.toContainText('Unread');
 		await page.goto(root + '?wiki=older-5');
-		await expect(page.getByRole('link', { name: '← Boards' })).toBeVisible();
+		await expect(back).toHaveAttribute('href', '/agent-company/?links');
 		await page.goto(root);
 		await page.getByRole('button', { name: 'Home', exact: true }).click();
 		await links.click();
@@ -261,10 +268,11 @@ test('reader history keeps each passage through links, delayed files and browser
 		const archived = await publish(other, 'Related notes', 'Earlier instructions.');
 		await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Revise the earlier instructions.' });
 		const second = await publish(other, 'Related notes', 'Read the operating notes alongside the decision.');
+		const earlierPath = f.show().wiki.publications.find(p => p.id === archived)!.path;
 		const prose = 'A paragraph about the project.\n\n'.repeat(30);
 		const id = await publish(thread, 'Operating notes', [
 			'## Start', '```mermaid\nflowchart TD\nA --> B\n```', prose, '## Middle', 'See Related notes here.',
-			'[prior edition](?wiki=' + archived + ')', 'Core Operating Principles', '`docs/Decisions.md`', '[pinned](https://github.com/spilist/agent-company/blob/abc123/docs/Decisions.md)',
+			'`' + earlierPath + '`', '[prior edition](?wiki=' + archived + ')', 'Core Operating Principles', '`docs/Decisions.md`', '[pinned](https://github.com/spilist/agent-company/blob/abc123/docs/Decisions.md)',
 			'[foreign](https://example.com/docs/Decisions.md)', '[missing](docs/Missing.md)', '[explicit](?wiki=' + second + ')',
 			'```\nRelated notes\n```', prose
 		].join('\n\n'));
@@ -281,6 +289,11 @@ test('reader history keeps each passage through links, delayed files and browser
 			await expect(diagram).toHaveCount(1);
 			await expect(passage).toHaveAttribute('href', '/agent-company/?wiki=' + second);
 			await expect(link('prior edition')).toHaveAttribute('href', '/agent-company/?wiki=' + archived);
+			await link(earlierPath).click();
+			await expect(page).toHaveURL(root + '?wiki=' + archived);
+			await expect(page.locator('.markdown')).toHaveText('Earlier instructions.');
+			await back.click();
+			await expect(diagram).toHaveCount(1);
 			await expect(page.locator('pre a')).toHaveCount(0);
 			await expect(link('foreign')).toHaveAttribute('href', 'https://example.com/docs/Decisions.md');
 			await expect(link('explicit')).toHaveAttribute('href', '/agent-company/?wiki=' + second);
@@ -405,6 +418,9 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 	try {
 		await f.start();
 		const docs = join(f.directory, 'overlord', 'docs');
+		mkdirSync(join(docs, 'design', 'reviews'), { recursive: true });
+		await writeFile(join(docs, 'design', 'Guide.md'), '`./reviews/Reader History.md`');
+		await writeFile(join(docs, 'design', 'reviews', 'Reader History.md'), 'The passage stays in view.');
 		await writeFile(join(docs, 'Install.md'), 'Second checkout instructions.');
 		await writeFile(join(docs, 'Panes.md'), '`docs/Install.md` and docs/Install.md and [relative](../docs/Install.md)');
 		await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
@@ -417,5 +433,46 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 		}
 		await references.first().click();
 		await expect(page.locator('.markdown')).toHaveText('Second checkout instructions.');
+		await page.goto(f.origin + '/agent-company/?read=file&repo=overlord&path=docs%2Fdesign%2FGuide.md');
+		await page.getByRole('link', { name: './reviews/Reader History.md' }).click();
+		await expect(page.locator('.markdown')).toHaveText('The passage stays in view.');
+		await expect(page.locator('.reader .status')).toHaveText('Checkout · overlord / docs/design/reviews/Reader History.md');
+	} finally { await f.close(); }
+});
+
+test('whole inline code references respect collisions, checkout access and reading history', async ({ page }) => {
+	const f = new Fixture();
+	try {
+		await f.start();
+		await f.connect(page);
+		const thread = await f.say(page, 'Review the reading list.');
+		await f.enroll();
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md`',
+			critique: { required: 0, reason: 'Routine fixture', exception: null } });
+		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+		const state = f.show();
+		const article = state.wiki.publications[0];
+		for (const other of ['one', 'two']) state.wiki.publications.push({ ...article, id: other, title: 'Decisions / Review', html: '<p>Draft</p>' });
+		state.repositories.push({ ...state.repositories[0], slug: 'second' });
+		state.links.push({ group: 'Documents', repository: 'second', path: '/second/docs/Install.md', board: null, page: null, title: 'Install', text: '' });
+		await page.route('**/api/state', route => route.fulfill({ json: state }));
+		const url = f.origin + '/agent-company/?wiki=' + id;
+		await page.goto(url);
+		const code = page.locator('.markdown code');
+		await expect(code.locator('a')).toHaveText(['Decisions', './docs/Decisions.md:2–4']);
+		for (const index of [0, 1]) {
+			await code.nth(index).getByRole('link').click();
+			await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/Decisions.md');
+			await expect(page.locator('.markdown')).toContainText('State ownership');
+			await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: 'Reading list' })).toHaveAttribute('href', '/agent-company/?wiki=' + id);
+			await expect(page.getByRole('link', { name: '← Links' })).toHaveAttribute('href', '/agent-company/?links');
+			await page.getByRole('button', { name: 'Back', exact: true }).click();
+			await expect(page).toHaveURL(url);
+		}
+		state.actor = 'fixture-codex';
+		await page.reload();
+		await expect(code).toHaveCount(4);
+		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
 });
