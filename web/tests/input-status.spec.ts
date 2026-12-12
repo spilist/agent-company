@@ -221,3 +221,50 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await expect(card.locator('.status')).toHaveText('Work · Complete');
   } finally { await f.close(); }
 });
+
+test('a decision shows main and owner delivery independently beside the answer on a phone', async ({ page }, info) => {
+  test.setTimeout(45000);
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.start(); await f.connect(page);
+    const id = await f.say(page, 'Owner only');
+    await f.enroll();
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: id, basis: f.thread(id).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('commander', { operation: 'answer', thread: id, question: asked.key, basis: asked.result.response_basis, body: 'The whole first use' });
+    const view = f.show();
+    const answer = view.comments.at(-1)!;
+    const main = view.main_brief!.main_session!;
+    const owner = 'fixture-claude';
+    view.threads.find(t => t.id === id)!.session = owner;
+    answer.acknowledged_by = [owner];
+    view.delivery.pending = [{ thread: id, session: main, count: 1, commander: [answer.id] }];
+    const now = new Date().toISOString();
+    const receiver = { session: main, receiver: 'busy', label: 'Waiting: the receiver is not idle', detail: 'working', observed_at: now };
+    view.delivery.receivers = [receiver];
+    await page.route('**/api/state', route => route.fulfill({ json: view }));
+    const mine = page.getByRole('article', { name: 'Message from You', exact: true });
+    const receipt = mine.filter({ hasText: answer.body }).getByLabel('Latest input delivery');
+    await expect(receipt).toContainText('Main · Waiting: the receiver is not idle · working');
+    await expect(receipt).toContainText('Seen by fixture-claude');
+    await expect(mine.filter({ hasText: 'Owner only' })).not.toContainText('working');
+    receiver.receiver = 'unanswered'; receiver.label = 'Waiting: overlord did not answer'; receiver.detail = '';
+    await expect(receipt).toContainText('overlord did not answer');
+    const messages = [{ id: answer.id, digest: answer.source.snapshot }];
+    view.delivery.receivers = [{ ...receiver, receiver: 'ready', label: 'Waiting to deliver', detail: 'overlord: agent input is not clear', refused: messages }];
+    await expect(receipt).toContainText('input is not clear');
+    const nearby = view.comments[0];
+    view.delivery.pending = [{ thread: id, session: main, count: 2, commander: [nearby.id, answer.id] }];
+    view.delivery.receivers[0].refused = [...messages, { id: nearby.id, digest: 'older-text' }];
+    const other = mine.filter({ hasText: 'Owner only' }).getByLabel('Message delivery');
+    await expect(other).toContainText('Main · Waiting to deliver');
+    await expect(other).not.toContainText('input is not clear');
+    await receipt.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('waiting.png') });
+    view.delivery.pending = [];
+    view.delivery.attempts.push({ id: 'sent', thread: id, session: main, provider_session: 'provider', generation: 1, messages, sent_at: now, seen_at: now });
+    await expect(receipt).toContainText('Seen by fixture-codex');
+    await expect(receipt).not.toContainText('input is not clear');
+    await page.screenshot({ path: info.outputPath('recovered.png') });
+  } finally { await f.close(); }
+});

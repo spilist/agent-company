@@ -1,7 +1,7 @@
 use super::generated::Receiver;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 pub struct Message {
     pub id: String,
     pub digest: String,
@@ -43,6 +43,8 @@ pub struct Observation {
     pub label: String,
     pub detail: String,
     pub observed_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<Message>,
 }
 
 #[derive(Serialize)]
@@ -50,6 +52,8 @@ pub struct Pending {
     pub thread: String,
     pub session: String,
     pub count: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commander: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_at: Option<String>,
 }

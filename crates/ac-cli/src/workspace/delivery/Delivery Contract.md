@@ -9,6 +9,9 @@ It also reads `GET /api/peers`, and reads each peer overlord's sessions the same
 A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
 Each other case is its own reason, stored once per change with overlord's state word or error and shown beside the pending input: unconfigured, unanswered, unmatched, ambiguous, approximate, busy, question, or occupied while an earlier text to that session is in flight.
 ac decides busy, approximate and question itself before asking, although overlord would refuse them too, so that a receiver that is plainly not ready costs no record and undo at every reading.
+Main and the other sessions have independent two-second polling clocks so a slow worker send cannot delay the next main pass.
+Both use the same transactional claim and recheck the bound main on each pass.
+The interval starts after each pass finishes, so host reads, a busy receiver, an earlier unobserved attempt or a queue can still increase latency.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
 A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
@@ -32,14 +35,21 @@ A latest amendment that cannot be read fails the claim; the original is not type
 ## Record, send and seen
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
-Overlord answers 409 when it would not type, whatever its reason; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
+Overlord answers 409 when it would not type.
+A refused TCP connection also establishes that the request could not reach the listener.
+In these two cases the controller run that asked takes back the attempt and its acknowledgements, so the messages are pending again for the next reading.
 A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
 If the take-back of a refused attempt itself fails, the attempt stays sent and not seen, the record still names the attempted text as held, and the text is never sent again on its own; the controller records in delivery words that the text was not delivered when the recording write succeeds, and when that write also fails nothing is recorded and the page still reads that attempt as delivered and not yet seen.
 Only an amendment with a changed text makes the message outstanding again; a fresh comment is typed alone and names the earlier message as not typed here.
 A later text the receiver acknowledged in that moment stays held; an acknowledgement of the refused text itself is dropped with it, which is accepted.
 The ten-second limit is shorter than the thirty seconds an attempt is in flight, so a refusal is read while no other attempt of that session can have been recorded.
+The current observation identifies the refused messages and digests, and pending rows list the selected commander comment IDs for each recipient.
+A change in receiver state, refusal or refused batch is logged by the workspace service, so the next observation cannot erase the only evidence.
+For an unclear input the controller also requests a subsequent ANSI frame from that host and logs only cursor coordinates, prompt class and whether trailing content was empty, dim or plain, or that the sample was unavailable.
+That sample may differ from the frame Overlord checked and never authorizes a send.
+The [wake investigation](<../../../../../docs/design/reviews/Main Wake.md>) describes the gap and its reproduction limits.
 While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted.
-Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
+Any other answer, an uncertain transport failure, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
 The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing.
 Overlord cuts `latest_request` to 240 characters, so the id leads the text; a person who types the id into that pane also marks it seen, which only shortens the thirty seconds and is accepted.
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
@@ -80,6 +90,7 @@ Codex uses the same Stop and PreToolUse decisions where its local hook interface
 
 ## Idle main reminder
 
+A reminder yields to any commander message still pending for main when the controller reserves the reminder.
 When the current main has unanswered commander messages after ordinary delivery, the controller continues observing overlord and sends the conversation IDs and their `ac workspace reply` commands (and, for a decision, `ac workspace ask`) to the one exact, idle, question-free pane. Each unchanged debt waits 180 seconds between attempts; a new or amended debt becomes eligible immediately, subject to the shared 30-second in-flight fence. A reminder is bounded to 12,288 bytes, and debts that did not fit remain eligible for a later pass. The store reserves the attempt before sending, including when the response is uncertain, and keeps at most one reservation per conversation. A 409 refusal removes that reservation. The same `expect_session_id` and `expect_idle` request guards ordinary delivery and the reminder, including overlord's empty-input check. This reminder follows an ended turn; it does not itself prevent the turn from ending.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn, with a configurable limit on consecutive continuations. OpenCode documents [plugin subscriptions to `session.idle`](https://opencode.ai/docs/build/plugins/migrate-v1/) and other hooks; this observation alone does not establish a blocking Stop hook. These are documented capabilities, not an installed integration or qualification of either CLI.

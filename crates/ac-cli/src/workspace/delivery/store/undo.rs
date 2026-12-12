@@ -11,7 +11,7 @@ pub(super) fn undo_failed_problem(error: impl std::fmt::Display) -> String {
     format!("{NOT_DELIVERED} the refusal could not be taken back ({error})")
 }
 
-pub(super) fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
+pub(super) fn undo(db: &mut Connection, session: &str, id: &str) -> Result<Delivery> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let refused: Delivery = journal::store::load(
         &tx,
@@ -33,5 +33,6 @@ pub(super) fn undo(db: &mut Connection, session: &str, id: &str) -> Result<()> {
         };
     }
     tx.execute("DELETE FROM workspace_deliveries WHERE id=?1", [id])?;
-    Ok(tx.commit()?)
+    tx.commit()?;
+    Ok(refused)
 }
