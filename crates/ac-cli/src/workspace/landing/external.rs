@@ -1,18 +1,15 @@
 //! External independent-review comment parsing.
-//!
-//! The external reviewer posts a plain issue comment whose exact head is carried
-//! by "Reviewed head: <40hex>" and whose findings are lines containing
-//! "**Blocker" (negations excluded). An author with "External answered: ..."
-//! after the review discharges the blockers. All parsing is handwritten
-//! observation: Lean keeps only the pass/blocker/unknown decision via the
-//! existing review slot (see Landing.lean shaAction).
+use super::generated;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// One issue comment as fetched from GitHub in chronological order.
 #[derive(Clone, Debug)]
 pub struct Comment {
     pub body: String,
     pub author: String,
+    created: Option<i64>,
+    updated: Option<i64>,
 }
 
 /// Exact title the external reviewer puts in every gating review.
@@ -21,81 +18,11 @@ pub const INDEPENDENT_REVIEW_MARKER: &str = "Independent review · Ready";
 pub const REVIEWED_HEAD_PREFIX: &str = "Reviewed head:";
 pub const BLOCKER_MARKER: &str = "**Blocker";
 
-fn reviewed_head_of(body: &str) -> Option<String> {
-    let lower = body.to_ascii_lowercase();
-    let prefix = REVIEWED_HEAD_PREFIX.to_ascii_lowercase();
-    let at = lower.find(&prefix)?;
-    let rest = &body[at + prefix.len()..];
-    let rest = rest
-        .strip_prefix(|c: char| c.is_whitespace())
-        .unwrap_or(rest);
-    let mut hex = String::new();
-    for c in rest.chars() {
-        if c.is_ascii_hexdigit() {
-            hex.push(c);
-        } else {
-            break;
-        }
-    }
-    if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(hex.to_ascii_lowercase())
-}
-
-fn head_matches(reviewed: &str, expected: &str) -> bool {
-    // Exact head only: truncated Reviewed head must not pass for the full head.
-    reviewed.eq_ignore_ascii_case(expected)
-}
-
-fn reviewed_base_of(body: &str) -> Option<String> {
-    let lower = body.to_ascii_lowercase();
-    let prefix = "base:";
-    let at = lower.find(prefix)?;
-    let rest = &body[at + prefix.len()..];
-    let rest = rest
-        .strip_prefix(|c: char| c.is_whitespace())
-        .unwrap_or(rest);
-    let mut hex = String::new();
-    for c in rest.chars() {
-        if c.is_ascii_hexdigit() {
-            hex.push(c);
-        } else {
-            break;
-        }
-    }
-    if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(hex.to_ascii_lowercase())
-}
-
 fn negated_context(body: &str, at: usize) -> bool {
-    let start = at.saturating_sub(20);
-    let before = &body[start..at].to_ascii_lowercase();
-    // Narrow phrase negations only.
-    for pat in [
-        "no blocker",
-        "without blocker",
-        "zero blocker",
-        "not a blocker",
-    ] {
-        if before.contains(pat) {
-            return true;
-        }
-    }
-    let after = body[at + BLOCKER_MARKER.len()..].to_ascii_lowercase();
-    let after = after
-        .strip_prefix(|c: char| c.is_whitespace() || c == '*')
-        .unwrap_or(&after);
-    let after = after.strip_prefix(':').unwrap_or(after);
-    let after = after
-        .strip_prefix(|c: char| c.is_whitespace())
-        .unwrap_or(after);
-    after.starts_with("none")
-        || after.starts_with("0")
-        || after.starts_with("no ")
-        || after.starts_with("no:")
+    let after = body[at + BLOCKER_MARKER.len()..]
+        .trim_matches(|c: char| c.is_whitespace() || matches!(c, '*' | ':' | '.'))
+        .to_ascii_lowercase();
+    matches!(after.as_str(), "none" | "none found" | "0")
 }
 
 fn count_blockers(review_body: &str) -> (usize, Vec<String>) {
@@ -126,31 +53,76 @@ fn count_blockers(review_body: &str) -> (usize, Vec<String>) {
     (count, samples)
 }
 
-fn is_answer(body: &str) -> bool {
-    // A line whose trimmed form starts with "External answered:" (any case)
-    // and carries at least 2 meaningful characters after the colon.
-    let lower = body.to_ascii_lowercase();
-    let marker = "external answered:";
-    let mut search_from = 0usize;
-    while let Some(rel) = lower[search_from..].find(marker) {
-        let at = search_from + rel;
-        let line_start = body[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
-        let line_end = body[at..].find('\n').map(|i| at + i).unwrap_or(body.len());
-        // Only accept when marker is at line start (allow leading whitespace).
-        let prefix = &body[line_start..at];
-        if prefix.trim().is_empty() {
-            let tail = &body[at + marker.len()..line_end];
-            let meaningful = tail
-                .chars()
-                .filter(|c| *c != '.' && !c.is_whitespace())
-                .count();
-            if meaningful >= 2 {
-                return true;
+pub(super) struct Review {
+    pub index: usize,
+    pub blockers: usize,
+    pub samples: Vec<String>,
+    pub answers: BTreeMap<usize, String>,
+}
+
+impl Review {
+    pub fn passed(&self) -> bool {
+        generated::all_answered(self.blockers as u64, self.answers.len() as u64)
+    }
+}
+
+pub(super) fn review_for(
+    head: &str,
+    base: Option<&str>,
+    comments: &[Comment],
+    author: &str,
+) -> Option<Review> {
+    let (index, review) = comments.iter().enumerate().rev().find(|(_, c)| {
+        let mut lines = c.body.lines();
+        lines.next() == Some(INDEPENDENT_REVIEW_MARKER)
+            && lines
+                .next()
+                .and_then(|s| s.strip_prefix(REVIEWED_HEAD_PREFIX))
+                .is_some_and(|h| h.trim().eq_ignore_ascii_case(head))
+    })?;
+    let base_line = review.body.lines().nth(2)?.strip_prefix("Base:")?.trim();
+    if !super::oid(base_line)
+        || base.is_some_and(|want| want != base_line)
+        || !review.body.lines().skip(3).any(|s| !s.trim().is_empty())
+    {
+        return None;
+    }
+    let (blockers, samples) = count_blockers(&review.body);
+    let mut answers = BTreeMap::new();
+    for comment in &comments[index + 1..] {
+        if !author_matches(&comment.author, author)
+            || !matches!((comment.created, review.updated), (Some(posted), Some(edited)) if posted > edited)
+        {
+            continue;
+        }
+        for line in comment.body.lines() {
+            let Some(text) = line.trim().strip_prefix("External answered:") else {
+                continue;
+            };
+            let text = text.trim();
+            let (number, reason) = if let Some(rest) = text.strip_prefix('#') {
+                let Some((n, reason)) = rest.split_once(' ') else {
+                    continue;
+                };
+                (n.parse().unwrap_or(0), reason)
+            } else if blockers == 1 {
+                (1, text)
+            } else {
+                continue;
+            };
+            if (1..=blockers).contains(&number)
+                && reason.chars().filter(|c| c.is_alphanumeric()).count() >= 2
+            {
+                answers.insert(number, reason.to_owned());
             }
         }
-        search_from = at + marker.len();
     }
-    false
+    Some(Review {
+        index,
+        blockers,
+        samples,
+        answers,
+    })
 }
 
 pub fn author_matches(author: &str, pr_author: &str) -> bool {
@@ -176,57 +148,27 @@ pub fn external_verdict(
     pr_author: &str,
 ) -> (String, String) {
     let want_short = expected_head.get(..7).unwrap_or(expected_head);
-    // Find the latest comment that names Independent review + Reviewed head
-    // for this head. Any other head's review is stale for this head.
-    let mut review_idx: Option<usize> = None;
-    for (i, comment) in comments.iter().enumerate().rev() {
-        if !comment.body.contains(INDEPENDENT_REVIEW_MARKER) {
-            continue;
-        }
-        if let Some(reviewed) = reviewed_head_of(&comment.body)
-            && head_matches(&reviewed, expected_head)
-        {
-            review_idx = Some(i);
-            break;
-        }
-    }
-    let Some(idx) = review_idx else {
+    let Some(review) = review_for(expected_head, expected_base, comments, pr_author) else {
         return (
             "unknown".into(),
-            format!(
-                "외부 검토 없음: head {want_short}에 대한 ‘Independent review’가 아직 없음 (대기)"
-            ),
+            format!("No current independent review for {want_short}"),
         );
     };
-    let review_body = &comments[idx].body;
-    if let Some(want_base) = expected_base
-        && (reviewed_base_of(review_body).is_none_or(|got| !got.eq_ignore_ascii_case(want_base)))
-    {
-        return (
-            "unknown".into(),
-            format!("외부 검토 없음: head {want_short}의 Base가 다름 (대기)"),
-        );
-    }
-    let (blockers, samples) = count_blockers(review_body);
-    if blockers == 0 {
+    let blockers = review.blockers;
+    if review.passed() {
         return (
             "pass".into(),
-            format!("외부 검토 pass: head {want_short} Blocker 0"),
+            format!(
+                "External review passed for {want_short}, Blocker {blockers}, {} answered",
+                review.answers.len()
+            ),
         );
     }
-    // Answered only by the PR author after the review, so the reviewer's own
-    // comment never discharges itself.
-    let answered = comments[idx + 1..]
-        .iter()
-        .any(|c| is_answer(&c.body) && author_matches(&c.author, pr_author));
-    if answered {
-        return (
-            "pass".into(),
-            format!("외부 검토 blocker 답함: head {want_short} Blocker {blockers}건, 답변 확인"),
-        );
-    }
-    let mut detail =
-        format!("외부 검토 blocker: head {want_short} Blocker {blockers}건, 답변 없음.");
+    let samples = review.samples;
+    let mut detail = format!(
+        "외부 검토 blocker {want_short}, Blocker {blockers}, {} answered.",
+        review.answers.len()
+    );
     if !samples.is_empty() {
         detail.push(' ');
         detail.push_str(&samples[0]);
@@ -276,6 +218,12 @@ pub fn comments_from_api(comments: &[Value]) -> Vec<Comment> {
         .map(|c| Comment {
             body: c["body"].as_str().unwrap_or("").to_owned(),
             author: c["user"]["login"].as_str().unwrap_or("").to_owned(),
+            created: c["created_at"]
+                .as_str()
+                .and_then(crate::workspace::stats::seconds),
+            updated: c["updated_at"]
+                .as_str()
+                .and_then(crate::workspace::stats::seconds),
         })
         .collect()
 }
@@ -288,6 +236,8 @@ mod tests {
         Comment {
             body: body.to_owned(),
             author: author.to_owned(),
+            created: Some(2),
+            updated: Some(1),
         }
     }
 
@@ -361,6 +311,29 @@ mod tests {
         let comments = vec![c(&body, "spilist"), c("External answered: .", "spilist")];
         let (v3, _) = external_verdict(HEAD, None, &comments, "spilist");
         assert_eq!(v3, "blocker");
+    }
+
+    #[test]
+    fn every_blocker_needs_its_own_author_answer() {
+        let body = review(
+            HEAD,
+            "**Blocker: no evidence**\n- **Blocker: missing check**",
+        );
+        let mut comments = vec![
+            c(&body, "reviewer"),
+            c("External answered: general reply", "owner"),
+            c(
+                "External answered: #1 first\nExternal answered: #1 again",
+                "owner",
+            ),
+            c("External answered: #2 reply", "someone-else"),
+        ];
+        let check = |comments: &[Comment]| external_verdict(HEAD, None, comments, "owner").0;
+        assert_eq!(check(&comments), "blocker");
+        comments.push(c("External answered: #2 second", "owner"));
+        assert_eq!(check(&comments), "pass");
+        comments.push(c(&body, "reviewer"));
+        assert_eq!(check(&comments), "blocker");
     }
 
     #[test]
