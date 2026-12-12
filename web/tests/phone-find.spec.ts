@@ -443,9 +443,9 @@ test('an open written edit and a pending conversation change both defer reload',
   } finally { await f.close(); }
 });
 
-test.describe('phone menu over a conversation', () => {
+test.describe('a covered phone conversation', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('Find never exposes keys wired to a hidden Message', async ({ page }, info) => {
+  for (const cover of ['Find', 'Settings']) test(`${cover} never exposes keys wired to a hidden Message`, async ({ page }, info) => {
     const f = new Fixture();
     try {
       await standalone(page, f, 'light');
@@ -456,18 +456,34 @@ test.describe('phone menu over a conversation', () => {
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await draft.tap();
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
-      await menu.tap();
-      await expect(find).toBeVisible();
-      await find.tap();
-      await find.fill('Alpha');
-      await shot(page, info, 'covered');
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      if (cover === 'Find') {
+        await menu.tap();
+        await find.tap();
+        await find.fill('Alpha');
+        await expect(find).toBeFocused();
+      } else {
+        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+        const reason = settings.getByPlaceholder('Why this limit');
+        await reason.tap();
+        await reason.fill('More room');
+        await expect(reason).toBeFocused();
+      }
+      await shot(page, info, 'covered-' + cover);
       await expect(keys).toHaveCount(0);
-      await expect(find).toBeFocused();
       await expect(draft).toHaveValue('하');
-      await menu.tap();
+      if (cover === 'Find') await menu.tap();
+      else await settings.getByRole('button', { name: 'Close', exact: true }).tap();
       await expect(draft).toBeFocused();
       await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
       await expect(draft).toHaveValue('하ㄴ');
+      if (cover === 'Settings') {
+        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+        await expect(settings).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(draft).toBeFocused();
+        await expect(draft).toHaveValue('하ㄴ');
+      }
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

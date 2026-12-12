@@ -326,7 +326,7 @@
   const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
   $effect(() => { if (!inlineTokens) tokensOpen = false; });
   function toggleTokens() { tokensOpen = !tokensOpen; }
-  const toggleSide = () => { if (wide) collapsed = !collapsed; else { if (!menu) dock.current?.flush(); menu = !menu; } };
+  const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() {
     const old = selected;
     selected = '';
@@ -381,20 +381,23 @@
     };
   });
 
-  let prevMenu = false;
-  $effect(() => {
-    const cur = menu;
-    const wasOpen = prevMenu;
-    prevMenu = cur;
-    void tick().then(() => restoreMenuFocus(cur, wasOpen, dock.current?.editor));
+  const panelCovered = $derived(!wide && (menu || showCompany || !!filesRepo));
+  let wasCovered = false;
+  $effect.pre(() => {
+    const cur = panelCovered;
+    const previous = wasCovered;
+    wasCovered = cur;
+    if (cur && !previous) dock.current?.flush();
+    if (!showCompany && !filesRepo) void tick().then(() => restoreMenuFocus(cur, previous, dock.current?.editor));
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (wiki !== null || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && tokensOpen) { tokensOpen = false; return; }
-  if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
+  if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
@@ -437,7 +440,7 @@
     {/if}
     {/key}
   {/if}
-  {#if !needsLogin && (!menu || wide) && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
+  {#if !needsLogin && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
@@ -452,10 +455,8 @@
   .frame.withTokens { grid-template-rows: min-content minmax(0, 1fr); }
   @media (max-width: 899px) {
     .shell > .keyboard { padding: 0 0 var(--space-dock); }
-    .frame:has(+ .keyboard) :global(.toolbar) { padding-bottom: var(--g1); }
     .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }
     .shell > .keyboard :global(.vkb) { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
-    .frame :global(.side:not(.menu)) { height: calc(100% - var(--board-dock)); }
     .frame .reading { grid-area: 1 / 2 / -1 / -1; }
     .frame.quotas :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
   }

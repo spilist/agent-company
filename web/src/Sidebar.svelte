@@ -178,6 +178,8 @@
   @media (max-width: 899px) {
     .tab-label { font-size: 8px; }
     .toolbar .narrow { display: flex; }
+    .side:not(.menu) { height: calc(100% - var(--board-dock, 0px)); }
+    :global(.frame:has(+ .keyboard)) .toolbar { padding-bottom: var(--g1); }
     .side.menu { position: absolute; inset: 0; z-index: 25; }
   }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */

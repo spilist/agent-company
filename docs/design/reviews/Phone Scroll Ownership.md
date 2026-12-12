@@ -219,3 +219,8 @@ In both browsers a tap on a consonant after entering a search changed the hidden
 Opening the menu now commits the pending syllable and suspends the panel until the editor is visible.
 The [menu probe](../../../web/tests/phone-find.spec.ts) checks the covered state and types again after returning.
 The panel check also requires actual buttons at both edges and checks that the rail and stage regain their previous heights.
+
+At bc7272c0 the same stimulus through Settings changed the hidden Message in both engines.
+The menu guard at `routes/+page.svelte:440` missed the Settings backdrop inside the frame.
+The shared coverage check now includes Settings and the file viewer and flushes the editor before unmounting the keys.
+The phone tests open both Find and Settings, edit the covering field, verify that the draft stays intact without workspace keys and type again after closing.
