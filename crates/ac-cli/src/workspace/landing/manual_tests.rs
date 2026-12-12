@@ -199,6 +199,40 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
 }
 
 #[test]
+fn review_edit_during_final_workspace_read_stops_before_reservation() {
+    for (edit, reason) in [
+        ("**Blocker:** unresolved", "Blocker 1"),
+        ("Revised review.", "review evidence matches=false"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fake(dir);
+        let gh = GitHub {
+            repository: REPO,
+            executable: &dir.join("gh"),
+        };
+        let mut view = workspace();
+        approve(&mut view);
+        let hold = dir.join("hold");
+        let read_once = std::cell::Cell::new(false);
+        let result = attempt(&gh, &hold, "task", 7, false, || {
+            if read_once.replace(true) {
+                store(
+                    dir,
+                    "comments",
+                    json!([{"id":12,"user":{"login":"spilist"},
+                    "body":format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\n{edit}")}]),
+                );
+            }
+            Ok(view.clone())
+        });
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains(reason), "{err}");
+        assert!(!hold.exists() && !dir.join("sent").exists());
+    }
+}
+
+#[test]
 fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

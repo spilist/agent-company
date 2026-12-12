@@ -78,6 +78,9 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
+| Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
+| Read comment order, author, timestamps and body digest | Handwritten review adapter | GitHub supplies comment identities and edits | Edited review and answer fixtures |
+| Persist a hold, send a pinned merge and confirm ordered parents | Handwritten manual adapter | Filesystem and remote effects under the single operator assumption | Lost reply, red main and reversed parent fixtures |
 | Read the PR association and the successful job's event identity | Handwritten [GitHub adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) | REST job and step fields are provider observations | Fake GitHub through the merge request boundary |
 
 The [workflow](../../../.github/workflows/verify.yml) names the tree recording step with the event's PR number, base SHA and synthetic merge SHA.
@@ -91,3 +94,18 @@ The review receipt already binds the base, and the final PR read checks it again
 Post-merge parent checks protect installation separately.
 The disabled automatic provider has its own [qualification limits](../../../crates/ac-cli/src/workspace/landing/Provider.md), which main must revisit before enabling it.
 This manual check assumes a trusted workflow and a single merger.
+
+## Review during the final refresh
+
+PR 245 found that “the reviewed digest is still sampled before the final PR and workspace reads.”
+At `c84c07f4`, `manual.rs:308–313` read a passing receipt and then refreshed the PR and workspace.
+The unchanged report still matched that first observation when a reviewer edited the comment during the refresh.
+The existing report change fixture at `manual_tests.rs:243–254` varied the report alone.
+
+In the worker slot with a temporary HOME and PATH limited to sh, cat and dirname, `review_edit_during_final_workspace_read_stops_before_reservation` added a blocker during the second workspace read.
+The uncorrected gate returned a simulated merged result.
+The adapter now reads the receipt again after both refreshes and supplies the match to the existing Lean clearance rule.
+The fixture checks both a new blocker and a changed clear review for zero reservations and merge requests.
+This narrows the interval for late edits.
+Neither the single operator nor the post-merge parent checks can freeze review edits after the last read.
+The [operator procedure](../../Landing.md) covers that remaining limit.

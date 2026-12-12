@@ -123,6 +123,8 @@ Keep the task in `reported` through installation.
 Use `MODE=decision` for any screen effect or other judgment reserved to the commander, including changes outside the web tree.
 Only use `MODE=routine` after ruling those out.
 The command also detects files in or moved out of `web/`.
+Resolve any open questions on or affecting the task first.
+Asking a new question replaces the open question on that thread.
 For a decision, supply grounds, captures and the exact install option on the report's task conversation.
 
 ```sh
@@ -134,6 +136,9 @@ AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
 ```
 
 Wait for the commander's affirmative option on that report.
+The answer must be exactly `Install <head>`.
+Send comments separately because the decision form appends any opinion to the selected option.
+If the commander qualifies approval, resolve the conditions and ask again.
 The latest unsuperseded commander question offering the exact install option on this task and report determines approval, in the order asked.
 An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.
@@ -151,10 +156,14 @@ The run's PR association must match the current head and base.
 The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
-It writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
+After refreshing the PR and workspace, land reads the review again as its last remote check.
+A changed receipt or new blocker stops the attempt before reservation.
+Land writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
 Main must serialize changes to the report, decisions and base through the operation.
 GitHub's merge API cannot atomically guard those alongside the head.
+Reviewers can still edit their comments after the last read.
+If a late blocker appears, stop installation and reconcile it with the reviewer before continuing.
 Repeat the full process for dependent branches in order.
 Resolve conflicts in the worker branch, regenerate with `make generate` when needed and obtain fresh checks, review and report.
 

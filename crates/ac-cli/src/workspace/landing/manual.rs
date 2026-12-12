@@ -310,9 +310,11 @@ fn attempt(
     let view = state()?;
     let current = report(&view, task)?;
     let clear = decision(&view, task, current, screen, requested)?;
-    let reviewed = rows(current, "evidence")?.contains(&evidence);
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == green;
+    let reviewed = same_base
+        && rows(current, "evidence")?.contains(&evidence)
+        && receipt(gh, number, head, &latest)? == evidence;
     if !generated::manual_clear(
         current == original,
         clear,
