@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { snapshot } from '$app/navigation';
+  import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
@@ -35,18 +35,25 @@
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
   let documents: HTMLDetailsElement;
-  snapshot({
-    id: 'document',
-    capture: () => documents.querySelector<HTMLAnchorElement>('a:focus')?.getAttribute('href'),
-    restore: href => {
-      if (!href) return;
-      const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(href)}"]`);
-      if (!file) return;
-      for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
-      file.focus({ preventScroll: true });
-      file.scrollIntoView({ block: 'center' });
-    }
+  type Visit = { actor: string; href: string };
+  let opened: Visit | undefined;
+  // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
+  beforeNavigate(navigation => {
+    const target = navigation.type === 'link' && navigation.event.target;
+    const link = target instanceof Element && target.closest('a');
+    const href = link && documents.contains(link) && link.getAttribute('href');
+    opened = href ? { actor: data.actor, href } : undefined;
   });
+  function restore(visit?: Visit) {
+    opened = undefined;
+    if (!visit || visit.actor !== data.actor) return;
+    const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
+    if (!file) return;
+    for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
+    file.focus({ preventScroll: true });
+    file.scrollIntoView({ block: 'center' });
+  }
+  snapshot({ id: 'document', capture: () => opened, restore });
   const stats = $derived(data.stats);
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
@@ -58,6 +65,7 @@
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
   const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
 </script>
+<svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
 <section class="links" aria-label="Links">
   <h1>Links</h1>
   <nav aria-label="Reading" data-sveltekit-reload>
