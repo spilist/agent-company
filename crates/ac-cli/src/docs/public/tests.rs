@@ -67,6 +67,7 @@ fn private_classes_are_named_without_echoing_values() {
     for (kind, text) in [
         ("home", concat!("/home/", "sample")),
         ("home", concat!("/Users/", "sample/x")),
+        ("home", concat!("/Users/", "\u{d14c}\u{c2a4}\u{d2b8}/x")),
         ("email", concat!("user+tag@", "example.invalid")),
         ("machine", "ssh DESK-42"),
         ("tailnet", concat!("node.sample.", "ts.net:42")),

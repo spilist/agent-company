@@ -23,8 +23,12 @@ This reproduced the publication failure without contacting a public destination.
 |---|---|---|
 | Exact inventory counts bounded by previous counts | [Lean](../../../crates/ac-cli/src/docs/spec/Contract.lean) | Existing non-growth theorem for each key and parent |
 | Read Git objects, match text and resolve installation labels | [Rust](../../../crates/ac-cli/src/docs/public/mod.rs) | [Disposable Git tests](../../../crates/ac-cli/src/docs/public/tests.rs) cover external bytes and history outside the model |
+| Admit the exact executable Rust dispatcher | [Source scanner](../../../crates/ac-cli/src/docs/sources.rs) | The Git hook needs an executable mode and fixed interpreter bytes, checked against the checkout in the source inventory tests |
+| Select the public ac repository for automated checks | [GitHub adapter](../../../crates/ac-cli/src/workspace/landing/github_publish.rs) | The provider serves other repositories with their own inventories. The [adapter test](../../../crates/ac-cli/src/workspace/landing/github_publish/public_test.rs) checks the ac destination before transfer. |
 
 A rejected push must leave the destination ref unchanged even if the worktree is clean.
 A current publication in the disposable wiki after a commitless report and acceptance is the separate workspace observation.
 The checks cannot establish the privacy of free text or images.
-Independent review covers both destinations.
+An independent review prompted a synthetic home path with a Korean username.
+The original ASCII pattern allowed that push to a disposable remote.
+The scanner now recognizes Unicode letters and numbers at the start of the username.

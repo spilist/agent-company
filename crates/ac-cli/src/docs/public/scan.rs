@@ -45,7 +45,7 @@ impl Scanner {
                     "email",
                     r"(?i-u)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.[a-z]{2,}",
                 ),
-                ("home", r"(?i-u)[/\\](?:home|users)[/\\]+[a-z0-9_.-]+"),
+                ("home", r"(?i)[/\\](?:home|users)[/\\]+[\p{L}\p{N}_.-]"),
                 ("tailnet", r"(?i-u)[a-z0-9-]+\.ts\.net\b"),
             ]
             .map(|(name, re)| (name, Regex::new(re).unwrap())),
