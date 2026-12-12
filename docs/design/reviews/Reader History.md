@@ -19,3 +19,12 @@ The reader reuses the [release alignment](../../../web/src/release.svelte.ts) fo
 The Files drawer keeps its own directory history, and the board keeps its existing conversation links.
 Hidden components remain outside the file service.
 The reviews prompted an additional browser trial because the original checks did not distinguish a first visit from a return.
+
+## Repository context
+
+A second checkout containing the same document path exposed a separate assumption in the path adapter.
+Only one of three references opened before the repair.
+The trial now checks the checkout and path for inline code, prose and relative Markdown, then reads the distinct contents through the file service.
+The inline path trial also distinguishes a public file outside the document list from a hidden path and a symbolic prefix.
+A single uppercase letter followed by a slash in inline code is treated as shorthand.
+An explicit Markdown link can still name that directory.

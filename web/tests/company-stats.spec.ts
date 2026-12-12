@@ -353,7 +353,7 @@ test('an interrupted return keeps the last readable passage and nested section',
 		const thread = await f.say(page, 'Related notes and Core Operating Principles');
 		await f.enroll();
 		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
-			title: 'Related notes', markdown: '`web/Workspace.md` and `.private/Secret.md` and `docs/Decisions.md`',
+			title: 'Related notes', markdown: '`web/Workspace.md` and `X/Runbook.md` and `.private/Secret.md` and `docs/Decisions.md`',
 			critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
 		const state = f.show();
@@ -366,6 +366,7 @@ test('an interrupted return keeps the last readable passage and nested section',
 		await link('docs/Decisions.md').waitFor();
 		expect.soft(await link('web/Workspace.md').count()).toBe(1);
 		expect.soft(await link('.private/Secret.md').count()).toBe(0);
+		expect.soft(await link('X/Runbook.md').count()).toBe(0);
 		expect.soft(await page.locator('.incoming a').count()).toBe(1);
 		await link('Conversation').click();
 		await page.locator('.prose').first().waitFor();

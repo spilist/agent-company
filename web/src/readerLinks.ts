@@ -160,7 +160,7 @@ export function readerLinks(data: Workspace, root: string) {
     for (const node of nodes) {
       const text = node.data;
       const path = node.parentElement?.tagName === 'CODE' &&
-        /^([\w-]+\/[\p{L}\p{N} _./-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(text);
+        /^(?![A-Z]\/)([\w-]+\/[\p{L}\p{N} _./-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(text);
       const direct = path && (base ? file(base.repo, path[1]) : resolve(path[1]));
       const matches = direct ? [{ title: text, link: direct }] : parts(text, base);
       if (!matches.some(part => part.link)) continue;
