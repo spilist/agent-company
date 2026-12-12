@@ -15,7 +15,12 @@ function position(selector: string) {
   const top = box.getBoundingClientRect().top;
   const article = box.querySelector('.reader .markdown');
   if (article && box.scrollTop) {
-    const line = Math.max(top, ...Array.from(box.querySelectorAll('.reader > nav'), nav => nav.getBoundingClientRect().bottom));
+    const column = article.getBoundingClientRect();
+    let line = top;
+    for (const nav of box.querySelectorAll('.reader > nav')) {
+      const rect = nav.getBoundingClientRect();
+      if (rect.left < column.right && rect.right > column.left) line = Math.max(line, rect.bottom);
+    }
     const block = Array.from(article.children).findIndex(el => el.getBoundingClientRect().bottom > line);
     if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top };
   }

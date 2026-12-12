@@ -70,3 +70,11 @@ Conversation anchors and live following retain their own behavior.
 Board thread restoration and navigation history have separate checks.
 The same issue was not established for those surfaces.
 The intersection of two previously separate walks warrants independent review.
+
+At `c6e5cef8`, the desktop outline beside the article still counted as a bar over the text.
+The first test only changed content above the heading, so both the intended anchor and a lower block moved together.
+Two naturally rendered diagrams also passed on one run.
+The [expanded walk](../../../web/tests/company-stats.spec.ts) at lines 174–200 holds the heading still and grows a diagram below it by 80 px.
+The heading moved from 59.94 to −20.06 px.
+The [position calculation](../../../web/src/release.svelte.ts) now counts only navigation overlapping the prose column.
+This keeps both stacked bars on phones and excludes the desktop side column.

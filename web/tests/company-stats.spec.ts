@@ -89,7 +89,12 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(list).toContainText('No pages published yet.');
 		const thread = f.show().comments[0].thread;
 		const prose = 'A readable paragraph. '.repeat(180);
-		const markdown = ['Follow **one command** through the system.', '## Design', prose, '## Operations', '```mermaid\nflowchart TD\nA --> B --> C --> D\n```', prose, '### Recovery', prose, '## Conclusion', prose].join('\n\n');
+		const markdown = [
+			'Follow **one command** through the system.', '## Design', prose,
+			'## Operations', '```mermaid\nflowchart TD\nA --> B --> C --> D\n```', prose,
+			'### Recovery', '```mermaid\nflowchart LR\nX --> Y\n```', prose,
+			'## Conclusion', prose, '## Notes', '## References', '## Appendix'
+		].join('\n\n');
 		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title: 'Architecture', markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
 		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: f.thread(waiting).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
@@ -166,11 +171,15 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await recovery.click();
 		await expect(target).toBeInViewport({ ratio: 1 });
 		await expect(recovery).toHaveAttribute('aria-current', 'location');
-		// A version change reloads the reader before the diagrams above this heading finish.
-		const diagram = page.locator('.markdown .wiki-diagram img');
-		await expect(diagram).toBeVisible();
+		// A version change reloads the reader while diagrams on both sides of this heading are settling.
+		const diagrams = page.locator('.markdown .wiki-diagram img');
+		await expect(diagrams).toHaveCount(2);
 		await recovery.click();
 		const line = (await target.boundingBox())!.y;
+		const outline = (await contents.boundingBox())!;
+		const below = (await diagrams.last().boundingBox())!;
+		expect(below.y).toBeGreaterThan(line);
+		expect(below.y + below.height).toBeLessThan(outline.y + outline.height);
 		let change = true;
 		await page.route('**/_app/version.json', route => change
 			? route.fulfill({ json: { version: 'a'.repeat(40) } })
@@ -179,8 +188,14 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		page.once('framenavigated', () => change = false);
 		await page.evaluate(() => window.dispatchEvent(new Event('online')));
 		await reload;
-		await expect(diagram).toBeVisible();
+		await expect(diagrams).toHaveCount(2);
 		await expect.poll(async () => (await target.boundingBox())!.y).toBeCloseTo(line, 0);
+		// A late resize below the visible heading must not anchor the prose to the side column.
+		await diagrams.last().evaluate(async image => {
+			image.style.height = image.getBoundingClientRect().height + 80 + 'px';
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		});
+		expect((await target.boundingBox())!.y).toBeCloseTo(line, 0);
 		await expect(recovery).toHaveAttribute('aria-current', 'location');
 		await expect(back).toBeVisible();
 		await page.goBack();
