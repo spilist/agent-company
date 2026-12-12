@@ -52,3 +52,11 @@ They do not measure the native iOS keyboard, physical safe areas or live account
 | Choose the inline phone row or the existing desktop presentation | Handwritten Svelte reads viewport and panel state | Open at 390, switch panel, expand and fold at 1280 |
 | Dismiss Tokens before closing a conversation | Browser events and local Svelte state own Escape and native popover dismissal | Rotation and Escape preserve the reader |
 | Reveal the row and restore the previous position on immediate dismissal | CSS grid and DOM scrolling own dimensions and offsets | Open after scrolling, check full visibility and restored position |
+| Project tied, unexpired minima outside the standard columns | The handwritten Overlord component shares its vendor window labels and expiry semantics with the grid. A separate Lean projection would duplicate the browser's time-dependent presentation. | Named limits tied at zero alongside a healthy weekly pie and an expired limit |
+
+## Reader dismissal
+
+At `e55ace82`, opening Tokens at a document offset of 33 pixels, rotating and pressing the reader’s close button left the table open at offset zero in both themes.
+The Escape check exercised a different handler.
+Closing the reader now dismisses the disclosure before returning focus to the note.
+The [frame check](../../../web/tests/frame-currency.spec.ts) also opens from a scrolled board and checks focus, note visibility and scroll restoration without changing the viewport between opening and closing.

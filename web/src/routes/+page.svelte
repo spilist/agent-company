@@ -9,6 +9,7 @@
   import Promises from '../Promises.svelte';
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
+  import { restoreMenuFocus } from '../menu-focus';
   import Sidebar from '../Sidebar.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
@@ -324,7 +325,12 @@
     else if (restore) window.scrollTo(0, previous);
   }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
-  function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
+  function close() {
+    const old = selected;
+    selected = '';
+    if (tokenReturn !== null) void toggleTokens();
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
+  }
   function scrollToStart() { tokenReturn = null; scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
@@ -396,45 +402,12 @@
     return () => { timers.forEach(clearTimeout); view.removeEventListener('resize', update); view.removeEventListener('scroll', update); window.removeEventListener('resize', update); window.removeEventListener('scroll', update); document.removeEventListener('focusin', refit); document.removeEventListener('focusout', update); };
   });
 
-  // While writing, the board menu must not hand focus to Find and raise the system keyboard.
-  // A composer counts as editing when its textarea is focused, holds text or composing,
-  // has an image attached, or its virtual keyboard is open (even when empty).
-  function editingComposer(): HTMLTextAreaElement | null {
-    const forms = Array.from(document.querySelectorAll('.composer'));
-    // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (ta && document.activeElement === ta) return ta;
-    }
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (!ta) continue;
-      if (ta.value.trim() !== '') return ta;
-      if (form.querySelector('.thumb')) return ta;
-      if (form.querySelector('[role="group"][aria-label="Virtual keyboard"]')) return ta;
-    }
-    return null;
-  }
   let prevMenu = false;
   $effect(() => {
     const cur = menu;
     const wasOpen = prevMenu;
     prevMenu = cur;
-    void tick().then(() => {
-      const search = document.querySelector<HTMLInputElement>('input[aria-label="Find a conversation"]');
-      const editing = editingComposer();
-      if (cur) {
-        if (!wasOpen && editing) {
-          if (document.activeElement === search) search?.blur();
-          editing.focus({ preventScroll: true });
-        }
-      } else if (wasOpen && editing) {
-        const active = document.activeElement;
-        // Only return to the composer when focus is still with the menu, search, body,
-        // or the composer itself, so a tap on stage content is never yanked back.
-        if (active === document.body || active === search || active instanceof HTMLButtonElement || !!active?.closest?.('.composer')) editing.focus({ preventScroll: true });
-      }
-    });
+    void tick().then(() => restoreMenuFocus(cur, wasOpen));
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
