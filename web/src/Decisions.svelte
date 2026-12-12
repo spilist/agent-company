@@ -42,6 +42,7 @@
       })}>{hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">↗</span></a>
       <p class="facts">
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
+        {#if question.supersedes}<span>This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
         {#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
         <span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>

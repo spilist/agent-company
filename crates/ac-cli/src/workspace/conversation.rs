@@ -1,68 +1,12 @@
+use super::board::generated::{self as board, Replacement};
 use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
-    let mut q: Question = journal::store::load(
-        db,
-        "SELECT document FROM workspace_questions WHERE id=?1",
-        id,
-    )?;
-    let answer = db
-        .query_row(
-            "SELECT id FROM workspace_answers WHERE question=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let superseded_by = db
-        .query_row(
-            "SELECT id FROM workspace_questions WHERE supersedes=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let current = answer.is_none()
-        && superseded_by.is_none()
-        && threads::premise_eq(&threads::basis(db, &q.thread)?, &q.response_basis)
-        && threads::subject_same(db, &q.thread, &q.response_basis)?;
-    let evidence_present = !q.evidence_html.is_empty();
-    q.evidence_html = String::new();
-    Ok(QuestionView {
-        state: super::board::generated::asking(
-            answer.is_some(),
-            superseded_by.is_some(),
-            current,
-            q.mending,
-            viewer == Some(q.respondent.as_str()),
-        ),
-        body_html: wiki::verbatim(&q.body),
-        grounds_html: wiki::markdown_grounds(&q.grounds)
-            .replace("<a href=", "<a target=\"_blank\" href="),
-        question: q,
-        answer,
-        superseded_by,
-        current,
-        evidence_present,
-    })
-}
-
-pub fn questions(
-    db: &Connection,
-    threads: &[Thread],
-    viewer: Option<&str>,
-) -> Result<Vec<QuestionView>> {
-    let ids = db
-        .prepare("SELECT id,thread FROM workspace_questions ORDER BY sequence")?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    ids.into_iter()
-        .filter(|(_, t)| threads.iter().any(|thread| thread.id == *t))
-        .map(|(id, _)| question(db, &id, viewer))
-        .collect()
-}
+mod questions;
+pub(super) use questions::{question, questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
@@ -109,6 +53,15 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             && q.current
             && threads::premise_eq(&q.question.response_basis, basis)
             && threads::subject_same(db, thread, basis)?;
+    }
+    if let Command::WithdrawQuestion {
+        thread,
+        question: id,
+        ..
+    } = &request.command
+    {
+        let q = question(db, id, None)?;
+        facts.proposal = board::can_withdraw(q.question.thread == *thread, q.state);
     }
     if let Command::RequestMend {
         thread,
@@ -199,12 +152,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 nonblank(option, "Alternative")?;
             }
             validate_links(db, affects)?;
-            if let Some(id) = supersedes {
-                let old = question(db, id, None)?;
-                if old.question.thread != *thread || old.superseded_by.is_some() {
-                    return Err("Replace only an unsuperseded question in this conversation".into());
-                }
-            }
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             let evidence_text = evidence_html.clone().unwrap_or_default();
@@ -215,32 +162,42 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            if supersedes.is_none() {
-                let mut stmt = db.prepare(
-                    "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence",
+            let last: Option<String> = db.query_row(
+                "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
+                [thread], |r| r.get(0)
+            ).optional()?;
+            let mut replaces = None;
+            if let Some(id) = last {
+                let existing = question(db, &id, None)?;
+                let stored: Question = journal::store::load(
+                    db,
+                    "SELECT document FROM workspace_questions WHERE id=?1",
+                    &id,
                 )?;
-                let ids: Vec<String> = stmt
-                    .query_map([thread], |r| r.get::<_, String>(0))?
-                    .map(|r| r.map_err(|e| -> Box<dyn std::error::Error> { e.into() }))
-                    .collect::<Result<Vec<_>>>()?;
-                for id in &ids {
-                    let existing = question(db, id, None)?;
-                    let stored: Question = journal::store::load(
-                        db,
-                        "SELECT document FROM workspace_questions WHERE id=?1",
-                        id,
-                    )?;
-                    if existing.current
-                        && stored.body == *body
-                        && stored.respondent == *respondent
-                        && stored.options == *options
-                        && stored.grounds == grounds_text
-                        && stored.images == image_ids
-                        && stored.evidence_html == evidence_text
-                    {
-                        return Ok(serde_json::to_value(stored)?);
+                let same = stored.body == *body
+                    && stored.respondent == *respondent
+                    && stored.options == *options
+                    && stored.affects == *affects
+                    && stored.grounds == grounds_text
+                    && stored.images == image_ids
+                    && stored.evidence_html == evidence_text;
+                match board::replacement(
+                    supersedes.is_some(),
+                    supersedes.as_ref() == Some(&id),
+                    same,
+                    existing.state,
+                ) {
+                    Replacement::Refuse => {
+                        return Err(
+                            "Replace only the last eligible question in this conversation".into(),
+                        );
                     }
+                    Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
+                    Replacement::Replace => replaces = Some(id),
+                    Replacement::Fresh => (),
                 }
+            } else if supersedes.is_some() {
+                return Err("This conversation has no question to replace".into());
             }
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {
@@ -253,32 +210,18 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 options: options.clone(),
                 respondent: respondent.clone(),
                 affects: affects.clone(),
-                supersedes: supersedes.clone(),
+                supersedes: replaces.clone(),
                 recorded_at: at.into(),
                 grounds: grounds_text,
                 images: image_ids,
                 evidence_html: evidence_text,
                 mending: false,
+                withdrawal: None,
             };
             let doc = serde_json::to_value(q)?;
-            db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,supersedes,doc.to_string()])?;
-            // The superseding question ends the redo: the old document keeps only its text history.
-            if let Some(id) = supersedes {
-                let mut old: Value = journal::store::load(
-                    db,
-                    "SELECT document FROM workspace_questions WHERE id=?1",
-                    id,
-                )?;
-                if old
-                    .get("mending")
-                    .is_some_and(|v| v.as_bool() == Some(true))
-                {
-                    old["mending"] = json!(false);
-                    db.execute(
-                        "UPDATE workspace_questions SET document=?1 WHERE id=?2",
-                        params![old.to_string(), id],
-                    )?;
-                }
+            db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
+            if let Some(id) = replaces {
+                db.execute("UPDATE workspace_questions SET document=json_remove(document,'$.mending') WHERE id=?1 AND json_extract(document,'$.mending')", [id])?;
             }
             Ok(doc)
         }
@@ -316,6 +259,20 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 params![request.key, question],
             )?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
+        }
+        Command::WithdrawQuestion {
+            thread,
+            question: id,
+            reason,
+        } => {
+            nonblank(reason, "Withdrawal reason")?;
+            let withdrawal = Withdrawal {
+                actor: request.actor.clone(),
+                reason: reason.clone(),
+                recorded_at: at.into(),
+            };
+            db.execute("UPDATE workspace_questions SET document=json_set(json_remove(document,'$.mending'),'$.withdrawal',json(?1)) WHERE id=?2",params![serde_json::to_string(&withdrawal)?,id])?;
+            Ok(json!({"thread":thread,"question":id,"withdrawal":withdrawal}))
         }
         Command::RequestMend {
             thread,

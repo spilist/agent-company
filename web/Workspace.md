@@ -89,6 +89,9 @@ The respondent can ask for a redo in the full view.
 A card being redone stays on the list, and the full view of the new question includes the redo reason.
 When a question replaces another, its card counts the wait from the original question.
 A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
+A new question replaces the open one in that conversation.
+The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
+When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
 A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
 With no question waiting the head reads **No decision is waiting for you.**
@@ -99,6 +102,15 @@ Technical assessment remains distinct from human acceptance.
 The company panel shows current main ownership and authority; agents administer those records through authenticated commands.
 
 ## Reply from a delegated CLI
+
+Main can review possible answers from commander comments with `ac workspace look ENDPOINT KEY` and read their text in `.main_brief.possible_answers` in `show` or `inbox`.
+If the comment settles the choice, copy its `thread` and `question` into a request with a new key and give the reason.
+Send the saved file with `ac workspace apply ENDPOINT KEY REQUEST.json`.
+The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) covers replacement, replay and authority.
+
+```json
+{"key":"withdraw-schedule","command":{"operation":"withdraw_question","thread":"planning","question":"schedule","reason":"The commander confirmed the current schedule in the conversation."}}
+```
 
 For a conversation assigned to main, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment. `ac workspace ask THREAD "TEXT"` posts a level-0 decision (`--option TEXT` for choices, `--grounds TEXT` or `--grounds-file FILE` for Markdown grounds, `--evidence-file FILE` for an HTML evidence page shown inside the decision, `--image` or `--image-file` for pictures); to ask the commander to decide use `ask` (ask needs manage), otherwise use `reply`. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the observed text in `owed_replies` needs no reply. If the text changes before the request commits, resolution is refused. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. If the conversation was reassigned or main changed, set the original endpoint and session credential explicitly for that retry. Keep the credential file private.
 

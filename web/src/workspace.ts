@@ -18,7 +18,7 @@ export interface Goal { mission: string; repository: string; title: string; clos
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; mending?: boolean; answer: string | null; superseded_by: string | null; current: boolean; state: 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
+export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; mending?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
@@ -62,7 +62,7 @@ export interface Workspace {
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
   seat?: { enabled: boolean; skip: string[]; version: number; reason: string | null };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
-  main_brief?: { main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
+  main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }
@@ -142,6 +142,8 @@ export interface Publication { id: string; thread: string; proposal: string; bas
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
   const last = data.comments.filter(c => c.thread === thread.id).at(-1);
+  const closed = last && data.questions.find(q => q.id === last.id)?.withdrawal;
+  if (closed) return { who: actorName(data, closed.actor), at: closed.recorded_at, line: `Withdrawn · ${closed.reason.trim().split('\n')[0]}` };
   return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
 }
 export function latestReport(data: Workspace, taskId: string) {

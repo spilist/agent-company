@@ -120,6 +120,17 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let view = w.show();
     assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
+    let original = &view["questions"][0];
+    let basis = &view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["basis"];
+    let revised = w.apply("follow-up", "commander", json!({"operation":"question","thread":thread,"basis":basis,"body":"Keep this schedule?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    assert_eq!(revised["result"]["supersedes"], original["id"]);
+    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep it"}));
+    assert_eq!(w.show()["decisions"], json!([]));
 }
 
 #[test]
@@ -224,4 +235,29 @@ fn two_periods_of_retro_leave_only_the_latest_decision_open_and_push_it() {
             .unwrap_or(false),
         "the latest outbox row names the new decision: {pushes:?}"
     );
+    w.apply("redo", "commander", json!({"operation":"request_mend","thread":next["thread"],"question":next["id"],"reason":"Clarify"}));
+    w.apply("withdraw", "commander", json!({"operation":"withdraw_question","thread":next["thread"],"question":next["id"],"reason":"Settled in person"}));
+    assert_eq!(w.show()["decisions"], json!([]));
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM workspace_push_outbox WHERE kind='decision'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    w.stop();
+    db.execute(
+        "UPDATE workspace_retros SET window_end = datetime(window_end, '-52 hours')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    until(90, || w.show()["questions"].as_array().unwrap().len() == 3);
+    let view = w.show();
+    assert_eq!(view["questions"][1]["state"], "withdrawn");
+    assert_eq!(view["questions"][2]["supersedes"], serde_json::Value::Null);
+    assert_eq!(view["decisions"].as_array().unwrap().len(), 1);
 }

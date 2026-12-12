@@ -288,9 +288,6 @@ fn answer_accepts_old_and_fresh_bases_but_neither_after_drift() {
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
     w.apply("first", "worker-a", question(&w, &task, "commander"));
-    let mut other = question(&w, &task, "commander");
-    other["body"] = json!("Which boundary should the second observation cover?");
-    let second = w.apply("second", "worker-a", other)["result"].clone();
     w.apply(
         "note",
         "worker-a",
@@ -304,6 +301,15 @@ fn answer_accepts_old_and_fresh_bases_but_neither_after_drift() {
         json!({"operation":"answer","thread":task,"question":"first","basis":fresh,"body":"Installation"}),
     );
     assert_eq!(w.show()["questions"][0]["state"], "answered");
+    let mut other = question(&w, &task, "commander");
+    other["body"] = json!("Which boundary should the second observation cover?");
+    let second = w.apply("second", "worker-a", other)["result"].clone();
+    w.apply(
+        "second-note",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"Another running note."}),
+    );
+    assert_ne!(thread(&w, &task)["basis"], second["response_basis"]);
     w.apply(
         "answer-second",
         "commander",
