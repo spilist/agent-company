@@ -47,6 +47,9 @@ if [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 else
+  if [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
+    printf '%s' "$OPENCODE_CONFIG_CONTENT" > .worker/config
+  fi
   printf '%s\n' "$HOME" "$PWD" "$@" > .worker/seen
 fi
 "#
@@ -92,6 +95,21 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .output()
             .unwrap()
     };
+    let store = root.join(".local/share/opencode/opencode.db");
+    if cli == "opencode" && store.exists() {
+        let db = rusqlite::Connection::open(&store).unwrap();
+        let change = |key: &str| {
+            db.execute(
+                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
+                [json!({"type":"key","key":key}).to_string()],
+            )
+            .unwrap();
+        };
+        change("another");
+        assert!(!enter().status.success());
+        assert!(!files.join("entered").exists());
+        change("account-private");
+    }
     let output = enter();
     assert!(
         output.status.success(),
@@ -101,6 +119,15 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     let seen = fs::read_to_string(files.join("seen")).unwrap();
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
+        "opencode" if store.exists() => {
+            let config: Value =
+                serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
+            assert_eq!(
+                config,
+                json!({"model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+            );
+            "--auto\n--standalone\n--prompt".to_owned()
+        }
         "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
         "muse" => {
             assert!(!root.join("checks").exists());
@@ -255,28 +282,41 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
     let data = root.join(".local/share/opencode");
     let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
     db.execute_batch(
-        "CREATE TABLE credential(integration_id TEXT, active INTEGER);
-        INSERT INTO credential VALUES ('other-private',1),('opencode-go',0);",
+        "CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+        INSERT INTO credential VALUES ('other-private',1,'{}'),('opencode-go',0,'{}');",
     )
     .unwrap();
     assert_eq!(probe("survey", &bin)["profile"], "unverified");
-    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1)")
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'bad')")
         .unwrap();
     assert_eq!(probe("survey", root)["profile"], "missing");
+    let set = |value: Value| {
+        db.execute(
+            "UPDATE credential SET value=?1 WHERE active=1 AND integration_id='opencode-go'",
+            [value.to_string()],
+        )
+        .unwrap();
+    };
+    for invalid in [json!({"type":"key","key":" "}), json!({"type":"other"})] {
+        set(invalid);
+        let invalid_read = probe("survey", &bin);
+        assert_eq!(invalid_read["profile"], "unverified");
+        assert_eq!(invalid_read["quota"], Value::Null);
+    }
+    set(json!({"type":"oauth"}));
+    assert_eq!(probe("survey", &bin)["profile"], "go_login");
+    set(json!({"type":"key","key":"different-private"}));
     let login = probe("survey", &bin);
-    assert_eq!(login["profile"], "go_login");
+    assert_eq!(login["profile"], "recognized");
     assert_eq!(login["quota"], Value::Null);
     fs::remove_file(data.join("auth.json")).unwrap();
     assert_eq!(probe("survey", &bin), login);
     let listed = probe("list", &bin);
     assert_eq!(listed["recognized"], true);
-    assert!(
-        listed["problem"]
-            .as_str()
-            .unwrap()
-            .contains("manual pickup")
-    );
-    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1)")
+    assert_eq!(listed["problem"], Value::Null);
+    set(json!({"type":"key","key":"account-private"}));
+    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'{}')")
         .unwrap();
     assert_eq!(probe("survey", &bin)["profile"], "unverified");
     assert!(!w.store.join("worker-rotation.sqlite").exists());

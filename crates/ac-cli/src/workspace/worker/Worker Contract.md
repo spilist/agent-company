@@ -34,7 +34,8 @@ Use `AGENT:MODEL` for one named start, for example `claude:sonnet`.
 Set `AC_WORKER_MODEL_CLAUDE=sonnet` in the workspace service environment for unattended Claude workers.
 The same convention applies to other uppercase CLI names.
 An explicit model overrides the environment.
-Each start records the chosen value before creating a window and passes it as one `--model` argument at entry.
+Each start records the chosen value before creating a window.
+Entry passes one `--model` argument except for automatic OpenCode database logins, which use the interactive configuration below.
 A new start resolves the setting again.
 Without an override, automatic OpenCode uses the Go model below and other launches follow the CLI default.
 Automatic OpenCode accepts only `opencode-go/NAME` because only that provider's usage was checked.
@@ -166,8 +167,10 @@ Bright text blocks guarded delivery even if it matches a known hint.
 
 OpenCode needs a recognized process holding its SQLite database and exactly one pane in that directory.
 For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
-A named start without a model uses standalone mode.
-Model-specific starts still require a CLI accepting `--model`.
+A named start without a model and an automatic database-bound start both use standalone mode.
+OpenCode 2.5.1 rejects `--model` on the primary interactive command.
+For a database-bound start, entry supplies the saved model and limits enabled providers to OpenCode Go through process-local `OPENCODE_CONFIG_CONTENT`.
+Named starts with an explicit model and legacy automatic starts still require a CLI accepting `--model`.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
@@ -176,28 +179,35 @@ Confirm a real provider turn, the session ID and exit behavior on the target hos
 
 ## Machine evidence
 
-Open **Settings → Seat loop → Machines and CLIs**, or read `.seat.machines` in `ac workspace show`.
+Expand **Machines and CLIs** below Decisions on the top-level board, or read `.seat.machines` in `ac workspace show`.
 The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 Missing or stale readings leave recognition unknown.
-No verified report means the available evidence cannot establish delivery.
+The table includes a CLI when at least one machine has an installed profile observation or a recorded delivery.
+Blank cells have neither a current profile observation nor a delivery.
+A machine heading opens its check time and missing executables, including CLIs absent everywhere.
+Each status shows the last real report date when available.
+Select a cell for the full timestamp, automatic pickup, tests and task links.
+The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 
 Recognition requires an executable and a verifiable profile in the survey environment.
-OpenCode can also show a stored Go login with no readable usage.
-The v2 credential table in the default local OpenCode database identifies that format, even alongside an older profile file.
-The account adapter checks only for one active Go entry, without reading credential values.
-An inactive, ambiguous or unreadable v2 profile remains unverified.
-The daemon reads Go usage only for legacy profile bindings.
-Neither the login indication nor a legacy balance establishes a match for a v2 connection.
-Keep those starts manual and check the observer separately.
-Fit requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
+The daemon and worker share a [read-only profile reader](../../../../../vendor/overlord/src/quota_collect/go_store.rs) for the default `~/.local/share/opencode/opencode.db`.
+When the credential table exists, exactly one active `opencode-go` entry of type `key` can bind a Go account.
+An inactive, ambiguous or malformed entry cannot borrow a balance from the old file.
+OAuth and external entries can show a stored login without granting automatic pickup.
+Only an absent database or absent credential table permits the legacy `auth.json` profile.
+The daemon uses the active key with the [Go usage endpoint](https://opencode.ai/docs/console/go/#usage).
+The worker compares the account digest and profile format again before spawning.
+A failed refresh or an invalid reported window prevents selection even if previously cached windows remain visible.
+
+Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
 The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
 A reset ends the quota sample earlier.
 The board never invokes a coding CLI to obtain a quota.
 The survey and selector require both the built-in Muse observer and quota collector and use the same two daemon allowance windows.
-Fit describes rotation prerequisites at check time.
+Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
 ### Peer readings

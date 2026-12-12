@@ -15,11 +15,29 @@ fn distinct_go_profiles_reach_the_seat_selector() {
             r#"{"opencode-go":{"key":"pi-fixture"}}"#,
         )
         .unwrap();
+        // Confirm the legacy collector, then migrate while a conflicting old file remains.
+        collect(root, 0, "10");
+        let dir = root.join(".local/share/opencode");
+        fs::write(
+            dir.join("auth.json"),
+            r#"{"opencode-go":{"key":"pi-fixture"}}"#,
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
+        db.execute_batch(
+            r#"CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+            INSERT INTO credential VALUES
+                ('opencode-go',0,'{"type":"key","key":"inactive"}'),
+                ('opencode-go',1,'{"type":"key","key":"account-private"}');"#,
+        )
+        .unwrap();
         let exhausted = collect(root, 0, "100");
         assert_eq!(exhausted["accounts"][0]["windows"][0]["remaining"], 100.0);
         stand.quotas(exhausted);
         refused(w, "1 exhausted");
+        fs::remove_file(dir.join("auth.json")).unwrap();
         let positive = collect(root, 100, "15");
+        assert!(!positive.to_string().contains("account-private"));
         assert_eq!(positive["accounts"][1]["windows"][0]["remaining"], 85.0);
         let failed = collect(root, 0, "fail");
         assert_eq!(
@@ -29,6 +47,11 @@ fn distinct_go_profiles_reach_the_seat_selector() {
         assert!(failed["accounts"][1]["error"].is_string());
         stand.quotas(failed);
         refused(w, "0 exhausted");
+        db.execute_batch("UPDATE credential SET active=0").unwrap();
+        stand.quotas(positive);
+        refused(w, "0 exhausted");
+        db.execute_batch("UPDATE credential SET active=1 WHERE value LIKE '%account-private%'")
+            .unwrap();
         stand.quotas(collect(root, 100, "15"));
     });
 }
@@ -46,7 +69,7 @@ while read line; do
     esac
 done
 [ "$used" != fail ] || exit 1
-printf '{{"usage":{{"rolling":{{"percent":%s}}}}}}' "$used"
+printf '{{"usage":{{"rolling":{{"percent":%s}},"weekly":{{"percent":1}},"monthly":{{"percent":0}}}}}}' "$used"
 "#
         ),
     )

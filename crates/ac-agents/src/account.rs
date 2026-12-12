@@ -11,6 +11,9 @@ use std::{
     process::Command,
 };
 
+#[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
+mod go_store;
+
 #[derive(Deserialize, Serialize)]
 pub struct Binding {
     agent: String,
@@ -21,6 +24,8 @@ pub struct Binding {
     executable: Option<PathBuf>,
     #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
+    opencode_db: bool,
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -41,38 +46,28 @@ pub struct GoLogin;
 
 impl std::fmt::Display for GoLogin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.")
+        f.write_str("This OpenCode Go login type does not support usage checks.")
     }
 }
 
 impl std::error::Error for GoLogin {}
 
-fn check_opencode_store(home: &Path) -> Result<()> {
-    use rusqlite::{Connection, OpenFlags};
-    let path = home.join(".local/share/opencode/opencode.db");
-    if !path.try_exists()? {
-        return Ok(());
-    }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    db.busy_timeout(std::time::Duration::ZERO)?;
-    if !db.table_exists(None, "credential")? {
-        return Ok(());
-    }
-    let active: i64 = db.query_row(
-        "SELECT count(*) FROM credential WHERE integration_id='opencode-go' AND active=1",
-        [],
-        |row| row.get(0),
-    )?;
-    if active == 1 {
-        return Err(GoLogin.into());
-    }
-    Err("Cannot verify a single active OpenCode Go login".into())
-}
-
-fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<String> {
+fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<(String, bool)> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     if agent == "opencode" {
-        check_opencode_store(home)?;
+        match go_store::profile(home) {
+            go_store::Profile::Legacy => {}
+            go_store::Profile::Key(key) => {
+                return Ok((
+                    identity(spec.provider, &Sha256::digest(key.as_bytes()))?,
+                    true,
+                ));
+            }
+            go_store::Profile::Unsupported => return Err(GoLogin.into()),
+            go_store::Profile::Unverified => {
+                return Err("Cannot verify one active OpenCode Go key".into());
+            }
+        }
     }
     let path = match config {
         Some(dir) => dir.join(
@@ -112,7 +107,11 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
             .ok_or("CLI account has no verifiable native identifier")?;
         Sha256::digest(native.as_bytes())
     };
-    let mut identity = format!("{}:", spec.provider);
+    Ok((identity(spec.provider, &digest)?, false))
+}
+
+fn identity(provider: &str, digest: &[u8]) -> Result<String> {
+    let mut identity = format!("{provider}:");
     for byte in &digest[..10] {
         use std::fmt::Write;
         write!(identity, "{byte:02x}")?;
@@ -142,8 +141,10 @@ impl Binding {
                     .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
             })
             .ok_or("Worker CLI is not installed")?;
+        let (account, opencode_db) = read_identity(agent, &home, config.as_deref())?;
         Ok(Self {
-            account: read_identity(agent, &home, config.as_deref())?,
+            account,
+            opencode_db,
             agent: agent.into(),
             home,
             config,
@@ -168,7 +169,9 @@ impl Binding {
 
     /// Re-read immediately before spawning: a login may have changed since selection.
     pub fn verify(&self) -> Result<()> {
-        if read_identity(&self.agent, &self.home, self.config.as_deref())? != self.account {
+        let (account, opencode_db) =
+            read_identity(&self.agent, &self.home, self.config.as_deref())?;
+        if account != self.account || opencode_db != self.opencode_db {
             return Err(format!(
                 "The {} login does not match its configured quota account",
                 self.agent
@@ -215,7 +218,7 @@ mod tests {
             json!({"tokens":{"account_id":"account-private"}}).to_string(),
         )
         .unwrap();
-        let id = read_identity("codex", dir.path(), None).unwrap();
+        let id = read_identity("codex", dir.path(), None).unwrap().0;
         let binding = Binding {
             agent: "codex".into(),
             account: id.clone(),
@@ -223,6 +226,7 @@ mod tests {
             config: None,
             executable: None,
             path: None,
+            opencode_db: false,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
         binding.verify().unwrap();
@@ -234,7 +238,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            read_identity("claude", dir.path(), None).unwrap(),
+            read_identity("claude", dir.path(), None).unwrap().0,
             "claude:1b746b8b0a0c647f3686"
         );
         assert!(read_identity("muse", dir.path(), None).is_err());
@@ -253,7 +257,9 @@ mod tests {
             json!({"oauthAccount":{"accountUuid":"private"}}).to_string(),
         )
         .unwrap();
-        let account = read_identity("claude", dir.path(), Some(&custom)).unwrap();
+        let account = read_identity("claude", dir.path(), Some(&custom))
+            .unwrap()
+            .0;
         let binding = Binding {
             agent: "claude".into(),
             account,
@@ -261,6 +267,7 @@ mod tests {
             config: Some(custom.clone()),
             executable: None,
             path: None,
+            opencode_db: false,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(

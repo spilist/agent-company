@@ -1,58 +1,127 @@
 <script lang="ts">
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
-  const pickup = { off: 'Off', unobserved: 'Unobserved', test_only: 'Test only', in_use: 'In use' };
-  const profile = { go_login: 'OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.', recognized: 'Recognized', missing: 'CLI missing from PATH', unverified: 'Cannot verify CLI profile' };
+  type Agent = Machine['agents'][number];
+  const names: Record<string, string> = { codex: 'Codex', opencode: 'OpenCode', claude: 'Claude', muse: 'Muse', agy: 'agy' };
+  const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
+  const reason: Record<string, string> = {
+    Fit: 'Ready', Skipped: 'Skipped', 'Unreadable configuration': 'Setup error',
+    'Disabled, account mismatch or invalid model': 'Check setup',
+    'Observer unknown': 'No signal', 'Observer unavailable': 'No monitor',
+    'Quota unknown': 'No usage data', 'Quota expired': 'Old usage', 'Quota exhausted': 'At limit'
+  };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const time = (at: string | number) => new Date(at).toLocaleTimeString(undefined, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
+  const rows = $derived([...new Set(machines.flatMap(m => m.agents
+    .filter(a => a.last || a.test || (a.profile && a.profile !== 'missing'))
+    .map(a => a.name)))]);
+  let selected = $state<{ host: string; cli?: string }>();
+  const host = $derived(machines.find(m => m.host === selected?.host));
+  const agent = $derived(host?.agents.find(a => a.name === selected?.cli));
+  function status(a: Agent) {
+    if (!a.profile) return a.availability === 'Stale or clock mismatch' ? 'Stale' : 'Unchecked';
+    if (a.profile === 'missing') return 'Missing';
+    if (a.profile === 'go_login') return 'No Go usage';
+    if (a.profile === 'unverified') return 'Check login';
+    return reason[a.availability] ?? a.availability;
+  }
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
   {@const task = data.journal.tasks.find(t => t.id === work.task)}
   {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
-  <div class="record">
-    {label} · {work.seat_start == null ? 'Origin unknown' : work.seat_start ? 'Seat loop' : 'No seat-loop record'} · {stamp(work.reported_at)}
+  <div>
+    {label} · {stamp(work.reported_at)}{work.seat_start ? ' · Automatic' : work.seat_start == null ? ' · Start unknown' : ''}
     {#if thread}
-      <button title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
+      <button class="link" title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
     {:else}
       {work.task}
     {/if}
   </div>
 {/snippet}
 
-<details class="machines">
-  <summary>Machines and CLIs</summary>
-  {#each machines as machine (machine.host)}
-    <section aria-label={machine.host}>
-      <header>
-        <strong>{machine.host}</strong>
-        {#if !machine.local} · Remote pickup unavailable{/if}
-        <div>{machine.checked_at ? 'Checked ' + stamp(machine.checked_at) + (machine.fresh ? '' : ' · Stale or clock mismatch') : 'No check recorded'}</div>
-      </header>
-      {#each machine.agents as agent (agent.name)}
-        <div class="agent" role="group" aria-label={agent.name}>
-          <div class="name"><strong>{agent.name}</strong><span>Pickup · {pickup[agent.pickup]}</span></div>
-          <div>{machine.fresh && agent.profile ? profile[agent.profile] : 'Recognition unknown'}{#if machine.fresh && agent.availability !== 'Unavailable' && agent.profile} · {agent.availability}{/if}</div>
-          {#if agent.last}
-            {@render report(agent.last, 'Last report')}
-          {:else}
-            <div class="record">No verified report</div>
-          {/if}
-          {#if agent.test}{@render report(agent.test, 'Test')}{/if}
-        </div>
-      {/each}
-    </section>
+<details>
+  <summary><strong>Machines and CLIs</strong> <span>{data.seat?.enabled ? 'Auto on locally' : 'Auto off'}</span></summary>
+  {#if machines.some(m => m.checked_at) || rows.length}
+    <div class="grid">
+      <table aria-label="Machines and CLIs">
+        <thead><tr><th scope="col">CLI</th>
+          {#each machines as m (m.host)}
+            <th scope="col">
+              <button aria-pressed={host === m && !selected?.cli} onclick={() => selected = host === m && !selected?.cli ? undefined : { host: m.host }}>
+                {m.host}<span>{m.fresh && m.checked_at ? time(m.checked_at) : m.checked_at ? 'Stale' : 'Unchecked'}</span>
+              </button>
+            </th>
+          {/each}
+        </tr></thead>
+        <tbody>
+          {#each rows as cli (cli)}
+            <tr><th scope="row">{names[cli] ?? cli}</th>
+              {#each machines as m (m.host)}
+                {@const a = m.agents.find(a => a.name === cli)}
+                <td>
+                  {#if a && (a.profile || a.last || a.test)}
+                    <button aria-pressed={host === m && agent === a}
+                      aria-label={[m.host + ' ' + (names[cli] ?? cli), status(a), a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
+                      onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
+                      <b class:ready={a.availability === 'Fit'}>{status(a)}</b>
+                      {#if a.last}
+                        <time datetime={a.last.reported_at} title={stamp(a.last.reported_at)}>{day(a.last.reported_at)} {time(a.last.reported_at)}</time>
+                      {:else if a.test}<span>Test only</span>{/if}
+                      {#if data.seat?.enabled && m.local && a.profile !== 'missing'}<span>{pickup[a.pickup]}</span>{/if}
+                    </button>
+                  {/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <p>{rows.length ? 'Machine times show checks. Dates show last real work.' : 'No current CLI readings to show.'}</p>
+    {#if host && !selected?.cli}
+      {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => names[a.name] ?? a.name)}
+      <section aria-label="Machine details">
+        <strong>{host.host}</strong> · {host.checked_at ? 'Checked ' + stamp(host.checked_at) : 'Unchecked'}
+        {#if !host.local}<div>Automatic starts run on the local machine only.</div>{/if}
+        {#if missing.length}<div>Missing from PATH · {missing.join(', ')}</div>{/if}
+      </section>
+    {:else if host && agent && (agent.profile || agent.last || agent.test)}
+      <section aria-label="CLI details">
+        <strong>{host.host} · {names[agent.name] ?? agent.name}</strong> · {pickup[agent.pickup]}
+        {#if host.checked_at}<div>Checked {stamp(host.checked_at)}{host.fresh ? '' : ' · Stale'}</div>{/if}
+        {#if agent.profile === 'recognized'}<div>Login found · {agent.availability === 'Fit' ? 'Ready' : agent.availability}</div>
+        {:else if agent.profile === 'go_login'}<div>Signed in to Go · Usage unavailable</div>
+        {:else if agent.profile === 'unverified'}<div>Could not verify login</div>
+        {:else if agent.profile === 'missing'}<div>CLI missing from PATH</div>{/if}
+        {#if agent.last}{@render report(agent.last, 'Last report')}{/if}
+        {#if agent.test}{@render report(agent.test, 'Test')}{/if}
+      </section>
+    {/if}
   {:else}
-    No machine observations yet.
-  {/each}
+    <p>No CLI observations yet.</p>
+  {/if}
 </details>
 
 <style>
-  .machines { font-size: var(--fs-body); overflow-wrap: anywhere; line-height: 1.45; }
-  summary { cursor: pointer; min-height: var(--tap); align-content: center; font-weight: 600; }
-  header { background: var(--surface-hi); padding: var(--g3); }
-  .agent { padding: var(--g3); border-bottom: 1px solid var(--line); }
-  .name { display: flex; gap: var(--g2); flex-wrap: wrap; justify-content: space-between; }
-  .record, header div { color: var(--fg-muted); font-size: var(--fs-ui); }
-  button { display: block; text-align: left; background: transparent; padding: 0; text-decoration: underline; min-height: var(--tap); color: var(--fg); overflow-wrap: anywhere; white-space: normal; }
+  details { border-bottom: 1px solid var(--line); font-size: var(--fs-body); overflow-wrap: anywhere; }
+  summary { cursor: pointer; min-height: var(--tap); align-content: center; }
+  summary strong { font-size: var(--fs-read); }
+  summary span { margin-left: var(--g3); }
+  span, time, p { color: var(--fg-muted); font-size: var(--fs-ui); }
+  .grid { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: center; font-size: var(--fs-ui); }
+  th, td { padding: 0 var(--g0); border-bottom: 1px solid var(--line); }
+  th { padding: var(--g2) var(--g0); max-width: var(--width-type-label); }
+  th:first-child { width: var(--width-type-label); text-align: left; white-space: nowrap; }
+  button span, time { display: block; font-weight: normal; }
+  button { min-height: var(--tap); min-width: var(--tap); width: 100%; padding: var(--g1) 0; background: transparent; color: var(--fg); font: inherit; white-space: normal; line-height: 1.4; }
+  button[aria-pressed="true"] { background: var(--surface-hi); }
+  @media (hover: hover) and (pointer: fine) { button:hover { background: var(--surface-hi); } }
+  b { font-weight: normal; color: var(--fg-muted); }
+  .ready { font-weight: bold; color: var(--fg); }
+  section { background: var(--row); padding: var(--g3); line-height: 1.5; margin-bottom: var(--g3); }
+  .link { display: block; text-align: left; text-decoration: underline; }
 </style>

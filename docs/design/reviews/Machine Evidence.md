@@ -1,5 +1,5 @@
 A seat switch and the last tick cannot show which host and CLI delivered work.
-The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) defines the evidence shown in Settings.
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) defines the evidence on the top-level board.
 
 ## Detection gap
 
@@ -21,11 +21,13 @@ It checks a different CLI, another host, a missing reading, a report with pickup
 |---|---|---|
 | Age, quota eligibility, attribution, latest real report and pickup | [Lean rotation rules](../../../crates/ac-cli/src/journal/spec/Rotation.lean) | Wrong engine, wait, conflicting host, later test and quota reset |
 | Process environment, peer response, file publication and journal decoding | [Rust observation adapter](../../../crates/ac-cli/src/workspace/worker/machines.rs) | OS and database reads supply facts and sort UTC records before the pure rules run. A session index flags distinct host and CLI tuples so the model can reject ambiguous rows |
-| Labels, existing task navigation and wrapping | [Settings component](../../../web/src/Machines.svelte) | Browser layout and navigation need the real DOM |
+| Labels, existing task navigation and wrapping | [Board table](../../../web/src/Machines.svelte) | Browser layout and navigation need the real DOM |
+| Default Go profile and response decoding | [Shared SQLite reader](../../../vendor/overlord/src/quota_collect/go_store.rs) and [collector](../../../vendor/overlord/src/quota_collect/go.rs) | External schema, SQLite snapshot and API payloads are decoded in Rust for two separately built programs. A conflicting legacy file, malformed meter, mixed limits and changed login exercise this boundary |
+| CLI-specific model transport | [Entry adapter](../../../crates/ac-cli/src/workspace/worker/launch.rs) | The provider's interactive options differ by format. Check the actual child environment and arguments |
 
 No new launch authority or reservation transition is introduced.
 The rotation cursor continues to use its own current reading.
-The settings display reuses the same quota parser without advancing the cursor.
+The board reuses the same quota parser without advancing the cursor.
 The separate token display is account-oriented and cannot certify a worker.
 Manual and resumed workers can contribute real reports without proving automatic pickup.
 Remote reservation and release remain a controller responsibility before automatic dispatch can span machines.
@@ -38,7 +40,7 @@ Both independent shipment reviews of the initial implementation blocked showing 
 The restart test reproduced the missing key case.
 Both reviews also identified duplicate fit decisions.
 The repair uses one eligibility result, checks the serving process and preserves reports when pickup becomes unobserved.
-The consumer review led to unknown recognition on stale rows and explicit wording for missing evidence.
+The consumer review led to unknown recognition on stale readings and a distinction between missing and unchecked CLIs.
 The state review led to checks for late registration, confirmation and expiry without writes.
 The reviewers inspected the source and screenshots and did not independently run the scenarios.
 Live trials and activation still require separate operational evidence.
@@ -61,14 +63,21 @@ The [account reader](../../../crates/ac-agents/src/account.rs) at line 39 used t
 The original inventory test removed the JSON file without a newer database present.
 It missed the case where the CLI had migrated and the two readers agreed on an obsolete profile.
 
-The reader now checks the default SQLite store read-only and asks for the active Go count without selecting credential values.
-A credential table identifies the newer format.
-No row in it supplies a binding for automatic selection or for rechecking a queued launch.
-The existing Lean eligibility rule therefore excludes this login even with a positive legacy balance.
-The [command fixture](../../../crates/ac-cli/src/workspace/command_test/seat_discovery.rs) exercises list and survey with both stores present, with the old file removed, and with missing, inactive and ambiguous evidence.
-The browser fixture checks the separate manual guidance on a fresh peer and its disappearance on expiry.
-The login and quota adapters for other CLIs retain their own formats.
-Support for other OpenCode store locations and a verified usage adapter require separate provider evidence.
+Checking the active marker alone corrected recognition while still excluding every database login from automatic work.
+The cheapest disconfirming observation was a single active key entry in the default store and a documented [Go usage endpoint](https://opencode.ai/docs/console/go/#usage) for that key type.
+The [v2 table](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/credential/sql.ts) and [value schema](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/schema/src/credential.ts) identify the current format.
+The two consumers now compile the same reader and take an active key from one SQLite snapshot.
+The [command fixture](../../../crates/ac-cli/src/workspace/command_test/seat_discovery.rs) checks profile discovery with a different legacy identity, absence, invalid values and ambiguous active entries.
+The [daemon-to-selector fixture](../../../crates/ac-cli/src/workspace/command_test/go_profiles.rs) migrates from a legacy profile to the database alongside a different Pi account.
+It checks exhaustion, failed refresh with retained windows, removal and a changed login between selection and entry.
+These checks use disposable keys and a simulated usage response.
+The other CLI adapters keep their own provider formats.
+
+The interactive command also rejected the old model argument with “Unrecognized flag: --model in command opencode”.
+The [v2 command declarations](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/commands/commands.ts) distinguish the default interface from subcommands.
+An isolated Linux 2.5.1 process with a disposable home and no external network selected the requested Go model using process-local configuration.
+With a synthetic pane listing, the daemon reported the same session ID as the CLI database.
+A successful response from a production account and subsequent slot release require separate trials.
 
 A separate [session observer](../../../vendor/overlord/src/file_state/opencode.rs) also needed a v2 check.
 In standalone mode the TUI can delegate the database handle to a direct server child.
@@ -80,6 +89,18 @@ These checks cannot establish provider usage or a production task release.
 
 The two integration design reviews required a fresh, expiring cell, a check against mixed profiles, matching launch arguments and a separate operator handoff.
 The handoff stays in the workspace with the host-specific preflight and rollback instructions.
+
+## First use
+
+The previous Settings list met the per-CLI assertions while making the last real report hard to find.
+The list generated a row even for an unknown observation, and the test opened Settings before checking any result.
+The revised browser check starts at level zero, opens the existing disclosure once and checks a compact table with three machines at both widths.
+A test-only delivery shows no real date.
+On expiry a previous report keeps its date but loses readiness, and a different CLI with no history becomes blank.
+The first-use review required that distinction before any detail view.
+The provider review also required change-at-entry and mixed-window checks and an observable interactive start.
+These observations establish the display and local launch boundary.
+They do not establish that a remote controller has started work.
 
 ## Missing launch evidence
 

@@ -50,17 +50,24 @@ pub(super) fn model(
     Ok(Some(value.to_string()))
 }
 
-pub(super) fn begin(record: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
+pub(super) fn begin(
+    record: &Value,
+    tree: &Path,
+    files: &Path,
+) -> Result<(ac_agents::Start, Option<String>)> {
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let fallback = worker
         .automatic_model
         .filter(|_| !record["account_binding"].is_null());
-    Ok(worker.start(
-        tree,
-        &files.join("prompt.txt"),
-        record["model"].as_str().or(fallback),
-    ))
+    let model = record["model"].as_str().or(fallback);
+    let prompt = files.join("prompt.txt");
+    if worker.name == "opencode" && record["account_binding"]["opencode_db"] == true {
+        // The v2 interactive command has no --model. Restrict fallback to the measured provider.
+        let config = serde_json::json!({"model": model, "enabled_providers": ["opencode-go"]});
+        return Ok((worker.start(tree, &prompt, None), Some(config.to_string())));
+    }
+    Ok((worker.start(tree, &prompt, model), None))
 }
 
 #[test]
