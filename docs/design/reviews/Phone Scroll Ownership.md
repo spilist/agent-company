@@ -93,3 +93,25 @@ The list now stays bounded throughout, and the test hit-checks both surfaces bef
 The first-use review also added a visible Hide keyboard action and a check that dismissing it preserves an unfinished answer.
 At 84ea0c2c, using Hide keyboard during the same edit preserved the draft and Save worked, but the expanded list again intercepted the middle of the reader.
 The bounded layout lasts for the entire edit, and the same hit checks run again after dismissal.
+
+## First screen and Boards
+
+The two dark iPhone images on 1c78cdcd show the underlying page reduced to a column, a short rail with Boards and Links both selected, and a floating New request keyboard with content below it.
+At 0fa2b74 the fixed menu left the phone grid in `routes/+page.svelte` without its first in-flow item, and `Sidebar.svelte:158–161` did not anchor it to both vertical edges.
+The shared frame gives the stage its own explicit grid column and the menu all four edges.
+The [first-screen walk](../../../web/tests/phone-first-screen.spec.ts) checks the full menu at twelve points, the rail foot, an independently scrolled board, unchanged width, and the bottom of the first request with an image and a stale standalone visual viewport.
+The clipped menu and floating field were visible in the original images but absent from the emulated walk on e606873.
+
+At e606873, Links → Terminals → Terminals reproduced the two selected buttons in both browsers.
+`Sidebar.svelte:120–123` used the hidden page to decide whether Links was selected, even while the menu owned the screen.
+Directly opening Boards reset the page and missed that combination.
+The same walk showed text under the status bar because the top safe area was padding inside the scroller in `tokens.css:188–194`.
+After the first repair, closing the menu with an attachment restored focus to an idle request field in `routes/+page.svelte:373–412`.
+Both browsers moved Boards from 429 to 582 px between pointer up and click as the focus changed.
+The tap missed.
+The final walk checks one pressed view per step, recovery of Links in one tap, no unintended focus, and the following Boards tap.
+
+Run the walk in light and dark mode with a long board, a long menu and a request attachment.
+Compare the full screen above the first text and below the final key.
+The simulated insets and visual viewport exercise the layout contract.
+Before installation, capture the same walk in Mobile Safari using an iOS Simulator or an iPhone.

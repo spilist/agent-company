@@ -118,6 +118,11 @@ The frame fills the remaining height and anchors the rail, board keyboard, menu,
 
 Below 900 px a conversation covers the board and the stage becomes inert.
 Closing it returns to the same board position.
+On the phone, the status bar inset stays outside scrolling board content even after a long scroll.
+The open menu covers the frame without changing the board width.
+Only the visible view is pressed in the rail.
+Tapping Links from the menu reveals Links in one tap, even if it was already underneath.
+An attachment or saved text alone cannot summon the system keyboard when the menu closes.
 Long drafts, written messages and attachment lists have their own bounded space inside the composer.
 With the Message keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
 The written list shares composer space while typing a new message.

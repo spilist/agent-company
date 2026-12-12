@@ -371,10 +371,11 @@
   });
 
   // While writing, the board menu must not hand focus to Find and raise the system keyboard.
-  // A composer counts as editing when its textarea is focused, holds text or composing,
-  // has an image attached, or its virtual keyboard is open (even when empty).
+  // On desktop, a focused field, draft, image or keyboard marks the active composer.
   function editingComposer(): HTMLTextAreaElement | null {
     if (dock.current) return dock.current.editor;
+    // A saved draft alone must never summon the system keyboard on a phone.
+    if (matchMedia('(pointer: coarse)').matches) return null;
     const forms = Array.from(document.querySelectorAll('.composer'));
     // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
     for (const form of forms) {
@@ -428,7 +429,7 @@
     {#key data.actor}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:height={`calc(100% - ${dock.boardHeight}px)`}>
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
@@ -474,8 +475,14 @@
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
-  .stage { grid-column: 2; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .stage { grid-column: 2; height: calc(100% - var(--board-dock)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
   .stage[inert] { overflow: hidden; }
+  @media (max-width: 899px) {
+    /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
+    .top:has(.notice) { padding-top: var(--space-inset-top); }
+    .stage { padding-top: var(--g3); }
+    .top:not(:has(.notice)) + .frame .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
+  }
   @media (min-width: 900px) {
     .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }
     .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
