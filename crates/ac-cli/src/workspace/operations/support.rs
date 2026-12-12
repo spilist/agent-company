@@ -70,7 +70,7 @@ pub(crate) fn append_anchored(
     if images.is_empty() || !body.is_empty() {
         nonblank(body, "Message")?;
     }
-    let mut content = images::content(db, images)?;
+    let mut content = images::message_content(db, &request.command, images)?;
     if !body.is_empty() {
         content.insert(0, json!({"type":"text","text":body}));
     }

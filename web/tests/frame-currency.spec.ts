@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { Frame, Thread, Workspace } from '../src/workspace.ts';
 
@@ -69,18 +69,15 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }, info) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await context.newPage();
+async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>) {
   const { data } = observation();
   data.overlord = 'https://overlord.test';
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     if (path === 'api/state') await route.fulfill({ json: data });
     else if (path === 'api/sidebar') await route.fulfill({ json: { host: 'machine', sessions: [{ pane: '%1', target: 'work:0.0', agent: 'codex', cwd: '/work/project', state: 'idle', pending_questions: 0 }] } });
-    else if (path === 'api/quotas') await route.fulfill({ json: { accounts: [{ id: 'muse-offline', provider: 'muse', updated_at: Date.now(), windows: [], error: 'usage unavailable' }, { id: 'codex-stale', provider: 'codex', windows: [{ label: '5h', remaining: 40, resets_at: Math.floor(Date.now() / 1000) + 7200 }], banked: null, banked_expires_at: null, banked_expiries: [], updated_at: Date.now() - 60 * 60 * 1000, error: 'stale read' }, { id: 'claude-fresh', provider: 'claude', windows: [{ label: '5h', remaining: 80, resets_at: Math.floor(Date.now() / 1000) + 7200 }], banked: null, banked_expires_at: null, banked_expiries: [], updated_at: Date.now(), error: '' }], shared_accounts: [], updated_at: Date.now() } });
+    else if (path === 'api/quotas') await quotas(route);
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
     else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
@@ -88,27 +85,136 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+}
+
+test('a named quota can be exhausted while the weekly pie is healthy', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const now = Date.now();
+  await connectOverlord(page, route => route.fulfill({ json: {
+    updated_at: now, accounts: [{ id: 'one', provider: 'codex', updated_at: now, windows: [
+      { label: '7d', remaining: 86, resets_at: null },
+      { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
+      { label: '90m', remaining: 0, resets_at: Math.floor(now / 1000) + 2700 },
+      { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
+    ] }],
+  } }));
+  await page.getByRole('button', { name: 'Tokens' }).click();
+  const row = page.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) });
+  await expect(row.getByRole('img', { name: '86% remaining' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('named-390.png') });
+  for (const [label, reset] of [['Spark 5h', '3h'], ['90m', '45m']]) {
+    const extra = row.locator('.other').filter({ hasText: label });
+    await expect(extra.getByText(label, { exact: true })).toBeVisible();
+    await expect(extra.getByRole('img', { name: '0% remaining' })).toBeVisible();
+    await expect(extra.getByText(reset, { exact: true })).toBeVisible();
+  }
+  await expect(row).not.toContainText('Expired');
+});
+
+test('a missed refresh marks the cached quota bar stale until recovery', async ({ page }) => {
+  await page.clock.install();
+  let fail = false;
+  await connectOverlord(page, route => fail ? route.fulfill({ status: 500 }) : route.fulfill({ json: {
+    updated_at: Date.now(),
+    accounts: [{ id: 'one', provider: 'codex', updated_at: Date.now(), windows: [{ label: '7d', remaining: 75, resets_at: null }] }],
+  } }));
+  const pie = page.getByRole('img', { name: '75% remaining' });
+  await expect(pie).toBeVisible();
+  fail = true;
+  await page.clock.fastForward(601_000);
+  await expect(page.locator('.tokens')).toContainText('refresh failed');
+  await expect(pie).toBeVisible();
+  fail = false;
+  await page.clock.fastForward(16_000);
+  await expect(page.locator('.tokens')).not.toContainText('refresh failed');
+  await expect(pie).toBeVisible();
+});
+
+test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const now = Date.now();
+  const afterHours = (hours: number) => Math.floor(now / 1000) + hours * 3600;
+  await connectOverlord(page, route => route.fulfill({ json: {
+    updated_at: now,
+    accounts: [
+      { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
+      { id: 'first', provider: 'codex', updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
+      { id: 'second', provider: 'codex', updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
+      { id: 'third', provider: 'claude', updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
+        windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
+    ],
+  } }));
+  const bar = page.locator('.tokens');
+  const checkQuotas = async () => {
+    await expect(bar).toBeInViewport();
+    const stale = bar.locator('.stale');
+    await expect(stale).toHaveCount(1);
+    expect(await stale.locator('.label').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"stale"');
+    await expect(stale.locator('.reset')).toHaveCSS('font-weight', '700');
+    await expect(stale.getByRole('img', { name: 'Codex 1' })).toBeVisible();
+    await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
+    await expect(bar.getByRole('img', { name: '86% remaining' })).toBeVisible();
+    const claude = bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Claude Code' }) });
+    const iconColor = (name: string) => bar.getByRole('img', { name }).evaluate(el => getComputedStyle(el).color);
+    expect(await iconColor('Codex 2')).not.toBe(await iconColor('Claude Code'));
+    await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
+    await expect(claude.getByRole('img', { name: '64% remaining' })).toBeVisible();
+    await expect(claude.locator('.banked')).toHaveText('5d, 6d');
+    await expect(bar.locator('.reset')).toHaveText(['11h', '5d', '120m', '5d']);
+    expect(await bar.evaluate(el => [el, ...el.querySelectorAll('.quota, .name, .reset, .banked')]
+      .filter(cell => cell.scrollWidth > cell.clientWidth).map(cell => cell.textContent))).toEqual([]);
+  };
   const usage = page.getByRole('button', { name: 'Tokens' });
   await usage.tap();
-  await expect(page.locator('.tokens')).toBeInViewport();
-  await expect(page.locator('.tokens')).toContainText('Claude 5h 80% left');
+  await checkQuotas();
+  const composer = page.locator('main .composer').first();
+  const decisions = page.getByRole('region', { name: 'Decisions waiting for you' });
+  const edges = await bar.boundingBox();
+  for (const peer of [composer, decisions]) {
+    const rect = await peer.boundingBox();
+    expect(edges!.y + edges!.height).toBeLessThanOrEqual(rect!.y);
+    expect([edges!.x, edges!.width]).toEqual([rect!.x, rect!.width]);
+  }
+  await expect(bar).toHaveCSS('border-width', '0px 0px 1px');
+  for (const target of [composer.getByRole('textbox'), decisions.getByText('Decisions', { exact: true })]) {
+    await target.tap({ trial: true });
+  }
+  await expect(usage).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
+  await expect(usage).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 390, height: 480 });
+  const stage = page.locator('.stage');
+  const positionOfBoard = () => stage.evaluate(el => el.scrollTop);
+  await stage.evaluate(el => el.scrollTo(0, 200));
+  const scrolled = await positionOfBoard();
+  expect(scrolled).toBeGreaterThan(0);
+  await usage.tap();
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await usage.tap();
+  await expect.poll(positionOfBoard).toBe(scrolled);
+  await usage.tap();
+  await stage.evaluate(el => el.scrollTo(0, 20));
+  await usage.tap();
+  await expect.poll(positionOfBoard).toBe(20);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await usage.tap();
+  await page.getByRole('button', { name: 'Boards and decisions' }).tap();
+  await expect(bar).toHaveCount(1);
+  await page.getByRole('button', { name: 'Boards and decisions' }).tap();
   await expect(page.locator('.tokens')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('Collapse the sidebar').click();
   await usage.click();
   await expect(page.locator('.tokens')).toBeInViewport();
   await page.getByLabel('Expand the sidebar').click();
-  await expect(page.locator('.tokens')).toHaveCount(1);
+  await checkQuotas();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
   await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
-  // External review: on HTTP success only the stale account is marked stale, not the fresh one.
-  await expect(page.locator('.tokens')).toContainText('stale');
-  await expect(page.locator('.tokens')).toContainText('Claude 5h 80% left');
-  expect((await page.locator('.tokens').innerText()).split('stale').length - 1).toBe(1);
+  await checkQuotas();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
@@ -145,8 +251,38 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.note-content').first().click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await usage.tap();
+  await bar.locator('.headings .banked').tap({ trial: true });
+  const landscape = await bar.boundingBox();
+  const reader = page.getByLabel('Selected conversation');
+  expect(landscape!.x + landscape!.width).toBeLessThanOrEqual((await reader.boundingBox())!.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const portrait = await bar.boundingBox();
+  expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
+  await expect(reader).toBeInViewport({ ratio: 1 });
+  const closeReader = reader.getByRole('button', { name: 'Close conversation' });
+  await closeReader.tap({ trial: true });
+  await page.keyboard.press('Escape');
+  await expect(bar).toBeHidden();
+  await expect(reader).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  const note = page.locator('.note-content').first();
+  await note.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const position = await positionOfBoard();
+  expect(position).toBeGreaterThan(0);
+  await usage.tap();
+  await closeReader.tap();
+  await expect(bar).toBeHidden();
+  await expect(note).toBeFocused();
+  await expect(note).toBeInViewport();
+  await expect.poll(positionOfBoard).toBe(position);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await note.click();
   await page.getByLabel('Collapse the sidebar').click();
-  await usage.click();
+  await usage.press('Enter');
+  await expect(bar).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(page.locator('.tokens')).toBeHidden();
   await expect(usage).toBeFocused();

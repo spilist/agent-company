@@ -21,3 +21,7 @@ For local text fields, the optional `onpreview` callback projects a pending
 character through a copy of the Hangul state and `clearActiveChars` cancels
 pending contacts before a local edit or Write.
 The terminal still receives text only through the original commit callbacks.
+
+The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
+The default Overlord layout remains unchanged.
+The workspace layout and Overlord stylesheet import the same [theme](web/src/theme.css) for the list and quota icons.

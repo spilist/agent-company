@@ -8,10 +8,12 @@
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
+  import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
   import { actorName, frameOf, fileLink, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
+  const dock = keyboardDock();
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
   let unread = $state(false);
@@ -74,7 +76,7 @@
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
     <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
     <div class="head-actions">
-      {#if data.actor === 'commander'}<button class="done" disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
+      {#if data.actor === 'commander'}<button class="done" aria-busy={saving} disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
       <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true">⌂</span></button><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   {#if foldError}<p class="failure" role="alert">{foldError}</p>{/if}
@@ -123,6 +125,7 @@
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  {#if dock.pane && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>
   .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }
@@ -137,7 +140,7 @@
   .report-card .preview { font-size: var(--fs-ui); margin: var(--g2) 0; }.report-card .preview a { text-decoration: underline; }.report-card .preview.failed { color: var(--need); font-weight: 600; }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .report-card :global(.composer) { margin-top: var(--g3); }
-  .pane { position: fixed; top: max(var(--workspace-top, 0px), var(--visible-top, 0px)); right: 0; bottom: var(--keyboard, 0px); width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
+  .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   .failure { margin: 0 var(--g5); color: var(--need); }
   .done { font-size: var(--fs-ui); padding: var(--g0) var(--g3); }
@@ -149,7 +152,15 @@
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
   .pane-body { height: 100%; padding: var(--g3) var(--g5); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.stale { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.stale .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
   details { font-size: var(--fs-ui); margin: var(--g4) 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: var(--g3); background: var(--row); font-size: var(--fs-ui); margin-top: var(--g4); }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: var(--g2) 0; color: var(--fg-muted); }
-  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g5); }header { padding: var(--g3) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
+  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g5); }header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
+  @media (max-width: 899px) {
+    .pane { width: 100%; }
+    header { padding-top: var(--space-top); }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
+    .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
+  }
+  @media (max-width: 650px) { :global(.withTokens) header { padding-top: var(--g1); } }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>

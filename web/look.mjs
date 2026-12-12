@@ -42,7 +42,7 @@ function screens(data) {
   if (board) list.push({ name: 'goal-board', goto: addressOf(data, board.key), wait: `${board.title} whiteboard` });
   if (board && thread) list.push({ name: 'postit', goto: addressOf(data, board.key, thread), wait: 'Selected conversation', role: 'complementary' });
   if (repository) list.push({ name: 'files', goto: root + part(repository.slug), wait: 'Files', open: 'files' });
-  list.push({ name: 'links', goto: root, wait: 'Main links', open: 'links' });
+  list.push({ name: 'links', goto: root, wait: 'Links', open: 'links' });
   return list;
 }
 
@@ -150,8 +150,8 @@ async function openScreen(page, screen) {
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     await until(page.getByRole('dialog', { name: 'Project files', exact: true }));
   } else if (screen.open === 'links') {
-    await page.getByRole('button', { name: 'Main links' }).click();
-    await until(page.getByRole('region', { name: 'Main links', exact: true }));
+    await page.getByRole('button', { name: 'Links' }).click();
+    await until(page.getByRole('region', { name: 'Links', exact: true }));
   } else {
     await until(page.getByRole(screen.role ?? 'region', { name: screen.wait, exact: true }));
   }

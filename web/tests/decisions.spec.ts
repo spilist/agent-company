@@ -239,7 +239,9 @@ test('a decision, a page name and a source question lead to the exact publicatio
       const article = page.getByRole('article', { name: 'Published conclusion' });
       await expect(article.getByRole('heading', { name: title })).toBeVisible();
       await expect(article).toContainText('Reviewed instructions.');
-      expect((await article.boundingBox())!.width).toBeGreaterThan(width - 80);
+      const measure = (await article.boundingBox())!.width;
+      expect(measure).toBeGreaterThan(width === 390 ? 330 : 600);
+      expect(measure).toBeLessThanOrEqual(760);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await expect(article.getByText('Only after a trial.')).toHaveCount(1);
       await expect(article).not.toContainText('A later answer.');
@@ -275,8 +277,8 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await page.goto(root);
     await expect(card).toContainText('Proceed?');
     await expect(link).toHaveCount(0);
-    await page.getByRole('button', { name: 'Main links', exact: true }).click();
-    await page.getByRole('region', { name: 'Main links' }).getByRole('link', { name: title, exact: true }).click();
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    await page.getByRole('region', { name: 'Links' }).getByRole('link', { name: title, exact: true }).click();
     await expect(page).toHaveURL(root + '?wiki=' + latest);
     await expect(page.locator('.publication')).toContainText('A later answer.');
     await expect(page.locator('.publication')).not.toContainText('no longer matches');

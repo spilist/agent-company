@@ -87,6 +87,7 @@ pub fn deliver_verdict(
                     thread: task.to_owned(),
                     body: body.clone(),
                     images: None,
+                    image_releases: None,
                     in_reply_to: None,
                     outcome: None,
                     reason: None,
