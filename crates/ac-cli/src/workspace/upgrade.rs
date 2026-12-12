@@ -1,4 +1,7 @@
-use super::{Result, settings_write};
+use super::{
+    Result, settings_write,
+    types::{Condition, Level},
+};
 use std::{
     collections::BTreeMap,
     fs,
@@ -101,6 +104,33 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn pending(store: &Path) -> Option<Condition> {
+    let marker = match fs::read_to_string(store.join("runtime/upgrade-pending")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => String::new(),
+    };
+    let (since, revision) = marker
+        .trim()
+        .split_once(' ')
+        .filter(|(_, revision)| super::landing::oid(revision))
+        .unwrap_or(("", "unknown revision"));
+    Some(Condition {
+        session: "installer".into(),
+        subject: "Workspace upgrade".into(),
+        level: Level::Attention,
+        reported: Level::Attention,
+        stale: false,
+        summary: format!(
+            "Installation incomplete for {revision}. Check make upgrade before continuing."
+        ),
+        since: since.into(),
+        observed_at: since.into(),
+        valid_seconds: 0,
+        occurrence: None,
+    })
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     let [store, settings, assets, revision] = args else {
         return Err(HELP.into());
@@ -119,6 +149,37 @@ pub fn run(args: &[&str]) -> Result<()> {
     }
     let path_ac = path_ac()?;
     let runtime = store.join("runtime");
+    let listed = systemctl(&[
+        "list-units",
+        "--plain",
+        "--no-legend",
+        "--state=active",
+        "agent-company-*",
+    ])?;
+    if !listed.status.success() {
+        return Err("The user units could not be listed".into());
+    }
+    let mut units: Vec<String> = String::from_utf8(listed.stdout)?
+        .lines()
+        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+        .collect();
+    let required = runtime.join("upgrade-units");
+    if required.try_exists()? {
+        for unit in serde_json::from_slice::<Vec<String>>(&fs::read(&required)?)? {
+            if !unit.starts_with("agent-company-") {
+                return Err("Invalid pending workspace unit".into());
+            }
+            if !units.contains(&unit) {
+                units.push(unit);
+            }
+        }
+    }
+    if !units
+        .iter()
+        .any(|name| name == "agent-company-workspace.service")
+    {
+        return Err("No active or pending agent-company-workspace.service. Restore the controller before upgrading".into());
+    }
     let releases = runtime.join("releases");
     let release = releases.join(revision);
     if !release.join("ac").is_file() {
@@ -132,25 +193,18 @@ pub fn run(args: &[&str]) -> Result<()> {
         fs::write(staging.join("revision"), format!("{revision}\n"))?;
         fs::rename(&staging, &release)?;
     }
-    let previous = fs::read_link(runtime.join("current")).ok();
-    let listed = systemctl(&[
-        "list-units",
-        "--plain",
-        "--no-legend",
-        "--state=active",
-        "agent-company-*",
-    ])?;
-    if !listed.status.success() {
-        return Err("The user units could not be listed".into());
+    if fs::read_to_string(release.join("revision"))?.trim() != *revision {
+        return Err("Staged workspace revision differs from the upgrade target".into());
     }
-    let units: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
-        .collect();
+    let previous = fs::read_link(runtime.join("current")).ok();
+    let saved = tempfile::NamedTempFile::new_in(&runtime)?;
+    serde_json::to_writer(saved.as_file(), &units)?;
+    saved.as_file().sync_all()?;
+    saved.persist(&required)?;
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));
-        Ok(units.is_empty() || systemctl(&args)?.status.success())
+        Ok(systemctl(&args)?.status.success())
     };
     let mut restart = RestartOnDrop(units.clone());
     if !all("stop")? {
@@ -220,8 +274,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         .ok()
         .and_then(|seconds| seconds.parse::<u64>().ok())
         .unwrap_or(30);
-    let mut down = units.clone();
+    let mut down = Vec::new();
     for _ in 0..=wait / 2 {
+        down.clone_from(&units);
         down.retain(|unit| {
             !systemctl(&["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success())
         });
@@ -238,6 +293,9 @@ pub fn run(args: &[&str]) -> Result<()> {
             before.as_deref().unwrap_or("unknown")
         )
         .into());
+    }
+    if fs::read_to_string(runtime.join("current/revision"))?.trim() != *revision {
+        return Err("Current workspace revision differs from the upgrade target".into());
     }
     // One installed state-build measurement per successful install, before GC.
     super::perf::measure_and_append(store, revision);
@@ -259,7 +317,8 @@ pub fn run(args: &[&str]) -> Result<()> {
     for old in made.iter().rev().skip(BACKUPS) {
         fs::remove_dir_all(old)?;
     }
-    println!("Installed {revision}; backup at {}.", backup.display());
+    fs::remove_file(required)?;
+    println!("Backup at {}.", backup.display());
     for line in super::extension::sync(checkout.as_deref().map(Path::new), revision) {
         println!("{line}");
     }

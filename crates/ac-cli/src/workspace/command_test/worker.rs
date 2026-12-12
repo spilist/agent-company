@@ -212,6 +212,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         typed
     };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
+    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count"));
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -406,10 +407,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
 
 #[test]
 fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_directory() {
-    let mut w = Workspace::empty();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    let root = std::fs::canonicalize(w.directory.path()).unwrap();
+    let (w, stand, root) = fixture();
     let (project, elsewhere, bin) = (
         root.join("project"),
         root.join("elsewhere"),

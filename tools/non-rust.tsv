@@ -26,7 +26,6 @@ crates/ac-cli/src/workspace/command_test/seat_refusal.rs	1	replace process stubs
 crates/ac-cli/src/workspace/command_test/seat_tick_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/serve.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/settings.rs	2	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/upgrade_test.rs	2	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema

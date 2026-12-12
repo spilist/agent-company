@@ -22,6 +22,28 @@ fn state(w: &Workspace, tag: &str) -> (u16, String) {
     poll(w, "commander", "state", tag)
 }
 
+#[test]
+fn upgrade_attention_refreshes_the_board_without_a_database_write() {
+    let w = Workspace::new();
+    let tag = state(&w, "none").1;
+    let runtime = w.store.join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let marker = runtime.join("upgrade-pending");
+    std::fs::write(&marker, "incomplete").unwrap();
+    let (status, pending) = state(&w, &tag);
+    assert_eq!(status, 200);
+    let look = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(look.status.success());
+    let board = String::from_utf8(look.stdout).unwrap();
+    assert!(board.contains("Workspace upgrade"), "{board}");
+    std::fs::remove_file(marker).unwrap();
+    assert_eq!(state(&w, &pending).0, 200);
+}
+
 fn counter(w: &Workspace) -> Vec<u8> {
     std::fs::read(w.store.join("journal.sqlite3")).unwrap()[24..28].to_vec()
 }
