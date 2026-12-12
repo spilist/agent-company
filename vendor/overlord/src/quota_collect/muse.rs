@@ -21,8 +21,7 @@ fn profile(home: &Path) -> Option<String> {
     Some(text)
 }
 
-fn usage(env: &Env) -> Option<Value> {
-    let program = env.executable("muse").filter(|p| p.is_absolute())?;
+fn usage(env: &Env, program: &Path) -> Option<Value> {
     let child = Command::new(program)
         .args(["usage", "--json"])
         .current_dir(&env.home)
@@ -77,7 +76,11 @@ pub(super) fn collect(env: &Env) -> Option<Value> {
     }
     let before = profile(&env.home)?;
     let mut out = new_account("muse", &before, env.now_ms);
-    if let Some(raw) = usage(env)
+    let Some(program) = env.executable("muse") else {
+        out["error"] = super::missing_cli("muse");
+        return Some(out);
+    };
+    if let Some(raw) = usage(env, &program)
         && profile(&env.home).as_ref() == Some(&before)
         && let Some((at, both)) = windows(&raw["allowance"])
     {

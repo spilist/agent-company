@@ -53,10 +53,11 @@ git config --get user.name; git config --get user.email
 
 Overlord is how ac finds and types into the coding CLI in a tmux window; it runs once per machine.
 
-Before installing, locate each CLI intended for automatic pickup and any interpreter it needs.
-For example, run `command -v codex` and, for a Node-based installation, `command -v node` in the shell that will run the [installer](../vendor/overlord/scripts/install.sh).
-On Linux the installer copies that shell's PATH into the user unit, so add any missing trusted absolute directories before running it.
-On macOS the installer writes no PATH into the LaunchAgent, even if both commands succeed in the shell.
+Run the [installer](../vendor/overlord/scripts/install.sh) from the shell where the CLIs and their interpreters work.
+Both the Linux user unit and the macOS LaunchAgent inherit the absolute directories on that shell's PATH.
+Use a trusted PATH since these directories persist across restarts.
+If **Machines** shows **CLI not found by the service**, check the named command and its interpreter in the service environment.
+For example, a Node-based Codex installation needs both `codex` and `node`.
 After installation, [check the daemon's search path and verify a local quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup on either platform.
 
 ```sh

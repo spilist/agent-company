@@ -9,12 +9,13 @@
   import Waiting from '../../Waiting.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
+  import Machines from '../../Machines.svelte';
   import Composer from '../../Composer.svelte';
-  import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_STACK, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
+  import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_MACHINES, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_STACK, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
   import { boardOf, type ImageRef } from '../../workspace.ts';
   import { applyTheme, rememberedOverlord, type Theme } from '../../theme';
 
-  const AREAS = [['tokens', 'Tokens & Type'], ['stack', 'First screen'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
+  const AREAS = [['tokens', 'Tokens & Type'], ['machines', 'Machines'], ['stack', 'First screen'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
@@ -61,6 +62,9 @@
         </div></div>
       </div>
     </section>{/if}
+    {#if visible('machines')}<section class="atlas-section" data-area="machines">{@render head('machines', 'Machines and CLIs')}
+      <div class="machine-frame"><Machines data={ATLAS_MACHINES} open={noop} /></div>
+    </section>{/if}
     {#if visible('stack')}<section class="atlas-section full" data-area="stack">{@render head('stack', 'First screen')}
       <div class="board-stack">
         <Composer context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
@@ -99,6 +103,7 @@
   </main>
 </div>
 <style>
+  .machine-frame { width: var(--width-tokens); max-width: 100%; background: var(--bg); }
   .atlas-page { min-height: 100dvh; padding: var(--g8) var(--g9) var(--g13); background: var(--page); color: var(--fg); font-family: var(--mono); }
   .atlas-page.solo, .atlas-page.capture { padding: var(--g7); }.atlas-page.capture .atlas-sec-head { display: none; }
   .atlas-topbar { position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--g5); padding: var(--g5) 0 var(--g6); margin: calc(-1 * var(--g8)) 0 var(--g9); background: var(--page); border-bottom: 1px solid var(--line); }
