@@ -89,7 +89,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(list).toContainText('No pages published yet.');
 		const thread = f.show().comments[0].thread;
 		const prose = 'A readable paragraph. '.repeat(180);
-		const markdown = ['Follow **one command** through the system.', '## Design', prose, '## Operations', prose, '### Recovery', prose, '## Conclusion', prose].join('\n\n');
+		const markdown = ['Follow **one command** through the system.', '## Design', prose, '## Operations', '```mermaid\nflowchart TD\nA --> B --> C --> D\n```', prose, '### Recovery', prose, '## Conclusion', prose].join('\n\n');
 		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title: 'Architecture', markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
 		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: f.thread(waiting).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
@@ -166,6 +166,23 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await recovery.click();
 		await expect(target).toBeInViewport({ ratio: 1 });
 		await expect(recovery).toHaveAttribute('aria-current', 'location');
+		// A version change reloads the reader before the diagrams above this heading finish.
+		const diagram = page.locator('.markdown .wiki-diagram img');
+		await expect(diagram).toBeVisible();
+		await recovery.click();
+		const line = (await target.boundingBox())!.y;
+		let change = true;
+		await page.route('**/_app/version.json', route => change
+			? route.fulfill({ json: { version: 'a'.repeat(40) } })
+			: route.continue());
+		const reload = page.waitForEvent('load');
+		page.once('framenavigated', () => change = false);
+		await page.evaluate(() => window.dispatchEvent(new Event('online')));
+		await reload;
+		await expect(diagram).toBeVisible();
+		await expect.poll(async () => (await target.boundingBox())!.y).toBeCloseTo(line, 0);
+		await expect(recovery).toHaveAttribute('aria-current', 'location');
+		await expect(back).toBeVisible();
 		await page.goBack();
 		await expect(first).toBeVisible();
 		await expect(first).not.toContainText('Unread');

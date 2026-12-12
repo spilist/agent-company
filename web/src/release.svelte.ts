@@ -13,6 +13,12 @@ function position(selector: string) {
   const box = document.querySelector(selector);
   if (!box || (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1)) return;
   const top = box.getBoundingClientRect().top;
+  const article = box.querySelector('.reader .markdown');
+  if (article && box.scrollTop) {
+    const line = Math.max(top, ...Array.from(box.querySelectorAll('.reader > nav'), nav => nav.getBoundingClientRect().bottom));
+    const block = Array.from(article.children).findIndex(el => el.getBoundingClientRect().bottom > line);
+    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top };
+  }
   const anchor = Array.from(box.querySelectorAll<HTMLElement>('[data-entry], [data-thread]'))
     .find(el => el.getBoundingClientRect().bottom > top);
   return { scroll: box.scrollTop, id: anchor?.dataset.entry ?? anchor?.dataset.thread,
@@ -22,6 +28,26 @@ function position(selector: string) {
 function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
+  const article = box.querySelector('.reader .markdown');
+  const block = article && saved.block !== undefined && article.children[saved.block];
+  if (block && saved.offset !== undefined) {
+    // Fonts and diagrams above the visible text can still change the layout.
+    // Stop compensating as soon as the reader takes control.
+    const offset = saved.offset;
+    const align = () => {
+      const delta = block.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+      if (Math.abs(delta) >= 0.5) box.scrollTop += delta;
+    };
+    const observer = new ResizeObserver(align);
+    const events = new AbortController();
+    function finish() { observer.disconnect(); events.abort(); }
+    for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'click', 'pagehide']) {
+      window.addEventListener(type, finish, { capture: true, passive: true, signal: events.signal });
+    }
+    observer.observe(article);
+    align();
+    return;
+  }
   const id = saved.id && CSS.escape(saved.id);
   const anchor = id && box.querySelector(`[data-entry="${id}"], [data-thread="${id}"]`);
   box.scrollTop = anchor && saved.offset !== undefined

@@ -39,3 +39,34 @@ After the repair, blur retains the form, closing it allows one reload and furthe
 Another case saves an edited written message and holds the conversation status response through a mismatch.
 The same busy state protects a pending terminal opening and notification change, which this case does not exercise.
 The tests do not establish the cause of an earlier phone layout or simulate a native home-screen process.
+
+## Article position through a release change
+
+At `3d0129cc`, a desktop section heading at 60 px ended up at −328 px after a version change.
+A reload at the same article address should leave the reader at the same passage after layout settles.
+The [release code](../../../web/src/release.svelte.ts) at lines 12–30 saved a pixel offset when it found no conversation or thread.
+At lines 64–70 two animation frames determined when to restore it.
+The [article](../../../web/src/WikiArticle.svelte) at lines 37–51 draws diagrams asynchronously.
+The same pixel did not identify the same text in the intermediate layout, and browser scroll anchoring then kept the wrong line in view.
+
+Frame samples showed the saved scroll of 12,873 applied before any of five diagrams rendered.
+The final scroll was 13,261.
+With diagrams disabled the heading still moved, this time to 492 px.
+This rules out a diagram-only cause.
+The reader needs a visible block and its offset within the stage while the document reflows.
+Browser geometry and input belong to the existing handwritten release restoration.
+The article observer stops on reader input so a later jump wins.
+
+| Surface | Missing scope | Prevention |
+| --- | --- | --- |
+| [Links walk](../../../web/tests/company-stats.spec.ts) lines 159–185 | Verified a jump and Back separately from a version change | Trigger a release check after the jump and compare the heading after a diagram renders |
+| [Release tests](../../../web/tests/phone-find.spec.ts) near the client release cases | Verified conversations with entry anchors | Cover the full article with a diagram in the Links walk |
+
+The check delivered a new document before and after the repair.
+The fixture heading moved from 59.94 to −168.06 px before the repair and returned to its original line afterward.
+The long article replay retained the section and final scroll with diagrams enabled and disabled.
+These checks cover a stable publication and viewport.
+Conversation anchors and live following retain their own behavior.
+Board thread restoration and navigation history have separate checks.
+The same issue was not established for those surfaces.
+The intersection of two previously separate walks warrants independent review.
