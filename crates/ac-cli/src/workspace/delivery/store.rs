@@ -18,7 +18,10 @@ const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_a
 const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND not_own(c.actor, ?2) AND selected(COALESCE((SELECT session=?2 FROM workspace_threads WHERE id=c.thread),0), EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2 WHERE a.id=c.id AND EXISTS(SELECT 1 FROM main_binds b JOIN workspace_commissions former ON former.id=b.commission WHERE former.role='main' AND b.session=json_extract(q.document,'$.actor') AND b.sequence=(SELECT MAX(b2.sequence) FROM main_binds b2 WHERE b2.commission=former.id AND b2.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)) AND NOT EXISTS(SELECT 1 FROM main_revokes revoked WHERE revoked.commission=former.id AND revoked.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)))), EXISTS(SELECT 1 FROM workspace_returns x JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2 WHERE x.thread=c.thread AND c.sequence<=x.through_sequence AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))), worker_authored(session_actor(c.actor, EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), COALESCE(json_extract(c.source,'$.record.main'), CASE WHEN EXISTS(SELECT 1 FROM main_binds b JOIN workspace_commissions former ON former.id=b.commission WHERE b.session=c.actor AND former.role='main' AND b.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id) AND NOT EXISTS(SELECT 1 FROM main_revokes r WHERE r.commission=former.id AND r.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id))) THEN 1 ELSE 0 END), COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')), notice_pending(COALESCE(json_extract(c.source,'$.kind'),'message'), EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2), EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id))) AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+mod hosts;
+use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 mod main_history;
+mod observation;
 mod undo;
 struct Waiting {
     hold: u64,
@@ -115,13 +118,14 @@ pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pend
             .into_iter()
             .filter(|recipient| session.is_none_or(|s| s == *recipient))
         {
-            let count: i64 = db.query_row(
-                &format!("SELECT COUNT(*) {UNREAD}"),
+            let (count, ids): (i64, String) = db.query_row(
+                &format!("SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"),
                 params![thread.id, session],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             if count > 0 {
                 pending.push(Pending {
+                    commander: serde_json::from_str(&ids)?,
                     due_at: Waiting::read(db, &thread.id, session)?.due_at(db)?,
                     thread: thread.id.clone(),
                     session: session.to_owned(),
@@ -295,131 +299,50 @@ pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>
     Ok(held.map(u64::try_from).transpose()?)
 }
 
-fn note(db: &Connection, session: &str, receiver: Receiver, detail: String) -> Result<()> {
-    let previous: Vec<Observation> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_receivers WHERE session=?1",
-        [session],
-    )?;
-    if previous
-        .first()
-        .is_some_and(|p| p.receiver == receiver && p.detail == detail)
-    {
-        return Ok(());
-    }
-    let observation = Observation {
-        session: session.into(),
-        receiver,
-        label: String::new(),
-        detail,
-        observed_at: db.query_row(NOW, [], |r| r.get(0))?,
-    };
-    db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;
-    Ok(())
-}
-
-fn runs(provider: &str, pane: &overlord::Pane) -> bool {
-    pane.session_id
-        .as_deref()
-        .is_some_and(|id| generated::runs(provider, id))
-}
-
-/// One overlord host's sessions reading: the panes when it answered, else the failure.
-struct HostRead {
-    name: String,
-    base: String,
-    panes: Option<Vec<overlord::Pane>>,
-    problem: String,
-}
-
-fn read_host(base: String, name: String) -> HostRead {
-    match overlord::sessions(&base) {
-        Ok(panes) => HostRead {
-            name,
-            base,
-            panes: Some(panes),
-            problem: String::new(),
-        },
-        Err(error) => HostRead {
-            name,
-            base,
-            panes: None,
-            problem: error.to_string(),
-        },
-    }
-}
-/// The controller's own host first, then each peer overlord lists over the tailnet.
-fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
-    let Some(base) = base else {
-        return vec![];
-    };
-    let (name, peers) = overlord::peers(base).unwrap_or_else(|_| (String::new(), Vec::new()));
-    let mut hosts = vec![read_host(base.to_owned(), name.clone())];
-    for peer in peers {
-        if peer.name != name {
-            hosts.push(read_host(peer.url, peer.name));
-        }
-    }
-    hosts
-}
-
-fn observe(db: &Connection, hosts: &[HostRead]) -> Result<()> {
-    let open: Vec<Delivery> = journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?;
-    for delivery in open {
-        let panes = match &delivery.host {
-            Some(name) => hosts
-                .iter()
-                .find(|host| host.name == *name)
-                .and_then(|host| host.panes.as_deref()),
-            None => hosts.first().and_then(|host| host.panes.as_deref()),
-        };
-        if panes.is_some_and(|panes| {
-            panes.iter().any(|pane| {
-                let named = pane.latest_request.as_deref().unwrap_or_default();
-                generated::seen(
-                    runs(&delivery.provider_session, pane),
-                    pane.state_approx,
-                    named.contains(&delivery.id),
-                )
-            })
-        }) {
-            db.execute(
-                &format!("UPDATE workspace_deliveries SET seen_at=({NOW}) WHERE id=?1"),
-                [&delivery.id],
-            )?;
-        }
-    }
-    Ok(())
-}
-
-pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Duration>> {
+pub fn tick(
+    root: &Path,
+    base: Option<&str>,
+    endpoint: &str,
+    primary: bool,
+) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
-    let (owed, marked);
+    let (owed, marked, open);
     let mut waiting: Vec<String> = {
         let db = storage::read_database(&path)?;
-        (owed, marked) = hook::mark(&db, root, endpoint)?;
-        let waiting: Vec<String> = pending(&db, None)?.into_iter().map(|p| p.session).collect();
-        let watched: bool =
-            db.query_row(&format!("SELECT EXISTS(SELECT 1 {WATCHED})"), [], |r| {
-                r.get(0)
-            })?;
         let main = super::super::lifecycle::main_session(&db)?;
-        let nudging = match main {
-            Some(main) => super::super::owed::all(&db)?
-                .iter()
-                .any(|o| o.session == main),
-            None => false,
-        };
-        if waiting.is_empty() && !watched && !nudging {
+        if primary && main.is_none() {
             return Ok(Some(Duration::MAX));
         }
+        let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
+        let waiting: Vec<String> = pending(&db, None)?
+            .into_iter()
+            .map(|p| p.session)
+            .filter(|s| belongs(s))
+            .collect();
+        let watched: Vec<Delivery> =
+            journal::store::query(&db, &format!("SELECT document {WATCHED}"), [])?;
+        open = watched
+            .into_iter()
+            .filter(|d| belongs(&d.session))
+            .collect::<Vec<_>>();
+        let nudging = primary
+            && super::super::owed::all(&db)?
+                .iter()
+                .any(|o| belongs(&o.session));
+        if waiting.is_empty() && open.is_empty() && !nudging {
+            if !primary {
+                hook::mark(&db, root, endpoint)?;
+            }
+            return Ok(Some(Duration::MAX));
+        }
+        (owed, marked) = hook::mark(&db, root, endpoint)?;
         waiting
     };
     waiting.sort();
     waiting.dedup();
     let hosts = read_hosts(base);
     let mut db = storage::database(&path)?;
-    observe(&db, &hosts)?;
+    observe(&db, &hosts, open)?;
     for session in waiting {
         if let Err(error) = serve(
             &mut db,
@@ -430,19 +353,13 @@ pub fn tick(root: &Path, base: Option<&str>, endpoint: &str) -> Result<Option<Du
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
-    if let Some(local) = hosts.first()
+    if primary
+        && let Some(local) = hosts.first()
         && let Some(panes) = &local.panes
     {
         super::nudge::tick(&mut db, &local.base, panes)?;
     }
     Ok(None)
-}
-
-/// The first pane on this host that runs the session, if the host answered with one.
-fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
-    host.panes
-        .as_deref()
-        .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))
 }
 
 fn serve(
@@ -510,7 +427,8 @@ fn serve(
         };
         (known, detail, target)
     };
-    if let Some((host, pane)) = target
+    let mut refused = vec![];
+    if let Some((host, ref pane)) = target
         && let Some((id, text)) = claim(
             db,
             root,
@@ -523,16 +441,11 @@ fn serve(
             None,
         )?
     {
-        match overlord::keys(
-            &host.base,
-            &pane,
-            Some(&session.provider_session),
-            &id,
-            &text,
-        ) {
+        match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
             Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
-                Ok(()) => {
+                Ok(delivery) => {
+                    refused = delivery.messages;
                     detail = refusal;
                 }
                 Err(error) => {
@@ -556,7 +469,14 @@ fn serve(
     let proven = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_deliveries WHERE session=?1 AND json_extract(document,'$.hook'))", [&session.id], |r| r.get(0))?;
     let off = generated::channel_note(channel.is_some(), channel == Some(true), proven);
     let said = [detail, off].into_iter().filter(|part| !part.is_empty());
-    note(db, &session.id, known, said.collect::<Vec<_>>().join(" · "))
+    observation::note(
+        db,
+        &session.id,
+        known,
+        said.collect::<Vec<_>>().join(" · "),
+        refused,
+        target.as_ref().map(|(h, p)| (h.base.as_str(), p.as_str())),
+    )
 }
 
 #[cfg(test)]

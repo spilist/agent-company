@@ -110,7 +110,7 @@ impl Overlord {
             }
             (200, listed)
         } else if head.starts_with("get /api/screen?") {
-            (200, json!({"text":stand.screen}))
+            (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":stand.extensions}))
         } else if head.starts_with("get /api/quotas ") {

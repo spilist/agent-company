@@ -55,7 +55,7 @@ export interface Workspace {
   message_outcomes?: MessageOutcome[];
   message_partitions?: Partition[];
   drafts?: Draft[];
-  delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; due_at?: string }[] };
+  delivery: { attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; due_at?: string }[] };
   conditions?: Condition[];
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
@@ -65,7 +65,7 @@ export interface Workspace {
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
-export interface Receiver { session: string; receiver: string; label: string; detail: string; observed_at: string }
+export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; observed_at: string }
 export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; hook?: boolean; messages: { id: string; digest: string; corrects?: number }[]; sent_at: string; seen_at: string | null; problem?: string }
 export interface Submission { key: string; command: Record<string, unknown> }
 /** Written text its author has not sent, kept by the workspace for that author alone; posting `command` under `id` sends it. */

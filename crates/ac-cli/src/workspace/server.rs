@@ -131,9 +131,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }
     let local = format!("http://{address}/agent-company");
     refresh_markers(&state.root, &local)?;
-    every(2, state.root.clone(), "deliver input", move |store| {
-        super::delivery::tick(store, overlord.as_deref(), &local)
-    });
+    clock::delivery(&state.root, overlord, local);
     push::start(state.clone());
     let worker_endpoint = format!("http://{address}/agent-company");
     let resume_endpoint = worker_endpoint.clone();

@@ -31,3 +31,16 @@ pub(super) fn every(
         }
     });
 }
+
+pub(super) fn delivery(root: &Path, overlord: Option<String>, endpoint: String) {
+    for (primary, work) in [
+        (true, "deliver main input"),
+        (false, "deliver worker input"),
+    ] {
+        let base = overlord.clone();
+        let local = endpoint.clone();
+        every(2, root.to_owned(), work, move |store| {
+            super::super::delivery::tick(store, base.as_deref(), &local, primary)
+        });
+    }
+}
