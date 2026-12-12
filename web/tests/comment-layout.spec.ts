@@ -33,12 +33,13 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(1);
       // A keyboard device is ready to type; a touch screen keeps its keyboard down until the input is touched.
       await expect(touch ? pane(page).getByRole('heading', { level: 2 }) : message(page)).toBeFocused();
-      if (touch) { await message(page).tap(); await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await form.getByRole('button', { name: 'Toggle virtual keyboard' }).tap(); }
+      if (touch) { await message(page).tap(); await expect(message(page)).toBeFocused(); await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0); }
       await expect.poll(async () => {
         const p = await box(pane(page)); const c = await box(form); const b = await box(pane(page).locator('.pane-body'));
         return Math.abs(p.y + p.height - (c.y + c.height)) <= 1 && b.y + b.height <= c.y + 1 && p.y + p.height <= height && c.width <= p.width;
       }).toBe(true);
       expect((await box(message(page))).width, 'the input has the width of the conversation').toBeGreaterThan(Math.min(width, 520) - 30);
+      await message(page).blur();
       for (const view of ['Knowledge', 'Conversation']) { await pane(page).getByRole('button', { name: view, exact: true }).click(); await expect(form).toBeVisible(); }
       await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
     } finally { await f.close(); }

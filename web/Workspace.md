@@ -330,3 +330,5 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 The [visual language](<../docs/design/Workspace Visual Language.md>) is overlord's: the page is dark and takes every colour, type size and control size from `src/tokens.css`, a copy of overlord's variables that names its commit.
 The commander's "스타일 자체는 오버로드 UI 스타일로" of 2026-12-09 replaced the white background he asked for on 2026-12-08.
 `/agent-company/design/` shows each board component from sample records, beside overlord's `/design`; a component's style uses a token and never a colour of its own, and a new token is first a value found in overlord's sheets.
+
+The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.
