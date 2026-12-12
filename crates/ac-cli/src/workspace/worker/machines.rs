@@ -66,7 +66,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             _ => Profile::Unverified,
         };
-        let account = binding.as_ref().ok().map(|b| b.account());
+        let account = binding
+            .as_ref()
+            .ok()
+            .filter(|_| profile == Profile::Recognized)
+            .map(|b| b.account());
         let configured = config.as_ref().map(|entries| {
             super::launch::model(spec, None, true).is_ok()
                 && entries.as_ref().is_none_or(|entries| {
@@ -77,12 +81,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         });
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
-        let profile_only =
-            if profile == Profile::Missing && accounts.iter().any(|a| a["error"] == missing) {
-                ac_agents::account::profile_account(spec.name).ok()
-            } else {
-                None
-            };
+        let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
+            ac_agents::account::profile_account(spec.name).ok()
+        } else {
+            None
+        };
         let local = account
             .or(profile_only.as_deref())
             .and_then(|id| rotation::matching_account(accounts, id, spec.provider));

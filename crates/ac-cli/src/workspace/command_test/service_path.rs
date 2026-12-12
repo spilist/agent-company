@@ -67,6 +67,15 @@ fn service_path(root: &Path, os: &str) -> String {
 #[test]
 #[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
 fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
+    // The collector searches these installation directories outside the fixture.
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+        let cli = Path::new(dir).join("codex");
+        assert!(
+            !cli.is_file(),
+            "Run this test in isolation without {}",
+            cli.display()
+        );
+    }
     let w = Workspace::empty();
     let root = w.directory.path();
     let stand = Overlord::start(&w, vec![]);
@@ -97,19 +106,21 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         r#"{"account_id":"test-account"}"#,
     )
     .unwrap();
-    let survey = |snapshot: Value, path: &Path| {
+    let survey = |snapshot: Value, path: Option<&Path>| {
         stand.quotas(snapshot);
-        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
             .args(["worker", "survey"])
             .env_clear()
             .env("HOME", root)
-            .env("PATH", path)
             .env(
                 "AC_OVERLORD",
                 fs::read_to_string(root.join("overlord")).unwrap(),
-            )
-            .output()
-            .unwrap();
+            );
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        let out = command.output().unwrap();
         assert!(
             out.status.success(),
             "{}",
@@ -125,7 +136,7 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         let a = &good["accounts"][0];
         assert_eq!(a["windows"][0]["remaining"], 88.0);
         assert!(a["error"].is_null());
-        let ready = survey(good.clone(), &cli);
+        let ready = survey(good.clone(), Some(&cli));
         assert_eq!(ready["quota"]["positive"], true);
         assert!(ready["missing_cli_at"].is_null());
 
@@ -135,21 +146,20 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         assert_eq!(b["windows"], a["windows"]);
         assert_eq!(b["updated_at"], a["updated_at"]);
         assert_eq!(b["error"], "codex CLI not found by the service");
-        for starter in [&cli, &root.join("bin")] {
+        for starter in [Some(cli.as_path()), Some(root.join("bin").as_path()), None] {
             let reading = survey(failed.clone(), starter);
             assert_eq!(reading["missing_cli_at"], failed["updated_at"]);
             assert!(reading["quota"].is_null());
         }
         let row = b.clone();
         failed["accounts"] = json!([row, row]);
-        assert!(survey(failed.clone(), &cli)["missing_cli_at"].is_null());
+        assert!(survey(failed.clone(), Some(&cli))["missing_cli_at"].is_null());
         failed["accounts"] = json!([row]);
         failed["accounts"][0]["id"] = json!("codex:other");
-        assert!(survey(failed, &cli)["missing_cli_at"].is_null());
+        assert!(survey(failed, Some(&cli))["missing_cli_at"].is_null());
     }
     // An upgrade also finds common user installations outside the original PATH.
     fs::create_dir(root.join(".npm-global")).unwrap();
-
     fs::rename(cli, root.join(".npm-global/bin")).unwrap();
     fs::create_dir(root.join(".n")).unwrap();
     fs::rename(root.join("runtime"), root.join(".n/bin")).unwrap();
