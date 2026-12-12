@@ -201,6 +201,8 @@ The question mark beside Auto explains readiness, dates and local automatic star
 
 Machines without a current check or any deliveries appear below the table.
 Select one to see why readiness is unknown.
+The machine names and Auto help stay available even before the first check.
+An empty roster shows the Overlord connection hint instead.
 **No reading** on a peer means the workspace has no matching [peer survey](#peer-readings).
 The roster alone cannot establish which CLIs are installed or whether the machine is online.
 **Stale** means the reading expired or the machine clocks disagree.
@@ -254,7 +256,8 @@ mv "$next" "$file"
 ```
 
 The controller never uses a survey to authorize a start.
-Automatic pickup is off on remote rows because the current loop owns only local launches.
+This workspace starts workers automatically only on its own machine.
+The remote label describes this controller's reach and says nothing about another controller's settings.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
 A separate loop on another store would have independent reservations and could exceed a shared seat limit.
 

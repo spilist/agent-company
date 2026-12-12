@@ -159,6 +159,7 @@ for (const width of [390, 1280]) {
       const local = cell('local Codex');
       const detail = page.getByRole('region', { name: 'CLI details' });
       await expect(code).toHaveAccessibleName(/Ready, Test only/, { timeout: 15000 });
+      await expect(code).toHaveAccessibleName(/No auto-starts from this workspace/, { timeout: 1500 });
       await expect(code.locator('time')).toHaveCount(0);
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
       await expect(other).toHaveText('No data');
@@ -195,6 +196,7 @@ for (const width of [390, 1280]) {
       await shot(page, info, `host-${width}`);
       await code.click();
       await expect(detail).toContainText('laptop · Codex · Ready');
+      await expect(detail).toContainText('No auto-starts from this workspace');
       await expect(detail.getByText(/Test ·/)).toBeVisible();
       await expect(detail).toContainText('Check the install guide');
       await shot(page, info, `ready-${width}`);

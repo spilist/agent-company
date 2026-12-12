@@ -186,6 +186,32 @@ test('a missed refresh marks the cached quota bar stale until recovery', async (
 });
 
 for (const width of [390, 1280]) {
+  test(`Machines keeps help and every host before the first check at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const panel = page.locator('.machines');
+    await expect(panel).toContainText('Check the connection to Overlord.');
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    const local = { host: 'local', local: true, fresh: false, checked_at: null, agents: [] };
+    data.seat!.machines = [local, { ...local, host: 'laptop', local: false }];
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const help = panel.getByRole('button', { name: /About readiness/ });
+    await expect(help).toBeVisible({ timeout: 3000 });
+    await help.click();
+    await expect(panel).toContainText('This workspace starts workers automatically only on local.');
+    await page.screenshot({ path: info.outputPath(`unchecked-help-${width}.png`) });
+    await panel.getByRole('button', { name: 'local No reading' }).click();
+    await expect(panel).toContainText('Check the connection to Overlord.');
+    await page.screenshot({ path: info.outputPath(`unchecked-local-${width}.png`) });
+    const peer = panel.getByRole('button', { name: 'laptop No reading' });
+    await expect(peer).toHaveAccessibleName(/No auto-starts from this workspace/);
+    await peer.click();
+    await expect(panel).toContainText('no CLI survey');
+    await expect(panel).toContainText('No auto-starts from this workspace');
+    await page.screenshot({ path: info.outputPath(`unchecked-peer-${width}.png`) });
+  });
+
   test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }, info) => {
     const phone = width === 390;
     await page.setViewportSize({ width, height: phone ? 844 : 800 });

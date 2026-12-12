@@ -4,6 +4,7 @@
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
+  const remote = 'Remote · No auto-starts from this workspace';
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
@@ -77,13 +78,13 @@
   {@const active = host === m && !cliName}
   {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
-    aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
+    aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue) + (m.local ? '' : ', ' + remote)}>
     <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
   </button>
 {/snippet}
 
 <div class="machines" bind:this={panel}>
-  {#if machines.some(m => m.checked_at != null) || rows.length}
+  {#if machines.length}
     <div class="grid">
       <table class:many={columns.length > 3} aria-label="Machines and CLIs">
         <thead><tr>
@@ -105,7 +106,7 @@
                 <td>
                   {#if a}
                     {@const [state, explanation] = status(a)}
-                    {@const description = [m.host + ' ' + label, state, a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
+                    {@const description = [m.host + ' ' + label, state, a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', m.local ? pickup[a.pickup] : remote].filter(Boolean).join(', ')}
                     <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
@@ -127,7 +128,7 @@
     {#if selected === 'help'}
       <section aria-label="About readiness">
         <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests.</p>
-        <p>Automatic starts apply only to <strong>{local?.host}</strong>. Change them in Settings → Seat loop.</p>
+        <p>This workspace starts workers automatically only on <strong>{local?.host ?? 'the local machine'}</strong>. Turn Auto on or off in Settings → Seat loop.</p>
         <p>Select a machine or status for details.</p>
       </section>
     {:else if host}
@@ -146,7 +147,7 @@
           {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
         {/if}
         <div class="meta">
-          {#if !host.local}Remote · No automatic starts{:else if agent}{pickup[agent.pickup]}{:else}Local{/if}
+          {#if !host.local}{remote}{:else if agent}{pickup[agent.pickup]}{:else}Local{/if}
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
         </div>
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
