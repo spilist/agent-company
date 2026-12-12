@@ -101,3 +101,10 @@ The phone deep link and ordinary incoming message tests exercise the other two e
 The stale-poll fixture uses a saved pre-send state in WebKit because that engine refuses a simulated HTTP 304.
 Chromium still receives the 304.
 Both checks require two distinct comments and no pending status once the page observes the recorded messages.
+
+The reverse transition matters too.
+Recent and search can open the current thread without a decision.
+The address synchronizer checks the path, so it missed the change when only the decision query needed to go away.
+The [plain link check](../../../web/tests/decision-rich.spec.ts) reproduced the stale decision in the address.
+The page now records ordinary entry as a separate history item and the mounted reader returns to the latest message.
+The check follows Back and Forward, reloads and checks the saved draft and closed grounds.

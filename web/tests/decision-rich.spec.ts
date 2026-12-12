@@ -155,6 +155,7 @@ test('opening grounds in the current conversation keeps the question visible as 
     await f.connect(page);
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await page.locator(`[data-recent="${thread}"]`).click();
+    const plain = page.url();
     const question = page.locator('[data-decision-target]');
     await expect(question).toBeVisible();
     const field = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -169,5 +170,21 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(question.locator('iframe.evidence-frame')).toBeVisible();
     await expect.poll(async () => (await line.boundingBox())!.y).toBeCloseTo(top, 0);
     await expect(field).toHaveValue('Unfinished reply');
+    const linked = page.url();
+    expect(linked).toContain('?decision=');
+    await page.locator(`[data-recent="${thread}"]`).click();
+    await expect(page).toHaveURL(plain);
+    const gap = () => page.locator('.pane-body').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    await expect(field).toHaveValue('Unfinished reply');
+    await page.goBack();
+    await expect(page).toHaveURL(linked);
+    await expect(line).toBeInViewport();
+    await page.goForward();
+    await expect(page).toHaveURL(plain);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    await page.reload();
+    await expect(field).toHaveValue('Unfinished reply');
+    await expect(question.locator('.grounds')).toHaveCount(0);
   } finally { release(); await f.close(); }
 });

@@ -305,7 +305,10 @@
     return result;
   }
 
-  function open(id: string, decision?: string) { reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false; }
+  function open(id: string, decision?: string) {
+    if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
+    reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+  }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
   function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }

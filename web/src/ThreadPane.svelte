@@ -22,7 +22,7 @@
       if (live) unread = false;
     }, !!target);
     return {
-      update(next: typeof reading) { if (next) reader.readDecision(); },
+      update(next: typeof reading) { if (next) reader.readDecision(); else reader.jump(); },
       destroy: reader.destroy,
     };
   }
