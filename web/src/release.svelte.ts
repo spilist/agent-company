@@ -10,7 +10,7 @@ function origin(box: Element) {
   return box.matches('.pane-body') ? 0 : box.getBoundingClientRect().top;
 }
 
-function position(selector: string) {
+export function position(selector: string) {
   const box = document.querySelector(selector);
   if (!box) return;
   syncConversationLayout(box);
@@ -33,7 +33,7 @@ function position(selector: string) {
     offset: anchor && anchor.getBoundingClientRect().top - origin(box) };
 }
 
-function restore(selector: string, saved: ReturnType<typeof position>) {
+export function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
   syncConversationLayout(box);
@@ -55,7 +55,7 @@ function restore(selector: string, saved: ReturnType<typeof position>) {
     }
     observer.observe(article);
     align();
-    return;
+    return finish;
   }
   const id = saved.id && CSS.escape(saved.id);
   const anchor = id && box.querySelector(`[data-entry="${id}"], [data-thread="${id}"]`);

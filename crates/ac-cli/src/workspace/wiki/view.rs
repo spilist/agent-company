@@ -57,8 +57,27 @@ fn sanitized_markdown(body: &str, published: bool) -> String {
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH,
     );
     let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, parser);
+    let references = parser.map(|event| {
+        use pulldown_cmark::{Event, Tag};
+        if let Event::Start(Tag::Link { dest_url, .. }) = &event
+            && !dest_url.starts_with("//")
+            && !dest_url
+                .split(['/', '?', '#'])
+                .next()
+                .is_some_and(|s| s.contains(':'))
+        {
+            let reference = dest_url
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            return Event::InlineHtml(format!(r#"<a data-reference="{reference}">"#).into());
+        }
+        event
+    });
+    pulldown_cmark::html::push_html(&mut html, references);
     let mut sanitizer = ammonia::Builder::default();
+    sanitizer.add_tag_attributes("a", &["data-reference"]);
     if published {
         sanitizer
             .add_tag_attributes("code", &["class"])
