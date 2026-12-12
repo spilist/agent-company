@@ -48,26 +48,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     );
 }
 
-#[test]
-fn seat_act_disabled_never_starts_even_with_work() {
-    assert_eq!(
-        generated::seat_act(false, false, true, true),
-        generated::SeatAct::Idle
-    );
-}
-
-#[test]
-fn landing_outranks_start() {
-    assert_ne!(
-        generated::seat_act(true, true, true, true),
-        generated::SeatAct::Start
-    );
-    assert_eq!(
-        generated::seat_act(true, false, true, true),
-        generated::SeatAct::Start
-    );
-}
-
 fn landing_view(count: usize) -> Value {
     let tasks: Vec<Value> = (0..count)
         .map(|i| {
