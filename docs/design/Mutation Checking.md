@@ -49,9 +49,14 @@ The daily job is the smallest form of that audit that can run every day.
 ## Recommendation
 
 The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
-It and `make mutation` share a nonblocking lock and [launcher](../../tools/mutation/daily.py).
+It and `make mutation` share a nonblocking lock and [Rust launcher](../../crates/ac-cli/src/mutation/daily.rs).
 Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
-The launcher builds the Lean specs there with `make formal`, runs the probes there, and releases that claim even on failure.
+The launcher builds the Lean specs there with `make formal`, runs that revision’s `ac mutation run` with Cargo and releases that claim even on failure.
+The installed service and manual launcher both take the existing runtime file lock from Rust.
+For the first switch, main stops the timer, lets any running service finish and holds the shared lock during the checkout and runtime upgrade.
+With the new runtime installed, refresh any copied service file or retain the existing link, run `systemctl --user daemon-reload` and confirm the loaded `ExecStart` runs `ac mutation daily`.
+Release the lock and restart the timer.
+For rollback repeat the drain and restore the previous checkout, runtime and unit together before reloading.
 An abrupt stop such as the four-hour timeout can leave a claim held.
 Before the next run main holds the shared lock with `flock -n "$XDG_RUNTIME_DIR/agent-company-mutation.lock" sh` and confirms the unit, manual runs and their children have stopped.
 In that shell main identifies the abandoned claim in `ac slot list`, runs `ac slot release TOKEN --discard` for that disposable claim only, then exits the shell to unlock.
@@ -63,6 +68,7 @@ Only a completed request from this run can replace the saved request and reach t
 An unregistered survivor is published and fails the unit even if applying the readings succeeds.
 A failed apply or slot release also fails the unit.
 Retry an uncertain apply with the saved request unchanged before the next run.
+Use `ac mutation list` to inspect the probes after `make formal`, or `ac mutation audit` to repeat the test attribution audit in a disposable clean slot.
 Survivors must appear in `tools/mutation/registry.json` with a reason.
 
 After merge main registers a dedicated session for mutation readings because each observe replaces the session’s previous set.

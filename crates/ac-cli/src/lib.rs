@@ -4,6 +4,7 @@ pub mod docs;
 mod frontmatter;
 pub mod issues;
 pub mod journal;
+pub mod mutation;
 pub mod slots;
 mod storage;
 pub mod workspace;
