@@ -164,6 +164,15 @@ pub(super) fn retry_body(
     review_round: u64,
 ) -> String {
     if observed["conflict"] == true {
+        if let Some(base) = observed["base"]
+            .as_str()
+            .filter(|_| observed["action"] == "retry")
+        {
+            return format!(
+                "Report {} conflicts with main {base} before publication. Resolve from local commit {} and repeat the queue handoff (attempt {conflict_round} of 3).",
+                work.report, work.commit
+            );
+        }
         return format!(
             "보고 {}의 PR이 충돌합니다. 주인 사본 기준으로 해결해 주세요 (충돌 재개 {} of 3). 이전 커밋: {}",
             work.report, conflict_round, work.commit

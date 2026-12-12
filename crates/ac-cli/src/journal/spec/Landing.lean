@@ -56,6 +56,12 @@ theorem manual_requires_clearance (report decision green mergeable reviewed veri
   simp [manualClear, and_assoc] at h
   exact h
 
+def serialEntry (gatePassed unique : Bool) (mode : Option String) : Bool :=
+  gatePassed && unique && (mode == some "routine" || mode == some "decision")
+
+def serialTurn (active first : Bool) (reservations : Nat) : Bool :=
+  if reservations == 0 then first else reservations == 1 && active
+
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
   ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
@@ -87,6 +93,21 @@ def action (f : Facts) : Action :=
   else if f.failed then .retry
   else if f.tested then .merge
   else .wait
+
+/-- A durable attempt supersedes all new integration work, even on restart. -/
+def serialAction (held proven installed conflict blocker observed : Bool) : Action :=
+  if held then
+    if !proven then .wait else if installed then .done else .install
+  else if conflict || blocker then .retry else if observed then .wait else .open
+
+theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool) :
+    serialAction true false installed conflict blocker observed = .wait := by rfl
+
+theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
+    (h : serialAction held proven installed conflict blocker observed = .retry) :
+    held = false ∧ (conflict = true ∨ blocker = true) := by
+  simp only [serialAction] at h
+  split at h <;> grind
 
 /-- The built-in GitHub adapter merges the exact head without an update round.
 CI on the pull request already covers the merged result, so a changed head
@@ -228,6 +249,8 @@ rust_module rules where
   emit_fn illustrated
   emit_fn decisionClear
   emit_fn manualClear
+  emit_fn serialEntry
+  emit_fn serialTurn
   emit_fn mainRed
   emit_fn infraFailure
   emit_fn testFailure
@@ -238,6 +261,7 @@ rust_module rules where
   emit_fn reviewAllowed
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn serialAction
   emit_type ShaFacts
   emit_fn shaAction
   emit_type QueueFacts

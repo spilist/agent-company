@@ -1,7 +1,6 @@
-//! One opt-in local supervisor. Merges run concurrently per report and installs
-//! keep one lane; the writer transaction fences reports and installs.
+//! The ac queue starts one report at a time. Other providers share only the install lane.
 use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
-use super::{Result, Work};
+use super::{Result, Work, serial};
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle},
@@ -65,7 +64,7 @@ pub(super) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
     ))
 }
 
-/// Progress every current report concurrently; installs keep one lane.
+/// Prefer an active reservation across restarts, including while the install unit runs.
 pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
@@ -94,6 +93,10 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     let scope = builtin_scope(&tx, provider)?;
+    let serial = provider == Path::new("builtin:github") && serial::ac_repo();
+    if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
+        return Err("The ac queue requires the ac slug and managed installation".into());
+    }
     let mut candidates = Vec::new();
     {
         let mut rows = tx.prepare("SELECT document FROM tasks")?;
@@ -122,6 +125,9 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
             let Some(commit) = item["commit"].as_str() else {
                 continue;
             };
+            if serial && !serial::eligible(&tx, item)? {
+                continue;
+            }
             let status: Option<(String, String)> = tx
                 .query_row(
                     "SELECT report,status FROM landing_progress WHERE task=?1",
@@ -180,9 +186,15 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
             params![task, report],
         )?;
     }
+    if serial {
+        serial::select(&tx, &mut candidates)?;
+    }
     tx.commit()?;
     for (_, work) in candidates {
-        step(root, provider, key, &actor, work)?;
+        step(root, provider, key, &actor, work, serial)?;
+    }
+    if serial {
+        return Ok(Some(Duration::from_secs(5)));
     }
     // The red-main reading is board state, not report state: refresh it every
     // controller cycle even when no report is waiting (comment-landing-legacy-freeze).
@@ -201,14 +213,25 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
     Ok(Some(Duration::from_secs(2)))
 }
 
-fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Result<()> {
+fn step(
+    root: &Path,
+    provider: &Path,
+    key: &Path,
+    actor: &str,
+    work: Work,
+    serial: bool,
+) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
         let tx = journal::store::begin(&mut db)?;
         tx.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active') ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active'", params![work.task, work.report])?;
         tx.commit()?;
     }
-    let observed = super::observe(root, provider, &work)?;
+    let mut observed = if serial {
+        Value::Null
+    } else {
+        super::observe(root, provider, &work)?
+    };
     let tx = journal::store::begin(&mut db)?;
     let current: Option<String> = tx
         .query_row(
@@ -262,7 +285,15 @@ fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Re
         tx.commit()?;
         return Ok(());
     }
-    freeze(&tx, root, actor, &observed)?;
+    let tx = if serial {
+        tx.execute("INSERT OR IGNORE INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3)", params![work.task, work.report, work.commit])?;
+        tx.commit()?;
+        observed = serial::advance(root, actor, &work)?;
+        journal::store::begin(&mut db)?
+    } else {
+        freeze(&tx, root, actor, &observed)?;
+        tx
+    };
     review_comment(&tx, root, actor, &work, &observed)?;
     let fenced: Option<String> = tx
         .query_row(
@@ -282,15 +313,19 @@ fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Re
         |r| r.get(0),
     )?;
     let rerun_attempted = !super::generated::rerun_allowed(u64::from(rerun_seen));
-    let result = super::pass_observed(
-        root,
-        provider,
-        &work,
-        fenced.as_deref(),
-        attempted,
-        rerun_attempted,
-        observed.clone(),
-    )?;
+    let result = if serial {
+        observed.clone()
+    } else {
+        super::pass_observed(
+            root,
+            provider,
+            &work,
+            fenced.as_deref(),
+            attempted,
+            rerun_attempted,
+            observed.clone(),
+        )?
+    };
     tx.execute(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
@@ -391,6 +426,9 @@ fn step(root: &Path, provider: &Path, key: &Path, actor: &str, work: Work) -> Re
         _ => (),
     }
     tx.commit()?;
+    if serial && result["action"] == "done" {
+        serial::cleanup(root, &work)?;
+    }
     Ok(())
 }
 

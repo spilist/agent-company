@@ -377,3 +377,76 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
 
 #[path = "manual_screen_tests.rs"]
 mod screen_tests;
+
+#[test]
+fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let work = super::super::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let hold = dir.join("hold");
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([]);
+    let run = |view: &Value, candidate: &Integration| {
+        submit(&gh, &hold, "task", 7, true, Some(candidate), || {
+            Ok(view.clone())
+        })
+    };
+    approve(&mut view);
+    view["questions"][0]["options"] = json!([format!("Install {TRIAL}")]);
+    view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
+    assert!(
+        run(&view, &candidate)
+            .unwrap_err()
+            .to_string()
+            .contains("decision clear=false")
+    );
+    approve(&mut view);
+    assert!(
+        run(
+            &view,
+            &Integration {
+                tree: BASE,
+                ..candidate
+            }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("Verify tree differs")
+    );
+    store(
+        dir,
+        "comments",
+        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("**Blocker** fix this")}]),
+    );
+    assert!(run(&view, &candidate).unwrap_err().is::<Blocker>());
+    assert!(!hold.exists() && !dir.join("sent").exists());
+    fake(dir);
+    assert_eq!(run(&view, &candidate).unwrap()["merged"], MERGED);
+    store(
+        dir,
+        "commit",
+        json!({"sha":MERGED,"tree":{"sha":BASE},"parents":[{"sha":BASE},{"sha":HEAD}]}),
+    );
+    assert!(
+        check_merged(&gh, &hold)
+            .unwrap_err()
+            .to_string()
+            .contains("Merge tree differs")
+    );
+}

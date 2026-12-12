@@ -105,6 +105,12 @@ impl Workspace {
                 server.env("AC_SLOTS", root.join("builtin-slots"));
                 server.env("AC_SLOT_COUNT", "5");
                 server.env("GIT_CONFIG_GLOBAL", "/dev/null");
+                if root.join("serial-queue").exists() {
+                    server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
+                    server.env_remove("AC_LANDING_REVIEW_CMD");
+                    server.env("SERIAL_FIXTURE", root);
+                    server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
+                }
                 if root.join("builtin-delayed").exists() {
                     server.env("AC_LANDING_PROVIDER_SECONDS", "1");
                 }
