@@ -84,11 +84,8 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
         .ok_or("Unknown or incomplete pull request file list")?;
     let mut paths = std::collections::HashSet::new();
     for page in 1..=total.div_ceil(100) {
-        let files = get(
-            gh,
-            &format!("pulls/{number}/files?per_page=100&page={page}"),
-        )?;
-        for file in files.as_array().ok_or("Expected PR files")? {
+        let files = gh.file_names(number, page)?;
+        for file in &files {
             let name = field(file, "filename")?;
             if [Some(name), file["previous_filename"].as_str()]
                 .into_iter()

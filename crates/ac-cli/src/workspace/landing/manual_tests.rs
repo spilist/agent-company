@@ -76,7 +76,10 @@ case "$5 $6" in
  "GET repos/spilist/agent-company/pulls/7")
    if test -f sent; then cat merged; else cat pr; fi ;;
  "GET "*/commits/*) cat commit ;;
- "GET "*/files\?*) cat files ;;
+ "GET "*/files\?*)
+   test "$7" = --jq
+   test "$8" = 'map({filename, previous_filename})'
+   cat files ;;
  "GET "*/comments\?*) cat comments; if test -f moved; then cat moved >pr; fi ;;
  "GET "*/verify.yml/runs\?event=pull_request*) cat ci ;;
  "GET "*/verify.yml/runs\?event=push*) cat main ;;

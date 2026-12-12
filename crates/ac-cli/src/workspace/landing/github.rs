@@ -53,7 +53,7 @@ impl GitHub<'_> {
         Ok((number, self.pull(number)?))
     }
 
-    fn runs(&self, args: &[&str]) -> Result<Vec<Value>> {
+    fn list(&self, args: &[&str]) -> Result<Vec<Value>> {
         let mut command = Command::new(self.executable);
         command.args(args);
         let value: Value = serde_json::from_slice(&super::bounded_nested(
@@ -64,7 +64,24 @@ impl GitHub<'_> {
         value
             .as_array()
             .cloned()
-            .ok_or("GitHub run list is invalid".into())
+            .ok_or("Invalid GitHub list".into())
+    }
+
+    pub(super) fn file_names(&self, number: u64, page: u64) -> Result<Vec<Value>> {
+        let path = format!(
+            "repos/{}/pulls/{number}/files?per_page=100&page={page}",
+            self.repo()?
+        );
+        self.list(&[
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "GET",
+            &path,
+            "--jq",
+            "map({filename, previous_filename})",
+        ])
     }
 
     /// Issue comments in chronological order; pagination follows `per_page=100`.
@@ -157,7 +174,7 @@ impl GitHub<'_> {
         if !super::oid(head) {
             return Err("Invalid CI head".into());
         }
-        let runs = self.runs(&[
+        let runs = self.list(&[
             "run",
             "list",
             "--repo",
@@ -257,7 +274,7 @@ impl GitHub<'_> {
 
     /// Last on-main push conclusion, its head and run for the red freeze.
     pub fn main_state(&self) -> Result<(Option<String>, Option<String>, Option<String>)> {
-        let runs = self.runs(&[
+        let runs = self.list(&[
             "run",
             "list",
             "--repo",

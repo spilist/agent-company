@@ -109,3 +109,16 @@ The fixture checks both a new blocker and a changed clear review for zero reserv
 This narrows the interval for late edits.
 Neither the single operator nor the post-merge parent checks can freeze review edits after the last read.
 The [operator procedure](../../Landing.md) covers that remaining limit.
+
+## Large PR file lists
+
+Replaying PR 245 at `eee39c56` through the built CLI with a loopback workspace and isolated HOME and PATH stopped with “landing provider output exceeds limit” before CI validation.
+The files endpoint alone returned 105,090 bytes.
+At `manual.rs:86–91` the screen check requested full patches, exceeding the 65,536-byte transport bound in `bounded.rs:81`.
+The one-file fixture missed the size of real patches.
+
+The GitHub adapter now requests just the current and previous filenames through gh's JSON filter before reading its output.
+The same page yielded 1,363 bytes and identical name pairs.
+The fixture requires both fields in the request and still detects a rename out of the web tree.
+The file count, pagination and output limit remain in force.
+Other responses in this replay fit the limit.
