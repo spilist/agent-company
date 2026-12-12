@@ -464,7 +464,7 @@
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
   .stage { grid-column: 2; height: calc(100% - var(--board-dock)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .stage[inert] { overflow: hidden; }
+  .stage[inert] { overflow: hidden; isolation: isolate; }
   @media (max-width: 899px) {
     /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
     .top:has(.notice) { padding-top: var(--space-inset-top); }

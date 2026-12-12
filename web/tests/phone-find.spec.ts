@@ -243,6 +243,7 @@ test.describe('first screen', () => {
       await expect(field).toBeFocused();
       await expect(table).toBeInViewport({ ratio: 1 });
       expect((await table.boundingBox())!.y).toBe(47);
+      const quotaPixels = await table.screenshot();
       expect((await stage.boundingBox())!.height).toBeGreaterThan(0);
       expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
       await tokens.tap();
@@ -278,6 +279,8 @@ test.describe('first screen', () => {
       const behindPane = await stage.evaluate(el => el.scrollTop);
       await tokens.tap();
       await expect(table).toBeInViewport({ ratio: 1 });
+      // An inert composer can still paint over the table without intercepting taps.
+      expect((await table.screenshot()).equals(quotaPixels)).toBe(true);
       await expect(opinion).toBeFocused();
       await expect(opinion).toBeInViewport({ ratio: 1 });
       await expect(pane(page).getByRole('button', { name: 'Hide keyboard', exact: true })).toBeInViewport({ ratio: 1 });
