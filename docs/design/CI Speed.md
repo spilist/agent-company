@@ -39,10 +39,11 @@ Main commit efaaf3f (merges #149, #150, #156 in a row) was green while `crates/a
 
 Ceal avoids the hole by verifying the merge itself and running nothing on merge: its scope action resolves the checked-out merge pair and verification subject (ceal `.github/actions/ci-scope/action.yml:23-45`, status description must match the verified tree), and its CI has no push-to-main trigger at all (ceal `.github/workflows/ci.yml:4-6`, merging to main runs nothing). The legacy orchestration landed only when the merge tree equaled the verified candidate tree (legacy `seats/wake-key.mjs:101,110`, `git merge-tree --write-tree` compared with `main^{tree}`). Agent Company cannot drop the push trigger the same way, because merges arrive through GitHub without a landing gate, so it compares trees instead.
 
-The [Rust plan](../../tools/xtask/ci.rs) reads the latest pull-request Verify run and its jobs.
+The [Rust plan](../../tools/xtask/ci.rs) finds the merged pull request and the latest Verify run for its head after excluding runs assigned to other pull requests.
 A successful aggregate records the tree hash in the step name after checking the required jobs.
 A second step binds the PR number, base and merge for landing and checks the plan tree against the checkout.
-Only a matching tree on a successful run permits a duplicate push to skip.
+The same successful aggregate must identify the merged pull request and match the push's starting commit and resulting tree.
+A [missing run association](<reviews/Build Commands.md#matching-the-merged-pull-request>) can occur after merge, so the plan still considers that run and requires both steps before skipping.
 A missing proof, including a run from before this change, runs full CI.
 The [scope cases](../../tools/xtask/ci_tests.rs) cover the consecutive-merge replay, missing proof, a later failure, Lean cache seeding and a skipped required job.
 The workflow needs only read access for that comparison.

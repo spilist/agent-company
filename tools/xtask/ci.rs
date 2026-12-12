@@ -21,8 +21,8 @@ struct Proof {
     same: bool,
 }
 
-fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
-    if !oid(head) || !oid(tree) {
+fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
+    if !oid(head) || !oid(base) || !oid(tree) {
         return Ok(Proof::default());
     }
     let pulls = get("pulls?state=closed&sort=updated&direction=desc&per_page=30")?;
@@ -36,6 +36,7 @@ fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<
                 && p["base"]["ref"] == "main"
         })
         .ok_or("No merged pull request")?;
+    let number = pr["number"].as_u64().ok_or("Missing PR number")?;
     let sha = pr["head"]["sha"]
         .as_str()
         .filter(|s| oid(s))
@@ -48,6 +49,13 @@ fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<
         .and_then(|runs| {
             runs.iter()
                 .filter(|r| r["name"] == "Verify" && r["head_sha"] == sha)
+                // Merged runs may lose their PR list. Never look past an
+                // unassigned newer failure. Success still needs both stamps.
+                .filter(|run| {
+                    run["pull_requests"].as_array().is_none_or(|links| {
+                        links.is_empty() || links.iter().any(|p| p["number"] == number)
+                    })
+                })
                 .max_by_key(|r| r["id"].as_u64())
         })
         .ok_or("Missing Verify run")?;
@@ -57,19 +65,30 @@ fn proof(head: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<
         return Ok(Proof::default());
     }
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let same = jobs["jobs"]
+    let mut aggregates = jobs["jobs"]
         .as_array()
         .ok_or("Missing jobs")?
         .iter()
-        .any(|j| {
-            j["name"] == "verify"
-                && j["conclusion"] == "success"
-                && j["steps"].as_array().is_some_and(|steps| {
-                    steps.iter().any(|s| {
-                        s["name"] == format!("Verified tree {tree}") && s["conclusion"] == "success"
-                    })
-                })
+        .filter(|j| j["name"] == "verify");
+    let job = aggregates.next().ok_or("Missing aggregate")?;
+    if aggregates.next().is_some() || job["conclusion"] != "success" {
+        return Ok(Proof::default());
+    }
+    let steps = job["steps"].as_array().ok_or("Missing steps")?;
+    let unique = |prefix: &str| {
+        let mut matches = steps.iter().filter_map(|s| {
+            let value = s["name"].as_str()?.strip_prefix(prefix)?;
+            Some((value, s["conclusion"] == "success"))
         });
+        match (matches.next(), matches.next()) {
+            (Some((value, true)), None) => Some(value),
+            _ => None,
+        }
+    };
+    let same = unique("Verified tree ") == Some(tree)
+        && unique("Record tree for PR ")
+            .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
+            .is_some_and(oid);
     Ok(Proof { green, same })
 }
 
@@ -139,7 +158,7 @@ pub fn plan() -> Result {
     let head = get("CI_HEAD_SHA");
     let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
     let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
-        proof(&head, &tree, api).unwrap_or_else(|e| {
+        proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
             Proof::default()
         })

@@ -64,21 +64,34 @@ pub fn cases() -> Result {
     assert_eq!(push(&base, &spec, false)["seed"], false);
     assert_eq!(push(&code, &docs, false)["profile"], "full");
     assert_eq!(push("unknown", &other, true)["seed"], true);
-    let green =
-        json!({"name":"Verify","head_sha":code,"id":1,"status":"completed","conclusion":"success"});
-    let failed =
-        json!({"name":"Verify","head_sha":code,"id":2,"status":"completed","conclusion":"failure"});
-    let probe = |runs: Value, seen: &str| {
-        let evidence = proof(&other, &tree, |path| {
+    let verify = |id: u64, number: u64, result: &str| {
+        json!({"name":"Verify","head_sha":code,"id":id,"status":"completed",
+            "conclusion":result,"pull_requests":[{"number":number}]})
+    };
+    let green = verify(1, 7, "success");
+    let failed = verify(2, 7, "failure");
+    let foreign = verify(3, 8, "success");
+    let probe = |runs: Value, seen: &str, stamp: &str| {
+        let evidence = proof(&other, &base, &tree, |path| {
             if path.starts_with("pulls?") {
                 Ok(
-                    json!([{"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
+                    json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
                 )
             } else if path.starts_with("actions/workflows/verify.yml/runs?") {
                 Ok(json!({"workflow_runs":runs}))
-            } else if path == "actions/runs/1/jobs?per_page=100" {
+            } else if path == "actions/runs/1/jobs?per_page=100"
+                || path == "actions/runs/3/jobs?per_page=100"
+            {
+                let recorded = if path.starts_with("actions/runs/3/") {
+                    format!("Record tree for PR #8 base {base} merge {other}")
+                } else {
+                    stamp.to_owned()
+                };
                 Ok(
-                    json!({"jobs":[{"name":"verify","conclusion":"success","steps":[{"name":format!("Verified tree {seen}"),"conclusion":"success"}]}]}),
+                    json!({"jobs":[{"name":"verify","conclusion":"success","steps":[
+                        {"name":format!("Verified tree {seen}"),"conclusion":"success"},
+                        {"name":recorded,"conclusion":"success"}
+                    ]}]}),
                 )
             } else {
                 Err("Unexpected GitHub call".into())
@@ -88,11 +101,31 @@ pub fn cases() -> Result {
             classify(dir, "push", false, &base, &other, evidence)["skip"] == true,
         )
     };
-    assert!(probe(json!([green]), &tree)?);
-    assert!(!probe(json!([green]), &base)?);
-    assert!(!probe(json!([green]), "")?);
-    assert!(!probe(json!([green, failed]), &tree)?);
-    assert!(probe(json!([]), &tree).is_err());
+    let stamp = format!("Record tree for PR #7 base {base} merge {other}");
+    assert!(probe(json!([green]), &tree, &stamp)?);
+    assert!(!probe(json!([green]), &base, &stamp)?);
+    assert!(!probe(json!([green]), "", &stamp)?);
+    assert!(!probe(json!([green, failed]), &tree, &stamp)?);
+    assert!(!probe(json!([foreign, failed, green]), &tree, &stamp)?);
+    let mut pending = failed.clone();
+    pending["status"] = json!("in_progress");
+    pending["conclusion"] = Value::Null;
+    assert!(!probe(json!([green, pending, foreign]), &tree, &stamp)?);
+    pending["pull_requests"] = json!([]);
+    assert!(!probe(json!([green, pending]), &tree, &stamp)?);
+    assert!(probe(json!([foreign, green]), &tree, &stamp)?);
+    assert!(!probe(json!([green]), &tree, "")?);
+    assert!(!probe(json!([green]), &tree, &stamp.replace("#7", "#8"))?);
+    assert!(!probe(json!([green]), &tree, &stamp.replace(&base, &code))?);
+    let mut detached = green.clone();
+    detached["pull_requests"] = json!([]);
+    assert!(probe(json!([detached]), &tree, &stamp)?);
+    assert!(!probe(
+        json!([detached]),
+        &tree,
+        &stamp.replace("#7", "#8")
+    )?);
+    assert!(probe(json!([]), &tree, &stamp).is_err());
     let mut jobs =
         json!({"plan":{"result":"success","outputs":{"profile":"full","execute":"true"}}});
     for name in ["formal", "rust", "web", "docs"] {
