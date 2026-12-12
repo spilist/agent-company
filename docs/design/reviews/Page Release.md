@@ -99,15 +99,21 @@ Review of the first repair identified another ordering.
 Scrolling up from live as the notice appeared, before the scroll event, still returned to the bottom in both Chromium probes.
 The resize guard ignored the upward scroll just as it had ignored the explicit restore.
 The browser can clamp a scroll to a lower maximum when the pane grows.
-A position above that maximum must reach the reader even during a resize.
+An upward scroll as the notice moves the pane must reach the reader even during a resize.
 At 36 px above the bottom, two more probes restored to 1998 instead of 1962 when the thumbnail grew by exactly 36 px.
 The saved position matched the previous live bottom, so the scroll notification looked like an unchanged value.
 Synchronizing before restore updates that live bottom first.
 
+Checking only the final maximum broke [live following](<Conversation Reading.md>) in the [keyboard case](../../../web/tests/comment-layout.spec.ts) at line 80.
+Clearing a long draft and shrinking the pane by 300 px in one frame left the sent message outside the reader at all three sizes.
+At 390 by 844, the pane height changed from 487 to 611 to 311 while its top stayed at 122.
+The intermediate clamp moved the scroll from 2090 to 1966, above the final bottom.
+The reader preserves its mode through these dock resizes and recognizes a simultaneous scroll away from the bottom when the pane itself moves.
+
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 | --- | --- | --- | --- |
 | Synchronize layout before saving and round conversation shifts at both boundaries | Handwritten | DOM rectangles and scroll quantization depend on the browser | The phone forces early blur and compares the message identity, viewport top and exact scroll after layout before sending the draft once. |
-| Ignore a resize clamp only at a lower scroll limit | Handwritten | Scroll and resize delivery depend on the browser | Scroll up from live during notice insertion and grow the desktop thumbnail in the restore frame. The [fixture](../../../web/tests/comment-fixture.ts) controls the two orderings separately. |
+| Distinguish a dock resize from a moving pane | Handwritten | Scroll and resize delivery depend on the browser | Scroll up from live during notice insertion and grow the desktop thumbnail in the restore frame. The [fixture](../../../web/tests/comment-fixture.ts) controls the two orderings separately. The keyboard case checks live following. |
 
 The board and article use different anchors and have no conversation follower.
 The live bottom and an explicit jump still belong to the reader.

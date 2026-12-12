@@ -23,9 +23,9 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function remember() {
     height = box.clientHeight;
     lastScroll = box.scrollTop;
-    if (live) { anchor = undefined; return; }
     const rect = box.getBoundingClientRect();
     readerTop = rect.top;
+    if (live) { anchor = undefined; return; }
     const focused = document.activeElement;
     anchor = focused && content.contains(focused) && focused.matches('textarea:focus')
       ? focused
@@ -37,8 +37,9 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function scrolled() {
     if (box.scrollTop === lastScroll) return;
     const atBottom = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
-    // A resize can clamp to a lower maximum. A scroll above it is still a reading position.
-    if (height !== box.clientHeight && atBottom && box.scrollTop < lastScroll) return;
+    // A dock can expand and shrink before one resize callback, leaving a clamp above
+    // the bottom. A notice moves the pane itself and may coincide with reading up.
+    if (height !== box.clientHeight && (atBottom || box.getBoundingClientRect().top === readerTop)) return;
     live = !decision && atBottom;
     follow(live);
     remember();
