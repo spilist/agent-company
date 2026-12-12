@@ -40,6 +40,19 @@ The later brief at `458791a8` grouped resolutions with declines in `workspace/br
 A response can close the obligation to reply while the instruction remains valid.
 Only an explicit decline on the current text invalidates it, and later messages without a link can still leave earlier instructions uncertain.
 
+## Rule placement
+
+| Decision or boundary | Owner | Evidence |
+|---|---|---|
+| Which retained attempts and hand acknowledgements count after a change of holder | [Recipient.lean](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) defines `sameRoute` and `priorEvidence`. | [HTTP trials](../../../crates/ac-cli/src/workspace/command_test/delivery_relief.rs) exercise observation, refusal and transport uncertainty. |
+| Which messages reach a successor and whose reply settles the conversation | The same specification defines `incoming` and `responder`. | [Handoff fixtures](../../../crates/ac-cli/src/workspace/command_test/handoff.rs) cross role changes, worker assignments and returns. |
+| Which outcome invalidates the current instruction | [Delivery.lean](../../../crates/ac-cli/src/journal/spec/Delivery.lean) defines `invalidates`. | The handoff fixtures compare a resolution, a decline and an amendment. |
+| Request order, role intervals and stored attempt identity | [SQLite projection](../../../crates/ac-cli/src/workspace/delivery/main_history.sql) and [Rust adapter](../../../crates/ac-cli/src/workspace/delivery/store/prior.rs) read the journal and materialize the generated decisions per connection. Only the store can observe row identity and query costs. | The dense fixture challenges contradictory rows and measures a successor's read. |
+| Tool reminder and local lock | [Busy receiver design](<../Reaching A Busy Receiver.md#rule-placement>) assigns eligibility to Lean and the lock to the filesystem. | [Hook processes](../../../crates/ac-cli/src/workspace/command_test/hook.rs) race over one changed list. |
+
+The existing claim and undo transaction still owns concurrent sends.
+The temporary table is derived from the current read and adds no persistent transition.
+
 ## Verification
 
 The [handoff tests](../../../crates/ac-cli/src/workspace/command_test/handoff.rs) distinguish exact receipts, a former holder acting as a worker, new text, outstanding replies and reasoned resolutions.
