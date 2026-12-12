@@ -161,7 +161,8 @@ Use the same HOME and CLI paths for both services.
 Muse Code 1.4.28 holds a registry entry identifying its PID and a lock identifying the same session.
 The daemon reads up to 1 MiB of the log tail and uses the pane title from the normal scan.
 A pending question, an open turn, a spinner or a missing title prevents an idle decision.
-The deployment fork also checks the cursor and empty-composer hints before guarded delivery.
+The deployment fork requires the cursor immediately after the prompt with only whitespace or a dim placeholder after it.
+Bright text blocks guarded delivery even if it matches a known hint.
 
 OpenCode needs a recognized process holding its SQLite database and exactly one pane in that directory.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.

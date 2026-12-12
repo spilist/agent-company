@@ -18,38 +18,6 @@ fn prompt(agent: Agent) -> Option<(char, char)> {
 mod row;
 use row::row_cells;
 
-// Muse also draws rotating hints at full brightness. Accept only the complete
-// hint with the cursor at the beginning of the input.
-fn muse_hint(rest: &[(char, bool)]) -> bool {
-    const HINTS: &[&str] = &[
-        "Type @ to search and insert workspace file paths",
-        "Start a message with ! to run a shell command yourself",
-        "Paste an image with Ctrl+V — file paths and URLs work too",
-        "Press Alt+V to dictate instead of typing",
-        "Tab queues or steers while a run is active",
-        "Press ? on an empty composer to see keyboard shortcuts",
-        "Press Ctrl+O to expand collapsed tool output",
-        "/side asks a quick question without touching this thread",
-        "/goal pins a session objective with a progress bar",
-        "/resume reopens a past session (--last for the latest)",
-        "Ask to 'use a workflow' to fan out parallel agents on big tasks",
-        "Say 'use a workflow' to fan out agents on big tasks",
-        "Ask to monitor a running build or log and get pinged on changes",
-        "/agent opens the subagent command center",
-        "/tasks shows workflows, subagents and terminals in one place",
-        "/loop 10m <prompt> schedules a recurring prompt",
-        "Ctrl+B sends the selected task to the background queue",
-        "/skills browses ready-made skills for repeatable procedures",
-        "/plugins marketplace installs new commands and skills",
-        "/effort adjusts reasoning depth vs speed",
-        "/usage shows this session's token usage",
-        "/export saves the conversation to a text file",
-    ];
-    let text: String = rest.iter().filter(|(_, dim)| !dim).map(|(c, _)| c).collect();
-    let normalized = text.trim().to_ascii_lowercase().replace("ctrl+alt(option)+b", "ctrl+b");
-    HINTS.iter().any(|h| h.eq_ignore_ascii_case(&normalized))
-}
-
 /// Whether `agent`'s input is clear on `screen`, an ANSI capture of its pane: the cursor
 /// rests right after the prompt marker that begins its row, with nothing behind it but a
 /// dim placeholder. Anything else is not clear: text typed there joins an unsent draft
@@ -60,11 +28,7 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
     let [(marker, _), (gap, _), rest @ ..] = cells.as_slice() else {
         return Some(false);
     };
-    Some(
-        (*marker, *gap) == prompt
-            && screen.cursor.x == 2
-            && (rest.iter().all(|(c, dim)| *dim || c.is_whitespace()) || (agent == Agent::Muse && muse_hint(rest))),
-    )
+    Some((*marker, *gap) == prompt && screen.cursor.x == 2 && rest.iter().all(|(c, dim)| *dim || c.is_whitespace()))
 }
 
 #[cfg(test)]
@@ -84,10 +48,14 @@ mod tests {
     }
 
     #[test]
-    fn muse_accepts_a_hint_only_at_the_prompt_and_refuses_drafts() {
+    fn muse_rejects_bright_hint_text_even_at_the_start_of_the_draft() {
         let clear = |s, x| input_clear(Agent::Muse, &screen(&[s], x, 0));
-        let hint = "❯ ctrl+alt(option)+b sends the selected task to the background queue";
-        assert_eq!(clear(hint, 2), Some(true));
+        let hint = "❯ Type @ to search and insert workspace file paths";
+        assert_eq!(clear(hint, 2), Some(false));
+        assert_eq!(
+            clear("❯ \x1b[2mType @ to search and insert workspace file paths", 2),
+            Some(true)
+        );
         assert_eq!(clear(hint, 4), Some(false));
         assert_eq!(clear("❯ My draft", 2), Some(false));
         assert_eq!(clear("❯ ", 2), Some(true));

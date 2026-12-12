@@ -83,3 +83,22 @@ Run `make worker-observers` for the native tests and the daemon-to-seat checks.
 They exercise independent Go balances, Muse failure after success, profile replacement and recovery.
 The provider commands and worker processes there are fixtures.
 The earlier [worker discovery trials](<Worker Discovery.md>) covered real Codex, Claude and Muse pickup on the preceding implementation.
+
+## Guarded input regression
+
+Independent review of the first candidate identified an untested draft.
+The Muse adapter treated the words of a known hint as evidence of an empty input when the cursor was at the start.
+If a user typed the same words and moved back to the start, guarded input had to wait.
+The disconfirming test was a real Muse echo session on a disposable tmux socket with temporary HOME and PATH limited to the system tools.
+Typing `Type @ to search and insert workspace file paths` and pressing Ctrl+A produced a bright row and cursor column 2.
+The guarded keys request returned 200 and joined an unsent draft.
+
+The safe invariant is that matching words never establish an empty composer.
+The [input check](../../../vendor/overlord/src/file_state/input_box.rs#L25) now shares the existing prompt, cursor and dim attribute checks with Codex and Claude.
+Replaying the same session steps returned 409 for the matching text, 409 for another draft and 200 for an empty prompt.
+A bright placeholder can delay delivery.
+The [regression test](../../../vendor/overlord/src/file_state/input_box.rs#L51) replaces a positive bright-hint assertion with paired bright and dim cases.
+The earlier unrelated draft and cursor movement tests missed this collision.
+The daemon rechecks the screen on guarded input, so the consumer exercises the same rule as session observation.
+OpenCode, Pi and agy lack this composer signal and remain outside this check.
+The review concerns the deployment fork. Upstream has no equivalent guarded input path.
